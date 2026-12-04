@@ -18,6 +18,18 @@ constexpr int kSmoothSegments = 32;   // smooth phasing: constant-rate segments 
 enum class ConnKind : uint8_t { Mutate };       // tintinnabuli sources are declared in the voice
 struct ConnectionConfig { std::string from, to; ConnKind kind = ConnKind::Mutate; };
 
+// The external delay the music will be played through, so generators can leave room for its echoes.
+struct DelayConfig {
+    bool active = false;
+    MusicalTime time = 0;            // between echoes (a note value, or ms at the scene tempo)
+    int timeMs10 = 0;
+    int feedbackPermille = 450;      // level of each echo relative to the one before
+    int levelPermille = 600;         // level of the first echo
+    int thresholdPermille = 50;      // echoes below this level are inaudible
+    std::vector<std::string> voiceIds;   // voices sent to the delay (empty: all)
+    uint32_t voiceMask = 0;          // resolved at prepare
+};
+
 struct SceneConfig {
     int schemaVersion = 1;
     std::string name;
@@ -32,6 +44,7 @@ struct SceneConfig {
     HarmonyConfig harmony;                                   // the harmonic timeline (Phase 3)
     int8_t chordFollow = 1;                                  // default for voices (ChordFollow): the chord root
     ModulationConfig mod;                                    // sources, routes and macros (Phase 4)
+    DelayConfig delay;                                       // the delay unit after the sequencer (Phase 4)
 };
 
 // What a dependent voice sees from its source (§9).
@@ -47,6 +60,7 @@ struct VoiceEvent {
 };
 constexpr uint8_t kEvPhraseStart = 1;   // first note of an M-phrase (or of the source's pitch cycle)
 constexpr uint8_t kEvRest = 2;          // a rhythmic event that did not sound (pitch −1)
+constexpr uint8_t kEvEcho = 4;          // a MIDI echo: other transformers ignore it
 
 enum class CommandType : uint8_t {
     MutateNow, Undo, RestoreOriginal, Capture, Recall, SetMute, SetLayerLock, SetStepLock,
@@ -165,6 +179,11 @@ public:
     const std::vector<std::string>& guardLog() const { return guardLog_; }
     // A source's current value (−1000 … 1000), for display.
     int modSourceNow(int source) const { return sourceValue(static_cast<int8_t>(source), now_); }
+    // The occupancy map: predicted echo energy (velocity × level) and pitch classes in [t0, t1).
+    struct Occupancy { int energy = 0; uint16_t pcs = 0; };
+    Occupancy occupancy(MusicalTime t0, MusicalTime t1) const;
+    static constexpr int kOccSlots = 2048;                 // 128 quarter notes of look-ahead and history
+    static constexpr MusicalTime kOccSlot = kQuarter / 16;
 
 private:
     friend struct EngineAccess;
@@ -198,6 +217,10 @@ private:
     void modulate(Voice& v, MusicalTime t);
     int64_t sceneMod(ParamId p, MusicalTime t) const;
     void modTriggers();
+    void echoInput(Voice& v);
+    void occAdd(MusicalTime t, int energy, int pitch);
+    void occAdvance(MusicalTime t);
+    void predictEchoes(const Voice& v, int pitch, int vel, MusicalTime on);
 
     SceneConfig scene_;
     std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;
@@ -217,6 +240,10 @@ private:
     std::array<int, kMacroCount> macros_{};
     std::array<MusicalTime, kMaxModSources> envTrig_{};    // envelopes: the last trigger (−1 none)
     std::vector<std::string> guardLog_;
+    struct OccSlot { int32_t energy = 0; uint16_t pcs = 0; bool operator==(const OccSlot&) const = default; };
+    std::array<OccSlot, kOccSlots> occ_{};
+    int64_t occBase_ = 0;                                  // the earliest slot held
+    bool occOn_ = false;                                   // a delay or an echo voice exists
     MusicalTime barLen_ = 0;
     PendingQueue heap_;
     NoteOwnership owners_;

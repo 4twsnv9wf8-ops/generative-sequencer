@@ -412,3 +412,140 @@ TEST_CASE("modulation: configuration errors are reported") {
     CHECK(!loads(withMod(kMel, R"(, "macros": { "space": 2 })"), &err));
     CHECK(loads(withMod(kMel, R"(, "modulation": { "routes": [ { "from": "space", "to": "velocity", "depth": -0.2 } ] })"), &err));
 }
+
+// =========================================================================== echoes and the delay model
+namespace {
+const char* kSrc = R"({ "id": "a", "engine": "steps", "step": "1/4", "register": "C4", "velocity": [100, 100],
+                        "pattern": { "pitch": [0], "rhythm": "x...", "velocity": [100] } })";
+}
+
+TEST_CASE("echo: repeats at the echo time, each quieter by the feedback, on the echo voice's own channel") {
+    const std::string text = withMod(std::string(kSrc) + R"(,
+        { "id": "e", "engine": "echo", "channel": 5, "echo": { "source": "a", "time": "3/16", "repeats": 4, "feedback": 0.5 } })", "");
+    const auto n = notesOf(text, 1);
+    std::vector<Note> echoes; for (const auto& x : n) if (x.ch == 4) echoes.push_back(x);
+    REQUIRE(echoes.size() == 4u);
+    for (int k = 0; k < 4; ++k) {
+        CHECK_EQ(echoes[static_cast<std::size_t>(k)].on, noteValue(3, 16) * (k + 1));
+        CHECK_EQ(echoes[static_cast<std::size_t>(k)].pitch, 60);
+    }
+    CHECK_EQ(echoes[0].vel, 50); CHECK_EQ(echoes[1].vel, 25); CHECK_EQ(echoes[2].vel, 12); CHECK_EQ(echoes[3].vel, 6);
+}
+
+TEST_CASE("echo: milliseconds follow the tempo; transposition stays in the scale; probability thins the repeats") {
+    // 250 ms at 120 bpm is an eighth note
+    const auto ms = notesOf(withMod(std::string(kSrc) + R"(, { "id": "e", "engine": "echo", "channel": 2, "echo": { "source": "a", "time": 250, "repeats": 1 } })", ""), 1);
+    REQUIRE(ms.size() == 2u);
+    CHECK(std::llabs(ms[1].on - kEighth) <= kTick);
+    const auto tr = notesOf(withMod(std::string(kSrc) + R"(, { "id": "e", "engine": "echo", "channel": 2, "echo": { "source": "a", "time": "1/8", "repeats": 4, "feedback": 0.9, "transpose": 1 } })", ""), 1);
+    std::vector<int> ps; for (const auto& x : tr) if (x.ch == 1) ps.push_back(x.pitch);
+    CHECK(ps == (std::vector<int>{62, 64, 65, 67}));          // D E F G: up the C major scale
+    const auto pr = notesOf(withMod(std::string(kSrc) + R"(, { "id": "e", "engine": "echo", "channel": 2, "echo": { "source": "a", "time": "1/16", "repeats": 8, "feedback": 0.95, "probability": 0.5 } })", ""), 64);
+    int echoes = 0; for (const auto& x : pr) echoes += x.ch == 1;
+    std::printf("  echoes played: %d of %d\n", echoes, 64 * 8);
+    CHECK(echoes > 64 * 8 * 4 / 10 && echoes < 64 * 8 * 6 / 10);
+}
+
+TEST_CASE("echo: echoes are marked, and other transformers ignore them unless told otherwise") {
+    const std::string base = std::string(kSrc) + R"(, { "id": "e", "engine": "echo", "channel": 2, "echo": { "source": "a", "time": "1/8", "repeats": 2, "feedback": 0.8 } })";
+    auto count = [](const std::vector<Note>& n, int ch) { int k = 0; for (const auto& x : n) k += x.ch == ch; return k; };
+    const auto t = notesOf(withMod(base + R"(, { "id": "t", "engine": "tintinnabuli", "channel": 3, "range": ["C3","C6"], "tintinnabuli": { "source": "e", "positions": [1], "triad": "major" } })", ""), 4);
+    CHECK_EQ(count(t, 1), 8);
+    CHECK_EQ(count(t, 2), 0);
+    const auto deaf = notesOf(withMod(base + R"(, { "id": "f", "engine": "echo", "channel": 4, "echo": { "source": "e", "time": "1/8", "repeats": 1 } })", ""), 4);
+    CHECK_EQ(count(deaf, 3), 0);
+    const auto chain = notesOf(withMod(base + R"(, { "id": "f", "engine": "echo", "channel": 4, "echo": { "source": "e", "time": "1/8", "repeats": 1, "acceptEchoes": true } })", ""), 4);
+    CHECK_EQ(count(chain, 3), 8);
+}
+
+TEST_CASE("delay model: predicted echoes fill the occupancy map") {
+    SceneConfig sc = parse(withMod(kSrc, R"(, "delay": { "time": "1/8", "feedback": 0.5, "level": 0.8 })"));
+    Engine e; std::string err; REQUIRE(e.prepare(sc, &err));
+    renderRange(e, kQuarter / 4);
+    const auto first = e.occupancy(kEighth, kEighth + Engine::kOccSlot), second = e.occupancy(2 * kEighth, 2 * kEighth + Engine::kOccSlot);
+    CHECK_EQ(first.energy, 80);
+    CHECK_EQ(second.energy, 40);
+    CHECK_EQ(first.pcs, 1);                                    // C
+    CHECK_EQ(e.occupancy(kEighth + Engine::kOccSlot, 2 * kEighth).energy, 0);
+    int echoes = 0;
+    for (int k = 1; k < 8; ++k) echoes += e.occupancy(k * kEighth, k * kEighth + Engine::kOccSlot).energy > 0;
+    CHECK_EQ(echoes, 5);                                       // 0.8, 0.4, 0.2, 0.1, 0.05 (the threshold itself is heard)
+}
+
+TEST_CASE("delay awareness: a voice leaves room where the echoes will sound") {
+    const std::string voices = std::string(kSrc) + R"(,
+        { "id": "b", "engine": "steps", "channel": 2, "step": "1/16", "register": "C5", "pattern": { "pitch": [0, 2, 4], "rhythm": "x" }, "delayAware": 1.0 })";
+    const auto n = notesOf(withMod(voices, R"(, "delay": { "time": "3/16", "feedback": 0.6, "level": 0.9, "voices": ["a"] })"), 16);
+    std::map<int, int> byPos;                                  // b's notes by sixteenth within the bar
+    for (const auto& x : n) if (x.ch == 1) ++byPos[static_cast<int>((x.on % kBar) / (kQuarter / 4))];
+    std::printf("  b by sixteenth:");
+    for (int k = 0; k < 16; ++k) std::printf(" %d", byPos[k]);
+    std::printf("\n");
+    CHECK_EQ(byPos[3], 0);                                     // the first echo (level 0.9): never
+    CHECK(byPos[6] < 8);                                       // the second (0.54): mostly not
+    CHECK(byPos[9] > byPos[6] && byPos[9] < 16);               // the third (0.32): thinned
+    CHECK_EQ(byPos[1], 16);                                    // clear of echoes: always
+    CHECK_EQ(byPos[4], 16);
+    const auto plain = notesOf(withMod(voices, ""), 16);       // without a delay the voice is unchanged
+    int all = 0; for (const auto& x : plain) all += x.ch == 1;
+    CHECK_EQ(all, 16 * 16);
+}
+
+TEST_CASE("delay awareness: pitches move off echoes left over from the previous key") {
+    const std::string voices = R"({ "id": "a", "engine": "steps", "step": "1/4", "register": "G3", "range": ["C3","C5"], "velocity": [110, 110],
+            "pattern": { "pitch": [6], "rhythm": "x", "velocity": [110] } },
+        { "id": "b", "engine": "steps", "channel": 2, "step": "1/4", "register": "C4", "range": ["C3","C6"], "pattern": { "pitch": [3], "rhythm": "x" },
+          "delayAware": { "density": 0, "pitch": true } })";
+    SceneConfig sc = parse(withMod(voices, R"(, "delay": { "time": "1/4", "feedback": 0.7, "level": 0.8, "voices": ["a"] })").replace(14, 0, R"("tonic": "G", )"));
+    Engine e; std::string err; REQUIRE(e.prepare(sc, &err));
+    auto all = renderRange(e, 2 * kBar);
+    static OutBuffer out; out.clear();
+    e.apply(cmdSetKey(0, ScaleLibrary::builtin().indexOf("major"), HarmonyQuantize::Now), out);   // to C: the F♯ echoes are stale
+    auto after = renderRange(e, 8 * kBar);
+    std::map<int64_t, std::set<int>> bByBar;
+    for (const auto& x : all) if ((x.status & 0xF0) == 0x90 && x.d2 > 0 && (x.status & 15) == 1) bByBar[x.time / kBar].insert(x.d1);
+    for (const auto& x : after) if ((x.status & 0xF0) == 0x90 && x.d2 > 0 && (x.status & 15) == 1) bByBar[x.time / kBar].insert(x.d1);
+    for (auto& [bar, ps] : bByBar) { std::printf("  bar %lld:", static_cast<long long>(bar + 1)); for (int p : ps) std::printf(" %d", p); std::printf("\n"); }
+    CHECK(bByBar[0] == std::set<int>{60});                     // C in G major: the F♯ echoes belong to the key
+    CHECK(bByBar[2].count(64));                                // after the change F moves to E while F♯ still rings
+    CHECK(bByBar[7] == std::set<int>{65});                     // and returns once the echoes have died away
+}
+
+TEST_CASE("delay: Space reaches the echo feedback and the awareness") {
+    auto echoVel = [](const char* space) {
+        const auto n = notesOf(withMod(std::string(kSrc) + R"(, { "id": "e", "engine": "echo", "channel": 2, "echo": { "source": "a", "time": "1/8", "repeats": 3, "feedback": 0.5 } })",
+                                       std::string(R"(, "macros": { "space": )") + space + " }"), 1);
+        int sum = 0; for (const auto& x : n) if (x.ch == 1) sum += x.vel;
+        return sum;
+    };
+    const int dry = echoVel("0.0"), as = echoVel("0.5"), wet = echoVel("1.0");
+    std::printf("  echo velocity sum: space 0 → %d, 0.5 → %d, 1 → %d\n", dry, as, wet);
+    CHECK(dry < as && as < wet);
+}
+
+TEST_CASE("echo and delay: deterministic, and save and resume continue exactly") {
+    const std::string voices = std::string(kMel) + R"(,
+        { "id": "e", "engine": "echo", "channel": 2, "echo": { "source": "m", "time": 180, "repeats": 5, "feedback": 0.7, "transpose": -1, "probability": 0.7 }, "humanize": { "timing": 5 } },
+        { "id": "b", "engine": "steps", "channel": 3, "step": "1/16", "register": "C3", "range": ["C2","C4"], "steps": { "pitchLength": 5 }, "pattern": { "rhythm": "x" },
+          "delayAware": { "density": 0.8, "pitch": true } })";
+    const std::string text = withMod(voices, R"(, "delay": { "time": "3/16", "feedback": 0.5, "voices": ["m", "e"] }, "macros": { "space": 0.7 })");
+    CHECK(resumeMatches(text, 5 * kBar + kEighth + kTick * 3, 16 * kBar));
+    const auto a = notesOf(text, 8), b = notesOf(text, 8);
+    CHECK(a.size() == b.size() && !a.empty());
+}
+
+TEST_CASE("echo and delay: errors and the guard") {
+    std::string err;
+    CHECK(!loads(withMod(std::string(kSrc) + R"(, { "id": "e", "engine": "echo", "echo": { "source": "zz", "time": "1/8" } })", ""), &err));
+    CHECK(err.find("zz") != std::string::npos);
+    CHECK(!loads(withMod(std::string(kSrc) + R"(, { "id": "e", "engine": "echo", "echo": { "source": "a" } })", ""), &err));
+    CHECK(err.find("echo.time") != std::string::npos);
+    CHECK(!loads(withMod(std::string(kSrc) + R"(, { "id": "e", "engine": "echo" })", ""), &err));
+    CHECK(!loads(withMod(kSrc, R"(, "delay": { "time": -3 })"), &err));
+    CHECK(!loads(withMod(kSrc, R"(, "delay": { "time": "1/8", "voices": ["nobody"] })"), &err));
+    SceneConfig sc = parse(withMod(std::string(kSrc) + R"(, { "id": "t", "engine": "tintinnabuli", "channel": 2, "delayAware": { "pitch": true },
+        "tintinnabuli": { "source": "a", "positions": [1], "triad": "major" } })", R"(, "delay": { "time": "1/8" })"));
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    REQUIRE(e.guardLog().size() == 1u);
+    CHECK(e.guardLog()[0].find("delayAware.pitch: refused for voice 't'") != std::string::npos);
+}

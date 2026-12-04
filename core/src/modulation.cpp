@@ -22,6 +22,8 @@ constexpr ParamDesc kParams[] = {
     {ParamId::CpChoice, "choice", 0, 1000, ApplyAt::Step, false},
     {ParamId::HarmonyTension, "harmonyTension", 0, 1000, ApplyAt::Chord, true},
     {ParamId::HarmonyRate, "harmonyRate", -1000, 1000, ApplyAt::Chord, true},
+    {ParamId::DelayAware, "delayAware", 0, 1000, ApplyAt::Step, false},
+    {ParamId::EchoFeedback, "echoFeedback", 0, 950, ApplyAt::Step, false},
 };
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == static_cast<std::size_t>(ParamId::Count));
 
@@ -52,7 +54,7 @@ std::vector<MacroTarget> macroDefaults(int k) {
         case Macro::Complexity: return {{ParamId::RatchetProb, 300}, {ParamId::CpChoice, 500}};
         case Macro::Evolution: return {{ParamId::MutationProb, 500}, {ParamId::HarmonyRate, 500}};
         case Macro::Tension: return {{ParamId::HarmonyTension, 1000}, {ParamId::Velocity, 150}};
-        case Macro::Space: return {{ParamId::Gate, -300}, {ParamId::Density, -300}};
+        case Macro::Space: return {{ParamId::Gate, -300}, {ParamId::Density, -300}, {ParamId::DelayAware, 500}, {ParamId::EchoFeedback, 300}};
         case Macro::Motion: return {{ParamId::Humanize, 500}, {ParamId::Swing, 400}};
     }
     return {};

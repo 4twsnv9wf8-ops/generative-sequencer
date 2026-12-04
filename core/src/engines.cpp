@@ -19,11 +19,12 @@ const char* toString(EngineType t) {
         case EngineType::Canon: return "canon";
         case EngineType::Chords: return "chords";
         case EngineType::Counterpoint: return "counterpoint";
+        case EngineType::Echo: return "echo";
     }
     return "steps";
 }
 bool parseEngineType(std::string_view s, EngineType& out) {
-    for (int i = 0; i <= static_cast<int>(EngineType::Counterpoint); ++i) {
+    for (int i = 0; i <= static_cast<int>(EngineType::Echo); ++i) {
         auto t = static_cast<EngineType>(i);
         if (s == toString(t)) { out = t; return true; }
     }
@@ -577,7 +578,7 @@ void generatePattern(Voice& v, MusicalTime barLen) {
             }
             break;
         }
-        case EngineType::Tintinnabuli:
+        case EngineType::Tintinnabuli: case EngineType::Echo:
             break;   // a transformer: no own pattern beyond defaults
     }
     applyExplicit(p, c.explicitLayers);

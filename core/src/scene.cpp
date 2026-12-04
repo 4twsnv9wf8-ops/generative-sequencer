@@ -55,6 +55,19 @@ namespace {
 
 int permille(double x) { return static_cast<int>(std::lround(x * 1000.0)); }
 
+// A delay time: a number of milliseconds (converted at the scene tempo) or a note value / "n beats".
+bool readDelayTime(const Json& x, double bpm, MusicalTime barLen, MusicalTime& out, int& ms10) {
+    ms10 = 0;
+    if (x.isNumber()) {
+        const double ms = x.asDouble();
+        if (ms <= 0 || ms > 10000) return false;
+        ms10 = static_cast<int>(ms * 10 + 0.5);
+        out = static_cast<MusicalTime>(static_cast<double>(ms10) / 10000.0 * bpm / 60.0 * static_cast<double>(kQuarter) + 0.5);
+        return out > 0;
+    }
+    return x.isString() && parseSpan(x.asString(), barLen, out) && out > 0;
+}
+
 bool readNote(const Json& j, int& midi) {
     if (j.isInt()) { midi = static_cast<int>(j.asInt()); return midi >= 0 && midi <= 127; }
     if (j.isString()) return parseNoteName(j.asString(), midi);
@@ -177,6 +190,29 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         v.human.velocity = clampv(geti(*h, "velocity", 0), 0, 64);
         v.human.gatePermille = clampv(permille(getd(*h, "gate", 0.0)), 0, 900);
     }
+    if (auto* a = j.get("delayAware")) {                     // listen to the predicted echoes
+        if (a->isNumber()) v.aware.densityPermille = clampv(permille(a->asDouble()), 0, 1000);
+        else if (a->isObject()) {
+            v.aware.densityPermille = clampv(permille(getd(*a, "density", 0.5)), 0, 1000);
+            v.aware.pitch = getb(*a, "pitch", false);
+        } else return c.fail("delayAware is a number 0 … 1 or { \"density\": …, \"pitch\": true }");
+    }
+    if (auto* ec = j.get("echo")) {
+        if (!ec->isObject()) return c.fail("echo must be an object");
+        auto& e = v.echo;
+        e.sourceId = gets(*ec, "source", "");
+        if (e.sourceId.empty()) return c.fail("echo.source is required");
+        const Json* tm = ec->get("time");
+        if (!tm || !readDelayTime(*tm, sc.bpm, kQuarter * sc.beatsPerBar, e.time, e.timeMs10)) return c.fail("echo.time: a note value such as \"3/16\", or milliseconds");
+        e.repeats = clampv(geti(*ec, "repeats", 3), 1, 16);
+        e.feedbackPermille = clampv(permille(getd(*ec, "feedback", 0.6)), 0, 950);
+        e.transpose = clampv(geti(*ec, "transpose", 0), -7, 7);
+        e.probPermille = clampv(permille(getd(*ec, "probability", 1.0)), 0, 1000);
+        e.acceptEchoes = getb(*ec, "acceptEchoes", false);
+        const std::string t = gets(*ec, "timing", "performed");
+        if (t != "performed" && t != "logical") return c.fail("echo.timing must be performed|logical");
+        e.followPerformed = t == "performed";
+    } else if (v.engine == EngineType::Echo) return c.fail("engine 'echo' requires an \"echo\" block");
     v.densityPermille = clampv(permille(getd(j, "density", 1.0)), 0, 2000);
     v.octave = clampv(geti(j, "octave", 0), -3, 3);
     if (auto* r = j.get("ratchet")) {
@@ -862,6 +898,21 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     }
     if (auto* h = j.get("harmony")) { if (!parseHarmony(*h, sc, err)) return false; }
     if (!parseModulation(j.get("modulation"), j.get("macros"), sc, err)) return false;
+    if (auto* d = j.get("delay")) {                          // the delay unit the music is played through
+        auto fail = [&](const char* m) { if (err) *err = m; return false; };
+        if (!d->isObject()) return fail("delay must be an object");
+        DelayConfig& dc = sc.delay;
+        dc.active = getb(*d, "active", true);
+        const Json* tm = d->get("time");
+        if (!tm || !readDelayTime(*tm, sc.bpm, kQuarter * sc.beatsPerBar, dc.time, dc.timeMs10)) return fail("delay.time: a note value such as \"3/16\", or milliseconds");
+        dc.feedbackPermille = clampv(permille(getd(*d, "feedback", 0.45)), 0, 990);
+        dc.levelPermille = clampv(permille(getd(*d, "level", 0.6)), 0, 1000);
+        dc.thresholdPermille = clampv(permille(getd(*d, "threshold", 0.05)), 1, 1000);
+        if (auto* vs2 = d->get("voices")) {
+            if (!vs2->isArray()) return fail("delay.voices is a list of voice ids");
+            for (const auto& x : vs2->items()) dc.voiceIds.push_back(x.asString());
+        }
+    }
     auto* vs = j.get("voices");
     if (!vs || !vs->isArray() || vs->size() == 0) { if (err) *err = "scene needs a non-empty \"voices\" array"; return false; }
     for (const auto& x : vs->items()) {
@@ -1299,6 +1350,15 @@ Json EngineAccess::save(const Engine& e) {
         Json env = Json::array(); for (std::size_t k = 0; k < e.scene_.mod.sources.size(); ++k) env.push(Json::integer(e.envTrig_[k]));
         mo.set("envelopes", env);
         o.set("modulation", mo);
+        Json occ = Json::array();                             // the occupancy map: the slots that hold anything
+        for (int64_t sl = e.occBase_; sl < e.occBase_ + Engine::kOccSlots; ++sl) {
+            const auto& x = e.occ_[static_cast<std::size_t>(sl % Engine::kOccSlots)];
+            if (x.energy || x.pcs) occ.push(ints({sl, x.energy, x.pcs}));
+        }
+        Json oc = Json::object();
+        oc.set("base", Json::integer(e.occBase_));
+        oc.set("slots", occ);
+        o.set("occupancy", oc);
     }
     Json vs = Json::array();
     for (int i = 0; i < e.nVoices_; ++i) {
@@ -1432,6 +1492,16 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         }
     }
     e.hactions_.clear();
+    if (auto* oc = o.get("occupancy")) {
+        e.occ_.fill(Engine::OccSlot{});
+        if (auto* b = oc->get("base")) e.occBase_ = b->asInt();
+        if (auto* sl = oc->get("slots")) for (const auto& x : sl->items()) {
+            if (x.size() != 3) continue;
+            const int64_t k = x[0].asInt();
+            if (k < e.occBase_ || k >= e.occBase_ + Engine::kOccSlots) continue;
+            e.occ_[static_cast<std::size_t>(k % Engine::kOccSlots)] = {static_cast<int32_t>(x[1].asInt()), static_cast<uint16_t>(x[2].asInt())};
+        }
+    }
     if (auto* mo = o.get("modulation")) {
         if (auto* mac = mo->get("macros")) for (std::size_t k = 0; k < mac->size() && k < static_cast<std::size_t>(kMacroCount); ++k) e.macros_[k] = static_cast<int>((*mac)[k].asInt());
         if (auto* env = mo->get("envelopes")) for (std::size_t k = 0; k < env->size() && k < e.scene_.mod.sources.size(); ++k) e.envTrig_[k] = (*env)[k].asInt();

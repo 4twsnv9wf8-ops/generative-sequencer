@@ -143,3 +143,38 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
     }
     if (update) { std::ofstream f(path); for (auto& [n, h] : now) f << n << " " << h << "\n"; std::printf("  golden hashes written\n"); }
 }
+
+TEST_CASE("realtime: Phase 4 performance, modulation and echoes do not allocate") {
+    const char* text = R"({ "name": "p4", "seed": 5, "tempo": 104, "tonic": "A", "scale": "aeolian",
+      "harmony": { "mode": "weighted", "rhythm": "1 bars" },
+      "voices": [
+        { "id": "m", "engine": "steps", "step": "1/8", "register": "A3", "range": ["E3","A5"], "steps": { "pitchLength": 7, "density": 0.7 },
+          "humanize": { "timing": 12, "drift": 0.5, "velocity": 8, "gate": 0.2 }, "ratchet": { "probability": 0.2, "max": 4, "spacing": "accelerando" },
+          "delayAware": { "density": 0.6, "pitch": true } },
+        { "id": "e", "engine": "echo", "channel": 2, "echo": { "source": "m", "time": "3/16", "repeats": 6, "feedback": 0.7, "transpose": 1, "probability": 0.8 } },
+        { "id": "b", "engine": "euclidean", "channel": 3, "step": "1/16", "register": "A1", "euclid": { "steps": 16, "pulses": 5 } } ],
+      "modulation": { "sources": [ { "id": "l", "period": "4 bars" }, { "id": "r", "shape": "smooth", "period": "1 bars" },
+                                   { "id": "env", "shape": "envelope", "trigger": "b", "decay": "1/4" } ],
+        "routes": [ { "from": "l", "to": "octave", "voice": "m", "depth": 0.17 }, { "from": "r", "to": "pulses", "voice": "b", "depth": 0.2 },
+                    { "from": "env", "to": "velocity", "depth": 0.2 } ] },
+      "macros": { "space": 0.7, "motion": 0.7 },
+      "delay": { "time": "3/16", "feedback": 0.5, "voices": ["m", "e"] } })";
+    Json j; std::string err;
+    REQUIRE(Json::parse(text, j, &err));
+    SceneConfig sc; REQUIRE(parseScene(j, sc, &err));
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    static OutBuffer out;
+    long notes = 0;
+    gAllocs = 0; gCount = true;
+    for (MusicalTime t = 0; t < 64 * e.barLength();) {
+        t += noteValue(1, 96);
+        out.clear();
+        e.drainCommands(out);
+        e.render(t, out);
+        for (const auto& x : out) notes += (x.status & 0xF0) == 0x90;
+        if (t % (8 * e.barLength()) == 0) e.commands().push(cmdSetMacro(Macro::Density, (t / e.barLength()) % 16 == 0 ? 0.2 : 0.8));
+    }
+    gCount = false;
+    CHECK_EQ(gAllocs.load(), 0);
+    CHECK(notes > 500);
+}

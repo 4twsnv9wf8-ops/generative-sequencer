@@ -58,6 +58,8 @@ enum class ParamId : uint8_t {
     CpChoice,       // counterpoint: best note (0) … weighted choice (1000)
     HarmonyTension, // scene: 0 … 1000, at each chord change
     HarmonyRate,    // scene: −1000 (half as often) … 1000 (twice as often), at each chord change
+    DelayAware,     // how strongly a voice avoids predicted echoes (permille)
+    EchoFeedback,   // an echo voice's velocity ratio between repeats (permille, 0 … 950)
     Count
 };
 enum class ApplyAt : uint8_t { Step, Bar, Pattern, Chord };

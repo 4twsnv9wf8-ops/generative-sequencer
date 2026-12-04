@@ -21,7 +21,7 @@ constexpr int kMaxPorts = 8;
 using VoiceUuid = uint64_t;
 
 enum class EngineType : uint8_t { Steps, Turing, Euclidean, Drone, TintMelody, Tintinnabuli,
-                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint };
+                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint, Echo };
 const char* toString(EngineType t);
 bool parseEngineType(std::string_view s, EngineType& out);
 
@@ -283,6 +283,26 @@ struct HumanizeConfig {
     int scalePermille = 1000;        // overall amount (the Humanize parameter; Motion)
     bool enabled() const { return timing > 0 || velocity > 0 || gatePermille > 0; }
 };
+// MIDI echo (Phase 4): real repeated notes of another voice, each repeat quieter, optionally
+// transposed within the scale and played with a probability. Echoes are marked as such, and
+// other transformers ignore them.
+struct EchoConfig {
+    std::string sourceId; int sourceIndex = -1;
+    MusicalTime time = 0;            // between repeats (written as a note value, or in ms)
+    int timeMs10 = 0;                // as written in ms (tenths), 0 if a note value
+    int repeats = 3;                 // 1 … 16
+    int feedbackPermille = 600;      // velocity of each repeat relative to the one before
+    int transpose = 0;               // scale degrees per repeat
+    int probPermille = 1000;         // chance of each repeat
+    bool acceptEchoes = false;       // also echo the source's own echoes
+    bool followPerformed = true;
+};
+// Delay awareness: how a voice listens to the echoes predicted for an external delay.
+struct DelayAwareConfig {
+    int densityPermille = 0;         // fewer notes where predicted echo energy is high (0 … 1000)
+    bool pitch = false;              // move off pitches that clash with echoes left over from an earlier harmony
+};
+
 // Ratchets: a trigger repeated quickly within its own duration.
 enum class RatchetSpacing : uint8_t { Even, Accelerando, Ritardando };
 struct RatchetConfig {
@@ -326,6 +346,8 @@ struct VoiceConfig {
     PhasingConfig phasing;
     ChordsConfig chords;
     CounterpointConfig cp;
+    EchoConfig echo;
+    DelayAwareConfig aware;
     HumanizeConfig human;
     RatchetConfig ratchet;
     // Performance controls (Phase 4): neutral unless written or modulated.
@@ -340,6 +362,13 @@ struct VoiceConfig {
     FixedVector<NoteException, 32> exceptions;
 };
 
+// A voice that only derives notes from other voices' events (no rhythm of its own).
+inline bool isTransformer(const VoiceConfig& c) {
+    return c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Echo ||
+           (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Events) ||
+           (c.engine == EngineType::Counterpoint && c.cp.rhythm == CounterpointConfig::Rhythm::Against);
+}
+
 // "No T-pitch": the pitch-class set is empty, or no previous note in a process.
 constexpr int kNoTPitch = -100000;
 
@@ -348,7 +377,7 @@ struct TuringFlip { int64_t step; int bit; };
 // The unmodulated values of the parameters modulation reaches (set at start and by live commands).
 struct ModBase {
     int density = 1000, velOffset = 0, gateScale = 1000, swing = 500, human = 1000;
-    int knob = 1000, pulses = 0, octave = 0, strictness = 0, choice = 0;
+    int knob = 1000, pulses = 0, octave = 0, strictness = 0, choice = 0, aware = 0, echoFeedback = 0;
     Prob ratchet = 0, mutation = 0;
 };
 
