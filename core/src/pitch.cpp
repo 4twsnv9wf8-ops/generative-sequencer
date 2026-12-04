@@ -74,6 +74,7 @@ const std::vector<Raw>& rawScales() {
         {"prometheus", "Prometheus", C::Symmetric, {0,2,4,6,9,10}, "", ""},
         {"bebop-major", "Major bebop", C::Symmetric, {0,2,4,5,7,8,9,11}, "", ""},
         {"bebop-dominant", "Dominant bebop", C::Symmetric, {0,2,4,5,7,9,10,11}, "", ""},
+        {"gnossienne", "Gnossienne collection", C::Symmetric, {0,2,3,6,7,8,10}, "", "Hungarian minor with a flat seventh: F G Ab B C Db Eb on F (Satie addendum)"},
         // Messiaen modes of limited transposition
         {"messiaen-1", "Messiaen mode 1", C::Messiaen, {0,2,4,6,8,10}, "", "2 transpositions"},
         {"messiaen-2", "Messiaen mode 2", C::Messiaen, {0,1,3,4,6,7,9,10}, "", "3 transpositions"},
@@ -361,6 +362,7 @@ int gravityLevel(int pc, const HarmonicContext& h, const MelodicConstraints& c) 
     const int iv = floorMod(pc - a, 12);
     if (iv == 0) return 4;
     if (iv == 7) return 3;
+    if ((c.stableMask >> iv) & 1u) return 2;          // an extension heard as stable (Satie's added sevenths and ninths)
     const auto inScale = [&](int q) {
         const int o = floorMod(q - h.tonic, 12);
         for (int i = 0; i < h.scale.n; ++i) if (h.scale.offs[static_cast<std::size_t>(i)] == o) return i;

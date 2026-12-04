@@ -152,8 +152,22 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 
 **`motif`** (Satie addendum, `docs/SATIE.md`): a motif stated phrase by phrase, developed, with silences and an optional answering chord.
 
-- **`notes`**: scale degrees, `null` for a rest (up to 32). If omitted, a motif of `generate` notes (default 5) is made from the seed.
+- **`notes`**: scale degrees, `null` for a rest (up to 48). If omitted, a motif of `generate` notes (default 5) is made from the seed.
 - **`durations`**: steps or note values, cycled. For a generated motif without durations, they are drawn from 1, 2, 2 and 3 steps.
+- **`motifs`**: several motifs in place of `notes`, up to four: `[ { "notes": […], "durations": […] }, … ]`. A motif without its own durations takes the block's.
+- **`count`** (default 1): the number of motifs to generate when none is written.
+- **`finalHold`**: a generated motif's last note lasts at least this long (steps or a note value).
+- **`form`**: the order of statements, repeated, e.g. `"A A B B A' A'"`.
+  - Letters name motifs (A is the first).
+  - A plain letter is the motif as it stands.
+  - A primed letter (`'` or `′`) is one development of it. A run of the same primed letter repeats that variant.
+  - Without a form: motif A, developed by chance (`develop`).
+- **`intro`**: silence before the first phrase only, in steps or a note value (`"12/4"` is four bars of 3/4).
+- **`textures`**: scorings taken in turn, one per phrase: `[ { "chord": [0, -7], "velocity": 42 }, … ]`.
+  - `chord`: scale degrees relative to each note (0 the note itself); empty is the line alone.
+  - `velocity`: an absolute MIDI velocity, in place of the phrase's arch.
+  - The chord moves with the line when the line is folded into range.
+  - It makes the voice polyphonic.
 - **`develop`** (default 0.6): the chance a phrase is developed.
 - **`drift`** (default 0): the chance a development becomes the motif from then on.
 - **`returnEvery`** (default 0, never): phrases between statements of the original.
@@ -366,6 +380,7 @@ How strongly lines and harmony are drawn back to an anchor. It is separate from 
 | `gravity.anchor` | `"tonic"` (default), `"chord"`, or a note name (`"E"`) | what lines are drawn to |
 | `gravity.pull` | `0 … 1`, default 0.5 | how much more likely a return becomes the longer a line stays away |
 | `gravity.harmony` | `0 … 1` | the harmony's own amount (weighted, common-tone and modal-drift modes); default `amount` |
+| `gravity.stable` | a list of intervals above the anchor: `b9 9 b3 3 4 11 #11 b6 6 13 7 b7 maj7` | heard as stable (level 2, as the triad), e.g. `["maj7", "9"]`; a voice's own list replaces the scene's |
 | `gravity` (voice) | as the scene's, without `harmony` | this voice's own, in place of the scene's |
 
 It acts on generated pitch patterns, pitch mutations and Turing machines, and in the harmony's weighted, common-tone and modal-drift modes. Strict tintinnabuli voices are not affected.

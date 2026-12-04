@@ -1,27 +1,32 @@
 {
   "schemaVersion": 1,
   "name": "Satie Mode: Ogive",
-  // A chant-like line in even notes, mostly by step, in a church mode. Each phrase is answered
-  // by a sustained chord of bare fifths and octaves built under its last note, then silence.
-  // The phrase is restated, transposed, extended or cut short; it returns to its first form
-  // every four phrases. No ornaments, little Gravity: the mode itself holds it together.
+  // A chant in two clauses, quarter and eighth notes with a few halves, each clause ending on a
+  // long note. It is restated exactly, four times over, scored differently each time: in
+  // octaves, softly; in full chords, strongly; in thin chords, very softly; in full chords again.
+  // No development: the change is in the scoring, as in a cathedral's repeated arches.
+  // Calibrated against the source reference pack (docs/SATIE_CALIBRATION.md). The chant is its own.
   "seed": 1886,
-  "tempo": 60,
+  "tempo": 50,
   "tonic": "D",
   "scale": "dorian",
-  "gravity": { "amount": 0.35 },
+  "gravity": { "amount": 0.6 },
   "voices": [
     {
-      "id": "chant", "name": "Chant and response", "engine": "motif",
-      "port": 0, "channel": 1, "step": "1/4", "register": "D5", "range": ["D3", "D6"], "velocity": [56, 70], "gate": 0.98,
+      "id": "chant", "name": "Chant", "engine": "motif",
+      "port": 0, "channel": 1, "step": "1/8", "register": "D5", "range": ["A4", "A5"], "velocity": [60, 72], "gate": 0.97,
       "chordFollow": "key",
       "motif": {
-        "notes": [0, 1, 2, 1, 3, 2, 1, 0],
-        "durations": [1, 1, 1, 1, 1, 1, 2, 2],
-        "develop": 0.6, "returnEvery": 4, "transpose": 2,
-        "weights": { "repetition": 2, "transposition": 3, "extension": 2, "fragmentation": 2 },
-        "silence": [8, 8],
-        "response": { "chord": [-14, -10, -7, -3, 0], "length": 6, "velocity": 0.8 }
+        "notes":     [0, 1, 2, 4, 3, 2, 3, 1, 2, null, 2, 3, 4, 3, 2, 1, 2, 0, 1, 0],
+        "durations": [2, 2, 2, 4, 1, 1, 2, 2, 6, 2,    2, 2, 4, 1, 1, 2, 2, 2, 2, 6],
+        "develop": 0,
+        "silence": [0, 4],
+        "textures": [
+          { "chord": [0, -7], "velocity": 42 },
+          { "chord": [0, -2, -4, -7, -9, -14], "velocity": 94 },
+          { "chord": [0, -4, -7], "velocity": 30 },
+          { "chord": [0, -2, -4, -7, -9, -14], "velocity": 94 }
+        ]
       },
       "humanize": { "timing": 6, "velocity": 3 }
     }

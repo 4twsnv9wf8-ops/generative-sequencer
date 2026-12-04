@@ -408,6 +408,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
         c.constraints.anchor = static_cast<uint8_t>(c.gravityAnchor >= 0 ? c.gravityAnchor : scene_.gravity.anchor);
         c.constraints.anchorPc = c.gravityAnchor >= 0 ? c.gravityAnchorPc : scene_.gravity.anchorPc;
         c.constraints.pullPermille = c.gravityPull >= 0 ? c.gravityPull : scene_.gravity.pullPermille;
+        c.constraints.stableMask = static_cast<uint16_t>(c.gravityStable >= 0 ? c.gravityStable : scene_.gravity.stableMask);
         c.constraints.gravityPermille = c.gravityOwn >= 0 ? c.gravityOwn : scene_.gravity.amountPermille;
         if (c.engine == EngineType::Chords) {
             VoicingSpec& vs = c.chords.voicing;
@@ -847,12 +848,18 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                                          ? v.phraseStart.test(static_cast<std::size_t>(pidx)) : pidx == 0;
             const uint8_t evFlags = phraseStart ? kEvPhraseStart : 0;
             if (hold) { v.droneHeld.clear(); v.droneTokens.clear(); }
-            int noteIndex = -1, ornLast = -1;
+            int noteIndex = -1, ornLast = -1, motifShift = 0;
             for (const PitchRef& ref : ps.notes) {
                 ++noteIndex;
                 int m = realize(ref, pp.authored, v.ctx, ra);  // the rule's pitch: drives all state below
-                if (m >= 0 && ((c.constraints.chordFollow && pp.authored.chordRootDegree != v.ctx.chordRootDegree) ||   // moved with the chord: stay in range
-                               (c.engine == EngineType::Motif && noteIndex == 0))) {                                  // a developed motif: its line stays in range
+                if (c.engine == EngineType::Motif) {           // a developed motif: its line stays in range; a chord under it moves with it
+                    if (noteIndex == 0 && m >= 0) {
+                        const int m0 = m;
+                        while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
+                        while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
+                        motifShift = m - m0;
+                    } else if (m >= 0) m = clampv(m + motifShift, 0, 127);
+                } else if (m >= 0 && c.constraints.chordFollow && pp.authored.chordRootDegree != v.ctx.chordRootDegree) {   // moved with the chord: stay in range
                     while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
                     while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
                 }
@@ -920,6 +927,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                         bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
                         ornLast = sm;
                         if (plan.kind != OrnKind::None) {      // the note as ornamented: followers still hear it as written
+                            if (play) ++v.ornCount[static_cast<std::size_t>(plan.kind)];
                             const MusicalTime sh = on - perfOn;
                             for (std::size_t k = 0; k < plan.n; ++k) {
                                 const OrnNote& x = plan.notes[k];

@@ -3,9 +3,9 @@
   "schemaVersion": 1,
   "name": "Satie acceptance: gravity_strong",
   "seed": 1890,
-  "tempo": 58,
-  "tonic": "E",
-  "scale": "dorian",
+  "tempo": 64,
+  "tonic": "F",
+  "scale": "natural-minor",
   "harmony": {
     "mode": "weighted",
     "rhythm": [
@@ -28,29 +28,30 @@
       "port": 0,
       "channel": 1,
       "step": "1/4",
-      "register": "E4",
+      "register": "F4",
       "range": [
-        "G3",
-        "G4"
+        "Ab3",
+        "Ab4"
       ],
       "velocity": [
-        42,
-        50
+        40,
+        48
       ],
-      "gate": 0.9,
+      "gate": 1.0,
       "chords": {
         "voices": 4,
         "spacing": "close",
-        "bass": "pedal",
+        "bass": "root",
         "bassRange": [
-          "E2",
-          "B2"
+          "F2",
+          "E3"
         ],
+        "commonTones": 1.0,
         "parts": [
           "x---",
-          "..x-",
-          "..x-",
-          "..x-"
+          ".x--",
+          ".x--",
+          ".x--"
         ]
       },
       "humanize": {
@@ -66,17 +67,18 @@
       "port": 0,
       "channel": 2,
       "step": "1/8",
-      "register": "E5",
+      "register": "F5",
       "range": [
-        "B4",
-        "E6"
+        "C5",
+        "G6"
       ],
       "velocity": [
         46,
-        66
+        64
       ],
-      "gate": 0.9,
+      "gate": 0.92,
       "chordFollow": "key",
+      "scale": "gnossienne",
       "ornament": {
         "mode": "ornamental",
         "rate": 0.3,

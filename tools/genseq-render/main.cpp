@@ -156,6 +156,14 @@ int main(int argc, char** argv) {
         if (n) std::printf("  range %s–%s  distinct %zu", noteName(lo).c_str(), noteName(hi).c_str(), hist.size());
         std::printf("\n");
     }
+    for (int i = 0; i < engine.voiceCount(); ++i) {            // ornaments by function (docs/SATIE.md)
+        const auto& oc = engine.voice(i).ornCount;
+        uint32_t total = 0; for (auto x : oc) total += x;
+        if (!total) continue;
+        std::printf("  ornaments %-14s", engine.voice(i).cfg.name.c_str());
+        for (int k = 1; k < static_cast<int>(OrnKind::Count); ++k) if (oc[static_cast<std::size_t>(k)]) std::printf(" %s %u", toString(static_cast<OrnKind>(k)), oc[static_cast<std::size_t>(k)]);
+        std::printf("\n");
+    }
     std::printf("  events %zu, hash %016" PRIx64 ", sounding after stop: %d\n", all.size(), h, engine.ownership().soundingCount());
     return 0;
 }

@@ -346,6 +346,7 @@ struct VoiceConfig {
     int chromaticPermille = 0;                      // runtime: the chromaticism in force (own, else the scene's; modulated)
     int8_t gravityAnchor = -1, gravityAnchorPc = -1;
     int gravityPull = -1;
+    int gravityStable = -1;           // the voice's own stable extensions (a mask), −1 the scene's
     RemapPolicy remap = RemapPolicy::Auto;
     int velLow = 70, velHigh = 100;
     int gatePermille = 500, gateVariation = 0;
@@ -467,9 +468,12 @@ struct Voice {
 
     // Motif (Satie addendum): the motif as first stated, as it stands now, and the phrase playing
     Rng rMotif;
-    MotifSeq motifOrig, motifCur, motifPhraseSeq;
+    FixedVector<MotifSeq, kMaxMotifs> motifOrig, motifCur;   // per motif (A, B, …): as first stated, as it stands
+    MotifSeq motifPhraseSeq, motifVariant;         // the phrase playing; the development shared by a run of varied statements
     uint32_t motifPhrase = 0;                      // phrases stated
     int motifAway = 0;                             // phrases since one ended on the Gravity anchor
+    int8_t motifSlot = 0;
+    std::array<uint32_t, static_cast<std::size_t>(OrnKind::Count)> ornCount{};   // ornaments sounded, by function (a report, not saved)                          // the motif the phrase playing states
     int8_t motifLastOp = -1;                       // the development of the phrase playing (−1 the motif as it stands)
     bool motifReturn = false;                      // return to the original at the next phrase (live)
 

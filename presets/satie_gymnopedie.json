@@ -2,39 +2,46 @@
   "schemaVersion": 1,
   "name": "Satie Mode: Gymnopédie",
   // A slow three in a bar. The bass sounds on the first beat and holds; the chord answers on the
-  // second and holds through the third. Two major-seventh chords alternate, sharing two tones.
-  // Above them, a melody of long notes states its motif, then develops it phrase by phrase:
-  // transposed, extended, broken into fragments, now and then ornamented, with silences between
-  // phrases. Every eight phrases it comes back to the motif as first stated.
-  // Inspired by a way of writing, not a copy of any piece: the motif, key and chords are its own.
+  // second and holds through the third. Two major-seventh chords a fourth apart rock back and
+  // forth; at the ends of longer spans the harmony turns aside to related chords (ii7, iii7, vi7)
+  // and comes back. Four bars of accompaniment alone, then the melody: long notes, two motifs in
+  // the form A A′ B A, each phrase ending on a note held one to two bars, with silence after it.
+  // Gravity counts the added sevenths and ninths as stable, so the line may rest on them.
+  // Calibrated against the source reference pack (docs/SATIE_CALIBRATION.md). The motifs, key
+  // and progression are its own: a way of writing, not a copy of a piece.
   "seed": 1888,
   "tempo": 72,
   "beatsPerBar": 3,
-  "tonic": "C",
+  "tonic": "D",
   "scale": "major",
-  "harmony": { "progression": ["Imaj7", "IVmaj7"], "rhythm": "1 bars" },
-  "gravity": { "amount": 0.55, "harmony": 0.0 },
-  "chromaticism": 0.25,
+  "harmony": { "progression": ["IVmaj7", "Imaj7", "IVmaj7", "Imaj7", "IVmaj7", "Imaj7", "IVmaj7", "Imaj7",
+                               "IVmaj7", "Imaj7", "IVmaj7", "Imaj7", "ii7", "vi7", "iii7", "Imaj7"], "rhythm": "1 bars" },
+  "gravity": { "amount": 0.45, "harmony": 0.0, "stable": ["maj7", "9"] },
+  "chromaticism": 0.2,
   "voices": [
     {
       "id": "acc", "name": "Accompaniment", "engine": "chords",
-      "port": 0, "channel": 1, "step": "1/4", "register": "C4", "range": ["E3", "E4"], "velocity": [46, 54], "gate": 1.0,
-      "chords": { "voices": 4, "spacing": "close", "bass": "root", "bassRange": ["C2", "G2"], "commonTones": 1.0,
+      "port": 0, "channel": 1, "step": "1/4", "register": "D4", "range": ["F#3", "F#4"], "velocity": [46, 54], "gate": 1.0,
+      "chords": { "voices": 4, "spacing": "close", "bass": "root", "bassRange": ["D2", "C#3"], "commonTones": 1.0,
                   "parts": ["x--", ".x-", ".x-", ".x-"] },
       "humanize": { "timing": 8, "drift": 0.5, "velocity": 4 }
     },
     {
       "id": "mel", "name": "Melody", "engine": "motif",
-      "port": 0, "channel": 2, "step": "1/8", "register": "C5", "range": ["A4", "C6"], "velocity": [50, 66], "gate": 0.95,
+      "port": 0, "channel": 2, "step": "1/8", "register": "D5", "range": ["A4", "D6"], "velocity": [50, 66], "gate": 0.97,
       "chordFollow": "key",
       "motif": {
-        "notes": [4, 6, 5, 4, 1, 2],
-        "durations": [4, 2, 2, 2, 2, 6],
-        "develop": 0.65, "drift": 0.15, "returnEvery": 8, "transpose": 2,
-        "weights": { "repetition": 2, "transposition": 3, "extension": 2, "fragmentation": 2, "ornamentation": 2, "augmentation": 1 },
+        "motifs": [
+          { "notes": [2, 4, 3, 2, -1, 0], "durations": [4, 2, 2, 2, 2, 12] },
+          { "notes": [4, 5, 6, 4, 3, 1, 2], "durations": [2, 2, 4, 2, 2, 2, 8] }
+        ],
+        "form": "A A' B A",
+        "intro": "12/4",
+        "drift": 0.0, "transpose": 2,
+        "weights": { "transposition": 3, "extension": 1, "ornamentation": 2, "fragmentation": 1 },
         "silence": [6, 12]
       },
-      "ornament": { "mode": "ornamental", "rate": 0.15, "length": "1/16" },
+      "ornament": { "mode": "ornamental", "rate": 0.12, "length": "1/16" },
       "humanize": { "timing": 10, "drift": 0.6, "velocity": 5 }
     }
   ]

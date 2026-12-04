@@ -13,7 +13,8 @@
 
 namespace genseq {
 
-constexpr int kMaxMotif = 32;
+constexpr int kMaxMotif = 48;
+constexpr int kMaxMotifs = 4;              // motifs a voice keeps (A, B, C, D)
 constexpr int kMaxMotifDur = 64;          // steps per element
 
 struct MotifNote {
@@ -30,10 +31,22 @@ constexpr int kMotifOps = static_cast<int>(MotifOp::Count);
 const char* toString(MotifOp op);
 bool parseMotifOp(std::string_view s, MotifOp& out);
 
+// One statement in a form: which motif, and whether it is a varied restatement (A′). Consecutive
+// varied statements of the same motif share one development.
+struct MotifFormItem { int8_t motif = 0; bool varied = false; bool operator==(const MotifFormItem&) const = default; };
+// How a statement is scored: each note becomes these scale degrees relative to it (0 the note itself;
+// empty = the note alone), at this velocity (−1 the phrase's own arch).
+struct MotifTexture { FixedVector<int16_t, 8> chord; int velocity = -1; };
+
 struct MotifConfig {
-    MotifSeq motif;                        // as written; empty = generate one (`generate` notes)
+    FixedVector<MotifSeq, kMaxMotifs> motifs;   // as written; empty = generate `generateCount` motifs of `generate` notes
     int generate = 5;
+    int generateCount = 1;
+    int finalSteps = 0;                    // generated motifs: the last note lasts at least this long
     FixedVector<uint16_t, 16> durations;   // durations for a generated motif, cycled (default: drawn from 1, 2, 2, 3)
+    FixedVector<MotifFormItem, 32> form;   // the order of statements, repeated (empty: motif A, developed by chance)
+    int introSteps = 0;                    // silence before the first phrase (the other voices play)
+    FixedVector<MotifTexture, 8> textures; // scorings taken in turn, one per phrase (empty: the line alone)
     // Relative weights of the developments. Default: repetition 3, transposition 3, augmentation 1,
     // diminution 1, extension 2, fragmentation 2, ornamentation 2, inversion 0.
     std::array<uint16_t, kMotifOps> weights{3, 3, 1, 1, 2, 2, 2, 0};
@@ -54,7 +67,7 @@ struct MotifConfig {
 // few notes to fragment, nothing to ornament, a limit reached).
 bool developMotif(const MotifSeq& in, MotifOp op, Rng& rng, int transposeMax, MotifSeq& out);
 // A new motif of n notes: mostly steps, a few skips, starting on the tonic, third or fifth.
-void generateMotif(int n, const FixedVector<uint16_t, 16>& durations, Rng& rng, MotifSeq& out);
+void generateMotif(int n, const FixedVector<uint16_t, 16>& durations, int finalSteps, Rng& rng, MotifSeq& out);
 // Sounding notes in a motif.
 int motifNotes(const MotifSeq& m);
 // Total length in steps.

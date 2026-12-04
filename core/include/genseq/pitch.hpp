@@ -164,6 +164,7 @@ struct MelodicConstraints {
     uint8_t anchor = 0;                // 0 the key's tonic, 1 the current chord's root, 2 anchorPc
     int8_t anchorPc = -1;              // anchor 2: a pitch class
     int pullPermille = 500;            // how much more likely a return grows the longer a line stays away
+    uint16_t stableMask = 0;           // intervals above the anchor heard as stable (level 2): bit 11 maj7, 2 the ninth, 9 the sixth …
 };
 // Gravity: the anchor's pitch class, a pitch class's stability against it (4 the anchor, 3 its fifth,
 // 2 its triad (the chord's tones for the chord anchor), 1 the scale, 0 outside), and a weight

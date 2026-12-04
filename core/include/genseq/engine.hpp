@@ -103,6 +103,7 @@ struct GravityConfig {
     int8_t anchorPc = -1;
     int pullPermille = 500;           // return grows more likely the longer a line stays away
     int harmonyPermille = -1;         // the harmony's own; −1 the same as amount
+    uint16_t stableMask = 0;          // extensions heard as stable (gravity.stable)
 };
 // Contextual chromaticism, scene-wide (docs/SATIE.md).
 struct ChromaticConfig {

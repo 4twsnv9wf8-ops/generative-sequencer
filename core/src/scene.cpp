@@ -129,7 +129,7 @@ struct Ctx {
 int geti(const Json& o, const char* k, int def) { auto* x = o.get(k); return x && x->isNumber() ? static_cast<int>(x->asInt()) : def; }
 // Harmonic Gravity: a number 0 … 1, a word (strong, moderate, weak, none), or
 // { "amount", "anchor": "tonic" | "chord" | a note name, "pull": 0 … 1 }. Unset fields stay −1.
-bool parseGravity(const Json& x, int& amount, int& anchor, int& anchorPc, int& pull, std::string& why) {
+bool parseGravity(const Json& x, int& amount, int& anchor, int& anchorPc, int& pull, int& stable, std::string& why) {
     auto level = [&](const Json& a) -> bool {
         if (a.isNumber()) { amount = clampv(permille(a.asDouble()), 0, 1000); return true; }
         if (!a.isString()) return false;
@@ -149,6 +149,18 @@ bool parseGravity(const Json& x, int& amount, int& anchor, int& anchorPc, int& p
         else { why = "anchor: tonic, chord or a note name"; return false; }
     }
     if (auto* p = x.get("pull")) { if (!p->isNumber()) { why = "pull: 0 … 1"; return false; } pull = clampv(permille(p->asDouble()), 0, 1000); }
+    if (auto* s = x.get("stable")) {                       // extensions heard as stable: ["maj7", "9", "6"]
+        static constexpr std::pair<const char*, int> kExt[] = {{"b9", 1}, {"9", 2}, {"2", 2}, {"b3", 3}, {"#9", 3}, {"3", 4}, {"4", 5}, {"11", 5}, {"#11", 6}, {"b5", 6},
+                                                                {"b6", 8}, {"b13", 8}, {"6", 9}, {"13", 9}, {"7", 10}, {"b7", 10}, {"maj7", 11}};
+        if (!s->isArray()) { why = "stable: a list such as [\"maj7\", \"9\", \"6\"]"; return false; }
+        stable = 0;
+        for (const auto& e : s->items()) {
+            int bit = -1;
+            if (e.isString()) for (const auto& [n, b] : kExt) if (e.asString() == n) bit = b;
+            if (bit < 0) { why = "stable: interval names b9 9 b3 3 4 11 #11 b6 6 13 7 b7 maj7"; return false; }
+            stable |= 1 << bit;
+        }
+    }
     return true;
 }
 
@@ -231,10 +243,10 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         k.resolutionPermille = clampv(permille(getd(*m, "resolution", 0.0)), 0, 1000);
     }
     if (auto* g = j.get("gravity")) {                        // this voice's own Harmonic Gravity
-        int amount = -1, anchor = -1, apc = -1, pull = -1;
+        int amount = -1, anchor = -1, apc = -1, pull = -1, stable = -1;
         std::string m;
-        if (!parseGravity(*g, amount, anchor, apc, pull, m)) return c.fail("gravity: " + m);
-        v.gravityOwn = amount; v.gravityAnchor = static_cast<int8_t>(anchor); v.gravityAnchorPc = static_cast<int8_t>(apc); v.gravityPull = pull;
+        if (!parseGravity(*g, amount, anchor, apc, pull, stable, m)) return c.fail("gravity: " + m);
+        v.gravityOwn = amount; v.gravityAnchor = static_cast<int8_t>(anchor); v.gravityAnchorPc = static_cast<int8_t>(apc); v.gravityPull = pull; v.gravityStable = stable;
     }
     if (auto* o = j.get("ornament")) {                       // contextual chromaticism (docs/SATIE.md)
         OrnamentConfig& oc = v.orn;
@@ -733,21 +745,75 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             if (!durs.full()) durs.push_back(static_cast<uint16_t>(n));
             if (!mc.durations.full()) mc.durations.push_back(static_cast<uint16_t>(n));
         }
-        if (auto* ns = mo->get("notes")) {
-            if (!ns->isArray() || ns->size() == 0 || ns->size() > static_cast<std::size_t>(kMaxMotif)) return c.fail("motif.notes: a list of 1–32 scale degrees (null for a rest)");
+        // One motif: notes (+ durations). Several: "motifs": [ { "notes": …, "durations": … }, … ].
+        auto readNotes = [&](const Json* ns, const FixedVector<uint16_t, kMaxMotif>& ds, MotifSeq& out) {
+            if (!ns->isArray() || ns->size() == 0 || ns->size() > static_cast<std::size_t>(kMaxMotif)) return c.fail("motif.notes: a list of 1–48 scale degrees (null for a rest)");
             std::size_t i = 0;
             for (const auto& x : ns->items()) {
                 MotifNote n;
                 if (x.isNull()) n.rest = true;
                 else if (x.isNumber()) n.degree = static_cast<int16_t>(clampv(static_cast<int>(x.asInt()), -63, 63));
                 else return c.fail("motif.notes: scale degrees (whole numbers) or null");
-                n.dur = durs.empty() ? 1 : durs[i % durs.size()];
-                mc.motif.push_back(n);
+                n.dur = ds.empty() ? 1 : ds[i % ds.size()];
+                out.push_back(n);
                 ++i;
             }
-            if (motifNotes(mc.motif) == 0) return c.fail("motif.notes: at least one note");
+            if (motifNotes(out) == 0) return c.fail("motif.notes: at least one note");
+            return true;
+        };
+        if (auto* ns = mo->get("notes")) { MotifSeq m; if (!readNotes(ns, durs, m)) return false; mc.motifs.push_back(m); }
+        if (auto* ms = mo->get("motifs")) {
+            if (!mc.motifs.empty()) return c.fail("motif: give notes or motifs, not both");
+            if (!ms->isArray() || ms->size() == 0 || ms->size() > static_cast<std::size_t>(kMaxMotifs)) return c.fail("motif.motifs: 1–4 motifs, each { \"notes\": […], \"durations\": […] }");
+            for (const auto& o : ms->items()) {
+                FixedVector<uint16_t, kMaxMotif> ds = durs;
+                if (auto* du = o.get("durations")) {
+                    ds.clear();
+                    for (const auto& x : du->items()) { int n; if (!stepsOf(x, n) || n < 1 || n > kMaxMotifDur) return c.fail("motif.motifs.durations: steps or note values (1–64 steps)"); if (!ds.full()) ds.push_back(static_cast<uint16_t>(n)); }
+                }
+                auto* ns = o.get("notes");
+                if (!ns) return c.fail("motif.motifs: each needs notes");
+                MotifSeq m; if (!readNotes(ns, ds, m)) return false; mc.motifs.push_back(m);
+            }
         }
         mc.generate = clampv(geti(*mo, "generate", 5), 1, kMaxMotif);
+        mc.generateCount = clampv(geti(*mo, "count", 1), 1, kMaxMotifs);
+        if (auto* fh = mo->get("finalHold")) { int n; if (!stepsOf(*fh, n) || n > kMaxMotifDur) return c.fail("motif.finalHold: steps or a note value (at most 64 steps)"); mc.finalSteps = n; }
+        if (auto* in = mo->get("intro")) {
+            int n = 0;
+            if (!(in->isNumber() && in->asInt() == 0) && !stepsOf(*in, n)) return c.fail("motif.intro: steps or a note value, e.g. \"12/4\" for four bars of 3/4");
+            mc.introSteps = n;
+        }
+        if (auto* fo = mo->get("form")) {
+            // "A A B B A' A'": letters name motifs, a prime a varied restatement
+            if (!fo->isString()) return c.fail("motif.form: a string such as \"A A B B A' A'\"");
+            const std::string f = fo->asString();
+            const int nm = mc.motifs.empty() ? mc.generateCount : static_cast<int>(mc.motifs.size());
+            for (std::size_t i = 0; i < f.size();) {
+                const char ch = f[i];
+                if (ch == ' ' || ch == ',') { ++i; continue; }
+                if (ch < 'A' || ch > 'D' || ch - 'A' >= nm) return c.fail("motif.form: letters A–D, one per motif given (or generated with count)");
+                MotifFormItem it; it.motif = static_cast<int8_t>(ch - 'A'); ++i;
+                if (i < f.size() && f[i] == '\'') { it.varied = true; ++i; }
+                else if (f.compare(i, 3, "\u2032") == 0) { it.varied = true; i += 3; }
+                if (mc.form.full()) return c.fail("motif.form: at most 32 statements");
+                mc.form.push_back(it);
+            }
+            if (mc.form.empty()) return c.fail("motif.form: at least one statement");
+        }
+        if (auto* tx = mo->get("textures")) {
+            if (!tx->isArray() || tx->size() == 0 || tx->size() > 8) return c.fail("motif.textures: 1–8 scorings, each { \"chord\": [degrees], \"velocity\": 1–127 }");
+            for (const auto& o : tx->items()) {
+                MotifTexture t;
+                if (auto* ch = o.get("chord")) {
+                    if (!ch->isArray() || ch->size() > 8) return c.fail("motif.textures.chord: up to 8 scale degrees relative to the line (0 the line)");
+                    for (const auto& x : ch->items()) t.chord.push_back(static_cast<int16_t>(clampv(static_cast<int>(x.asInt()), -42, 42)));
+                }
+                if (o.get("velocity")) t.velocity = clampv(geti(o, "velocity", 64), 1, 127);
+                mc.textures.push_back(t);
+            }
+            v.mono = false;
+        }
         if (auto* w = mo->get("weights")) {
             if (!w->isObject()) return c.fail("motif.weights: an object such as { \"transposition\": 3, \"fragmentation\": 1 }");
             mc.weights.fill(0);                                // only the developments named
@@ -1055,9 +1121,10 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
             if (!parseOverlapPolicy(gets((*ports)[i], "overlap", "retrigger"), sc.overlap[i])) { if (err) *err = "overlap must be retrigger|merge|steal"; return false; }
     }
     if (auto* g = j.get("gravity")) {                        // Harmonic Gravity (docs/SATIE.md)
-        int amount = -1, anchor = -1, apc = -1, pull = -1;
+        int amount = -1, anchor = -1, apc = -1, pull = -1, stable = -1;
         std::string m;
-        if (!parseGravity(*g, amount, anchor, apc, pull, m)) { if (err) *err = "gravity: " + m; return false; }
+        if (!parseGravity(*g, amount, anchor, apc, pull, stable, m)) { if (err) *err = "gravity: " + m; return false; }
+        if (stable >= 0) sc.gravity.stableMask = static_cast<uint16_t>(stable);
         GravityConfig& gc = sc.gravity;
         gc.amountPermille = amount;
         if (anchor >= 0) { gc.anchor = static_cast<uint8_t>(anchor); gc.anchorPc = static_cast<int8_t>(apc); }
@@ -1764,7 +1831,11 @@ Json EngineAccess::save(const Engine& e) {
                 Json mo = Json::object();
                 mo.set("state", ints({static_cast<int64_t>(v.rMotif.counter()), static_cast<int64_t>(v.motifPhrase), v.motifLastOp, v.motifReturn ? 1 : 0,
                                       v.cfg.motif.locked ? 1 : 0, v.cfg.motif.developPermille, v.cfg.motif.silencePermille, v.motifAway}));
-                mo.set("original", seq(v.motifOrig)); mo.set("current", seq(v.motifCur)); mo.set("phrase", seq(v.motifPhraseSeq));
+                Json o = Json::array(), cu = Json::array();
+                for (const auto& m : v.motifOrig) o.push(seq(m));
+                for (const auto& m : v.motifCur) cu.push(seq(m));
+                mo.set("original", o); mo.set("current", cu); mo.set("phrase", seq(v.motifPhraseSeq));
+                mo.set("variant", seq(v.motifVariant)); mo.set("slot", Json::integer(v.motifSlot));
                 p2.set("motif", mo);
             }
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
@@ -2031,7 +2102,14 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                     v.cfg.motif.locked = (*st)[4].asInt() != 0; v.cfg.motif.developPermille = static_cast<int>((*st)[5].asInt());
                     v.cfg.motif.silencePermille = static_cast<int>((*st)[6].asInt()); v.motifAway = static_cast<int>((*st)[7].asInt());
                 }
-                seq(mo->get("original"), v.motifOrig); seq(mo->get("current"), v.motifCur); seq(mo->get("phrase"), v.motifPhraseSeq);
+                auto seqs = [&](const Json* a, FixedVector<MotifSeq, kMaxMotifs>& ms) {
+                    if (!a) return;
+                    ms.clear();
+                    for (const auto& e : a->items()) if (!ms.full()) { MotifSeq m; seq(&e, m); ms.push_back(m); }
+                };
+                seqs(mo->get("original"), v.motifOrig); seqs(mo->get("current"), v.motifCur);
+                seq(mo->get("phrase"), v.motifPhraseSeq); seq(mo->get("variant"), v.motifVariant);
+                v.motifSlot = static_cast<int8_t>(clampv(static_cast<int>(geti(*mo, "slot", 0)), 0, std::max(0, static_cast<int>(v.motifOrig.size()) - 1)));
             }
             if (auto* a = p2->get("ornament"); a && a->size() >= 5) {
                 v.rOrn.setCounter(static_cast<uint64_t>((*a)[0].asInt()));

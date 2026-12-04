@@ -683,9 +683,12 @@ int voiceLead(PitchClassSet chord, int rootPc, int pedalPc, const int* prev, int
         if (spec.bass == VoicingSpec::Bass::Pedal && pedalPc >= 0) pc = pedalPc;
         else if (s.requiredBassPc >= 0) pc = s.requiredBassPc;
         candidates(PitchClassSet::of({pc}), spec.bassLow, spec.bassHigh, target[0], 12, false, 1, s.cand[0]);
+        if (s.cand[0].empty())                         // a bass range under an octave: the nearest octave of the bass note
+            candidates(PitchClassSet::of({pc}), std::max(0, spec.bassLow - 6), std::min(127, spec.bassHigh + 6), target[0], 12, false, 1, s.cand[0]);
         if (spec.bass == VoicingSpec::Bass::Pedal && pedalPc >= 0) s.requiredBassPc = -1;   // the pedal, not the chord, is in the bass
     } else if (freeBass) {
         candidates(chord, spec.bassLow, spec.bassHigh, target[0], 12, s.hasPrev, 4, s.cand[0]);
+        if (s.cand[0].empty()) candidates(chord, std::max(0, spec.bassLow - 6), std::min(127, spec.bassHigh + 6), target[0], 12, s.hasPrev, 4, s.cand[0]);
     }
     for (int i = 0; i < s.n; ++i) if (s.cand[static_cast<std::size_t>(i)].empty()) return 0;   // range holds no chord tone
     s.dfs(0, 0);

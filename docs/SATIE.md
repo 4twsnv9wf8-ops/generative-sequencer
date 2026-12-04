@@ -69,6 +69,22 @@ This is the addendum's proposed score, written as a multiplicative prior: base(p
 
 Changes take effect on the next choice. A held note is never retuned.
 
+### Levels and stable extensions
+
+The levels are Lerdahl's basic space for the anchor, less one:
+
+| Level | Pitch classes |
+|---|---|
+| 4 | the anchor |
+| 3 | its fifth |
+| 2 | its triad (the chord's tones, for the chord anchor) |
+| 1 | the scale |
+| 0 | chromatic tones |
+
+The source reference pack's weights are these plus one.
+
+`gravity.stable` raises named extensions to level 2, so a line may rest on them as on the triad. The Gymnopédie and Sarabande presets use `["maj7", "9"]`.
+
 ### Anchors
 
 - **tonic**: the key's tonic (the default).
@@ -250,9 +266,24 @@ Each phrase is followed by silence and, if asked, a sustained chord in answer.
 | ornamentation | a written passing note between two notes a third apart, else a written appoggiatura from above; each takes half of a note of two steps or more |
 | inversion | mirrored about the first note (off unless weighted) |
 
+### Several motifs and a form
+
+A voice can hold up to four motifs, written (`motifs`) or generated (`count`), and a `form` that orders their statements, e.g. `A A B B A' A' C C B' B'`.
+
+- **Plain statement:** the motif as it stands.
+- **Primed statement:** one development of it.
+- **Primed run:** two primed statements of the same motif in a row are the same variant. This gives the pack's "repeated in pairs, with varied returns".
+- **Fresh variant:** a new one is drawn each time round the form.
+
+Other options:
+
+- **`intro`:** delays the first phrase only, so the other voices play alone first.
+- **`finalHold`:** makes a generated motif's last note long.
+- **`textures`:** scores each phrase in turn. Each note becomes a chord of degrees under it, at a fixed velocity. The Ogive restates its chant in octaves, full chords, thin chords and full chords again.
+
 ### Memory
 
-The voice keeps three versions of its motif: the original, the motif as it stands, and the phrase playing.
+The voice keeps, for each motif, the original and the motif as it stands, plus the phrase playing and the current variant.
 
 - **`develop`**: the chance a phrase is developed.
 - **`drift`**: the chance a development becomes the motif from then on. At 0, every development starts again from the same motif.
@@ -284,7 +315,12 @@ The voice keeps three versions of its motif: the original, the motif as it stand
   - `cmdMotifLock(voice, on)`;
   - `cmdMotifReturn(voice)`, which is also the voice's Restore.
 - **Performance files:** `motifLock`, `motifFree`, `motifReturn`.
-- **Saved state:** the stream, the phrase count, the three motifs, lock, return, and the Gravity count.
+- **Saved state:**
+  - the stream and the phrase count;
+  - every motif, original and as it stands;
+  - the phrase and the variant;
+  - the slot in the form;
+  - lock, return, and the Gravity count.
 
 ## The four Satie modes
 
@@ -292,10 +328,12 @@ These are presets (`presets/satie_*.json`) built from the engines, not separate 
 
 | Mode | How it is made |
 |---|---|
-| **Gymnopédie** (`satie_gymnopedie`) | 3/4 at 72. A chords voice with per-part rhythms: the bass `x--` sounds on the first beat and holds; three upper parts `.x-` sound on the second and hold through the third. `Imaj7` and `IVmaj7` alternate each bar, sharing two tones (all common tones held). A motif melody in long notes: transposed, extended, fragmented, lightly ornamented, back to the original every 8 phrases; moderate Gravity, light chromaticism. |
-| **Gnossienne** (`satie_gnossienne`) | 4/4 at 58, E Dorian. A regular accompaniment over a tonic pedal (bass on 1, chord on 3); i, ♭VII, iv and v over the pedal leave the mode ambiguous. A generated motif of uneven notes, developed 80% of the time, with long and varied silences; modal ornaments (borrowed thirds, sixths, sevenths) and chromaticism 0.5 with a tension budget; weak Gravity. |
-| **Sarabande** (`satie_sarabande`) | 3/4 at 52. Six-part chords of sevenths and ninths moved in parallel (parallels 1, no common-tone holding), weighted on the second beat. The progression runs through chromatic mediants (`bIIImaj7`, `bVImaj7`, `bVII9`) and returns to its start without a cadence. |
-| **Ogive** (`satie_ogive`) | D Dorian at 60. One motif voice: a chant-like line in even quarters, mostly by step, answered by a held chord of bare fifths and octaves built under its last note (`response`: −14, −10, −7, −3, 0 degrees). The chant is restated, transposed, extended or cut short, and returns every four phrases. No ornaments. |
+| **Gymnopédie** (`satie_gymnopedie`) | 3/4 at 72, D major. Chords with per-part rhythms: the bass `x--` on the first beat, held; three upper parts `.x-` on the second, held through the third. IVmaj7 and Imaj7 rock for twelve bars, then ii7 vi7 iii7 Imaj7. Four bars alone, then a melody of two motifs in the form A A′ B A, each phrase ending on a note held about two bars. Gravity 0.45 with major sevenths and ninths stable; light ornaments. |
+| **Gnossienne** (`satie_gnossienne`) | 4/4 at 64. Harmony in F minor, only i and iv. The bass is on 1 and the chord on 2, held. The melody uses the F-centred collection F G A♭ B C D♭ E♭ (scale `gnossienne`): three generated motifs in pairs, A A B B A′ A′ C C B′ B′. Short rests between statements and held endings. Modal ornaments, chromaticism 0.45 with a budget, Gravity 0.5. |
+| **Sarabande** (`satie_sarabande`) | 3/4 at 54, A♭ major: A♭maj7 Fm9 D♭maj7 Emaj7, two bars each. Five parts alternate a bar of quarter attacks with a bar of attack-and-held-half. Each four-chord phrase ends with a beat of silence. Common tones held, inner voices by half step. A stepped source moves the loudness every two bars. |
+| **Ogive** (`satie_ogive`) | D Dorian at 50. A chant of two clauses (9 and 10 events, each ending long), restated exactly. Each statement is scored differently in turn: octaves at 42, full chords at 94, thin chords at 30, full chords at 94. Short silences, no development, no ornaments. |
+
+The calibration of these four against the source reference pack is in `docs/SATIE_CALIBRATION.md`.
 
 The Gymnopédie's meter is tested: without humanisation, every bass note is on the first beat and every chord note is on the second.
 
@@ -325,17 +363,28 @@ The interface will put these under those names (task: interface).
 
 | off | strict | ornamental | expressive | modal | ambiguous |
 |---|---|---|---|---|---|
-| 5 | 7 | 10 | 12 | 11 | 6 |
+| 10 | 11 | 17 | 18 | 16 | 14 |
+
+Ornaments by function in the same renders (`genseq-render` prints them):
+
+| Mode | Ornaments |
+|---|---|
+| strict | anticipation 21, neighbour 13, passing 6 |
+| ornamental | neighbour 18, approach 16, passing 7 |
+| expressive | approach 20, appoggiatura 12, escape 6, neighbour 3, passing 2 |
+| modal | borrowed 20, passing 17, neighbour 8 |
+| ambiguous | neighbour 10, colour 6 |
 
 ### Gravity
 
 `gravity_{strong,weak}`: Gravity 0.9 against 0.1, with chromaticism fixed at 0.4 (ornamental).
 
 - A motif voice gives Gravity only its transpositions, so this pair uses a generated melody that rewrites itself every cycle, over weighted harmony with a tonic pedal.
-- The tonic E sounds in the melody 41 times under strong Gravity and 22 times under weak.
+- The tonic F sounds in the melody 46 times under strong Gravity and 17 times under weak.
+- The five-point sweep the reference pack asks for is in `docs/SATIE_CALIBRATION.md`.
 
 ## Still to come
 
 - Committing ornaments into a pattern as a mutation (a sub-step pattern format).
 - The interface itself (Phase 6, Apple layer). Mockups exist in the design canvas: Home with Gravity, Chromaticism, Tension and Resolution; a Harmony page (timeline, the Gravity stability ladder, chromatic modes, resolution, tension budget); a Composition page (motif memory, developments, the seven character controls). Tension and Resolution are drawn as two controls; in the engine the harmony has one tension axis (0 resolution … 1 tension), and melodic resolution is a per-voice weight, so a single live Resolution control still needs to be defined.
-- The reference sources were not reachable from here. Once they have been read, the mode defaults should be checked against the scores.
+- The mode defaults have been checked against the source reference pack (`docs/SATIE_CALIBRATION.md`). They have not been checked against the scores themselves.

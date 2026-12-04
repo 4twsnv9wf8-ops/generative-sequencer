@@ -95,7 +95,7 @@ TEST_CASE("motif: each development, by hand") {
     CHECK(!developMotif(seq({0, 4}, {1}), MotifOp::Ornament, r, 3, out));
     REQUIRE(developMotif(m, MotifOp::Invert, r, 3, out)); CHECK((degs(out) == std::vector<int>{0, -1, -2, 0}));
     // a generated motif: n notes, steps and small skips
-    MotifSeq g; generateMotif(6, {}, r, g);
+    MotifSeq g; generateMotif(6, {}, 0, r, g);
     CHECK(g.size() == 6);
     for (std::size_t i = 1; i < g.size(); ++i) CHECK(std::abs(g[i].degree - g[i - 1].degree) <= 3);
 }
@@ -213,9 +213,11 @@ TEST_CASE("satie modes: the four presets load, play, stay in range and leave not
         for (const auto& [k, c] : held) clear &= c <= 0;
         CHECK(clear);
         CHECK(n > 100);
-        for (const auto& v : sc.voices) if (v.engine == EngineType::Motif) {   // the line and its ornaments stay in range
+        for (const auto& v : sc.voices) if (v.engine == EngineType::Motif) {   // the line and its ornaments stay in range (a texture's chord hangs below it)
+            std::map<MusicalTime, int> top;
+            for (const auto& x : ons(all, v.channel)) top[x.t] = std::max(top[x.t], x.p);
             bool inRange = true;
-            for (const auto& x : ons(all, v.channel)) inRange &= x.p >= v.constraints.low && x.p <= v.constraints.high;
+            for (const auto& [t, p] : top) inRange &= p >= v.constraints.low && p <= v.constraints.high;
             CHECK(inRange);
         }
         std::printf("  %s: %ld notes\n", name, n);
@@ -232,6 +234,125 @@ TEST_CASE("satie modes: the four presets load, play, stay in range and leave not
         if (x.p < 48) { ++bass; ok &= beat == 0; } else { ++chord; ok &= beat == 1; }
     }
     CHECK(ok); CHECK(bass == 32); CHECK(chord == 96);
+    // and the melody waits four bars
+    Engine e2; REQUIRE(e2.prepare(sc, &err));
+    const auto mel = ons(renderTo(e2, 16 * 3 * kQuarter), 1);
+    REQUIRE(!mel.empty());
+    CHECK(mel.front().t >= 4 * 3 * kQuarter - kQuarter / 2);
+}
+
+TEST_CASE("motif: several motifs in a form; varied statements share one variant; an intro; a held last note") {
+    // A = C D E (each a quarter), B = G F; form A A' A' B A, transposition only, so A' is A moved
+    const std::string text = R"({ "seed": 5, "tempo": 120, "tonic": "C", "scale": "major",
+      "voices": [ { "id": "m", "engine": "motif", "channel": 1, "step": "1/4", "register": "C5", "range": ["C4", "C6"], "chordFollow": "key",
+                    "motif": { "motifs": [ { "notes": [0, 1, 2] }, { "notes": [4, 3], "durations": [1, 2] } ],
+                               "form": "A A' A' B A", "intro": 8, "silence": 4, "transpose": 2, "weights": { "transposition": 1 } } } ] })";
+    const auto o = run(text, 40);
+    REQUIRE(!o.empty());
+    CHECK(o.front().t == 8 * kQuarter);                   // the intro: eight steps of silence first
+    const auto ph = phrases(o, kQuarter * 3);
+    REQUIRE(ph.size() >= 10);
+    const std::vector<int> A{72, 74, 76}, B{79, 77};
+    for (std::size_t i = 0; i < 10; ++i) {
+        switch (i % 5) {
+            case 0: case 4: CHECK(ph[i] == A); break;
+            case 3: CHECK(ph[i] == B); break;
+            case 1: CHECK(ph[i] != A); CHECK(ph[i].size() == 3); CHECK(ph[i][0] < ph[i][1]); CHECK(ph[i][1] < ph[i][2]); break;   // moved, still rising
+            case 2: CHECK(ph[i] == ph[i - 1]); break;     // A′ A′: the same variant twice
+        }
+    }
+    CHECK(ph[1] != ph[6]);                                // a fresh variant each time round the form (seed 5)
+    // generated motifs: count and a held final note
+    MotifSeq g; Rng r(3, 1);
+    generateMotif(5, {}, 6, r, g);
+    CHECK(g.back().dur >= 6);
+    // a bad form is refused
+    Json j; SceneConfig sc; std::string err;
+    REQUIRE(Json::parse(R"({ "voices": [ { "id": "m", "engine": "motif", "motif": { "notes": [0, 1], "form": "A B" } } ] })", j, &err));
+    CHECK(!parseScene(j, sc, &err));
+    // state: save during a varied run and continue identically
+    for (int cut : {11, 23, 37}) {
+        Engine a; REQUIRE(a.prepare(parse(text), &err));
+        renderTo(a, cut * kQuarter);
+        const std::string st = saveRuntimeState(a).dump();
+        Engine b; REQUIRE(b.prepare(parse(text), &err));
+        Json js; REQUIRE(Json::parse(st, js, &err));
+        REQUIRE(loadRuntimeState(b, js, &err));
+        const auto ra = ons(renderTo(a, 120 * kQuarter), 0), rb = ons(renderTo(b, 120 * kQuarter), 0);
+        REQUIRE(ra.size() == rb.size());
+        bool same = true;
+        for (std::size_t i = 0; i < ra.size(); ++i) same &= ra[i].t == rb[i].t && ra[i].p == rb[i].p && ra[i].vel == rb[i].vel;
+        CHECK(same);
+    }
+}
+
+TEST_CASE("motif: textures score each statement in turn, at their own loudness; the chord moves with the line") {
+    const std::string text = motifScene(R"(, "develop": 0, "textures": [ { "chord": [0, -7], "velocity": 42 }, { "chord": [0, -2, -4], "velocity": 94 }, { "velocity": 30 } ])");
+    const auto o = run(text, 24);
+    std::map<MusicalTime, std::vector<On>> at;
+    for (const auto& x : o) at[x.t].push_back(x);
+    // phrase k starts at 9 quarters × k (5 steps of notes, 4 of silence)
+    for (int k = 0; k < 6; ++k) {
+        const auto& c = at[k * 9 * kQuarter];
+        REQUIRE(!c.empty());
+        const int want = k % 3 == 0 ? 2 : k % 3 == 1 ? 3 : 1;
+        CHECK(static_cast<int>(c.size()) == want);
+        CHECK(c[0].vel == (k % 3 == 0 ? 42 : k % 3 == 1 ? 94 : 30));
+        int top = 0; for (const auto& x : c) top = std::max(top, x.p);
+        CHECK(top == 72);                                 // the line on top, as written
+        if (k % 3 == 0) { std::set<int> ps; for (const auto& x : c) ps.insert(x.p); CHECK((ps == std::set<int>{60, 72})); }
+    }
+}
+
+TEST_CASE("gravity: stable extensions count as level 2; a bass range under an octave still voices every chord") {
+    HarmonicContext h = makeContext(2, "major");          // D major
+    MelodicConstraints c; c.gravityPermille = 500;
+    CHECK(gravityLevel(1, h, c) == 1);                    // C#, the major seventh: a scale tone
+    CHECK(gravityLevel(4, h, c) == 1);                    // E, the ninth
+    c.stableMask = static_cast<uint16_t>((1u << 11) | (1u << 2));
+    CHECK(gravityLevel(1, h, c) == 2);
+    CHECK(gravityLevel(4, h, c) == 2);
+    CHECK(gravityLevel(2, h, c) == 4);                    // the anchor and fifth stay above them
+    CHECK(gravityLevel(9, h, c) == 3);
+    Json j; SceneConfig sc; std::string err;
+    REQUIRE(Json::parse(R"({ "gravity": { "amount": 0.4, "stable": ["maj7", "9"] }, "voices": [ { "id": "a", "pitch": [0], "rhythm": ["x"] } ] })", j, &err));
+    REQUIRE(parseScene(j, sc, &err));
+    CHECK(sc.gravity.stableMask == ((1u << 11) | (1u << 2)));
+    REQUIRE(Json::parse(R"({ "gravity": { "stable": ["maj9"] }, "voices": [ { "id": "a", "pitch": [0], "rhythm": ["x"] } ] })", j, &err));
+    CHECK(!parseScene(j, sc, &err));
+    // bass range D2–A2 holds no B, B♭ or C: the chord still sounds, its bass in the nearest octave
+    const std::string text = R"({ "seed": 1, "tempo": 120, "beatsPerBar": 3, "tonic": "D", "scale": "major",
+      "harmony": { "progression": ["Imaj7", "vi9", "bVImaj7", "bVII9"], "rhythm": "1 bars" },
+      "voices": [ { "id": "c", "engine": "chords", "channel": 1, "step": "1/4", "register": "D4", "range": ["F#3", "A5"], "velocity": [50, 50],
+                    "chords": { "voices": 6, "spacing": "open", "bass": "root", "bassRange": ["D2", "A2"] } } ] })";
+    Engine e; REQUIRE(e.prepare(parse(text), &err));
+    const auto o = ons(renderTo(e, 4 * 3 * kQuarter), 0);
+    std::set<MusicalTime> bars;
+    for (const auto& x : o) bars.insert(x.t / (3 * kQuarter));
+    CHECK(bars.size() == 4);
+}
+
+TEST_CASE("gravity sweep: more Gravity, more time on the tonic and less instability") {
+    // the reference pack's check: the same seeds at five amounts (tools/satie/gravity_sweep.py does 40)
+    auto measure = [](double g) {
+        long tonic = 0, n = 0; long inst = 0;
+        for (int seed = 1; seed <= 8; ++seed) {
+            const std::string text = R"({ "seed": )" + std::to_string(seed) + R"(, "tempo": 72, "tonic": "C", "scale": "major", "gravity": { "amount": )" + std::to_string(g) + R"( },
+              "voices": [ { "id": "mel", "engine": "steps", "channel": 1, "step": "1/8", "register": "C5", "range": ["G4", "C6"], "weights": "equal",
+                            "steps": { "pitchLength": 7, "rhythmLength": 12, "density": 0.6 },
+                            "mutation": { "every": "cycle", "probability": 1.0, "count": 2 } } ] })";
+            Engine e; std::string err;
+            if (!e.prepare(parse(text), &err)) return std::pair<double, double>{-1, -1};
+            static constexpr int kLevel[12] = {4, 0, 1, 0, 2, 1, 0, 3, 0, 1, 0, 1};
+            for (const auto& x : ons(renderTo(e, 32 * 4 * kQuarter), 0)) { tonic += x.p % 12 == 0; inst += 4 - kLevel[x.p % 12]; ++n; }
+        }
+        return std::pair<double, double>{static_cast<double>(tonic) / static_cast<double>(n), static_cast<double>(inst) / (4.0 * static_cast<double>(n))};
+    };
+    std::vector<std::pair<double, double>> r;
+    for (double g : {0.0, 0.25, 0.5, 0.75, 1.0}) r.push_back(measure(g));
+    for (std::size_t i = 0; i < r.size(); ++i) std::printf("  G %.2f: tonic %.3f, instability %.3f\n", 0.25 * static_cast<double>(i), r[i].first, r[i].second);
+    CHECK(r[4].first > r[2].first); CHECK(r[2].first > r[0].first);
+    CHECK(r[4].second < r[2].second); CHECK(r[2].second < r[0].second);
 }
 
 TEST_CASE("motif: Gravity draws transposed phrases to end on the anchor; off leaves them as they were") {

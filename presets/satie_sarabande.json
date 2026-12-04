@@ -1,24 +1,30 @@
 {
   "schemaVersion": 1,
   "name": "Satie Mode: Sarabande",
-  // Slow chords in three, the weight on the second beat. Sevenths and ninths throughout, moved
-  // in parallel rather than voice-led, through chords a third apart (chromatic mediants). There
-  // is no cadence to reach: the progression turns back on itself. A top line is not added; the
-  // highest voice of each chord is the melody.
+  // Slow chords in three: a bar of quarter-note attacks, then a bar where the chord sounds on the
+  // first beat and holds as a half note on the second, by turns. Five voices with sevenths and
+  // ninths, moving through chords a third apart (A♭maj7, Fm9, D♭maj7, Emaj7) and back, so the
+  // inner voices move by half steps while held tones stay where they are. Each four-chord phrase
+  // ends with a beat of silence. The loudness steps between soft and strong every two bars.
+  // Calibrated against the source reference pack (docs/SATIE_CALIBRATION.md).
   "seed": 1887,
-  "tempo": 52,
+  "tempo": 54,
   "beatsPerBar": 3,
-  "tonic": "D",
+  "tonic": "Ab",
   "scale": "major",
-  "harmony": { "progression": ["Imaj7", "bIIImaj7", "vi9", "bVImaj7", "IVmaj7", "ii9", "bVII9", "Imaj7"], "rhythm": ["2 bars", "1 bars"] },
-  "gravity": { "amount": 0.2 },
+  "harmony": { "progression": ["Imaj7", "vi9", "IVmaj7", "bVImaj7"], "rhythm": "2 bars" },
+  "gravity": { "amount": 0.35, "stable": ["maj7", "9"] },
+  "modulation": {
+    "sources": [ { "id": "dyn", "shape": "stepped", "period": "2 bars" } ],
+    "routes": [ { "from": "dyn", "to": "velocity", "voice": "ch", "depth": 0.22 } ]
+  },
   "voices": [
     {
       "id": "ch", "name": "Chords", "engine": "chords",
-      "port": 0, "channel": 1, "step": "1/4", "register": "D4", "range": ["F#3", "A5"], "velocity": [44, 62], "gate": 1.0,
-      "chords": { "voices": 6, "spacing": "open", "bass": "root", "bassRange": ["D2", "A2"], "commonTones": 0.0, "parallels": 1.0, "maxMove": 12,
-                  "parts": ["x--", "xx-", ".x-", "xx-", ".x-", "xx-"] },
-      "humanize": { "timing": 10, "drift": 0.5, "velocity": 6 }
+      "port": 0, "channel": 1, "step": "1/4", "register": "Ab4", "range": ["Eb3", "C6"], "velocity": [52, 64], "gate": 1.0,
+      "chords": { "voices": 5, "spacing": "open", "bass": "root", "bassRange": ["Ab1", "G2"], "commonTones": 0.8, "maxMove": 7,
+                  "parts": ["x--x--x--x--x--x--x--x-.", "xxxx-.xxxx-.xxxx-.xxxx-.", "xxxx-.xxxx-.xxxx-.xxxx-.", "xxxx-.xxxx-.xxxx-.xxxx-.", "xxxx-.xxxx-.xxxx-.xxxx-."] },
+      "humanize": { "timing": 10, "drift": 0.5, "velocity": 4 }
     }
   ]
 }

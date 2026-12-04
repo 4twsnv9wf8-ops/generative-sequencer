@@ -84,6 +84,7 @@ Where sources disagree, the convention used is noted. Those choices can be chang
 | `prometheus` | Prometheus | 0 2 4 6 9 10 | C D E F♯ A B♭ |  |
 | `bebop-major` | Major bebop | 0 2 4 5 7 8 9 11 | C D E F G A♭ A B |  |
 | `bebop-dominant` | Dominant bebop | 0 2 4 5 7 9 10 11 | C D E F G A B♭ B |  |
+| `gnossienne` | Gnossienne collection | 0 2 3 6 7 8 10 | C D E♭ F♯ G A♭ B♭ | Hungarian minor with a flat seventh (Satie addendum); on F: F G A♭ B C D♭ E♭ |
 
 ## Messiaen
 

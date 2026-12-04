@@ -106,7 +106,7 @@ bool developMotif(const MotifSeq& in, MotifOp op, Rng& rng, int transposeMax, Mo
     return false;
 }
 
-void generateMotif(int n, const FixedVector<uint16_t, 16>& durations, Rng& rng, MotifSeq& out) {
+void generateMotif(int n, const FixedVector<uint16_t, 16>& durations, int finalSteps, Rng& rng, MotifSeq& out) {
     out.clear();
     n = std::clamp(n, 1, kMaxMotif);
     static constexpr int16_t kStart[] = {0, 2, 4};
@@ -119,6 +119,7 @@ void generateMotif(int n, const FixedVector<uint16_t, 16>& durations, Rng& rng, 
         const uint16_t dur = durations.empty() ? kDur[rng.below(4)] : std::max<uint16_t>(1, durations[static_cast<std::size_t>(i) % durations.size()]);
         out.push_back({d, dur, false});
     }
+    if (finalSteps > 0 && !out.empty()) out[out.size() - 1].dur = static_cast<uint16_t>(std::max<int>(out[out.size() - 1].dur, std::min(finalSteps, kMaxMotifDur)));
 }
 
 } // namespace genseq
