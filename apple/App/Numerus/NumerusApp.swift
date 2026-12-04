@@ -41,6 +41,8 @@ final class AppModel: ObservableObject {
     @Published var message: String?
     /// The scene playing was changed (its form, its voices) and not saved yet.
     @Published var edited = false
+    /// The voice whose definition is being edited (VoiceEditor, over the performance page).
+    @Published var editVoice: VoiceSheet.EditRef?
     weak var library: SceneLibrary?
 
     var current: Preset? { presets.first { $0.id == currentID } }
@@ -51,7 +53,8 @@ final class AppModel: ObservableObject {
 
     func start() {
         guard currentID == nil else { return }
-        let last = UserDefaults.standard.string(forKey: "currentScene")
+        let args = ProcessInfo.processInfo.arguments                        // --scene <id>: for screenshots
+        let last = args.firstIndex(of: "--scene").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? UserDefaults.standard.string(forKey: "currentScene")
         if let p = presets.first(where: { $0.id == last }) ?? presets.first(where: { $0.id.hasSuffix("form_arc.json") }) ?? presets.first {
             open(p, show: false)
         }

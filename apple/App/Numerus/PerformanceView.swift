@@ -7,6 +7,7 @@ struct PerformanceView: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @State private var editForm = false
+    @EnvironmentObject var app: AppModel
 
     var body: some View {
         ScrollView {
@@ -33,6 +34,13 @@ struct PerformanceView: View {
         }
         .scrollIndicators(.hidden)
         .sheet(isPresented: $editForm) { FormEditor(form: nil).themed(c).pageSized() }
+        .sheet(item: $app.editVoice) { e in VoiceEditor(voiceID: e.id, definition: e.definition).themed(c).pageSized() }
+        .task {
+            guard Screenshot.wants("voice-editor") || Screenshot.wants("voice-pattern") else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if let v = seq.voices.first, case .success(let s) = seq.sceneWithLive(name: seq.sceneName),
+               let d = Sequencer.voiceDefinition(s, v.id) { app.editVoice = .init(id: v.id, definition: d) }
+        }
     }
 }
 
@@ -280,7 +288,7 @@ private struct VoiceRolls: View {
         .sheet(item: $open) { r in VoiceSheet(index: r.id).themed(c) }
         .sheet(isPresented: $adding) { AddVoiceSheet().themed(c).pageSized() }
         .onAppear {
-            if Screenshot.wants("voice") || Screenshot.wants("voice-editor") { open = VoiceRef(id: 0) }
+            if Screenshot.wants("voice") { open = VoiceRef(id: 0) }
             if Screenshot.wants("add-voice") { adding = true }
         }
     }

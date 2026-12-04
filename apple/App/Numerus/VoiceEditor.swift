@@ -10,7 +10,7 @@ struct VoiceEditor: View {
     let voiceID: String
     @State private var def: [String: Any]
     @State private var text: String
-    @State private var page = 0
+    @State private var page = Screenshot.wants("voice-pattern") ? 1 : 0
     @State private var error: String?
 
     init(voiceID: String, definition: String) {
