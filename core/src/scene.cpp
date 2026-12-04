@@ -256,7 +256,10 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             if (auto* m = o->get("mode")) { if (!m->isString() || !parseOrnMode(m->asString(), oc.mode)) return c.fail("ornament.mode: strict, ornamental, expressive, modal, ambiguous or free"); }
             oc.ratePermille = clampv(permille(getd(*o, "rate", 0.25)), 0, 1000);
             if (auto* l = o->get("length")) { if (!l->isString() || !parseDuration(l->asString(), oc.length)) return c.fail("ornament.length: a note value"); }
-            if (auto* r = o->get("resolution")) { if (!r->isString() || !parseOrnResolution(r->asString(), oc.resolution)) return c.fail("ornament.resolution: immediate, delayed, phrase, harmony or none"); }
+            if (auto* r = o->get("resolution")) {                // a name, or an amount: 1 resolves at once … 0 may stay unresolved
+                if (r->isNumber()) oc.resolution = ornResolutionOf(clampv(permille(r->asDouble()), 0, 1000));
+                else if (!r->isString() || !parseOrnResolution(r->asString(), oc.resolution)) return c.fail("ornament.resolution: immediate, delayed, harmony, phrase, none, or 0 … 1");
+            }
             if (auto* x = o->get("chromaticism")) oc.chromaticOwn = clampv(permille(x->asDouble()), 0, 1000);
             if (auto* e = o->get("enabled")) oc.enabled = e->asBool();
         } else return c.fail("ornament: a mode name or an object");
@@ -1441,6 +1444,7 @@ bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err) {
     }
     if (auto* c = h.get("chord")) { if (!c->isString() || !parseChordShape(c->asString(), hc.shape)) return fail("chord must be a shape: triad, seventh, ninth, sus2, sus4, add9, six, power, quartal, quartal4"); }
     hc.tensionPermille = clampv(permille(getd(h, "tension", 0.0)), 0, 1000);
+    hc.resolutionPermille = clampv(permille(getd(h, "resolution", 0.0)), 0, 1000);
     if (auto* st = h.get("start")) { int8_t d; if (!degreeOf(*st, d)) return fail("start must be a roman numeral or a degree"); hc.startDegree = d; }
     if (auto* pd = h.get("pedal")) { if (!degreeOf(*pd, hc.pedal)) return fail("pedal must be a roman numeral such as \"I\" or \"V\", or a degree"); }
     hc.loop = getb(h, "loop", true);
@@ -1739,6 +1743,7 @@ Json EngineAccess::save(const Engine& e) {
                                 h.hold ? 1 : 0, h.tensionPermille, h.ratePermille, h.manual ? 1 : 0, h.manualChord, h.resolveNext ? 1 : 0,
                                 h.chordStart, h.chordDur, h.sinceTonic}));
         o.set("gravity", Json::integer(e.gravityLive_));
+        o.set("harmonicResolution", Json::integer(e.harmonicResLive_));
         o.set("chromatic", ints({e.chromaticLive_, e.budgetLive_, e.ornUsed_, e.ornUsedAt_}));
         Json acts = Json::array();
         for (const auto& a : e.hactions_) acts.push(ints({a.at, static_cast<int64_t>(a.kind), a.a, a.b, a.fromInput ? 1 : 0}));
@@ -1859,6 +1864,7 @@ Json EngineAccess::save(const Engine& e) {
             p2.set("mod", ints({std::max<int64_t>(v.modBar, -1), v.cfg.octave, static_cast<int>(v.cfg.cp.rules.strictness), v.cfg.euclid.pulses}));
             p2.set("perform", ints({v.humanWalk, static_cast<int64_t>(v.rHuman.counter()), static_cast<int64_t>(v.rRatchet.counter()), static_cast<int64_t>(v.rFill.counter())}));
             p2.set("ornament", ints({static_cast<int64_t>(v.rOrn.counter()), v.ornPrev, v.ornEpoch, v.ornTargetAt, v.ornTargetPitch}));
+            if (const auto& rl = e.resLive_[static_cast<std::size_t>(v.index)]; rl[0] >= 0 || rl[1] >= 0) p2.set("resolutionLive", ints({rl[0], rl[1]}));
             {   // what was heard at each step, ready to commit
                 Json h = Json::array();
                 for (std::size_t i = 0; i < v.ornHeard.size(); ++i) if (v.ornHeard[i].state) { Json e = writtenOrnJson(v.ornHeard[i]); Json x = Json::array(); x.push(Json::integer(static_cast<int64_t>(i))); x.push(e); h.push(x); }
@@ -1978,6 +1984,8 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         if (t->size() >= 21) h.sinceTonic = static_cast<int>(at(20));
     }
     if (auto* g = o.get("gravity")) e.gravityLive_ = static_cast<int>(g->asInt());
+    e.harmonicResLive_ = -1;
+    if (auto* g = o.get("harmonicResolution")) e.harmonicResLive_ = static_cast<int>(g->asInt());
     if (auto* c = o.get("chromatic"); c && c->size() >= 4) {
         e.chromaticLive_ = static_cast<int>((*c)[0].asInt()); e.budgetLive_ = static_cast<int>((*c)[1].asInt());
         e.ornUsed_ = static_cast<int>((*c)[2].asInt()); e.ornUsedAt_ = (*c)[3].asInt();
@@ -2150,6 +2158,10 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 v.motifSlot = static_cast<int8_t>(clampv(static_cast<int>(geti(*mo, "slot", 0)), 0, std::max(0, static_cast<int>(v.motifOrig.size()) - 1)));
             }
             v.ornHeard.fill(WrittenOrn{});
+            if (auto* rl = p2->get("resolutionLive"); rl && rl->size() == 2) {
+                for (int k = 0; k < 2; ++k) e.resLive_[static_cast<std::size_t>(v.index)][static_cast<std::size_t>(k)] = static_cast<int>((*rl)[static_cast<std::size_t>(k)].asInt());
+                e.applyResolutionLive(v);
+            }
             if (auto* h = p2->get("ornHeard")) for (const auto& x : h->items())
                 if (x.size() == 2) { const int i = static_cast<int>(x[0].asInt()); if (i >= 0 && i < kMaxSteps) v.ornHeard[static_cast<std::size_t>(i)] = writtenOrnFrom(x[1]); }
             if (auto* a = p2->get("ornament"); a && a->size() >= 5) {
@@ -2227,6 +2239,14 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
         else if (d == "resolve") tc.cmd = cmdHarmonyResolve(hq);
         else if (d == "select") { if (!cmdHarmonySelect(gets(x, "chord", ""), hq, tc.cmd)) return fail("cannot read chord '" + gets(x, "chord", "") + "'"); }
         else if (d == "tension") tc.cmd = cmdHarmonyTension(getd(x, "value", -1.0));
+        else if (d == "resolution") {                   // { "do": "resolution", "part": "melodic|harmonic|ornamental", "value": 0.3, "voice": "mel" }
+            const std::string part = gets(x, "part", "");
+            const int k = part == "melodic" ? 0 : part == "harmonic" ? 1 : part == "ornamental" ? 2 : -1;
+            if (k < 0) return fail("resolution.part must be melodic, harmonic or ornamental");
+            int v = -1;
+            if (x.get("voice")) { v = e.voiceIndex(gets(x, "voice", "")); if (v < 0) return fail("resolution: unknown voice"); }
+            tc.cmd = cmdResolution(static_cast<ResolutionPart>(k), getd(x, "value", -1.0), v);
+        }
         else if (d == "gravity") tc.cmd = cmdGravity(getd(x, "value", -1.0));
         else if (d == "chromaticism") tc.cmd = cmdChromaticism(getd(x, "value", -1.0));
         else if (d == "tensionBudget") tc.cmd = x.get("value") && x.get("value")->isString() && x.get("value")->asString() == "none" ? cmdTensionBudget(-2) : cmdTensionBudget(getd(x, "value", -1.0));

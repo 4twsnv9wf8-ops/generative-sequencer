@@ -75,6 +75,7 @@ struct HarmonyConfig {
     std::vector<MusicalTime> rhythm;              // harmonic rhythm, cycled (default 2 bars)
     ChordShape shape = ChordShape::Triad;         // generated chords
     int tensionPermille = 0;                      // chance of a seventh on each generated chord
+    int resolutionPermille = 0;                   // harmonic resolution: toward stable relationships, sevenths let go (0: none, unresolved is fine)
     int startDegree = 0;
     std::array<std::array<uint16_t, 7>, 7> weights{};   // Weighted: from-root × to-root
     int commonTonePermille = 500;                 // Weighted: extra weight per shared tone
@@ -112,6 +113,8 @@ struct HarmonyState {
     // Harmonic Gravity: set by the engine before each change (−1 off); changes since the tonic chord.
     int gravityPermille = -1;
     int sinceTonic = 0;
+    // Harmonic resolution: set by the engine before each change (0 none).
+    int resolutionPermille = 0;
 };
 
 // Context for the current state.

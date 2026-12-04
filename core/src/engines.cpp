@@ -745,6 +745,11 @@ bool mutatePitch(Voice& v, bool octave) {
             w.push_back(base * 1000u / static_cast<uint32_t>(k < 0 ? -k : k));
         }
         const auto& mc = v.cfg.constraints;
+        if (mc.resolutionPermille > 0)                           // melodic resolution: a changed note leans to the tonic, fifth and thirds
+            for (std::size_t k = 0; k < w.size(); ++k) {
+                const int rank = stabilityRankOfInterval(v.ctx.scale.offset(cand[k]));
+                if (rank <= 2) w[k] = static_cast<uint32_t>(static_cast<uint64_t>(w[k]) * static_cast<uint64_t>(1000 + mc.resolutionPermille * (3 - rank) / 2) / 1000u);
+            }
         if (mc.gravityPermille > 0 && !cand.empty()) {           // Harmonic Gravity: a changed note leans toward the anchor
             FixedVector<int, 64> lv;
             int64_t mean = 0;

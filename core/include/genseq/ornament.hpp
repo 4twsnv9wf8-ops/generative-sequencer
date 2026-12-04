@@ -22,6 +22,9 @@ const char* toString(OrnMode m);
 const char* toString(OrnKind k);
 bool parseOrnMode(std::string_view s, OrnMode& out);
 bool parseOrnResolution(std::string_view s, OrnResolution& out);
+// Ornamental resolution as an amount: 1000 resolves at once … 0 may stay unresolved.
+OrnResolution ornResolutionOf(int permille);
+int ornResolutionPermille(OrnResolution r);
 
 struct OrnamentConfig {
     bool enabled = false;

@@ -342,9 +342,10 @@ DegreeWeights shapeWeights(const DegreeWeights& w, const ScaleShape& s, int tens
         int rank = stabilityRankOfInterval(s.offs[i]);
         uint64_t mult = 1000 + static_cast<uint64_t>(tension) * static_cast<uint64_t>(rank) * 3 / 7;
         v = v * mult / 1000;
-        if (i == 0 && resolution > 0) {
-            uint64_t steps = static_cast<uint64_t>(std::min(std::max(stepsSinceTonic, 0), 8));
-            v = v * (1000 + static_cast<uint64_t>(resolution) * steps / 2) / 1000;
+        if (resolution > 0 && rank <= 2) {             // melodic resolution: the tonic most, then the fifth and the thirds
+            const uint64_t steps = static_cast<uint64_t>(std::min(std::max(stepsSinceTonic, 0), 8));
+            const uint64_t share = static_cast<uint64_t>(3 - rank);          // tonic 3, fifth 2, thirds 1 (of 3)
+            v = v * (1000 + static_cast<uint64_t>(resolution) * steps * share / 6) / 1000;
         }
         out[i] = static_cast<uint32_t>(std::min<uint64_t>(v, 0xFFFFFFFFull));
     }

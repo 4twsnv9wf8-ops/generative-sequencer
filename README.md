@@ -32,7 +32,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Humanisation (timing with drift, velocity, gate) on its own random stream; output latency so notes may fall early | done |
 | Ratchets: written in the rhythm (2–8) or generated, with spacing and velocity ramp | done |
 | Modulation: LFO, random and envelope sources as functions of time; 64-slot matrix; parameters applied at step, bar, cycle or chord; strictness guard | done |
-| Seven macros (Memory, Density, Complexity, Evolution, Tension, Space, Motion), live | done |
+| Nine macros (Memory, Density, Complexity, Evolution, Tension, Space, Motion; Phrase length and Resolution for Satie), live | done |
 | Delay model and occupancy map; delay-aware density and pitch; MIDI echo voices (decay, scale transposition, probability, marked echoes). See `docs/PHASE4.md` | done |
 | Controller output: CC, 14-bit CC, pitch bend and channel pressure from any modulation source or macro, with per-lane and per-port rate limits. See `docs/SCENE_FORMAT.md` | done |
 | Live MIDI input: live voices followed by tintinnabuli, counterpoint, canon and echo voices; chords and keys from the keyboard; controller bindings with soft takeover; CC learn; pads and pedal. See `docs/PHASE5.md` | done |

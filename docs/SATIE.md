@@ -339,28 +339,44 @@ The Gymnopédie's meter is tested: without humanisation, every bass note is on t
 
 ## Satie controls
 
-The addendum's character controls are macros, under these names. Each is 0 … 1, and 0.5 leaves the scene as written. Each moves several engine controls at once, and voices a control cannot reach are skipped without comment.
+The addendum's character controls reuse the existing macros wherever the musical function is the same. Two macros are new, because nothing already did their job: **Phrase length** and **Resolution**. The Satie names appear only on the Composition page, as labels for the shared controls; there is one control behind each, never two.
 
-| Control | Macro | What it moves |
+| On the Composition page | Control behind it | What it moves |
 |---|---|---|
-| Activity | `activity` | motif development, density, mutation chance |
-| Harmonic movement | `movement` | harmonic rhythm faster; the harmony's Gravity lower |
-| Ambiguity | `ambiguity` | chromaticism up, Gravity down, ornament rate up |
-| Phrase length | `phraseLength` | motif developments tilted toward extension and augmentation, or toward fragmentation and diminution |
-| Silence | `silence` | the silence after motif phrases; density lower |
-| Richness | `richness` | added sevenths in chords voices; harmonic tension |
-| Expression | `expression` | humanisation, ornament rate, velocity |
-| Resolution | `resolution` | see below |
+| Activity | `evolution` (macro) | mutation chance, harmonic rhythm, motif development |
+| Harmonic movement | `harmonyRate` (the Harmony page's rate) | how often the chord changes |
+| Ambiguity | Chromaticism and Gravity (Home) | chromatic colour up, the pull home down |
+| Silence | `space` (macro) | shorter notes, lower density, longer silence after motif phrases |
+| Richness | `tension` (macro) | harmonic tension, added sevenths in chords voices, velocity |
+| Expression | `motion` (macro) | humanisation, swing, ornament rate |
+| Phrase length | `phraseLength` (new macro) | motif developments tilted toward extension and augmentation, or toward fragmentation and diminution |
+| Resolution | `resolution` (new macro) | the three parts below |
 
-**Resolution** combines three things, because a listener hears them as one:
+### Resolution in three parts
 
-- the harmony toward rest (harmonic tension down);
-- lines toward the tonic (Gravity and melodic resolution up);
-- ornaments resolved sooner, stepping along immediate, delayed, harmony, phrase and none.
+Resolution is three parameters, each adjustable on its own, with the `resolution` macro moving all three together.
 
-Turned down, all three go the other way. Tested: on a generated melody over weighted harmony, Resolution at 1 puts 24.5% of the melody on the tonic, against 13% at 0, with half as many seventh chords.
+| Part | Parameter | What it does | Where it lives |
+|---|---|---|---|
+| Melodic | `melodicResolution` (a voice's `melodic.resolution`) | lines drawn toward the tonic and other stable pitches: steps toward a more stable degree are weighted up, in new notes and in mutations | each melodic voice |
+| Harmonic | `harmonicResolution` (the harmony's `resolution`) | in `weighted` and `common-tone` harmony, moves down a fifth or to a more stable chord are weighted up, and sevenths become rarer | the harmony |
+| Ornamental | `ornamentResolution` (a voice's `ornament.resolution`) | how soon a chromatic or dissonant ornament resolves: immediate, delayed, at the next harmony, at the phrase end, or not at all | each ornamented voice |
 
-Tension (the Phase 4 macro) stays as it was. Resolution is not its mirror: Tension reaches only the harmony and velocity, while Resolution also reaches melodies and ornaments.
+- **The macro** at 0.5 leaves all three as written. Toward 1 it raises each; toward 0 it lowers each.
+- **Overrides** (the advanced page): `cmdResolution(ResolutionPart::Melodic | Harmonic | Ornamental, 0 … 1, voice)` sets one part, for one voice or all, and the macro then moves around that value. `-1` returns to the scene's own value. In a performance: `{ "bar": 9, "do": "resolution", "part": "harmonic", "value": 0.2 }`.
+- **Unresolved dissonance stays valid.** At ornamental resolution 0 a colour tone or suspension can stand without resolving; at melodic 0 nothing pulls a line home; at harmonic 0 the harmony is left to its own weights. None of the three forbids anything at any setting; they only weight.
+
+Tested on a generated line over weighted harmony (6 seeds, 32 bars each):
+
+| | Melody on the tonic | Chord moves that resolve | Ornaments left unresolved |
+|---|---|---|---|
+| as written | 11.9% | 63% | |
+| melodic 1 | 18.1% | 63% (unchanged) | |
+| harmonic 1 | (±3%) | 86% | |
+| ornamental 0 / 1 | | | 197 / 0 |
+| macro 1 / 0 | 17.4% / 13.1% | 81% / | |
+
+Tension stays as it was. Resolution is not its mirror: Tension asks for instability in the harmony; Resolution asks lines, harmony and ornaments to land. Both can be high at once.
 
 ## Ornaments written into the pattern
 
@@ -407,5 +423,5 @@ Ornaments by function in the same renders (`genseq-render` prints them):
 
 ## Still to come
 
-- The interface itself (Phase 6, Apple layer). Mockups exist in the design canvas: Home with Gravity, Chromaticism, Tension and Resolution; a Harmony page (timeline, the Gravity stability ladder, chromatic modes, resolution, tension budget); a Composition page (motif memory, developments, the seven character controls). Tension and Resolution are drawn as two controls; Resolution is now defined (the `resolution` macro, above).
+- The interface itself (Phase 6, Apple layer). Mockups exist in the design canvas: Home with Gravity, Chromaticism, Tension and Resolution; a Harmony page (timeline, the Gravity stability ladder, chromatic modes, resolution, tension budget); a Composition page (motif memory, developments, the character controls, labelled in Satie terms but bound to the shared controls above). The three Resolution parts go on an advanced page.
 - The mode defaults have been checked against the source reference pack (`docs/SATIE_CALIBRATION.md`). They have not been checked against the scores themselves.

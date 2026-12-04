@@ -1,6 +1,7 @@
 // Motif memory and development, and the four Satie modes (Satie addendum, docs/SATIE.md).
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <set>
 #include "genseq/engine.hpp"
@@ -434,9 +435,10 @@ TEST_CASE("ornaments: committed into the pattern they repeat exactly; freed they
     CHECK(back == written);
 }
 
-TEST_CASE("satie controls: the character macros are named, neutral at the middle, and Resolution draws everything home") {
-    for (const char* n : {"activity", "movement", "ambiguity", "phraseLength", "silence", "richness", "expression", "resolution"}) CHECK(macroIndex(n) >= 0);
-    // at the middle every macro leaves the music as written
+TEST_CASE("satie controls: two new macros, the rest reused; Resolution in three parts, each on its own and all together") {
+    CHECK(macroIndex("phraseLength") >= 0); CHECK(macroIndex("resolution") >= 0);
+    for (const char* n : {"activity", "movement", "ambiguity", "silence", "richness", "expression"}) CHECK(macroIndex(n) < 0);   // names for existing controls
+    // at the middle the Resolution macro leaves the music as written
     const std::string g = std::string(GENSEQ_SOURCE_DIR) + "/presets/satie_gnossienne.json";
     auto render = [&](const char* macro, double value, int bars) {
         SceneConfig sc; std::string err;
@@ -447,33 +449,59 @@ TEST_CASE("satie controls: the character macros are named, neutral at the middle
         return renderTo(e, bars * 4 * kQuarter);
     };
     const auto plain = render(nullptr, 0, 16), mid = render("resolution", 0.5, 16);
-    CHECK(plain.size() == mid.size());
-    // Resolution high: a chosen line sits on the tonic more, over a harmony with fewer sevenths
-    auto home = [&](double value) {
-        long f = 0, n = 0, sevenths = 0;
+    REQUIRE(plain.size() == mid.size());
+    bool same = true;
+    for (std::size_t i = 0; i < plain.size(); ++i) same &= plain[i].time == mid[i].time && plain[i].d1 == mid[i].d1;
+    CHECK(same);
+    // a generated line over weighted harmony: melodic, harmonic and ornamental resolution, set apart or by the macro
+    struct Out { double tonic; double resolving; long unresolved; };
+    auto measure = [&](const std::function<void(Engine&)>& set) {
+        long f = 0, n = 0, res = 0, moves = 0, unres = 0;
         for (int seed = 1; seed <= 6; ++seed) {
-            const std::string text = R"({ "seed": )" + std::to_string(seed) + R"(, "tempo": 72, "tonic": "C", "scale": "major", "gravity": 0.3,
-              "harmony": { "mode": "weighted", "rhythm": "1 bars", "tension": 0.5, "pedal": "I" },
+            const std::string text = R"({ "seed": )" + std::to_string(seed) + R"(, "tempo": 72, "tonic": "C", "scale": "major", "chromaticism": 0.6,
+              "harmony": { "mode": "weighted", "rhythm": "1 bars", "tension": 0.5 },
               "voices": [ { "id": "mel", "engine": "steps", "channel": 1, "step": "1/8", "register": "C5", "range": ["G4", "C6"], "weights": "equal",
-                            "chordFollow": "key", "steps": { "pitchLength": 7, "rhythmLength": 12, "density": 0.6 }, "mutation": { "every": "cycle", "probability": 1.0, "count": 2 } },
+                            "chordFollow": "key", "steps": { "pitchLength": 7, "rhythmLength": 12, "density": 0.6 }, "mutation": { "every": "cycle", "probability": 1.0, "count": 2 },
+                            "ornament": { "mode": "ambiguous", "rate": 0.5, "length": "1/32", "resolution": "delayed" } },
                           { "id": "ch", "engine": "chords", "channel": 2, "step": "1/1", "register": "C4", "range": ["E3", "E4"], "velocity": [50, 50],
-                            "chords": { "voices": 4, "tension": 0.5 } } ] })";
+                            "chords": { "voices": 3, "bass": "root", "bassRange": ["C2", "B2"] } } ] })";
             Engine e; std::string err;
-            if (!e.prepare(parse(text), &err)) { std::printf("  %s\n", err.c_str()); return std::pair<double, double>{0, 0}; }
-            static OutBuffer o; o.clear();
-            e.apply(cmdSetMacro(Macro::Resolution, value), o);
+            if (!e.prepare(parse(text), &err)) { std::printf("  %s\n", err.c_str()); return Out{}; }
+            set(e);
             const auto all = renderTo(e, 32 * 4 * kQuarter);
             for (const auto& x : ons(all, 0)) { f += x.p % 12 == 0; ++n; }
-            std::map<MusicalTime, std::set<int>> chord;
-            for (const auto& x : ons(all, 1)) chord[x.t].insert(x.p % 12);
-            for (const auto& [t, s] : chord) sevenths += s.size() >= 4 && (s.count(11) || s.count(10) || s.count(5) || s.count(4) || s.count(9) || s.count(2)) && s.size() > 3;
+            std::vector<int> roots;                           // the bass of each chord, as a degree of C major
+            for (const auto& x : ons(all, 1)) if (x.p < 48) roots.push_back(x.p % 12);
+            static constexpr int kDeg[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
+            static constexpr int kStable[7] = {4, 1, 1, 2, 3, 2, 0};
+            for (std::size_t i = 1; i < roots.size(); ++i) {
+                const int a = kDeg[roots[i - 1]], b = kDeg[roots[i]];
+                if (a < 0 || b < 0 || a == b) continue;
+                ++moves; res += b == (a + 3) % 7 || kStable[b] > kStable[a];
+            }
+            unres += static_cast<long>(e.voice(0).ornUnresolved);
         }
-        return std::pair<double, double>{static_cast<double>(f) / static_cast<double>(std::max(1L, n)), static_cast<double>(sevenths)};
+        return Out{static_cast<double>(f) / static_cast<double>(std::max(1L, n)), static_cast<double>(res) / static_cast<double>(std::max(1L, moves)), unres};
     };
-    const auto hi = home(1.0), lo = home(0.0);
-    std::printf("  Resolution 1: tonic %.3f, chords with a seventh %.0f; Resolution 0: %.3f, %.0f\n", hi.first, hi.second, lo.first, lo.second);
-    CHECK(hi.first > lo.first + 0.03);
-    CHECK(hi.second < lo.second);
+    static OutBuffer o;
+    const Out base = measure([](Engine&) {});
+    const Out mel = measure([](Engine& e) { e.apply(cmdResolution(ResolutionPart::Melodic, 1.0), o); });
+    const Out har = measure([](Engine& e) { e.apply(cmdResolution(ResolutionPart::Harmonic, 1.0), o); });
+    const Out orn0 = measure([](Engine& e) { e.apply(cmdResolution(ResolutionPart::Ornamental, 0.0), o); });
+    const Out orn1 = measure([](Engine& e) { e.apply(cmdResolution(ResolutionPart::Ornamental, 1.0), o); });
+    const Out hi = measure([](Engine& e) { e.apply(cmdSetMacro(Macro::Resolution, 1.0), o); });
+    const Out lo = measure([](Engine& e) { e.apply(cmdSetMacro(Macro::Resolution, 0.0), o); });
+    std::printf("  tonic share: base %.3f, melodic 1 %.3f, macro 1 %.3f, macro 0 %.3f\n", base.tonic, mel.tonic, hi.tonic, lo.tonic);
+    std::printf("  resolving chord moves: base %.3f, harmonic 1 %.3f, macro 1 %.3f\n", base.resolving, har.resolving, hi.resolving);
+    std::printf("  unresolved-capable ornaments: ornamental 0 %ld, 1 %ld\n", orn0.unresolved, orn1.unresolved);
+    CHECK(mel.tonic > base.tonic + 0.03);                 // each part moves its own thing …
+    CHECK(std::abs(mel.resolving - base.resolving) < 1e-9);   // … and not the others
+    CHECK(har.resolving > base.resolving + 0.08);
+    CHECK(std::abs(har.tonic - base.tonic) < 0.03);
+    CHECK(hi.tonic > lo.tonic + 0.03);                    // the macro moves all three
+    CHECK(hi.resolving > lo.resolving);
+    CHECK(orn0.unresolved > 0);                           // unresolved dissonance stays possible …
+    CHECK(orn1.unresolved == 0);                          // … and at full ornamental resolution everything resolves
     // Phrase length: a motif's phrases longer at 1 than at 0
     const std::string text = motifScene(R"(, "develop": 1, "weights": { "extension": 1, "fragmentation": 1 })");
     auto mean = [&](double v) {

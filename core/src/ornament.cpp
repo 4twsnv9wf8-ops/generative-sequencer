@@ -28,6 +28,14 @@ bool parseOrnMode(std::string_view s, OrnMode& out) {
     for (int i = 0; i < 6; ++i) if (s == kModes[i]) { out = static_cast<OrnMode>(i); return true; }
     return false;
 }
+OrnResolution ornResolutionOf(int p) {
+    return p >= 800 ? OrnResolution::Immediate : p >= 600 ? OrnResolution::Delayed : p >= 400 ? OrnResolution::Harmony : p >= 200 ? OrnResolution::Phrase : OrnResolution::None;
+}
+int ornResolutionPermille(OrnResolution r) {
+    switch (r) { case OrnResolution::Immediate: return 900; case OrnResolution::Delayed: return 700; case OrnResolution::Harmony: return 500;
+                 case OrnResolution::Phrase: return 300; case OrnResolution::None: return 100; }
+    return 900;
+}
 bool parseOrnResolution(std::string_view s, OrnResolution& out) {
     if (s == "immediate") out = OrnResolution::Immediate;
     else if (s == "delayed") out = OrnResolution::Delayed;

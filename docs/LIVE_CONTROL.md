@@ -45,7 +45,9 @@ The aim is that harmony is one gesture away during performance without adding co
 
 ## Macros (Phase 4)
 
-`cmdSetMacro(Macro::Space, 0.8)` sets one of the fifteen macros at once: Memory, Density, Complexity, Evolution, Tension, Space and Motion (Phase 4); Activity, Movement, Ambiguity, PhraseLength, Silence, Richness, Expression and Resolution (the Satie character controls). 0.5 is the scene as written. Each macro reaches several parameters in every voice through its mapping (`docs/SCENE_FORMAT.md`), skipping rule parameters that the strictness guard protects. In a performance script: `{ "bar": 9, "do": "macro", "macro": "density", "value": 0.8 }`.
+`cmdSetMacro(Macro::Space, 0.8)` sets one of the nine macros at once: Memory, Density, Complexity, Evolution, Tension, Space and Motion (Phase 4), Phrase length and Resolution (Satie). 0.5 is the scene as written. Each macro reaches several parameters in every voice through its mapping (`docs/SCENE_FORMAT.md`), skipping rule parameters that the strictness guard protects. The Satie page's Activity, Silence, Richness and Expression are Evolution, Space, Tension and Motion under other names. In a performance script: `{ "bar": 9, "do": "macro", "macro": "density", "value": 0.8 }`.
+
+`cmdResolution(ResolutionPart::Melodic | Harmonic | Ornamental, 0 … 1, voice = -1)` sets one part of Resolution on its own (the advanced page); the Resolution macro then moves around it, and `-1` returns to the scene's value. In a performance: `{ "bar": 9, "do": "resolution", "part": "ornamental", "value": 0, "voice": "mel" }`.
 
 ### Interface (proposal)
 
@@ -102,8 +104,8 @@ In a performance: `{ "bar": 12, "do": "motifLock", "voice": "mel" }`, `"motifFre
 
 The macros reach motif voices:
 
-- Evolution and Activity: how often phrases are developed;
-- Space and Silence: the silence between phrases;
+- Evolution (Activity): how often phrases are developed;
+- Space (Silence): the silence between phrases;
 - Phrase length: longer developments (extension, augmentation) or shorter ones (fragmentation, diminution).
 
 ### Writing ornaments into the pattern

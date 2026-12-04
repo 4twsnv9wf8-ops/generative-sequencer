@@ -34,6 +34,7 @@ The `harmony` block changes the chord, and optionally the key or mode, at harmon
 | `loop` | true | Progression: start again after the last chord; otherwise stay on it |
 | `chord` | "triad" | Shape of generated chords: `triad`, `seventh`, `ninth`, `sus2`, `sus4`, `add9`, `six`, `power`, `quartal`, `quartal4` |
 | `tension` | 0 | Chance (0–1) that a generated chord carries its seventh |
+| `resolution` | 0 | Harmonic resolution (0–1): in `weighted` and `common-tone` modes, weights moves down a fifth or toward a more stable chord, and makes sevenths rarer. 0 leaves the harmony to its weights. |
 | `start` | "I" | First chord of a generated progression (numeral or degree) |
 | `pedal` | none | A scale degree (`"I"`, `"V"` or a number) held under every chord: drones in `bass` mode and chords with `"bass": "pedal"` sound it |
 | `weights` | "functional" | `weighted`: `functional` (strong pulls toward IV, V and I, few retrogressions), `uniform`, or a 7 × 7 table of from-degree × to-degree weights |
@@ -351,16 +352,12 @@ Fifteen performance controls, each 0 … 1, with 0.5 meaning "as written". The f
 | `tension` | harmonic tension (sevenths, unstable chords); velocity ±19 |
 | `space` | shorter notes; lower density; stronger delay awareness; longer echo tails |
 | `motion` | humanisation ×0 … ×2; swing up to 0.6 |
-| `activity` | motif development; density; mutation chance |
-| `movement` | faster harmonic rhythm; the harmony's Gravity lowered |
-| `ambiguity` | chromaticism up; Gravity down; ornament rate up |
 | `phraseLength` | motif developments tilted toward extension and augmentation (up) or fragmentation and diminution (down) |
-| `silence` | the silence after motif phrases; lower density |
-| `richness` | added sevenths in chords voices; harmonic tension |
-| `expression` | humanisation; ornament rate; velocity |
-| `resolution` | harmonic tension down; Gravity and melodic resolution up; ornaments resolved sooner (immediate … none) |
+| `resolution` | melodic, harmonic and ornamental resolution together (see `docs/SATIE.md`) |
 
-New modulation targets used by them, also available to routes: `ornamentRate`, `ornamentResolution` (−4 … 4 steps along immediate, delayed, harmony, phrase, none), `resolution` (a line's pull to the tonic), `phraseLength` (motif) and `chordTension` (chords voices).
+The Satie page's other names are labels for existing controls: Activity is `evolution`, Silence is `space`, Richness is `tension`, Expression is `motion`, Harmonic movement is the harmony rate and Ambiguity is Chromaticism with Gravity.
+
+Modulation targets added for them, also available to routes: `ornamentRate`, `ornamentResolution` (−4 … 4 steps along immediate, delayed, harmony, phrase, none), `melodicResolution` (a line's pull toward stable pitches), `harmonicResolution` (the harmony's pull toward stable chords; scene-wide), `phraseLength` (motif) and `chordTension` (chords voices).
 
 `"macros": { "space": 0.7 }` sets a starting value. `"macros": { "tension": { "value": 0.3, "targets": [ { "to": "velocity", "depth": 0.2 } ] } }` replaces the factory mapping with your own. Macros can be moved live (`cmdSetMacro`).
 
@@ -408,7 +405,7 @@ Ornaments chosen target first, as a layer over what a voice plays. They are neve
 | `ornament.mode` | `strict`, `ornamental` (default), `expressive`, `modal`, `ambiguous`, `free` | |
 | `ornament.rate` | `0 … 1`, default 0.25 | chance a note is ornamented where one fits |
 | `ornament.length` | a note value, default `"1/16"` | an ornament note |
-| `ornament.resolution` | `immediate` (default), `delayed`, `phrase`, `harmony`, `none` | |
+| `ornament.resolution` | `immediate` (default), `delayed`, `phrase`, `harmony`, `none`, or an amount 0 … 1 (1 immediate … 0 none) | |
 | `ornament.chromaticism` | `0 … 1` | the voice's own, in place of the scene's |
 
 Modulation target: `chromaticism`. Controller target: `"to": "chromaticism"`. Performance commands: `"do": "chromaticism"` and `"do": "tensionBudget"` (a number, or `"none"`).

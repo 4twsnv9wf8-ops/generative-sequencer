@@ -473,9 +473,10 @@ struct Voice {
     MotifSeq motifPhraseSeq, motifVariant;         // the phrase playing; the development shared by a run of varied statements
     uint32_t motifPhrase = 0;                      // phrases stated
     int motifAway = 0;                             // phrases since one ended on the Gravity anchor
-    int8_t motifSlot = 0;
-    std::array<uint32_t, static_cast<std::size_t>(OrnKind::Count)> ornCount{};
-    std::array<WrittenOrn, kMaxSteps> ornHeard{};    // per pitch step: the ornament (or none) last heard there, ready to commit   // ornaments sounded, by function (a report, not saved)                          // the motif the phrase playing states
+    int8_t motifSlot = 0;                          // the motif the phrase playing states
+    std::array<uint32_t, static_cast<std::size_t>(OrnKind::Count)> ornCount{};   // ornaments sounded, by function (a report, not saved)
+    uint32_t ornUnresolved = 0;                    // of those, left unresolved (a report, not saved)
+    std::array<WrittenOrn, kMaxSteps> ornHeard{};  // per pitch step: the ornament (or none) last heard there, ready to commit
     int8_t motifLastOp = -1;                       // the development of the phrase playing (−1 the motif as it stands)
     bool motifReturn = false;                      // return to the original at the next phrase (live)
 

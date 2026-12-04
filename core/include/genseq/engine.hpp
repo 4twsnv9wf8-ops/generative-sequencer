@@ -163,6 +163,7 @@ enum class CommandType : uint8_t {
     SetChromaticism,  // a = 0 … 1000, or −1 for the scene's
     SetTensionBudget, // a = 0 … 1000, −1 the scene's, −2 none
     SetMotifLock,     // a motif voice: a = 1 locked (never developed), 0 free
+    SetResolution,    // a = part (0 melodic, 1 harmonic, 2 ornamental), b = permille or −1 the scene's; voice −1 every voice
     OrnamentCommit    // a = 1: write the ornaments last heard into the pattern; 0: remove written ones (a snapshot is taken first)
 };
 // When a harmonic command takes effect.
@@ -202,6 +203,11 @@ inline Command cmdHarmonyTension(double t) { return {CommandType::HarmonyTension
 inline Command cmdHarmonyRate(double r) { return {CommandType::HarmonyRate, -1, static_cast<int32_t>(r * 1000 + 0.5), 0, 0}; }
 // A motif voice: lock its motif (stated as it stands), or free it; return to the original at the next phrase.
 inline Command cmdMotifLock(int voice, bool on) { return {CommandType::SetMotifLock, static_cast<int8_t>(voice), on ? 1 : 0, 0, 0}; }
+// Resolution, one part at a time (the Resolution macro moves all three around these values).
+enum class ResolutionPart : int32_t { Melodic, Harmonic, Ornamental };
+inline Command cmdResolution(ResolutionPart p, double value, int voice = -1) {
+    return {CommandType::SetResolution, static_cast<int8_t>(voice), static_cast<int32_t>(p), value < 0 ? -1 : static_cast<int32_t>(value * 1000 + 0.5), 0};
+}
 inline Command cmdOrnamentCommit(int voice, bool commit) { return {CommandType::OrnamentCommit, static_cast<int8_t>(voice), commit ? 1 : 0, 0, 0}; }
 inline Command cmdMotifReturn(int voice) { return {CommandType::RestoreOriginal, static_cast<int8_t>(voice), 0, 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
@@ -408,6 +414,10 @@ private:
     FixedVector<uint8_t, kMaxModRoutes> sceneRoutes_;
     std::array<int, kMacroCount> macros_{};
     int gravityLive_ = -1;                          // live Harmonic Gravity; −1: the scene's
+    int harmonicResLive_ = -1;                      // live harmonic resolution; −1: the scene's
+    std::array<std::array<int, 2>, kMaxVoices> resLive_ = [] { std::array<std::array<int, 2>, kMaxVoices> a{}; for (auto& x : a) x = {-1, -1}; return a; }();
+                                                    // per voice: live melodic and ornamental resolution (permille); −1 the scene's
+    void applyResolutionLive(Voice& v);
     int sceneGravity() const { return gravityLive_ >= 0 ? gravityLive_ : scene_.gravity.amountPermille; }
     void voiceGravity(Voice& v, const int64_t* modSum) const;
     int chromaticLive_ = -1;                        // live chromaticism; −1: the scene's

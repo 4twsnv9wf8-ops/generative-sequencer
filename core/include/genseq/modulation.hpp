@@ -15,11 +15,11 @@ namespace genseq {
 
 constexpr int kMaxModSources = 16;
 constexpr int kMaxModRoutes = 96;
-constexpr int kMacroCount = 15;
+constexpr int kMacroCount = 9;
 
-enum class Macro : uint8_t { Memory, Density, Complexity, Evolution, Tension, Space, Motion,
-                             // the Satie character controls (docs/SATIE.md)
-                             Activity, Movement, Ambiguity, PhraseLength, Silence, Richness, Expression, Resolution };
+// The Phase 4 macros, and two the Satie addendum adds for capabilities the others do not reach
+// (its other character controls are names for existing ones: docs/SATIE.md).
+enum class Macro : uint8_t { Memory, Density, Complexity, Evolution, Tension, Space, Motion, PhraseLength, Resolution };
 const char* macroName(int k);
 int macroIndex(std::string_view name);      // −1 if unknown
 
@@ -69,9 +69,10 @@ enum class ParamId : uint8_t {
     Silence,        // a motif voice: the silence after a phrase (permille of as written, 0 … 3000), at the next phrase
     OrnamentRate,   // a voice's ornament rate (permille), for its next notes
     OrnamentResolution, // how soon ornaments resolve: −4 (sooner) … 4 (later) steps along immediate, delayed, harmony, phrase, none
-    MelodicResolution,  // a voice's pull to the tonic the longer it is away (permille), for its next choices
+    MelodicResolution,  // a voice's pull to the tonic and other stable pitches the longer it is away (permille), for its next choices
     PhraseLength,   // a motif voice: −1000 (fragment, diminish) … 1000 (extend, augment), at the next phrase
     ChordTension,   // a chords voice: chance of an added seventh (permille), at the next chord
+    HarmonicResolution, // scene: how strongly chords move to stable relationships and sevenths are let go (permille), at each chord change
     Count
 };
 enum class ApplyAt : uint8_t { Step, Bar, Pattern, Chord };
@@ -99,7 +100,7 @@ struct ModRoute {
 struct ModulationConfig {
     std::vector<ModSource> sources;
     std::vector<ModRoute> routes;
-    std::array<int, kMacroCount> macros{500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500};   // 0 … 1000; 500 = as written
+    std::array<int, kMacroCount> macros{500, 500, 500, 500, 500, 500, 500, 500, 500};   // 0 … 1000; 500 = as written
     std::array<bool, kMacroCount> macroCustom{};                              // own targets replace the factory mapping
 };
 

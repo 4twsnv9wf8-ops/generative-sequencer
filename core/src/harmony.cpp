@@ -436,7 +436,7 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
     using M = HarmonyConfig::Mode;
     const HarmonicContext key = keyContext(st.tonic, st.scaleIndex);
     const int n = std::max<int>(1, key.scale.n);
-    const int tension = harmonyTension(cfg, st);
+    int tension = harmonyTension(cfg, st);
     if (st.resolveNext) {                                // the end of a cadence: the tonic
         ChordSymbol tonic;                               // a bare degree: the diatonic triad on I
         harmonySelect(cfg, st, tonic, false);
@@ -471,6 +471,15 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
                 total += static_cast<uint32_t>(x);
             }
             if (total == 0) for (int r = 0; r < n && r < 12; ++r) w[static_cast<std::size_t>(r)] = r == cur ? 0u : 1u;
+            if (st.resolutionPermille > 0 && n == 7) {        // harmonic resolution: down a fifth, or to a more stable chord
+                static constexpr int kStable[7] = {4, 1, 1, 2, 3, 2, 0};
+                for (int r = 0; r < 7; ++r) {
+                    if (r == cur) continue;
+                    const bool resolves = r == (cur + 3) % 7 || kStable[r] > kStable[cur];
+                    if (resolves) w[static_cast<std::size_t>(r)] = static_cast<uint32_t>(std::min<uint64_t>(0xFFFFFFFFull,
+                        static_cast<uint64_t>(w[static_cast<std::size_t>(r)]) * static_cast<uint64_t>(1000 + 3 * st.resolutionPermille) / 1000u));
+                }
+            }
             if (st.gravityPermille > 0 && n == 7) {           // Harmonic Gravity: toward the tonic chord, more so the longer away
                 static constexpr int kLevel[7] = {4, 1, 1, 2, 3, 2, 0};   // I ii iii IV V vi vii: an interpretable ranking, not a theory
                 int64_t mean = 0; int cnt = 0;
@@ -514,6 +523,7 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
             break;
         }
     }
+    if (st.seventh && st.resolutionPermille > 0) tension = tension * (1000 - st.resolutionPermille) / 1000;   // a seventh is let go
     st.seventh = rng.chance(probFromPermille(tension));   // one draw per change, always
     st.sinceTonic = floorMod(st.root, n) == 0 && st.tonic == st.baseTonic && !st.relative ? 0 : st.sinceTonic + 1;
     return true;

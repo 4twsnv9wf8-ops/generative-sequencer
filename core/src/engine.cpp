@@ -89,6 +89,9 @@ void Engine::harmonyChange(MusicalTime t, bool advance) {
         int g = scene_.gravity.harmonyPermille >= 0 && gravityLive_ < 0 ? scene_.gravity.harmonyPermille : sceneGravity();
         if (g >= 0 && !sceneRoutes_.empty()) if (const int64_t mg = sceneMod(ParamId::HarmonyGravity, t)) g = static_cast<int>(clampv<int64_t>(g + mg, 0, 1000));
         hstate_.gravityPermille = g;
+        int hr = harmonicResLive_ >= 0 ? harmonicResLive_ : hc.resolutionPermille;   // harmonic resolution, the same way
+        if (!sceneRoutes_.empty()) if (const int64_t mr = sceneMod(ParamId::HarmonicResolution, t)) hr = static_cast<int>(clampv<int64_t>(hr + mr, 0, 1000));
+        hstate_.resolutionPermille = hr;
     }
     if (advance && !harmonyAdvance(hc, hstate_, hrng_)) { hstate_.next = kNever; hstate_.tensionPermille = liveT; hstate_.ratePermille = liveR; return; }
     applyHarmony(harmonyContext(hc, hstate_), t);
@@ -287,6 +290,16 @@ void Engine::voiceGravity(Voice& v, const int64_t* sum) const {
     if (sum && sum[static_cast<std::size_t>(ParamId::Chromaticism)])
         x = static_cast<int>(clampv<int64_t>(x + sum[static_cast<std::size_t>(ParamId::Chromaticism)], 0, 1000));
     v.cfg.chromaticPermille = x;
+}
+
+// Live melodic and ornamental resolution: the base values modulation moves around.
+void Engine::applyResolutionLive(Voice& v) {
+    const auto& live = resLive_[static_cast<std::size_t>(v.index)];
+    const VoiceConfig& w = scene_.voices[static_cast<std::size_t>(v.index)];
+    v.mb.resolution = live[0] >= 0 ? live[0] : w.constraints.resolutionPermille;
+    v.cfg.constraints.resolutionPermille = v.mb.resolution;
+    const OrnResolution r = live[1] >= 0 ? ornResolutionOf(live[1]) : w.orn.resolution;
+    v.mb.ornRes = static_cast<int>(r); v.cfg.orn.resolution = r;
 }
 
 void Engine::modulate(Voice& v, MusicalTime t) {
@@ -644,6 +657,7 @@ void Engine::start() {
             v.mb.develop = c.motif.developPermille; v.mb.silence = c.motif.silencePermille;
             v.mb.ornRate = c.orn.ratePermille; v.mb.ornRes = static_cast<int>(c.orn.resolution); v.mb.resolution = c.constraints.resolutionPermille;
             v.mb.phrase = c.motif.phrasePermille; v.mb.chordTension = c.chords.tensionPermille;
+            applyResolutionLive(v);
             v.modMask = 0;
             for (auto ri : voiceRoutes_[static_cast<std::size_t>(i)]) v.modMask |= 1u << static_cast<int>(routes_[ri].dest);
             const MusicalTime reach = (v.modMask >> static_cast<int>(ParamId::Humanize)) & 1u ? c.human.timing * 2 : c.human.timing;
@@ -980,7 +994,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                         bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
                         ornLast = sm;
                         if (plan.kind != OrnKind::None) {      // the note as ornamented: followers still hear it as written
-                            if (play) ++v.ornCount[static_cast<std::size_t>(plan.kind)];
+                            if (play) { ++v.ornCount[static_cast<std::size_t>(plan.kind)]; v.ornUnresolved += plan.unresolved; }
                             const MusicalTime sh = on - perfOn;
                             for (std::size_t k = 0; k < plan.n; ++k) {
                                 const OrnNote& x = plan.notes[k];
@@ -2192,6 +2206,16 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::SetTensionBudget: budgetLive_ = c.a < -1 ? -2 : (c.a < 0 ? -1 : clampv(c.a, 0, 1000)); return;
         case CommandType::HarmonyTension: hstate_.tensionPermille = c.a < 0 ? -1 : clampv(c.a, 0, 1000); return;
         case CommandType::HarmonyRate: hstate_.ratePermille = clampv(c.a, 125, 8000); return;
+        case CommandType::SetResolution: {
+            if (c.a == 1) { harmonicResLive_ = c.b < 0 ? -1 : clampv(c.b, 0, 1000); return; }
+            if (c.a != 0 && c.a != 2) return;
+            for (int i = 0; i < nVoices_; ++i) {
+                if (c.voice >= 0 && i != c.voice) continue;
+                resLive_[static_cast<std::size_t>(i)][c.a == 0 ? 0 : 1] = c.b < 0 ? -1 : clampv(c.b, 0, 1000);
+                if (voices_) applyResolutionLive((*voices_)[static_cast<std::size_t>(i)]);
+            }
+            return;
+        }
         case CommandType::SetMacro:
             if (c.a >= 0 && c.a < kMacroCount) macros_[static_cast<std::size_t>(c.a)] = clampv(c.b, 0, 1000);
             return;
