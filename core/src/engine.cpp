@@ -1929,9 +1929,19 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
         const int j = oldOf[static_cast<std::size_t>(i)];
         table.slot[static_cast<std::size_t>(i)] = j >= 0 ? voices_->slot[static_cast<std::size_t>(j)] : incoming_.slot[static_cast<std::size_t>(i)];
     }
+    const int keep = formSec_;
     std::swap(scene_, n.scene_);                    // the scene left behind stays readable (eventVoice)
-    formSec_ = -1; formPasses_ = 0; formFree_ = 0; formEnded_ = false;   // the target scene's form starts here
-    formNext_ = scene_.form.active() ? t : kNever;
+    const int nSec = static_cast<int>(scene_.form.sections.size());
+    formFree_ = 0; formEnded_ = false;
+    if (tx_.formSection < 0 && scene_.form.active() && keep >= 0 && keep < nSec) {
+        // an edit: the section playing goes on, its end as the edited form now has it
+        formSec_ = keep;
+        formNext_ = std::max(t, formT0_ + barLen_ * std::max(1, scene_.form.sections[static_cast<std::size_t>(keep)].bars));
+    } else {                                        // the target scene's form starts here (at a section, if asked)
+        formPasses_ = 0;
+        formSec_ = tx_.formSection > 0 && tx_.formSection < nSec ? tx_.formSection - 1 : -1;   // formEnter moves on by one
+        formNext_ = scene_.form.active() ? t : kNever;
+    }
     autoReset(t);                                   // and its automation, from the switch
     *voices_ = table;
     nVoices_ = nNew;

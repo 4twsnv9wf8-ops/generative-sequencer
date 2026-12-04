@@ -21,6 +21,13 @@ bool EngineHost::load(const SceneConfig& scene, std::string* error) {
     auto e = std::make_unique<Engine>();
     if (!e->prepare(scene, error)) return false;
     delete retired_.exchange(nullptr);              // the engine the real-time thread let go of last time
+    describe(scene);
+    tempoReq_.store(scene.bpm, std::memory_order_release);
+    delete pending_.exchange(e.release());          // a scene loaded before this one and never taken
+    return true;
+}
+
+void EngineHost::describe(const SceneConfig& scene) {
     name_ = scene.name;
     sceneTonic_ = scene.tonic;
     sceneScale_ = std::max(0, ScaleLibrary::builtin().indexOf(scene.scale));
@@ -28,8 +35,21 @@ bool EngineHost::load(const SceneConfig& scene, std::string* error) {
     for (const auto& v : scene.voices) { ids_.push_back(v.id); names_.push_back(v.name.empty() ? v.id : v.name); }
     sections_.clear(); sectionBars_.clear();
     for (const auto& f : scene.form.sections) { sections_.push_back(f.name); sectionBars_.push_back(f.bars); }
-    tempoReq_.store(scene.bpm, std::memory_order_release);
-    delete pending_.exchange(e.release());          // a scene loaded before this one and never taken
+}
+
+bool EngineHost::change(const SceneConfig& scene, int formSection, std::string* error) {
+    Engine* e = live_.load(std::memory_order_acquire);
+    if (!playReq_.load(std::memory_order_acquire) || !e || pending_.load(std::memory_order_acquire)) return load(scene, error);
+    if (changing_.load(std::memory_order_acquire) || e->transitionPhase() != 0) { if (error) *error = "the last change is still arriving"; return false; }
+    TransitionConfig tc;
+    tc.quantize = static_cast<int32_t>(HarmonyQuantize::Bar);
+    tc.bars = 0;                                     // at once, at the bar line
+    tc.switchPermille = 0;
+    tc.formSection = formSection;
+    if (!e->prepareTransition(scene, tc, error)) return false;
+    changing_.store(true, std::memory_order_release);
+    if (!cmds_.push(cmdBeginTransition())) { changing_.store(false, std::memory_order_release); if (error) *error = "the engine is busy: try again"; return false; }
+    describe(scene);
     return true;
 }
 
@@ -68,15 +88,18 @@ void EngineHost::adoptPending() {
     if (!e) return;
     retired_.store(eng_, std::memory_order_release);
     eng_ = e;
+    live_.store(e, std::memory_order_release);
     bpm_ = e->scene().bpm;
     handMask_ = lfoMask_ = 0;
     stickyMask_ = 0;
     voiceMask_.fill(0);
+    txBegun_ = false; changing_.store(false, std::memory_order_release);
     for (auto& s : sounding_) s = {};
     shown_.clear();
 }
 
 void EngineHost::remember(const Command& c) {
+    if (c.type == CommandType::BeginTransition) { voiceMask_.fill(0); txBegun_ = true; return; }   // the new scene has them written in
     if (c.type == CommandType::SetMacro && c.a >= 0 && c.a < kMacroCount) {
         handMacro_[static_cast<std::size_t>(c.a)] = c.b;
         handMask_ = static_cast<uint16_t>(handMask_ | (1u << c.a));
@@ -247,6 +270,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     }
     for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
     flush(sink, ctx);
+    if (txBegun_ && eng_->transitionPhase() == 0) { txBegun_ = false; changing_.store(false, std::memory_order_release); }   // its events are out: the next change may come
     if (nowNs - lastSnapNs_ >= 16'000'000 || !playing_) publish(nowNs);
 }
 
@@ -530,4 +554,10 @@ char* gs_host_scene_with_live(gs_host* h, const char* json, const char* name, ch
     if (!r) return fail("out of memory");
     std::memcpy(r, text.c_str(), text.size() + 1);
     return r;
+}
+
+int gs_host_change_json(gs_host* h, const char* json, int form_section, char* err, int len) {
+    genseq::Json j; genseq::SceneConfig sc; std::string e;
+    if (!json || !genseq::Json::parse(json, j, &e) || !genseq::parseScene(j, sc, &e)) return report(false, e, err, len);
+    return report(h->h.change(sc, form_section, &e), e, err, len);
 }

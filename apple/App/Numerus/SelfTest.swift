@@ -16,6 +16,8 @@ enum SelfTest {
             if !ok { failures += 1 }
         }
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        /// Edits made while playing arrive at the next bar line: wait for them (up to `s` seconds).
+        func until(_ s: Double = 5, _ done: () -> Bool) async { var t = 0.0; while !done() && t < s { await wait(0.1); t += 0.1 } }
         let made = Set(app.presets.filter(\.mine).map(\.id))
         defer {
             for p in app.presets where p.mine && !made.contains(p.id) { app.delete(p) }
@@ -47,14 +49,17 @@ enum SelfTest {
         form.sections = [FormSection(name: "One", bars: 4), FormSection(name: "Two", bars: 8)]
         form.sections[1].mute = [seq.voices.last!.id]
         let formJSON = form.json
+        let at = seq.state.positionBeats
         check(app.edit(goTo: 1) { Sequencer.scene($0, setting: "form", to: formJSON) }, "form applied")
-        await wait(0.5)
+        await until { seq.sections.count == 2 }
         check(seq.sections.count == 2 && seq.sections[1].bars == 8, "two sections (\(seq.sections.map(\.bars)))")
+        await until { seq.state.formSection == 1 }
+        check(seq.state.playing && seq.state.positionBeats > at + 1, "the edit came in without a restart (\(at) → \(seq.state.positionBeats))")
+        check(seq.state.formSection == 1, "in section Two (\(seq.state.formSection))")
         app.undoEdit()
-        await wait(0.4)
+        await until { seq.sections.isEmpty }
         check(seq.sections.isEmpty && app.undoStack.isEmpty, "undone: no form again")
         check(app.edit(goTo: 1) { Sequencer.scene($0, setting: "form", to: formJSON) }, "form applied again")
-        await wait(0.4)
 
         // 5. add a voice from the catalog (a Turing machine from another scene)
         let catalog = VoiceCatalog.load(app.presets)
@@ -62,7 +67,7 @@ enum SelfTest {
         let before = seq.voices.count
         if let tm = catalog.first(where: { $0.engine == "turing" && $0.follows.isEmpty }) {
             check(app.edit { Sequencer.scene($0, addingVoice: tm.voiceID, from: tm.sceneJSON) }, "add \(tm.name) from \(tm.sceneTitle)")
-            await wait(0.5)
+            await until { seq.voices.count == before + 1 }
             check(seq.voices.count == before + 1, "one more voice (\(seq.voices.count))")
         } else { check(false, "a Turing voice in the catalog") }
 
@@ -72,19 +77,19 @@ enum SelfTest {
             def["name"] = "Renamed"
             let t1 = Def.text(def)
             check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t1) }, "definition applied")
-            await wait(0.4)
+            await until { seq.voices.last?.name == "Renamed" }
             check(seq.voices.last?.name == "Renamed", "renamed (\(seq.voices.last?.name ?? "-"))")
             let t2 = Def.text(Def.switching(def, to: "euclidean", source: nil))
             check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t2) }, "engine changed")
-            await wait(0.6)
             let i = seq.voices.count - 1
+            await until { i < seq.state.voices.count && seq.state.voices[i].engine == "euclidean" }
             check(i < seq.state.voices.count && seq.state.voices[i].engine == "euclidean", "now euclidean (\(i < seq.state.voices.count ? seq.state.voices[i].engine : "-"))")
             let t3 = Def.text(Def.switching(def, to: "canon", source: seq.voices[0].id))
             check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t3) }, "a canon following \(seq.voices[0].name)")
             // 7. and remove it
             let n = seq.voices.count
             check(app.edit { Sequencer.scene($0, removingVoice: added.id) }, "removed")
-            await wait(0.4)
+            await until { seq.voices.count == n - 1 }
             check(seq.voices.count == n - 1, "one fewer voice (\(seq.voices.count))")
         } else { check(false, "the added voice's definition") }
 

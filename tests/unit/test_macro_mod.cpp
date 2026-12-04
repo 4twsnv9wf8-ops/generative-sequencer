@@ -689,3 +689,49 @@ TEST_CASE("scene files: a degree moved off the scale is written \"3#\" and read 
     Json bad; REQUIRE(Json::parse(R"({ "voices": [ { "id": "a", "pattern": { "pitch": ["3x"] } } ] })", bad));
     CHECK(!parseScene(bad, sc, &why));
 }
+
+TEST_CASE("host: an edited scene takes over at the bar line without stopping; untouched voices play on note for note") {
+    const char* base = R"({ "seed": 9, "tempo": 120, "tonic": "D", "scale": "dorian",
+        "form": { "sections": [ { "name": "A", "bars": 2 }, { "name": "B", "bars": 4 }, { "name": "C", "bars": 2 } ] },
+        "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/16", "steps": { "density": 0.8 } },
+                    { "id": "b", "engine": "steps", "channel": 2, "step": "1/8" } ] })";
+    const char* edited = R"({ "seed": 9, "tempo": 120, "tonic": "D", "scale": "dorian",
+        "form": { "sections": [ { "name": "A", "bars": 2 }, { "name": "B", "bars": 6 }, { "name": "C", "bars": 2 } ] },
+        "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/16", "steps": { "density": 0.8 } },
+                    { "id": "b", "engine": "steps", "channel": 2, "step": "1/8", "octave": 1 },
+                    { "id": "c", "engine": "turing", "channel": 3, "step": "1/16" } ] })";
+    static std::vector<std::array<uint8_t, 3>> outA, outB;   // channel-1 notes: with the change, and without
+    auto sinkA = [](void*, const gs_midi* ev, int n) { for (int i = 0; i < n; ++i) if ((ev[i].bytes[0] & 15) == 0) outA.push_back({ev[i].bytes[0], ev[i].bytes[1], ev[i].bytes[2]}); };
+    auto sinkB = [](void*, const gs_midi* ev, int n) { for (int i = 0; i < n; ++i) if ((ev[i].bytes[0] & 15) == 0) outB.push_back({ev[i].bytes[0], ev[i].bytes[1], ev[i].bytes[2]}); };
+    char err[256];
+    gs_host* h = gs_host_create(); gs_host* r = gs_host_create();
+    REQUIRE(gs_host_load_json(h, base, err, 256) == 1);
+    REQUIRE(gs_host_load_json(r, base, err, 256) == 1);
+    gs_host_play(h); gs_host_play(r);
+    uint64_t ns = 1'000'000;
+    auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) { gs_host_process(h, ns, sinkA, nullptr); gs_host_process(r, ns, sinkB, nullptr); } };
+    run(5.0);                                          // bar 3: in section B
+    gs_snapshot s{}; gs_host_snapshot(h, &s);
+    CHECK_EQ(s.form_section, 1);
+    REQUIRE(gs_host_change_json(h, edited, -1, err, 256) == 1);
+    CHECK_EQ(gs_host_voice_count(h), 3);
+    CHECK(gs_host_change_json(h, edited, -1, err, 256) == 0);   // one at a time
+    run(4.0);
+    gs_host_snapshot(h, &s);
+    CHECK(s.playing != 0);
+    CHECK_EQ(s.form_section, 1);                      // still B, now six bars long
+    CHECK(s.voices[1].octave == 1);
+    run(2.5);                                          // past bar 7, where B would have ended
+    gs_host_snapshot(h, &s);
+    CHECK_EQ(s.form_section, 1);
+    CHECK(outA.size() > 20);
+    CHECK(outA == outB);                               // voice a, untouched, as if nothing had changed
+    // stopped: a change is a load
+    gs_host_stop(h); run(0.1);
+    CHECK(gs_host_change_json(h, base, -1, err, 256) == 1);
+    CHECK_EQ(gs_host_voice_count(h), 2);
+    char bad[] = R"({ "beatsPerBar": 3, "voices": [ { "id": "a" } ] })";
+    gs_host_play(h); run(0.3);
+    CHECK(gs_host_change_json(h, bad, -1, err, 256) == 0);   // another meter: refused while playing
+    gs_host_destroy(h); gs_host_destroy(r);
+}

@@ -23,6 +23,10 @@ public:
     bool load(const SceneConfig& scene, std::string* error);
     bool loadJson(std::string_view json, std::string* error);
     bool loadFile(const std::string& path, std::string* error);
+    // An edited scene in place of the one playing, without stopping: it takes over at the next bar line
+    // (voices written as before play straight on; the form stays in its section, or goes to `formSection`).
+    // Stopped, it is a load. Refused if the meter changes or a change is still arriving.
+    bool change(const SceneConfig& scene, int formSection, std::string* error);
     const std::string& sceneName() const { return name_; }
     int voiceCount() const { return static_cast<int>(ids_.size()); }
     const std::string& voiceName(int i) const { return names_[static_cast<std::size_t>(i)]; }
@@ -66,6 +70,10 @@ private:
     // engines: a newly loaded one waiting for the real-time thread, and the one it replaced, to free
     std::atomic<Engine*> pending_{nullptr};
     std::atomic<Engine*> retired_{nullptr};
+    std::atomic<Engine*> live_{nullptr};
+    std::atomic<bool> changing_{false};          // a change sent and not yet finished (cleared by the real-time thread)
+    bool txBegun_ = false;                       // real-time thread: it has taken the change         // eng_, as the interface may read it (prepareTransition)
+    void describe(const SceneConfig& scene);     // names, ids, sections, key: the interface's copy
     std::string name_;
     int sceneTonic_ = 0, sceneScale_ = 0;
     std::vector<std::string> names_, ids_, sections_;

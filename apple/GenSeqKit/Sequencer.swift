@@ -293,16 +293,59 @@ public final class Sequencer: ObservableObject {
         return .success(String(cString: p))
     }
 
-    /// Load an edited scene in place of the playing one: it plays on if it was playing, from `section` if given.
+    /// An edited scene in place of the playing one. Playing, it takes over at the next bar line without stopping
+    /// (voices written the same play on; `section` if given, else the section playing). Stopped, it loads.
+    /// A change of meter, or one while the last is still arriving, stops and starts again instead.
     @discardableResult
     public func replace(json: String, goTo section: Int? = nil) -> Bool {
         let was = state.playing
+        if was {
+            switch change(json, section) {
+            case .applied: pendingChange = nil; return true
+            case .busy:                                             // the last change is still arriving: this one follows it
+                guard Sequencer.checks(json) else { break }
+                pendingChange = (json, section ?? pendingChange?.section)
+                sceneJSON = json
+                return true
+            case .refused: break
+            }
+        }
+        pendingChange = nil
         guard load(json: json) else { return false }
         if was {
             play()
             if let section { goToSection(section) }
         }
         return true
+    }
+
+    private var pendingChange: (json: String, section: Int?)?
+    private enum Change { case applied, busy, refused }
+
+    private func change(_ json: String, _ section: Int?) -> Change {
+        let before = voices.map(\.id)
+        var err = [CChar](repeating: 0, count: 512)
+        guard gs_host_change_json(host, json, Int32(section ?? -1), &err, Int32(err.count)) == 1 else {
+            return String(cString: err).contains("still arriving") ? .busy : .refused
+        }
+        sceneJSON = json
+        describe()
+        lastError = nil
+        let old = history                                           // what each voice played, under its new index
+        if !old.isEmpty {
+            var h = Array(repeating: [NoteSpan](), count: old.count)
+            for (i, v) in voices.enumerated() where i < h.count {
+                if let j = before.firstIndex(of: v.id), j < old.count { h[i] = old[j] }
+            }
+            history = h
+        }
+        return .applied
+    }
+
+    /// Whether a scene file parses and checks.
+    nonisolated static func checks(_ json: String) -> Bool {
+        if case .success = scene(json, setting: "-", to: nil) { return true }
+        return false
     }
 
     /// A scene file under another name.
@@ -369,19 +412,23 @@ public final class Sequencer: ObservableObject {
         return .success(String(cString: p))
     }
 
+    private func describe() {
+        sceneName = String(cString: gs_host_scene_name(host))
+        voices = (0..<Int(gs_host_voice_count(host))).map {
+            VoiceInfo(index: $0, id: String(cString: gs_host_voice_id(host, Int32($0))), name: String(cString: gs_host_voice_name(host, Int32($0))))
+        }
+        sections = (0..<Int(gs_host_form_section_count(host))).map {
+            (String(cString: gs_host_form_section_name(host, Int32($0))), Int(gs_host_form_section_bars(host, Int32($0))))
+        }
+    }
+
     private func load(_ body: (UnsafeMutablePointer<CChar>, Int32) -> Int32) -> Bool {
         if state.playing { stop(); Thread.sleep(forTimeInterval: 0.02) }   // the render thread takes the stop
         var err = [CChar](repeating: 0, count: 512)
         let ok = err.withUnsafeMutableBufferPointer { body($0.baseAddress!, Int32($0.count)) } == 1
         if ok {
             history = []
-            sceneName = String(cString: gs_host_scene_name(host))
-            voices = (0..<Int(gs_host_voice_count(host))).map {
-                VoiceInfo(index: $0, id: String(cString: gs_host_voice_id(host, Int32($0))), name: String(cString: gs_host_voice_name(host, Int32($0))))
-            }
-            sections = (0..<Int(gs_host_form_section_count(host))).map {
-                (String(cString: gs_host_form_section_name(host, Int32($0))), Int(gs_host_form_section_bars(host, Int32($0))))
-            }
+            describe()
             lastError = nil
         } else {
             lastError = String(cString: err)
@@ -492,5 +539,9 @@ public final class Sequencer: ObservableObject {
         let next = EngineState(s)
         readLog(&s, next)
         state = next
+        if let p = pendingChange {
+            if !next.playing { pendingChange = nil; _ = load(json: p.json) }
+            else if change(p.json, p.section) != .busy { pendingChange = nil }
+        }
     }
 }

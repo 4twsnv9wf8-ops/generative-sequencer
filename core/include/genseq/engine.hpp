@@ -336,6 +336,8 @@ struct TransitionConfig {
     int bars = 4;                    // its length (0: switch at once)
     int switchPermille = 500;        // where in it the scenes change places (rounded down to a bar)
     enum class Curve : uint8_t { Linear, Smooth } curve = Curve::Smooth;
+    int formSection = 0;             // where the target's form starts at the switch; −1: stays in the section
+                                     // playing, at its place in it (an edit to the scene, not a new scene)
 };
 
 struct EngineAccess;   // serialization (scene.cpp)
