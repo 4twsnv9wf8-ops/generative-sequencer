@@ -83,6 +83,7 @@ public:
     }
     std::size_t size() const { return size_; }
     const T& operator[](std::size_t i) const { return data_[(head_ + i) % N]; } // 0 = oldest
+    T& operator[](std::size_t i) { return data_[(head_ + i) % N]; }
     void clear() { head_ = size_ = 0; }
 
 private:

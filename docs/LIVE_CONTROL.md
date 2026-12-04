@@ -120,6 +120,10 @@ The macros reach motif voices:
 - **Motif voices:** a restated note keeps its written ornament; a developed note loses it.
 - **Performance file:** `{ "bar": 9, "do": "ornamentCommit", "voice": "mel" }`, or `"ornamentFree"`.
 
+### Takes
+
+`cmdTake(voice, bars)` captures the last `bars` bars the voice sounded, exactly, and loops them in its place from the next bar line; the voice's generation runs on silently. `cmdTake(voice, 0)` releases it; `cmdTake(voice, -1)` plays the kept take again. `takeJson(engine, voice)` writes the take as a scene `take` block. In a performance: `{ "bar": 9, "do": "take", "voice": "mel", "bars": 2 }`, `"takeRelease"`, `"takeAgain"`. Details: `docs/SATIE.md`.
+
 ## Harmonic Gravity (Satie addendum)
 
 `cmdGravity(0.0 … 1.0)` sets how strongly lines and harmony are drawn back to their anchor; `cmdGravity(-1)` returns to the scene's value. It acts on the next choices and never retunes a sounding note.

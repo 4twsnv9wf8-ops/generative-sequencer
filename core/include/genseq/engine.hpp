@@ -130,6 +130,8 @@ struct SceneConfig {
     int ccPortRate = 500;                                    // at most this many controller messages per second per port
     InputConfig input;                                       // live MIDI input (Phase 5b)
     GravityConfig gravity;                                   // Harmonic Gravity (Satie addendum)
+    struct Take { int voice = -1; MusicalTime period = 0; std::vector<TakeNote> notes; };
+    std::vector<Take> takes;                                 // takes written in the scene: each voice plays its own from the start
     ChromaticConfig chromatic;                               // contextual chromaticism (Satie addendum)
 };
 
@@ -164,6 +166,7 @@ enum class CommandType : uint8_t {
     SetTensionBudget, // a = 0 … 1000, −1 the scene's, −2 none
     SetMotifLock,     // a motif voice: a = 1 locked (never developed), 0 free
     SetResolution,    // a = part (0 melodic, 1 harmonic, 2 ornamental), b = permille or −1 the scene's; voice −1 every voice
+    Take,             // a > 0: loop the last a bars the voice sounded, from the next bar line; 0 release; −1 play the kept take again
     OrnamentCommit    // a = 1: write the ornaments last heard into the pattern; 0: remove written ones (a snapshot is taken first)
 };
 // When a harmonic command takes effect.
@@ -208,6 +211,9 @@ enum class ResolutionPart : int32_t { Melodic, Harmonic, Ornamental };
 inline Command cmdResolution(ResolutionPart p, double value, int voice = -1) {
     return {CommandType::SetResolution, static_cast<int8_t>(voice), static_cast<int32_t>(p), value < 0 ? -1 : static_cast<int32_t>(value * 1000 + 0.5), 0};
 }
+// Capture a take: the last `bars` bars the voice sounded, exactly, looped in its place from the next bar
+// line (the voice's own generation runs on silently). 0 releases it; −1 plays the kept take again.
+inline Command cmdTake(int voice, int bars) { return {CommandType::Take, static_cast<int8_t>(voice), bars, 0, 0}; }
 inline Command cmdOrnamentCommit(int voice, bool commit) { return {CommandType::OrnamentCommit, static_cast<int8_t>(voice), commit ? 1 : 0, 0, 0}; }
 inline Command cmdMotifReturn(int voice) { return {CommandType::RestoreOriginal, static_cast<int8_t>(voice), 0, 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
@@ -353,6 +359,8 @@ private:
     HarmonicContext voiceContext(const VoiceConfig& c) const;
     // Phase 2
     MusicalTime voiceNext(const Voice& v) const;           // next master time this voice acts
+    static MusicalTime takeNextTime(const Voice& v);
+    void takeEmitDue(Voice& v, MusicalTime t);
     void deriveCanonPattern(Voice& v);                     // canon, Pattern mode
     void canonInput(Voice& v);                             // canon, Events mode: read source events
     void canonEmit(Voice& v, const VoiceEventLite& e);

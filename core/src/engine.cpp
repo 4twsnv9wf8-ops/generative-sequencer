@@ -683,10 +683,15 @@ void Engine::start() {
         if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Pattern) deriveCanonPattern(v);
         v.nextVoiceTime = isTransformer(v.cfg) ? kNever : 0;
         phasingInit(v);
+        for (const auto& tk : scene_.takes) if (tk.voice == i) {   // a take written in the scene plays from the start
+            for (const auto& n : tk.notes) if (!v.take.full()) v.take.push_back(n);
+            v.takePeriod = tk.period; v.takeStart = 0; v.takePlaying = tk.period > 0;
+        }
     }
 }
 
 uint32_t Engine::schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalTime off) {
+    if (v.takePlaying && !v.takeEmit) return 0;      // a take plays in the voice's place; its generation runs on silently
     if (v.txFade) {                                    // a voice leaving or arriving in a transition
         const int x = v.txFade < 0 ? 1000 - txProgress(on, txT0_, txTs_) : txProgress(on, txTs_, txT1_);
         vel = vel * x / 1000;
@@ -704,10 +709,30 @@ uint32_t Engine::schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalT
         e.time = std::max(off, on); e.kind = 0; e.seq = seq_++; e.velocity = 0;
         heap_.push(e);
     }
+    if (!v.takeEmit)                                   // heard: ready to be captured as a take
+        v.heard.push({on - latency_, off == kNever ? -1 : std::max(off, on) - on, tok, static_cast<uint8_t>(pitch), e.velocity ? e.velocity : static_cast<uint8_t>(clampv(vel, 1, 127))});
     return tok;
 }
 
+MusicalTime Engine::takeNextTime(const Voice& v) {
+    if (!v.takePlaying || v.take.empty() || v.takePeriod <= 0) return kNever;
+    return v.takeStart + static_cast<MusicalTime>(v.takeCycle) * v.takePeriod + v.take[v.takeNext].on;
+}
+
+void Engine::takeEmitDue(Voice& v, MusicalTime t) {
+    while (takeNextTime(v) == t) {
+        const TakeNote& n = v.take[v.takeNext];
+        if (!v.cfg.muted) { v.takeEmit = true; schedule(v, n.pitch, n.vel, t, t + std::max<MusicalTime>(kTick, n.len)); v.takeEmit = false; }
+        if (++v.takeNext >= v.take.size()) { v.takeNext = 0; ++v.takeCycle; }
+    }
+}
+
 void Engine::release(const Voice& v, int pitch, uint32_t token, MusicalTime t) {
+    if (!token) return;                                // never sounded (a take played instead)
+    {   // a held note's length, for takes
+        Voice& w = (*voices_)[static_cast<std::size_t>(v.index)];
+        for (std::size_t i = w.heard.size(); i-- > 0;) if (w.heard[i].token == token) { if (w.heard[i].len < 0) w.heard[i].len = std::max<MusicalTime>(kTick, t - w.heard[i].on); break; }
+    }
     PendingEvent e;
     e.time = t + latency_; e.kind = 0; e.topo = static_cast<uint8_t>(v.topo); e.seq = seq_++; e.token = token;
     e.port = v.cfg.port; e.channel = v.cfg.channel; e.note = static_cast<uint8_t>(pitch); e.voice = static_cast<int8_t>(v.index);
@@ -1373,7 +1398,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
         if (!inbox_.empty()) tn = inbox_[0].time;
         for (int i = 0; i < nVoices_; ++i) {
             const Voice& v = (*voices_)[static_cast<std::size_t>(i)];
-            tn = std::min({tn, voiceNext(v), v.phaseNext});
+            tn = std::min({tn, voiceNext(v), v.phaseNext, takeNextTime(v)});
         }
         for (const auto& a : hactions_) tn = std::min(tn, a.at);
         tn = std::min(tn, hstate_.next);
@@ -1435,6 +1460,10 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
             Voice& v = (*voices_)[static_cast<std::size_t>(topo_[static_cast<std::size_t>(k)])];
             if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events && v.cfg.canon.delay > 0) canonInput(v);
             if (v.cfg.engine == EngineType::Echo) echoInput(v);
+        }
+        for (int k = 0; k < nVoices_; ++k) {                    // takes playing in their voices' place
+            Voice& v = (*voices_)[static_cast<std::size_t>(topo_[static_cast<std::size_t>(k)])];
+            if (v.takePlaying) takeEmitDue(v, tn);
         }
         if (!cc_.empty()) runCc(tn);
         if (!scene_.mod.sources.empty()) modTriggers();
@@ -2301,6 +2330,29 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             break;
         }
         case CommandType::Capture: v.mem.capture(); break;
+        case CommandType::Take: {
+            if (c.a == 0) { v.takePlaying = false; break; }
+            const MusicalTime bar = barLen_;
+            const MusicalTime b = floorDiv(now_, bar) * bar;               // the bar line at or before now
+            const MusicalTime begin = b + (now_ == b ? 0 : bar);           // the take plays from the next bar line
+            if (c.a > 0) {
+                const MusicalTime period = bar * std::min(c.a, 64), w0 = b - period, tol = kQuarter / 8;
+                v.take.clear();
+                for (std::size_t i = 0; i < v.heard.size() && !v.take.full(); ++i) {
+                    TakeNote n = v.heard[i];
+                    if (n.on < w0 - tol || n.on >= b - tol) continue;          // humanised notes a little early still belong
+                    if (n.len < 0) n.len = std::max<MusicalTime>(kTick, b - n.on);   // still held: up to the end of the take
+                    n.on -= w0; n.token = 0;
+                    v.take.push_back(n);
+                }
+                for (std::size_t i = 1; i < v.take.size(); ++i)            // in onset order (stable, no allocation)
+                    for (std::size_t j = i; j > 0 && v.take[j - 1].on > v.take[j].on; --j) std::swap(v.take[j - 1], v.take[j]);
+                v.takePeriod = period;
+            }
+            if (v.takePeriod <= 0) break;
+            v.takeStart = begin; v.takeCycle = 0; v.takeNext = 0; v.takePlaying = true;
+            break;
+        }
         case CommandType::Recall: v.mem.recall(static_cast<std::size_t>(std::max(0, c.a))); break;
         case CommandType::SetMute:
             if (c.a && !v.cfg.muted) flushVoice(v, out);

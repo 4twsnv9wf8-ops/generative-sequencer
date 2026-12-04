@@ -15,6 +15,9 @@ bool loadSceneFile(const std::string& path, SceneConfig& out, Json* raw, std::st
 // Runtime state (exact continuation). Restores onto an engine prepared from
 // the same configuration.
 Json saveRuntimeState(const Engine& e);
+// A voice's captured take as a scene "take" block ({"bars", "notes"}), to write it into the scene for good.
+// Null when the voice has no take.
+Json takeJson(const Engine& e, int voice);
 
 // A scripted performance: interface commands at given times, for rendering and tests.
 // [{ "bar": 9, "beat": 1, "do": "advance" | "select" | "hold" | "resume" | "resolve" | "tension" |

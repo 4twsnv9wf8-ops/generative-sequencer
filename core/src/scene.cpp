@@ -1319,6 +1319,28 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
             if (!x.get("phasing")) v.phasing = PhasingConfig{};
             if (gets(x, "streams", "shared") == "shared") v.streamId = gets(*orig, "id", "");
         } else if (!parseVoice(x, sc, v, err)) return false;
+        if (auto* tk = x.get("take")) {                // a captured take, written into the scene: played from the start
+            SceneConfig::Take t; t.voice = static_cast<int>(sc.voices.size());
+            const int bars = static_cast<int>(geti(*tk, "bars", 0));
+            auto* ns = tk->get("notes");
+            if (bars < 1 || bars > 64 || !ns || !ns->isArray() || ns->size() > static_cast<std::size_t>(kMaxTake)) {
+                if (err) *err = "voice '" + v.id + "': take needs \"bars\" (1–64) and up to 256 \"notes\"";
+                return false;
+            }
+            t.period = kQuarter * std::max(1, sc.beatsPerBar) * bars;
+            for (const auto& n : ns->items()) {            // [onset, length, pitch, velocity]; times in ticks (6720 a quarter, fractions allowed)
+                if (n.size() != 4) { if (err) { *err = "voice '" + v.id + "': take notes are [onset, length, pitch, velocity] in ticks"; } return false; }
+                TakeNote tn;
+                tn.on = std::llround(n[0].asDouble() * static_cast<double>(kTick));      // fractions of a tick are kept
+                tn.len = std::max<MusicalTime>(1, std::llround(n[1].asDouble() * static_cast<double>(kTick)));
+                tn.pitch = static_cast<uint8_t>(clampv(static_cast<int>(n[2].asInt()), 0, 127)); tn.vel = static_cast<uint8_t>(clampv(static_cast<int>(n[3].asInt()), 1, 127));
+                if (tn.on < -kQuarter / 8 || tn.on >= t.period) { if (err) { *err = "voice '" + v.id + "': a take note starts outside the take"; } return false; }
+                t.notes.push_back(tn);
+            }
+            for (std::size_t i = 1; i < t.notes.size(); ++i)
+                for (std::size_t k = i; k > 0 && t.notes[k - 1].on > t.notes[k].on; --k) std::swap(t.notes[k - 1], t.notes[k]);
+            sc.takes.push_back(std::move(t));
+        }
         sc.voices.push_back(std::move(v));
     }
     if (auto* cs = j.get("connections")) for (const auto& x : cs->items()) {
@@ -1920,6 +1942,15 @@ Json EngineAccess::save(const Engine& e) {
                 p2.set("motif", mo);
             }
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
+            {   // takes: what was heard (to capture from), the captured take, and where it is playing
+                auto note = [&](const TakeNote& n) { return ints({n.on, n.len, static_cast<int64_t>(n.token), n.pitch, n.vel}); };
+                Json tk = Json::object(), h = Json::array(), ns = Json::array();
+                for (std::size_t i = 0; i < v.heard.size(); ++i) h.push(note(v.heard[i]));
+                for (const auto& n : v.take) ns.push(note(n));
+                if (h.size()) tk.set("heard", h);
+                if (ns.size() || v.takePeriod) { tk.set("notes", ns); tk.set("state", ints({v.takePeriod, v.takeStart, static_cast<int64_t>(v.takeCycle), v.takeNext, v.takePlaying ? 1 : 0})); }
+                if (h.size() || ns.size() || v.takePeriod) p2.set("take", tk);
+            }
             x.set("p2", p2);
         }
         Json mem = Json::object();
@@ -2199,6 +2230,17 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 harm(mo->get("harm"), v.motifHarm); harm(mo->get("variantHarm"), v.motifVariantHarm);
                 v.motifSlot = static_cast<int8_t>(clampv(static_cast<int>(geti(*mo, "slot", 0)), 0, std::max(0, static_cast<int>(v.motifOrig.size()) - 1)));
             }
+            v.heard.clear(); v.take.clear(); v.takePeriod = v.takeStart = 0; v.takeCycle = 0; v.takeNext = 0; v.takePlaying = false;
+            if (auto* tk = p2->get("take")) {
+                auto note = [](const Json& a) { TakeNote n; if (a.size() == 5) { n.on = a[0].asInt(); n.len = a[1].asInt(); n.token = static_cast<uint32_t>(a[2].asInt()); n.pitch = static_cast<uint8_t>(a[3].asInt()); n.vel = static_cast<uint8_t>(a[4].asInt()); } return n; };
+                if (auto* h = tk->get("heard")) for (const auto& a : h->items()) v.heard.push(note(a));
+                if (auto* ns = tk->get("notes")) for (const auto& a : ns->items()) if (!v.take.full()) v.take.push_back(note(a));
+                if (auto* s = tk->get("state"); s && s->size() == 5) {
+                    v.takePeriod = (*s)[0].asInt(); v.takeStart = (*s)[1].asInt(); v.takeCycle = static_cast<uint32_t>((*s)[2].asInt());
+                    v.takeNext = static_cast<uint16_t>(std::min<int64_t>((*s)[3].asInt(), v.take.empty() ? 0 : static_cast<int64_t>(v.take.size()) - 1));
+                    v.takePlaying = (*s)[4].asInt() != 0;
+                }
+            }
             v.ornHeard.fill(WrittenOrn{});
             if (auto* rl = p2->get("resolutionLive"); rl && rl->size() == 2) {
                 for (int k = 0; k < 2; ++k) e.resLive_[static_cast<std::size_t>(v.index)][static_cast<std::size_t>(k)] = static_cast<int>((*rl)[static_cast<std::size_t>(k)].asInt());
@@ -2252,6 +2294,18 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
 }
 
 Json saveRuntimeState(const Engine& e) { return EngineAccess::save(e); }
+
+Json takeJson(const Engine& e, int voice) {
+    if (voice < 0 || voice >= static_cast<int>(e.scene().voices.size())) return Json();
+    const Voice& v = e.voice(voice);
+    if (v.takePeriod <= 0) return Json();
+    Json t = Json::object(), ns = Json::array();
+    t.set("bars", Json::integer(v.takePeriod / e.barLength()));
+    auto ticks = [](MusicalTime x) { return x % kTick == 0 ? Json::integer(x / kTick) : Json::number(static_cast<double>(x) / static_cast<double>(kTick)); };
+    for (const auto& n : v.take) { Json a = Json::array(); a.push(ticks(n.on)); a.push(ticks(n.len)); a.push(Json::integer(n.pitch)); a.push(Json::integer(n.vel)); ns.push(a); }
+    t.set("notes", ns);
+    return t;
+}
 bool loadRuntimeState(Engine& e, const Json& j, std::string* err) { return EngineAccess::load(e, j, err); }
 
 } // namespace genseq
@@ -2313,6 +2367,12 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
             const Json* m = x.get("mode");
             if (!m || !parseFollow(*m, f, false)) return fail("follow mode must be root|tones|key|fixed");
             tc.cmd = cmdChordFollow(v, static_cast<ChordFollow>(f));
+        } else if (d == "take" || d == "takeRelease" || d == "takeAgain") {   // capture the last bars as a take; release; play it again
+            const int v = e.voiceIndex(gets(x, "voice", ""));
+            if (v < 0) return fail(d + " needs a voice");
+            const int bars = static_cast<int>(geti(x, "bars", 1));
+            if (d == "take" && (bars < 1 || bars > 64)) return fail("take: bars 1–64");
+            tc.cmd = cmdTake(v, d == "take" ? bars : d == "takeRelease" ? 0 : -1);
         } else if (d == "ornamentCommit" || d == "ornamentFree") {
             const int v = e.voiceIndex(gets(x, "voice", ""));
             if (v < 0) return fail(d + " needs a voice");

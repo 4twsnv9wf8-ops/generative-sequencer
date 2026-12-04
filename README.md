@@ -46,7 +46,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 204 test cases
+./build/genseq-tests              # 205 test cases
 ```
 
 The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.

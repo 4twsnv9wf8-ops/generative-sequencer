@@ -332,6 +332,11 @@ struct RatchetConfig {
     RatchetSpacing spacing = RatchetSpacing::Even;
 };
 
+// A take: notes as they sounded, at the engine's full time resolution (performed onsets and lengths,
+// ornaments and humanisation included). `on` is from the take's start, or a master time while heard.
+struct TakeNote { MusicalTime on = 0, len = -1; uint32_t token = 0; uint8_t pitch = 0, vel = 0; };
+constexpr int kMaxTake = 256;
+
 struct VoiceConfig {
     std::string id, name;
     VoiceUuid uuid = 0;
@@ -484,6 +489,13 @@ struct Voice {
     uint32_t ornUnresolved = 0;                    // of those, left unresolved (a report, not saved)
     std::array<WrittenOrn, kMaxSteps> ornHeard{};  // per pitch step: the ornament (or none) last heard there, ready to commit
     int8_t motifLastOp = -1;                       // the development of the phrase playing (−1 the motif as it stands)
+    // Takes: what the voice sounded lately; a captured take, looped in place of the voice while it plays
+    RingBuffer<TakeNote, kMaxTake> heard;
+    FixedVector<TakeNote, kMaxTake> take;
+    MusicalTime takePeriod = 0, takeStart = 0;
+    uint32_t takeCycle = 0;
+    uint16_t takeNext = 0;
+    bool takePlaying = false, takeEmit = false;
     int8_t motifMode = -1, motifVariantMode = -1;  // modal reinterpretation (index into motif.modes) of the phrase playing, and of the variant
     FixedVector<int8_t, kMaxMotif> motifHarm, motifVariantHarm;   // reharmonization: per note, the chord root below it (0, −2, −4 degrees); empty as written
     bool motifReturn = false;                      // return to the original at the next phrase (live)

@@ -405,6 +405,7 @@ Ornaments chosen target first, as a layer over what a voice plays. They are neve
 |---|---|---|
 | `chromaticism` (scene) | `0 … 1`, or `{ "amount", "budget" }` | chance a chromatic form is used where one exists (default 0: the scale only); `budget` 0 … 1 sets the ensemble tension budget |
 | `ornament` (voice) | a mode name, or an object | switches ornaments on for the voice |
+| `take` (voice) | `{ "bars": 2, "notes": [[onset, length, pitch, velocity], …] }` | a captured take, looped in the voice's place from the start (its own generation runs silently beneath). Onsets and lengths in ticks, 6720 a quarter, fractions allowed; onsets from the take's start (a first note up to a 32nd early is allowed). Up to 256 notes, 1–64 bars. `takeJson` writes one. |
 | `ornament.mode` | `strict`, `ornamental` (default), `expressive`, `modal`, `ambiguous`, `free` | |
 | `ornament.rate` | `0 … 1`, default 0.25 | chance a note is ornamented where one fits |
 | `ornament.length` | a note value, default `"1/16"` | an ornament note |

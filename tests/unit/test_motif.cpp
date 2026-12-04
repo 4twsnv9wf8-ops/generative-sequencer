@@ -641,3 +641,91 @@ TEST_CASE("ogive: exact by default; transposition, modal reinterpretation, augme
         CHECK(same2);
     }
 }
+
+namespace {
+struct Nt { MusicalTime on, off; int p, vel; bool operator==(const Nt&) const = default; };
+std::vector<Nt> notesOn(const std::vector<OutEvent>& all, int channel) {
+    std::vector<Nt> out; std::map<int, std::vector<std::size_t>> open;
+    for (const auto& x : all) {
+        if ((x.status & 15) != channel) continue;
+        const bool on = (x.status & 0xF0) == 0x90 && x.d2 > 0, off = (x.status & 0xF0) == 0x80 || ((x.status & 0xF0) == 0x90 && x.d2 == 0);
+        if (on) { open[x.d1].push_back(out.size()); out.push_back({x.time, kNever, x.d1, x.d2}); }
+        else if (off && !open[x.d1].empty()) { out[open[x.d1].front()].off = x.time; open[x.d1].erase(open[x.d1].begin()); }
+    }
+    return out;
+}
+std::vector<Nt> within(const std::vector<Nt>& n, MusicalTime a, MusicalTime b, MusicalTime shift = 0) {
+    std::vector<Nt> out;
+    for (auto x : n) if (x.on >= a && x.on < b) { x.on += shift; if (x.off != kNever) x.off += shift; out.push_back(x); }
+    return out;
+}
+} // namespace
+
+TEST_CASE("take: a phrase as it sounded, captured exactly, looped in the voice's place; release returns to the live voice") {
+    const std::string g = std::string(GENSEQ_SOURCE_DIR) + "/presets/satie_gnossienne.json";
+    SceneConfig sc; std::string err; REQUIRE(loadSceneFile(g, sc, nullptr, &err));
+    const MusicalTime bar = 4 * kQuarter;
+    Engine ref; REQUIRE(ref.prepare(sc, &err));
+    const auto rall = renderTo(ref, 40 * bar);
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    auto all = renderTo(e, 8 * bar + kQuarter + 37 * kTick);   // mid-bar: the take is bars 7–8, played from bar 10
+    static OutBuffer o; o.clear();
+    e.apply(cmdTake(1, 2), o);
+    auto more = renderTo(e, 22 * bar + 2 * kQuarter);
+    all.insert(all.end(), more.begin(), more.end());
+    e.apply(cmdTake(1, 0), o);                                  // release mid-bar
+    more = renderTo(e, 40 * bar);
+    all.insert(all.end(), more.begin(), more.end());
+    const MusicalTime L = e.outputLatency(), tol = kQuarter / 8;
+    const auto mel = notesOn(all, 1), rmel = notesOn(rall, 1);
+    const auto src = within(rmel, 6 * bar + L - tol, 8 * bar + L - tol);
+    REQUIRE(src.size() >= 4);
+    // the take, cycle by cycle: every onset, length, pitch and velocity as heard, nothing else
+    bool exact = true; int cycles = 0;
+    for (MusicalTime s = 9 * bar; s + 2 * bar <= 22 * bar; s += 2 * bar, ++cycles) {
+        auto got = within(mel, s + L - tol, s + 2 * bar + L - tol);
+        auto want = within(src, 0, kNever, s - 6 * bar);
+        exact &= got == want;
+    }
+    std::printf("  take: %zu notes, %d cycles exact\n", src.size(), cycles);
+    CHECK(cycles == 6);
+    CHECK(exact);
+    CHECK(within(mel, 0, 6 * bar + L - tol) == within(rmel, 0, 6 * bar + L - tol));   // before: unchanged
+    // the generation ran on silently: after release the voice is where it would have been
+    CHECK(within(mel, 23 * bar, 40 * bar) == within(rmel, 23 * bar, 40 * bar));
+    CHECK(notesOn(all, 0) == notesOn(rall, 0));                 // other voices untouched
+    // saved state: resumed mid-take, the take continues exactly
+    {
+        Engine a; REQUIRE(a.prepare(sc, &err)); renderTo(a, 8 * bar + kQuarter); a.apply(cmdTake(1, 2), o); renderTo(a, 13 * bar + 3 * kQuarter + 11 * kTick);
+        Engine b; REQUIRE(b.prepare(sc, &err));
+        Json j; REQUIRE(Json::parse(saveRuntimeState(a).dump(), j, &err)); REQUIRE(loadRuntimeState(b, j, &err));
+        CHECK(notesOn(renderTo(a, 30 * bar), 1) == notesOn(renderTo(b, 30 * bar), 1));
+    }
+    // written into the scene: the same take plays from the start; takeAgain after release
+    {
+        std::string notes;
+        for (const auto& n : src) {
+            if (!notes.empty()) notes += ", ";
+            char b[160];
+            std::snprintf(b, sizeof b, "[%.17g, %.17g, %d, %d]", static_cast<double>(n.on - L - 6 * bar) / static_cast<double>(kTick),
+                          static_cast<double>(n.off - n.on) / static_cast<double>(kTick), n.p, n.vel);
+            notes += b;
+        }
+        bool aligned = true; for (const auto& n : src) aligned &= (n.on - L - 6 * bar) >= 0;
+        if (aligned) {
+            const std::string text = R"({ "tempo": 64, "voices": [ { "id": "m", "engine": "steps", "channel": 2, "take": { "bars": 2, "notes": [ )" + notes + R"( ] } } ] })";
+            Engine t; REQUIRE(t.prepare(parse(text), &err));
+            const auto tn = notesOn(renderTo(t, 4 * bar), 1);
+            const MusicalTime L2 = t.outputLatency();
+            CHECK(within(tn, 0, 2 * bar + L2) == within(src, 0, kNever, -6 * bar - L + L2));
+        }
+        CHECK(aligned);
+        // takeJson writes the captured take as the same block
+        Engine c; REQUIRE(c.prepare(sc, &err)); renderTo(c, 8 * bar + kQuarter); c.apply(cmdTake(1, 2), o);
+        const Json tj = takeJson(c, 1);
+        REQUIRE(tj.isObject());
+        CHECK(tj.get("bars")->asInt() == 2);
+        CHECK(tj.get("notes")->size() == src.size());
+        CHECK(takeJson(c, 0).isNull());
+    }
+}

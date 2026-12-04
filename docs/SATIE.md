@@ -408,6 +408,18 @@ Ornaments are chosen live. `cmdOrnamentCommit(voice, true)` writes the ones last
 
 There is no sub-step grid. An ornament stays attached to its step rather than becoming steps of its own, so the pattern's length, its locks and its mutations are unchanged. A mutation that rewrites a note drops that note's ornament with it.
 
+## Takes: keeping a phrase exactly
+
+Ornaments stay nondestructive unless committed. To keep a phrase exactly as it sounded, everything included, capture a **take**.
+
+- **What is kept:** each voice keeps a rolling record of the last 256 notes it sounded. Times are performed times at the engine's full resolution (6720 ticks a quarter, and finer), after ornaments, humanisation, ratchets and velocity. This is the finer event representation: a take is a list of notes, not steps.
+- **Capture:** `cmdTake(voice, bars)` takes the last `bars` complete bars (1–64). A note humanised slightly before the first bar line still belongs, and a note still held is cut at the end. From the next bar line the take loops in the voice's place.
+- **Underneath:** the voice's own generation runs on silently. Its patterns, mutations and harmony following carry on unheard.
+- **Release:** `cmdTake(voice, 0)` returns to the live voice at once, exactly where it would have been. `cmdTake(voice, -1)` plays the kept take again from the next bar line.
+- **For good:** `takeJson(engine, voice)` gives the take as a scene `take` block. Written into the scene, it plays from the start, and the voice generates silently beneath it as before. Saved state keeps the record, the take and its place in the loop.
+- **Tested** on the Gnossienne melody: two bars captured mid-bar loop for six cycles with every onset, length, pitch and velocity identical to what was heard. After release the voice matches an uncaptured run note for note, and the other voices are untouched throughout.
+- **Limitation:** voices that follow this one (canon, echo, counterpoint) follow its silent generation, not the take.
+
 ## Acceptance renders
 
 `python3 tools/satie/acceptance.py` writes `renders/satie/`. Each scene file sits next to its `.mid` and `.txt`.
