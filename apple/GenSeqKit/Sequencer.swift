@@ -12,23 +12,28 @@ final class RenderThread: @unchecked Sendable {
     private let stopFlag = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
     /// Wake-up lateness, for the timing report: how late each wake-up was, in microseconds, by bucket of 100 µs (the last: ≥ 3 ms).
     let lateness = UnsafeMutablePointer<UInt32>.allocate(capacity: 31)
+    /// 1 once the scheduler has granted the real-time policy, −1 if it refused, 0 before the thread starts.
+    let realtime = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
 
     init(host: OpaquePointer, midi: MidiIO, periodMs: Double = 2) {
         self.host = host
         self.midi = midi
         self.periodNs = UInt64(periodMs * 1e6)
         stopFlag.initialize(to: 0)
+        realtime.initialize(to: 0)
         lateness.initialize(repeating: 0, count: 31)
     }
 
     deinit {
         stopFlag.deallocate()
         lateness.deallocate()
+        realtime.deallocate()
     }
 
     func start() {
-        let t = Thread { [host, midi, periodNs, stopFlag, lateness] in
-            HostClock.makeRealtime(periodNs: periodNs, computationNs: periodNs / 4, constraintNs: periodNs / 2)
+        let t = Thread { [host, midi, periodNs, stopFlag, lateness, realtime] in
+            let granted = HostClock.makeRealtime(periodNs: periodNs, computationNs: periodNs / 4, constraintNs: periodNs / 2)
+            OSAtomicCompareAndSwap32(0, granted ? 1 : -1, realtime)
             let ctx = Unmanaged.passUnretained(midi).toOpaque()
             let sink: gs_sink = { ctx, events, count in
                 guard let ctx, let events, count > 0 else { return }
@@ -44,7 +49,7 @@ final class RenderThread: @unchecked Sendable {
                 mach_wait_until(HostClock.ticks(fromNs: next))
             }
         }
-        t.name = "GenSeq render"
+        t.name = "Numerus render"
         t.qualityOfService = .userInteractive
         t.stackSize = 1 << 23
         thread = t
@@ -216,6 +221,8 @@ public final class Sequencer: ObservableObject {
 
     /// Wake-up lateness of the render thread so far: counts by 100 µs bucket (the last: 3 ms or more).
     public func wakeLateness() -> [UInt32] { (0..<31).map { thread.lateness[$0] } }
+    /// Whether the scheduler granted the render thread its real-time policy (nil: not known yet).
+    public var realtimeGranted: Bool? { let r = OSAtomicAdd32(0, thread.realtime); return r == 0 ? nil : r > 0 }
 
     private func poll() {
         var s = gs_snapshot()

@@ -1,14 +1,14 @@
 // swift-tools-version:5.10
-// The Apple layer (docs/APPLE.md): the C++ core, GenSeqKit (CoreMIDI and the real-time thread) and a
+// Numerus, the Apple layer (docs/APPLE.md): the C++ core, GenSeqKit (CoreMIDI and the real-time thread) and a
 // command-line player for the Mac. The iPad app (apple/App) depends on GenSeqKit.
 import PackageDescription
 
 let package = Package(
-    name: "GenSeq",
+    name: "Numerus",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "GenSeqKit", targets: ["GenSeqKit"]),
-        .executable(name: "genseq-play", targets: ["genseq-play"]),
+        .executable(name: "numerus-play", targets: ["numerus-play"]),
     ],
     targets: [
         .target(
@@ -19,7 +19,7 @@ let package = Package(
             cxxSettings: [.unsafeFlags(["-fno-exceptions", "-fno-rtti"])]
         ),
         .target(name: "GenSeqKit", dependencies: ["GenSeqCore"], path: "apple/GenSeqKit"),
-        .executableTarget(name: "genseq-play", dependencies: ["GenSeqKit"], path: "apple/genseq-play"),
+        .executableTarget(name: "numerus-play", dependencies: ["GenSeqKit"], path: "apple/numerus-play"),
     ],
     cxxLanguageStandard: .cxx20
 )

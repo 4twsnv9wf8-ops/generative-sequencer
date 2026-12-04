@@ -1,4 +1,4 @@
-# Generative MIDI Composition Instrument — Architecture
+# Numerus: a generative MIDI composition instrument — Architecture
 
 Version 0.2 · December 2026 · Status: approved; Phases 1–5 implemented (see README.md, docs/PHASE2.md and docs/PHASE3.md)
 

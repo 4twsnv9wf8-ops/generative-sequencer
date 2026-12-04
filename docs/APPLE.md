@@ -4,7 +4,7 @@ The engine (C++, no Apple frameworks) runs in an iPad app and on the Mac.
 
 **Built by part:**
 - **Engine, host and C API:** CMake or Swift Package Manager, on any platform (CMake here on Linux).
-- **GenSeqKit and `genseq-play`:** Swift Package Manager or Xcode, on a Mac.
+- **GenSeqKit and `numerus-play`:** Swift Package Manager or Xcode, on a Mac.
 - **iPad app:** Xcode, on a Mac.
 
 ```
@@ -13,8 +13,8 @@ core/ (C++20)                 the engine
   host_c.h                    the same as a plain C API: the only header Swift sees
   module.modulemap            exposes host_c.h to Swift as the module GenSeqCore
 apple/GenSeqKit (Swift)       Core MIDI, the real-time thread, Sequencer (an ObservableObject)
-apple/genseq-play (Swift)     a command-line player for the Mac, with a timing measurement
-apple/App (Xcode project)     the iPad app (SwiftUI), using GenSeqKit from the local package
+apple/numerus-play (Swift)     a command-line player for the Mac, with a timing measurement
+apple/App (Xcode project)     the iPad app, Numerus (SwiftUI), using GenSeqKit from the local package
 Package.swift                 the Swift package (at the repository root, so it can reach core/)
 ```
 
@@ -46,19 +46,19 @@ The real-time thread wakes every 2 ms, asking the scheduler for a real-time time
 
 ```
 swift build -c release
-.build/release/genseq-play presets/form_arc.json --seconds 60
-.build/release/genseq-play presets/reich_phase.json --to "IAC" --measure
+.build/release/numerus-play presets/form_arc.json --seconds 60
+.build/release/numerus-play presets/reich_phase.json --to "IAC" --measure
 ```
 
-- **Listening:** to hear it, route the virtual source "GenSeq" to a synth (GarageBand, Logic, a hardware synth), or name a destination with `--to`.
+- **Listening:** to hear it, route the virtual source "Numerus" to a synth (GarageBand, Logic, a hardware synth), or name a destination with `--to`.
 - **Measuring delivery:** `--measure` sends through the IAC Driver, receives the messages back, and reports how far from its timestamp each one arrived. Turn the IAC Driver on first, in Audio MIDI Setup → Window → Show MIDI Studio.
 - **Wake-up lateness:** the player always reports the render thread's wake-up lateness and the count of late messages.
 
 **The iPad app:**
-- Open `apple/App/GenSeq.xcodeproj`.
+- Open `apple/App/Numerus.xcodeproj`.
 - To run on a device, choose a development team under Signing & Capabilities. The simulator needs no team.
 - The app bundles the `presets` folder and lists every scene in it.
-- It plays to the virtual source "GenSeq" and to the destinations chosen in the MIDI menu (network sessions and USB devices appear there).
+- It plays to the virtual source "Numerus" and to the destinations chosen in the MIDI menu (network sessions and USB devices appear there).
 - The audio background mode is on (`Info.plist`): iOS allows a virtual MIDI source only with it, and it keeps the sequencer playing when the app is in the background.
 
 ## Not yet

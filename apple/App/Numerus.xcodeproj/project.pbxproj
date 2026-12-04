@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A10000000000000000000001 /* GenSeqApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* GenSeqApp.swift */; };
+		A10000000000000000000001 /* NumerusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* NumerusApp.swift */; };
 		A10000000000000000000002 /* PresetLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* PresetLibrary.swift */; };
 		A10000000000000000000003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* ContentView.swift */; };
 		A10000000000000000000004 /* presets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* presets */; };
@@ -15,12 +15,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		A20000000000000000000001 /* GenSeqApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenSeqApp.swift; sourceTree = "<group>"; };
+		A20000000000000000000001 /* NumerusApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumerusApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* PresetLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresetLibrary.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000005 /* presets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = presets; path = ../../presets; sourceTree = "<group>"; };
-		A20000000000000000000006 /* GenSeq.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GenSeq.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000006 /* Numerus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Numerus.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -38,27 +38,27 @@
 		A40000000000000000000001 = {
 			isa = PBXGroup;
 			children = (
-				A40000000000000000000002 /* GenSeq */,
+				A40000000000000000000002 /* Numerus */,
 				A20000000000000000000005 /* presets */,
 				A40000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		A40000000000000000000002 /* GenSeq */ = {
+		A40000000000000000000002 /* Numerus */ = {
 			isa = PBXGroup;
 			children = (
-				A20000000000000000000001 /* GenSeqApp.swift */,
+				A20000000000000000000001 /* NumerusApp.swift */,
 				A20000000000000000000003 /* ContentView.swift */,
 				A20000000000000000000002 /* PresetLibrary.swift */,
 				A20000000000000000000004 /* Info.plist */,
 			);
-			path = GenSeq;
+			path = Numerus;
 			sourceTree = "<group>";
 		};
 		A40000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A20000000000000000000006 /* GenSeq.app */,
+				A20000000000000000000006 /* Numerus.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -66,9 +66,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A50000000000000000000001 /* GenSeq */ = {
+		A50000000000000000000001 /* Numerus */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A70000000000000000000002 /* Build configuration list for PBXNativeTarget "GenSeq" */;
+			buildConfigurationList = A70000000000000000000002 /* Build configuration list for PBXNativeTarget "Numerus" */;
 			buildPhases = (
 				A30000000000000000000001 /* Sources */,
 				A30000000000000000000002 /* Frameworks */,
@@ -78,12 +78,12 @@
 			);
 			dependencies = (
 			);
-			name = GenSeq;
+			name = Numerus;
 			packageProductDependencies = (
 				A80000000000000000000001 /* GenSeqKit */,
 			);
-			productName = GenSeq;
-			productReference = A20000000000000000000006 /* GenSeq.app */;
+			productName = Numerus;
+			productReference = A20000000000000000000006 /* Numerus.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -96,7 +96,7 @@
 				LastSwiftUpdateCheck = 1500;
 				LastUpgradeCheck = 1500;
 			};
-			buildConfigurationList = A70000000000000000000001 /* Build configuration list for PBXProject "GenSeq" */;
+			buildConfigurationList = A70000000000000000000001 /* Build configuration list for PBXProject "Numerus" */;
 			compatibilityVersion = "Xcode 15.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -112,7 +112,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A50000000000000000000001 /* GenSeq */,
+				A50000000000000000000001 /* Numerus */,
 			);
 		};
 /* End PBXProject section */
@@ -133,7 +133,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A10000000000000000000001 /* GenSeqApp.swift in Sources */,
+				A10000000000000000000001 /* NumerusApp.swift in Sources */,
 				A10000000000000000000002 /* PresetLibrary.swift in Sources */,
 				A10000000000000000000003 /* ContentView.swift in Sources */,
 			);
@@ -187,8 +187,8 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = GenSeq/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = GenSeq;
+				INFOPLIST_FILE = Numerus/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -197,7 +197,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = studio.genseq.GenSeq;
+				PRODUCT_BUNDLE_IDENTIFIER = studio.numerus.Numerus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -212,8 +212,8 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = GenSeq/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = GenSeq;
+				INFOPLIST_FILE = Numerus/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -222,7 +222,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = studio.genseq.GenSeq;
+				PRODUCT_BUNDLE_IDENTIFIER = studio.numerus.Numerus;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -233,7 +233,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A70000000000000000000001 /* Build configuration list for PBXProject "GenSeq" */ = {
+		A70000000000000000000001 /* Build configuration list for PBXProject "Numerus" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AB0000000000000000000001 /* Debug */,
@@ -242,7 +242,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A70000000000000000000002 /* Build configuration list for PBXNativeTarget "GenSeq" */ = {
+		A70000000000000000000002 /* Build configuration list for PBXNativeTarget "Numerus" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AB0000000000000000000003 /* Debug */,

@@ -278,7 +278,7 @@ struct MidiMenu: View {
 
     var body: some View {
         Menu {
-            Text("Always: the virtual source “GenSeq”")
+            Text("Always: the virtual source “Numerus”")
             if seq.destinations.isEmpty { Text("No MIDI destinations") }
             ForEach(seq.destinations) { d in
                 Button {

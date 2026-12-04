@@ -2,7 +2,7 @@ import SwiftUI
 import GenSeqKit
 
 @main
-struct GenSeqApp: App {
+struct NumerusApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {

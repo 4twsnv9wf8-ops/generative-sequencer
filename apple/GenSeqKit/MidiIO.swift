@@ -7,7 +7,7 @@ public struct MidiEndpointInfo: Identifiable, Hashable, Sendable {
     public let name: String
 }
 
-/// Core MIDI for the sequencer: a virtual source other apps can listen to ("GenSeq"), any number of
+/// Core MIDI for the sequencer: a virtual source other apps can listen to ("Numerus"), any number of
 /// chosen destinations, and input from every source. Messages carry Core MIDI timestamps, so Core MIDI
 /// delivers them at their time and the render thread's wake-up jitter is absorbed by the lookahead.
 ///
@@ -26,7 +26,7 @@ public final class MidiIO: @unchecked Sendable {
     /// Called when the system's MIDI setup changes (a device is plugged in or removed).
     public var onSetupChanged: (() -> Void)?
 
-    public init(name: String = "GenSeq") throws {
+    public init(name: String = "Numerus") throws {
         list = UnsafeMutableRawPointer.allocate(byteCount: listSize, alignment: 8).assumingMemoryBound(to: MIDIEventList.self)
         destLock.initialize(to: os_unfair_lock())
         var status = MIDIClientCreateWithBlock(name as CFString, &client) { [weak self] note in

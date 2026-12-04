@@ -1,9 +1,9 @@
-// genseq-play: plays a scene in real time through Core MIDI (docs/APPLE.md).
+// numerus-play: plays a scene in real time through Core MIDI (docs/APPLE.md).
 //
-//   swift run genseq-play presets/reich_phase.json --seconds 30
-//   swift run genseq-play presets/form_arc.json --to "IAC" --measure
+//   swift run numerus-play presets/reich_phase.json --seconds 30
+//   swift run numerus-play presets/form_arc.json --to "IAC" --measure
 //
-// The scene plays to a virtual source called "GenSeq" (any app can listen to it) and to the
+// The scene plays to a virtual source called "Numerus" (any app can listen to it) and to the
 // destinations named with --to. --measure sends through a destination that loops back (the IAC
 // Driver) and reports how far from its timestamp each message arrived.
 import Foundation
@@ -12,8 +12,8 @@ import GenSeqKit
 
 func usage() -> Never {
     print("""
-    usage: genseq-play scene.json [--seconds S] [--tempo BPM] [--lookahead MS] [--to NAME]… [--measure]
-           genseq-play --list
+    usage: numerus-play scene.json [--seconds S] [--tempo BPM] [--lookahead MS] [--to NAME]… [--measure]
+           numerus-play --list
     """)
     exit(2)
 }
@@ -69,7 +69,7 @@ MainActor.assumeIsolated {
 
     if let tempo { seq.setTempo(tempo) }
     print("\(seq.sceneName): \(seq.voices.map(\.name).joined(separator: ", "))")
-    print("playing \(Int(seconds)) s to the virtual source \"GenSeq\"" + (chosen.isEmpty ? "" : " and \(chosen.map(\.name))") + ", lookahead \(lookahead) ms")
+    print("playing \(Int(seconds)) s to the virtual source \"Numerus\"" + (chosen.isEmpty ? "" : " and \(chosen.map(\.name))") + ", lookahead \(lookahead) ms")
     seq.play()
     let end = Date().addingTimeInterval(seconds)
     var lastBar = -1
@@ -89,7 +89,8 @@ MainActor.assumeIsolated {
 
     let wake = seq.wakeLateness()
     let total = wake.reduce(0, +)
-    print("\nrender thread wake-ups: \(total)")
+    let policy = seq.realtimeGranted.map { $0 ? "granted" : "refused" } ?? "unknown"
+    print("\nrender thread wake-ups: \(total) (real-time policy \(policy))")
     for (i, n) in wake.enumerated() where n > 0 {
         print(String(format: "  %@ %6d", i == 30 ? "≥ 3.0 ms late" : String(format: "%.1f–%.1f ms late", Double(i) / 10, Double(i + 1) / 10), n))
     }
