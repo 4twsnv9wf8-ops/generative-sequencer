@@ -61,8 +61,12 @@ swift build -c release
 - It plays to the virtual source "Numerus" and to the destinations chosen in the MIDI menu (network sessions and USB devices appear there).
 - The audio background mode is on (`Info.plist`): iOS allows a virtual MIDI source only with it, and it keeps the sequencer playing when the app is in the background.
 
+**Testing the app** (on a Mac, with an iPad simulator; `<sim>` is its id from `xcrun simctl list devices`):
+- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check. It removes the scenes it saves.
+- **UI test:** `xcodebuild test -project apple/App/Numerus.xcodeproj -scheme NumerusUITests -destination 'id=<sim>'` taps through the app: play, a voice's sheet, adding a voice from the catalog, renaming it in the editor, a form, undo, and the scenes page, checking after each edit that the scene is still playing.
+
 ## Not yet
 
 - **Clock sync:** MIDI clock out and in, and Ableton Link.
 - **AUv3:** a MIDI processor (`aumi`) host for running inside AUM or Logic. It uses the same EngineHost, with the host's block as the window and no lookahead.
-- **Editing and files:** scene editing, performance recording, and saving state to files.
+- **Performance recording:** a timeline of what was played, to replay or export.
