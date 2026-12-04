@@ -80,6 +80,12 @@ private:
     FixedVector<Shown, 4096> shown_;             // rendered notes waiting for their time, for the snapshot
     std::array<std::array<uint64_t, 2>, kMaxVoices> sounding_{};
     uint64_t lastSnapNs_ = 0;
+    // what the interface set on the macros and their modulators: kept when play starts the engine again,
+    // forgotten when another scene is loaded
+    std::array<int, kMacroCount> handMacro_{};
+    std::array<Command, kMacroCount> handLfo_{};
+    uint16_t handMask_ = 0, lfoMask_ = 0;
+    void remember(const Command& c);
 
     // snapshots: a triple buffer (the writer fills back_, then swaps it with the middle)
     std::array<gs_snapshot, 3> snaps_{};

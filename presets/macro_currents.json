@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "name": "Macro Currents",
+  // Every macro has its own modulator, each at a different rate, so the piece never settles into one
+  // texture: density breathes over 7 bars, tension over 11, space drifts at random, motion wobbles every
+  // bar and a half, and the slower controls wander over 13 to 23 bars. Turn a knob and its modulator
+  // keeps moving around the new setting.
+  "seed": 2903,
+  "tempo": 88,
+  "tonic": "D",
+  "scale": "dorian",
+  "harmony": { "progression": ["i", "IV", "VII", "i", "v", "VI"], "rhythm": "2 bars" },
+  "macros": {
+    "memory":       { "value": 0.5,  "lfo": { "shape": "smooth",   "period": "13 bars", "depth": 0.5 } },
+    "density":      { "value": 0.5,  "lfo": { "shape": "sine",     "period": "7 bars",  "depth": 0.6 } },
+    "complexity":   { "value": 0.45, "lfo": { "shape": "triangle", "period": "17 bars", "depth": 0.5 } },
+    "evolution":    { "value": 0.5,  "lfo": { "shape": "smooth",   "period": "19 bars", "depth": 0.6 } },
+    "tension":      { "value": 0.45, "lfo": { "shape": "sine",     "period": "11 bars", "depth": 0.7 } },
+    "space":        { "value": 0.5,  "lfo": { "shape": "smooth",   "period": "5 bars",  "depth": 0.5 } },
+    "motion":       { "value": 0.5,  "lfo": { "shape": "triangle", "period": "6/4",     "depth": 0.35 } },
+    "phraseLength": { "value": 0.5,  "lfo": { "shape": "random",   "period": "4 bars",  "depth": 0.5 } },
+    "resolution":   { "value": 0.5,  "lfo": { "shape": "sine",     "period": "23 bars", "depth": -0.6 } }
+  },
+  "voices": [
+    { "id": "arp", "name": "Arp", "engine": "turing", "port": 0, "channel": 1, "step": "1/16",
+      "register": "D5", "range": ["A4", "D6"], "velocity": [50, 72], "gate": 0.55, "chordFollow": "tones",
+      "turing": { "length": 16, "knob": 0.8, "density": 10 } },
+    { "id": "pulse", "name": "Pulse", "engine": "euclidean", "port": 0, "channel": 2, "step": "1/8",
+      "register": "D4", "range": ["A3", "D5"], "velocity": [46, 62], "gate": 0.45, "chordFollow": "root",
+      "euclid": { "steps": 16, "pulses": 6, "rotate": 3 } },
+    { "id": "pad", "name": "Pad", "engine": "chords", "port": 0, "channel": 3,
+      "register": "D4", "range": ["A3", "A4"], "velocity": [34, 46], "chords": { "voices": 3, "spacing": "open", "bass": "none" } },
+    { "id": "bass", "name": "Bass", "engine": "drone", "port": 0, "channel": 4,
+      "register": "D2", "range": ["A1", "G2"], "velocity": [56, 58], "drone": { "mode": "bass" } }
+  ]
+}

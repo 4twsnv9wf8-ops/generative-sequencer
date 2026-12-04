@@ -97,11 +97,23 @@ struct ModRoute {
     bool unipolar = false;           // a bipolar source swings 0 … 1 instead of −1 … 1
 };
 
+// A modulator on a macro: the macro moves around wherever the hand, the automation or the form sets it
+// (docs/MACRO_MODULATION.md). Periodic and random shapes only; a function of master time, like the sources.
+struct MacroMod {
+    ModShape shape = ModShape::Sine;
+    MusicalTime period = 0;          // 0 or depth 0: off
+    int depthPermille = 0;           // −1000 … 1000: ±1000 swings the macro ±500 around where it is set
+    bool active() const { return period > 0 && depthPermille != 0; }
+};
+// A macro modulator's contribution to macro k at t, in macro units (−500 … 500).
+int macroModValue(const MacroMod& m, int k, MusicalTime t, uint64_t seed);
+
 struct ModulationConfig {
     std::vector<ModSource> sources;
     std::vector<ModRoute> routes;
     std::array<int, kMacroCount> macros{500, 500, 500, 500, 500, 500, 500, 500, 500};   // 0 … 1000; 500 = as written
     std::array<bool, kMacroCount> macroCustom{};                              // own targets replace the factory mapping
+    std::array<MacroMod, kMacroCount> macroMods{};                            // a modulator on each macro (off by default)
 };
 
 // The factory mapping of each macro: what it reaches in every voice and in the scene.

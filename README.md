@@ -44,6 +44,7 @@ Numerus is a generative MIDI instrument for iPad (`docs/ARCHITECTURE.md`). This 
 | Long form: sections that move macros along a curve, bring voices in and out and change key; loop, hold or stop; the hand overrides a macro until the next section. See `docs/FORM.md` | done |
 | Apple layer: real-time host (host time ↔ musical time, lookahead, snapshots) with a C API; Swift package with Core MIDI output and input and a real-time thread; `numerus-play` for the Mac; the iPad app, Numerus (SwiftUI). See `docs/APPLE.md` | first version, untested on device |
 | Automation: record the hand's macro moves for N bars and loop them; written lanes of different lengths; the hand overrides until the loop comes round. See `docs/AUTOMATION.md` | done |
+| Macro modulation: an LFO or random modulator on every macro, around where the hand, automation or form sets it. See `docs/MACRO_MODULATION.md` | done |
 | Preset variants (`basedOn` + merge patch), saving a variant, adding one scene's voices to another (`docs/SCENE_FORMAT.md`) | done |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 

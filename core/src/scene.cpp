@@ -1549,6 +1549,29 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
 
 // The harmonic timeline (spec §8).
 // Modulation sources and routes, and the macros (Phase 4).
+// A macro's modulator: { "shape": "sine", "period": "4 bars", "depth": 0.5 } (docs/MACRO_MODULATION.md).
+bool parseMacroLfo(const Json& lf, MusicalTime bar, MacroMod& mm, std::string& why) {
+    if (!lf.isObject()) { why = "must be an object"; return false; }
+    const std::string sh = gets(lf, "shape", "sine");
+    if (sh == "sine") mm.shape = ModShape::Sine;
+    else if (sh == "triangle") mm.shape = ModShape::Triangle;
+    else if (sh == "ramp" || sh == "ramp-up") mm.shape = ModShape::RampUp;
+    else if (sh == "ramp-down") mm.shape = ModShape::RampDown;
+    else if (sh == "square") mm.shape = ModShape::Square;
+    else if (sh == "random" || sh == "stepped" || sh == "sample-hold") mm.shape = ModShape::Stepped;
+    else if (sh == "smooth") mm.shape = ModShape::Smooth;
+    else { why = "shape is sine, triangle, ramp, ramp-down, square, random or smooth"; return false; }
+    mm.period = 4 * bar;
+    if (auto* pd = lf.get("period")) {
+        if (!pd->isString() || !parseSpan(pd->asString(), bar, mm.period) || mm.period <= 0) { why = "period such as \"4 bars\" or \"1/4\""; return false; }
+    }
+    if (mm.period < kQuarter / 4 || mm.period > 4096 * bar || mm.period % kMacroModUnit != 0) { why = "period 1/16 … 4096 bars"; return false; }
+    const double d = getd(lf, "depth", 0.5);
+    if (d < -1 || d > 1) { why = "depth is -1 … 1"; return false; }
+    mm.depthPermille = permille(d);
+    return true;
+}
+
 bool parseModulation(const Json* m, const Json* macros, SceneConfig& sc, std::string* err) {
     auto fail = [&](const std::string& what) { if (err) *err = what; return false; };
     ModulationConfig& mc = sc.mod;
@@ -1645,6 +1668,12 @@ bool parseModulation(const Json* m, const Json* macros, SceneConfig& sc, std::st
                         mc.routes.push_back(route);
                     }
                 }
+            }
+            if (val.isObject()) if (auto* lf = val.get("lfo")) {
+                const std::string where = "macro " + name + ".lfo";
+                if (!lf->isObject()) return fail(where + " must be an object");
+                std::string why;
+                if (!parseMacroLfo(*lf, bar, mc.macroMods[static_cast<std::size_t>(k)], why)) return fail(where + ": " + why);
             }
             if (v) {
                 if (!v->isNumber() || v->asDouble() < 0 || v->asDouble() > 1) return fail("macro " + name + ": value is 0 … 1");
@@ -2238,6 +2267,9 @@ Json EngineAccess::save(const Engine& e) {
         Json mo = Json::object();
         Json mac = Json::array(); for (int k = 0; k < kMacroCount; ++k) mac.push(Json::integer(e.macros_[static_cast<std::size_t>(k)]));
         mo.set("macros", mac);
+        Json lfo = Json::array();
+        for (const auto& m : e.macroMod_) lfo.push(ints({static_cast<int64_t>(m.shape), m.period, m.depthPermille}));
+        mo.set("macroMods", lfo);
         Json env = Json::array(); for (std::size_t k = 0; k < e.scene_.mod.sources.size(); ++k) env.push(Json::integer(e.envTrig_[k]));
         mo.set("envelopes", env);
         o.set("modulation", mo);
@@ -2563,6 +2595,14 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         for (std::size_t k = 0; k < pf->size() && k < e.ccPortFree_.size(); ++k) e.ccPortFree_[k] = (*pf)[k].asInt();
     if (auto* mo = o.get("modulation")) {
         if (auto* mac = mo->get("macros")) for (std::size_t k = 0; k < mac->size() && k < static_cast<std::size_t>(kMacroCount); ++k) e.macros_[k] = static_cast<int>((*mac)[k].asInt());
+        if (auto* lfo = mo->get("macroMods"))
+            for (std::size_t k = 0; k < lfo->size() && k < static_cast<std::size_t>(kMacroCount); ++k)
+                if ((*lfo)[k].size() == 3) {
+                    MacroMod& m = e.macroMod_[k];
+                    m.shape = static_cast<ModShape>(std::clamp<int64_t>((*lfo)[k][0].asInt(), 0, static_cast<int>(ModShape::Smooth)));
+                    m.period = std::max<int64_t>(0, (*lfo)[k][1].asInt());
+                    m.depthPermille = static_cast<int>(std::clamp<int64_t>((*lfo)[k][2].asInt(), -1000, 1000));
+                }
         if (auto* env = mo->get("envelopes")) for (std::size_t k = 0; k < env->size() && k < e.scene_.mod.sources.size(); ++k) e.envTrig_[k] = (*env)[k].asInt();
     }
     if (auto* acts = o.get("harmonyActions"))
@@ -2916,6 +2956,13 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
                 if (k < 0) return fail("form: unknown section '" + to->asString() + "'");
             }
             tc.cmd = cmdFormGoto(k);
+        } else if (d == "macroLfo") {                    // { "do": "macroLfo", "macro": "density" | "all", "shape", "period", "depth" }; depth 0: off
+            const std::string m = gets(x, "macro", "all");
+            const int k = m == "all" ? -1 : macroIndex(m);
+            if (m != "all" && k < 0) return fail("macroLfo: unknown macro '" + m + "' (or \"all\")");
+            MacroMod mm; std::string why;
+            if (!parseMacroLfo(x, kQuarter * e.scene().beatsPerBar, mm, why)) return fail("macroLfo: " + why);
+            tc.cmd = cmdMacroMod(k, mm.shape, mm.period, mm.depthPermille / 1000.0);
         } else if (d == "autoRecord" || d == "autoStop" || d == "autoPlay" || d == "autoClear") {   // automation lanes
             const std::string m = gets(x, "macro", "all");
             const int k = m == "all" ? -1 : macroIndex(m);

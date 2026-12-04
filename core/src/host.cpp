@@ -65,8 +65,23 @@ void EngineHost::adoptPending() {
     retired_.store(eng_, std::memory_order_release);
     eng_ = e;
     bpm_ = e->scene().bpm;
+    handMask_ = lfoMask_ = 0;
     for (auto& s : sounding_) s = {};
     shown_.clear();
+}
+
+void EngineHost::remember(const Command& c) {
+    if (c.type == CommandType::SetMacro && c.a >= 0 && c.a < kMacroCount) {
+        handMacro_[static_cast<std::size_t>(c.a)] = c.b;
+        handMask_ = static_cast<uint16_t>(handMask_ | (1u << c.a));
+    } else if (c.type == CommandType::MacroMod && c.a >= -1 && c.a < kMacroCount) {
+        for (int k = 0; k < kMacroCount; ++k) {
+            if (c.a >= 0 && k != c.a) continue;
+            Command one = c; one.a = k;
+            handLfo_[static_cast<std::size_t>(k)] = one;
+            lfoMask_ = static_cast<uint16_t>(lfoMask_ | (1u << k));
+        }
+    }
 }
 
 void EngineHost::flush(gs_sink sink, void* ctx) {
@@ -97,6 +112,10 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     buf_.clear();
     if (want && !playing_) {                             // play: from the start, a lookahead from now
         eng_->start();
+        for (int k = 0; k < kMacroCount; ++k) {          // the knobs and modulators stay where the hand left them
+            if (lfoMask_ & (1u << k)) eng_->apply(handLfo_[static_cast<std::size_t>(k)], buf_);
+            if (handMask_ & (1u << k)) eng_->apply(cmdSetMacro(static_cast<Macro>(k), handMacro_[static_cast<std::size_t>(k)] / 1000.0), buf_);
+        }
         bpm_ = tempoReq_.load(std::memory_order_acquire);
         anchorNs_ = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         anchorT_ = rendered_ = 0;
@@ -119,7 +138,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         }
     }
     Command c;
-    while (cmds_.pop(c)) eng_->apply(c, buf_);          // at the engine's time: the point rendered so far
+    while (cmds_.pop(c)) { remember(c); eng_->apply(c, buf_); }   // at the engine's time: the point rendered so far
     In in;
     while (in_.pop(in)) {
         if (!playing_) continue;
@@ -166,7 +185,15 @@ void EngineHost::publish(uint64_t nowNs) {
     s.tonic = h.tonic; s.scale = h.scaleIndex;
     s.chord_pcs = chordPitchClasses(h).mask;
     s.chord_root = h.chordPcs ? h.chordRootPc : (h.scale.n ? (h.tonic + h.scale.offs[static_cast<std::size_t>(floorMod(h.chordRootDegree, h.scale.n))]) % 12 : -1);
-    for (int m = 0; m < kMacroCount; ++m) s.macros[m] = static_cast<int16_t>(e.macro(static_cast<Macro>(m)));
+    for (int m = 0; m < kMacroCount; ++m) {
+        const auto k = static_cast<Macro>(m);
+        s.macros[m] = static_cast<int16_t>(e.macro(k));
+        s.macros_live[m] = static_cast<int16_t>(e.macroLive(k, t));
+        const MacroMod& mm = e.macroMod(k);
+        s.lfo_shape[m] = static_cast<uint8_t>(mm.shape);
+        s.lfo_depth[m] = static_cast<int16_t>(mm.active() ? mm.depthPermille : 0);
+        s.lfo_beats[m] = mm.active() ? static_cast<double>(mm.period) / static_cast<double>(kQuarter) : 0.0;
+    }
     const auto f = e.formPosition();
     s.form_section = f.section; s.form_bar = f.bar; s.form_passes = f.passes; s.form_ended = f.ended;
     s.auto_held = 0;
@@ -234,6 +261,11 @@ void gs_host_midi_in(gs_host* h, uint64_t ns, int port, const uint8_t* b, int le
 int gs_host_set_macro(gs_host* h, int m, double v) {
     if (m < 0 || m >= genseq::kMacroCount) return 0;
     return push(h, genseq::cmdSetMacro(static_cast<genseq::Macro>(m), std::clamp(v, 0.0, 1.0)));
+}
+int gs_host_macro_lfo(gs_host* h, int m, int shape, double beats, double depth) {
+    if (m < -1 || m >= genseq::kMacroCount || shape < 0 || shape > static_cast<int>(genseq::ModShape::Smooth)) return 0;
+    const auto period = static_cast<genseq::MusicalTime>(std::clamp(beats, 0.0, 1e6) * 96 + 0.5) * genseq::kMacroModUnit;
+    return push(h, genseq::cmdMacroMod(m, static_cast<genseq::ModShape>(shape), period, depth));
 }
 int gs_host_auto_record(gs_host* h, int m, int bars) { return push(h, genseq::cmdAutoRecord(m, bars)); }
 int gs_host_auto_lane(gs_host* h, int m, int op) { return push(h, genseq::cmdAutoLane(m, static_cast<genseq::AutoOp>(op))); }

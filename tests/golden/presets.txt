@@ -15,6 +15,7 @@ functional_drift 88d19f5896b2cb5e
 glass_canon 24c1c5da4d746708
 isorhythmic_study 3f62fe49c2b928b0
 live_tintinnabuli c3e59fc614f1ed45
+macro_currents 8d1f3033d1be0fca
 markov_answer b54cb93fbc8a1f77
 markov_modal_line 495ef067e4831d49
 modal_drift_chorale d87dba68b9b7f4a8

@@ -164,12 +164,16 @@ struct FormStrip: View {
 struct MacroGrid: View {
     @EnvironmentObject var seq: Sequencer
     @State private var recordBars = 4
+    @State private var editAll = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("MACROS").font(.caption2.weight(.semibold)).foregroundStyle(Theme.quiet)
                 Spacer()
+                Button { editAll = true } label: { Label("Modulate all", systemImage: "waveform.path") }
+                    .foregroundStyle(Theme.accent)
+                    .popover(isPresented: $editAll) { LFOEditor(macro: nil).environmentObject(seq) }
                 Picker("Bars", selection: $recordBars) { ForEach([1, 2, 4, 8, 16], id: \.self) { Text("\($0) bars").tag($0) } }
                     .pickerStyle(.menu)
                 Button { seq.recordAutomation(macro: nil, bars: recordBars) } label: { Label("Rec moves", systemImage: "record.circle") }
@@ -188,13 +192,15 @@ struct MacroGrid: View {
 }
 
 /// A macro: drag up or down to turn it. The outer ring shows its automation lane: red while recording,
-/// the accent with a running dot while playing, a hand while the hand holds it.
+/// the accent with a running dot while playing, a hand while the hand holds it. With a modulator, a band
+/// shows the range it swings over and a dot where it is now; the wave button below opens its modulator.
 struct MacroKnob: View {
     @EnvironmentObject var seq: Sequencer
     let index: Int
     let recordBars: Int
     @State private var dragStart: Double?
     @State private var dragValue: Double?
+    @State private var editLFO = false
 
     var body: some View {
         let s = seq.state
@@ -206,6 +212,14 @@ struct MacroKnob: View {
                     .stroke(Theme.line, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 Circle().trim(from: 0, to: value * 0.75).rotation(.degrees(135))
                     .stroke(Theme.ink, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                let lfo = s.lfos[index]
+                if lfo.active {
+                    let lo = max(0, value - abs(lfo.depth) / 2), hi = min(1, value + abs(lfo.depth) / 2)
+                    Circle().trim(from: lo * 0.75, to: hi * 0.75).rotation(.degrees(135))
+                        .stroke(Theme.accent.opacity(0.35), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    Circle().fill(Theme.accent).frame(width: 9, height: 9)
+                        .offset(x: 37).rotationEffect(.degrees(135 + 270 * s.macrosLive[index]))
+                }
                 laneRing(lane)
                 if lane.held { Image(systemName: "hand.raised.fill").font(.caption2).foregroundStyle(Theme.accent).offset(y: 22) }
                 Text(String(format: "%.2f", value)).font(Theme.mono).foregroundStyle(Theme.ink)
@@ -227,7 +241,16 @@ struct MacroKnob: View {
                 Button { seq.automation(macro: index, .stop) } label: { Label("Stop lane", systemImage: "pause") }
                 Button(role: .destructive) { seq.automation(macro: index, .clear) } label: { Label("Clear lane", systemImage: "trash") }
             }
-            Text(Sequencer.macroNames[index]).font(.caption).foregroundStyle(Theme.quiet).lineLimit(1)
+            Button { editLFO = true } label: {
+                HStack(spacing: 4) {
+                    Text(Sequencer.macroNames[index]).lineLimit(1)
+                    Image(systemName: "waveform.path").font(.caption2)
+                        .foregroundStyle(s.lfos[index].active ? Theme.accent : Theme.quiet.opacity(0.6))
+                }
+                .font(.caption).foregroundStyle(Theme.quiet)
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $editLFO) { LFOEditor(macro: index).environmentObject(seq) }
         }
     }
 
@@ -246,6 +269,103 @@ struct MacroKnob: View {
         case .empty:
             EmptyView()
         }
+    }
+}
+
+// MARK: Macro modulation
+
+/// A macro's modulator (or every macro's): on or off, shape, rate and depth. Each change is heard at once.
+struct LFOEditor: View {
+    @EnvironmentObject var seq: Sequencer
+    let macro: Int?
+    @State private var on = true
+    @State private var shape = EngineState.MacroLFO.Shape.sine
+    @State private var beats = 16.0
+    @State private var depth = 0.5
+
+    /// A binding that sends the modulator when the hand changes it (not when the editor opens).
+    private func sending<T>(_ v: Binding<T>) -> Binding<T> {
+        Binding(get: { v.wrappedValue }, set: { v.wrappedValue = $0; send() })
+    }
+
+    private static let shapeNames: [(EngineState.MacroLFO.Shape, String)] = [
+        (.sine, "Sine"), (.triangle, "Tri"), (.rampUp, "Ramp ↑"), (.rampDown, "Ramp ↓"), (.square, "Square"), (.random, "Random"), (.smooth, "Smooth")]
+
+    private var rates: [(String, Double)] {
+        let bpb = Double(max(1, seq.state.beatsPerBar))
+        var r: [(String, Double)] = [("1/16", 0.25), ("1/8", 0.5), ("1/4", 1), ("1/2", 2)]
+        for b in [1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32, 64] { r.append(("\(b) bar" + (b == 1 ? "" : "s"), Double(b) * bpb)) }
+        if !r.contains(where: { abs($0.1 - beats) < 1e-6 }) {
+            r.append((beats.truncatingRemainder(dividingBy: bpb) == 0 ? "\(Int(beats / bpb)) bars" : String(format: "%g beats", beats), beats))
+            r.sort { $0.1 < $1.1 }
+        }
+        return r
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(macro.map { Sequencer.macroNames[$0].uppercased() } ?? "EVERY MACRO").font(.caption.weight(.semibold)).foregroundStyle(Theme.quiet)
+                Spacer()
+                Toggle("Modulate", isOn: Binding(get: { on }, set: { on = $0; send(force: true) })).labelsHidden().tint(Theme.accent)
+            }
+            Picker("Shape", selection: sending($shape)) {
+                ForEach(Self.shapeNames, id: \.0) { Text($0.1).tag($0.0) }
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Text("Rate").foregroundStyle(Theme.quiet)
+                Spacer()
+                Picker("Rate", selection: sending($beats)) {
+                    ForEach(rates, id: \.1) { Text($0.0).tag($0.1) }
+                }
+                .pickerStyle(.menu)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Depth").foregroundStyle(Theme.quiet)
+                    Spacer()
+                    Text(String(format: "%+.2f", depth)).font(Theme.mono).foregroundStyle(Theme.ink)
+                }
+                Slider(value: sending($depth), in: -1...1).tint(Theme.accent)
+                HStack {
+                    Text("inverted").font(.caption2)
+                    Spacer()
+                    Button("0") { depth = 0; send() }.font(.caption2)
+                    Spacer()
+                    Text("full").font(.caption2)
+                }
+                .foregroundStyle(Theme.quiet)
+            }
+            .opacity(on ? 1 : 0.4)
+            if macro == nil {
+                Button(role: .destructive) { on = false; send(force: true) } label: { Label("Turn every modulator off", systemImage: "xmark.circle") }
+                    .font(.callout)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+        .background(Theme.panel)
+        .preferredColorScheme(.dark)
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        let all = seq.state.lfos
+        let current = macro.map { all[$0] } ?? all.first(where: \.active) ?? EngineState.MacroLFO()
+        if current.active {
+            shape = current.shape; beats = current.beats; depth = current.depth; on = true
+        } else {
+            beats = 4 * Double(max(1, seq.state.beatsPerBar)); depth = 0.5; on = false
+        }
+    }
+
+    /// For every macro, a change sends the whole setting to all nine.
+    /// While the switch is off, changing the shape, rate or depth sends nothing: for every macro that would
+    /// otherwise wipe their own modulators. The switch itself, and "turn off", always send.
+    private func send(force: Bool = false) {
+        guard on || force else { return }
+        seq.setLFO(macro: macro, EngineState.MacroLFO(shape: shape, beats: beats, depth: on ? depth : 0))
     }
 }
 

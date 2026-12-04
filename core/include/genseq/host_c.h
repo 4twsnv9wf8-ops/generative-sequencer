@@ -47,7 +47,11 @@ typedef struct {
     int tonic, scale;            /* pitch class; index into the scale library */
     uint16_t chord_pcs;          /* the chord's pitch classes (bit n: pitch class n) */
     int chord_root;              /* pitch class, −1 none */
-    int16_t macros[GS_MACROS];   /* 0 … 1000 */
+    int16_t macros[GS_MACROS];   /* 0 … 1000: where the hand, the automation or the form set each macro */
+    int16_t macros_live[GS_MACROS];            /* 0 … 1000: with its modulator, as the music hears it now */
+    uint8_t lfo_shape[GS_MACROS];              /* each macro's modulator: 0 sine, 1 triangle, 2 ramp up, 3 ramp down, 4 square, 5 random, 6 smooth */
+    int16_t lfo_depth[GS_MACROS];              /* −1000 … 1000; 0: off */
+    double lfo_beats[GS_MACROS];               /* period in quarter notes; 0: off */
     int form_section, form_bar, form_passes;   /* section −1: no form */
     uint8_t form_ended;
     uint8_t auto_state[GS_MACROS];             /* 0 empty, 1 armed, 2 recording, 3 playing, 4 stopped */
@@ -87,6 +91,9 @@ void gs_host_midi_in(gs_host* h, uint64_t host_ns, int port, const uint8_t* byte
 
 /* Commands (interface thread). Return 0 when the queue is full. */
 int gs_host_set_macro(gs_host* h, int macro, double value);
+/* A modulator on a macro (−1: every macro): shape as in gs_snapshot.lfo_shape, period in quarter notes
+ * (¼ … 4096 bars), depth −1 … 1 (±1 swings the macro ±0.5 around where it is set). depth 0: off. */
+int gs_host_macro_lfo(gs_host* h, int macro, int shape, double beats, double depth);
 int gs_host_auto_record(gs_host* h, int macro, int bars);   /* macro −1: every macro */
 int gs_host_auto_lane(gs_host* h, int macro, int op);       /* 0 stop, 1 play, 2 clear */
 int gs_host_form_goto(gs_host* h, int section);             /* −1: the next */

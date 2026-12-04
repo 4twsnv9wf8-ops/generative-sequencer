@@ -74,11 +74,25 @@ public struct EngineState: Sendable {
     public var tonic = 0, scale = 0, chordRoot = -1
     public var chordPitchClasses: UInt16 = 0
     public var macros = [Double](repeating: 0.5, count: Int(GS_MACROS))
+    /// Each macro with its modulator, as the music hears it now.
+    public var macrosLive = [Double](repeating: 0.5, count: Int(GS_MACROS))
+    public var lfos = [MacroLFO](repeating: MacroLFO(), count: Int(GS_MACROS))
     public var formSection = -1, formBar = 0, formPasses = 0, formEnded = false
     public var automation = [AutomationLane](repeating: AutomationLane(), count: Int(GS_MACROS))
     public var voices: [VoiceState] = []
     public var lateEvents = 0
 
+    /// A macro's modulator. `beats`: period in quarter notes; depth −1 … 1 (±1 swings the macro ±0.5).
+    public struct MacroLFO: Sendable, Equatable {
+        public enum Shape: Int, Sendable, CaseIterable { case sine, triangle, rampUp, rampDown, square, random, smooth }
+        public var shape = Shape.sine
+        public var beats = 0.0
+        public var depth = 0.0
+        public var active: Bool { beats > 0 && depth != 0 }
+        public init(shape: Shape = .sine, beats: Double = 0, depth: Double = 0) {
+            self.shape = shape; self.beats = beats; self.depth = depth
+        }
+    }
     public struct AutomationLane: Sendable, Equatable {
         public enum State: Int, Sendable { case empty, armed, recording, playing, stopped }
         public var state = State.empty
@@ -108,6 +122,14 @@ public struct EngineState: Sendable {
         chordPitchClasses = s.chord_pcs
         var m = s.macros
         macros = withUnsafeBytes(of: &m) { Array($0.bindMemory(to: Int16.self)).map { Double($0) / 1000 } }
+        var ml = s.macros_live, ls = s.lfo_shape, ld = s.lfo_depth, lb = s.lfo_beats
+        macrosLive = withUnsafeBytes(of: &ml) { Array($0.bindMemory(to: Int16.self)).map { Double($0) / 1000 } }
+        let shapes = withUnsafeBytes(of: &ls) { Array($0.bindMemory(to: UInt8.self)) }
+        let depths = withUnsafeBytes(of: &ld) { Array($0.bindMemory(to: Int16.self)) }
+        let periods = withUnsafeBytes(of: &lb) { Array($0.bindMemory(to: Double.self)) }
+        lfos = (0..<Int(GS_MACROS)).map { k in
+            MacroLFO(shape: MacroLFO.Shape(rawValue: Int(shapes[k])) ?? .sine, beats: periods[k], depth: Double(depths[k]) / 1000)
+        }
         formSection = Int(s.form_section); formBar = Int(s.form_bar); formPasses = Int(s.form_passes); formEnded = s.form_ended != 0
         var st = s.auto_state, pos = s.auto_pos
         let states = withUnsafeBytes(of: &st) { Array($0.bindMemory(to: UInt8.self)) }
@@ -206,6 +228,10 @@ public final class Sequencer: ObservableObject {
     public func stop() { gs_host_stop(host) }
     public func setTempo(_ bpm: Double) { gs_host_set_tempo(host, bpm) }
     public func setMacro(_ k: Int, _ value: Double) { gs_host_set_macro(host, Int32(k), value) }
+    /// Sets a macro's modulator (nil: every macro). Depth 0 or beats 0 turns it off.
+    public func setLFO(macro: Int?, _ lfo: EngineState.MacroLFO) {
+        gs_host_macro_lfo(host, Int32(macro ?? -1), Int32(lfo.shape.rawValue), lfo.beats, lfo.depth)
+    }
     public func recordAutomation(macro: Int?, bars: Int) { gs_host_auto_record(host, Int32(macro ?? -1), Int32(bars)) }
     public func automation(macro: Int?, _ op: AutomationOp) { gs_host_auto_lane(host, Int32(macro ?? -1), op.rawValue) }
     public func goToSection(_ s: Int?) { gs_host_form_goto(host, Int32(s ?? -1)) }

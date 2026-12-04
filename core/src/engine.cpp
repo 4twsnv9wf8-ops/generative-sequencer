@@ -198,8 +198,15 @@ bool Engine::buildModulation(std::string* error) {
     return true;
 }
 
+int Engine::macroAt(int k, MusicalTime t) const {
+    const auto i = static_cast<std::size_t>(k);
+    const MacroMod& m = macroMod_[i];
+    if (!m.active()) return macros_[i];
+    return clampv(macros_[i] + macroModValue(m, k, t, scene_.seed), 0, 1000);
+}
+
 int Engine::sourceValue(int8_t source, MusicalTime t) const {
-    if (source < 0) return macroSourceValue(macros_[static_cast<std::size_t>(-1 - source)]);
+    if (source < 0) return macroSourceValue(macroAt(-1 - source, t));
     const auto k = static_cast<std::size_t>(source);
     return modSourceValue(scene_.mod.sources[k], t, scene_.seed, envTrig_[k]);
 }
@@ -634,6 +641,7 @@ void Engine::start() {
     owners_.policy = scene_.overlap;
     nextToken_ = 1; seq_ = 0;
     macros_ = scene_.mod.macros;
+    macroMod_ = scene_.mod.macroMods;
     formSec_ = -1; formPasses_ = 0; formT0_ = 0; formFree_ = 0; formEnded_ = false;
     formNext_ = scene_.form.active() ? 0 : kNever;
     autoReset(0);
@@ -1871,6 +1879,7 @@ void Engine::txBegin(MusicalTime t) {
     Engine& n = *next_;
     txMacroA_ = macros_;
     txMacroB_ = n.macros_;
+    txModB_ = n.macroMod_;
     for (int j = 0; j < nVoices_; ++j) {
         Voice& v = (*voices_)[static_cast<std::size_t>(j)];
         int i = -1;                                 // (the target's voices are already in this engine's pool)
@@ -2009,6 +2018,7 @@ void Engine::txFinish() {
         if (v.txFade) { v.txFade = 0; v.cfg.densityPermille = v.mb.density; }
     }
     macros_ = txMacroB_;
+    macroMod_ = txModB_;
     txPhase_.store(0, std::memory_order_release);
 }
 
@@ -2469,6 +2479,18 @@ void Engine::apply(const Command& c, OutBuffer& out) {
                 autoHand(c.a, macros_[static_cast<std::size_t>(c.a)], now_);
             }
             return;
+        case CommandType::MacroMod: {
+            if (c.a < -1 || c.a >= kMacroCount) return;
+            const int shape = c.b & 0xFF, depth = (c.b >> 8) - 1000;
+            if (shape > static_cast<int>(ModShape::Smooth) || depth < -1000 || depth > 1000 || c.c < 0) return;
+            MacroMod m;
+            m.shape = static_cast<ModShape>(shape);
+            m.period = c.c == 0 ? 0 : std::clamp<MusicalTime>(c.c * kMacroModUnit, kQuarter / 4, 4096 * barLen_);
+            m.depthPermille = depth;
+            for (int k = 0; k < kMacroCount; ++k)
+                if (c.a < 0 || k == c.a) macroMod_[static_cast<std::size_t>(k)] = m;
+            return;
+        }
         case CommandType::AutoRecord: {
             if (c.a < -1 || c.a >= kMacroCount || c.b < 1 || c.b > 256) return;
             const MusicalTime b = floorDiv(now_, barLen_) * barLen_;

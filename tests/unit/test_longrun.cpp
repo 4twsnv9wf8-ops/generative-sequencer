@@ -110,7 +110,7 @@ TEST_CASE("realtime: Markov listening and commands, cellular generations and rec
     CHECK_EQ(gAllocs.load(), 0);
 }
 
-TEST_CASE("realtime: the long form and automation (recording, thinning, playing, hand) do not allocate") {
+TEST_CASE("realtime: the long form, automation (recording, thinning, playing, hand) and macro modulation do not allocate") {
     SceneConfig sc = preset("automation_tides");
     sc.form.sections.resize(2);                       // reserved here, before the real-time thread starts
     sc.form.sections[0].bars = 3; sc.form.sections[0].macros[4] = 800; sc.form.sections[0].muteIds = {"pad"};
@@ -130,6 +130,7 @@ TEST_CASE("realtime: the long form and automation (recording, thinning, playing,
         if (n % 3 == 0) e.commands().push(cmdSetMacro(Macro::Motion, (n % 1000) / 1000.0));
         if (n % 997 == 0) e.commands().push(cmdAutoLane(n % 2 ? -1 : 1, n % 3 == 0 ? AutoOp::Clear : AutoOp::Play));
         if (n % 1500 == 0) e.commands().push(cmdFormGoto(-1));
+        if (n % 701 == 0) e.commands().push(cmdMacroMod(n % 2 ? -1 : n % kMacroCount, static_cast<ModShape>(n % 7), (1 + n % 9) * kQuarter, (n % 5 - 2) / 2.0));
     }
     gCount = false;
     CHECK_EQ(gAllocs.load(), 0);
@@ -228,7 +229,7 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
     "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony",
     "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli", "breathing_night",
     "satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive",
-    "markov_modal_line", "markov_answer", "cellular_sierpinski", "cellular_life_chords", "form_arc", "automation_tides"};
+    "markov_modal_line", "markov_answer", "cellular_sierpinski", "cellular_life_chords", "form_arc", "automation_tides", "macro_currents"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }

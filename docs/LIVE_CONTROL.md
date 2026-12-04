@@ -149,3 +149,5 @@ It is independent of Tension (the harmony's wish for instability) and Resolution
 ## Automation
 
 `cmdAutoRecord(macro, bars)` records the hand's moves on a macro (−1: every macro) for some bars from the next bar line, then loops them. `cmdAutoLane(macro, Stop | Play | Clear)` acts on a lane. A hand on a playing lane's macro takes it until the loop starts again. In a performance: `autoRecord`, `autoStop`, `autoPlay`, `autoClear`. See `docs/AUTOMATION.md`.
+
+`cmdMacroMod(macro, shape, period, depth)` gives a macro (−1: every macro) an LFO or random modulator around its setting; period or depth 0 turns it off. In a performance: `macroLfo`. See `docs/MACRO_MODULATION.md`.

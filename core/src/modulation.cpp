@@ -117,4 +117,13 @@ int modSourceValue(const ModSource& s, MusicalTime t, uint64_t seed, MusicalTime
     return 0;
 }
 
+int macroModValue(const MacroMod& m, int k, MusicalTime t, uint64_t seed) {
+    if (!m.active() || m.shape == ModShape::Envelope) return 0;
+    ModSource s;
+    s.shape = m.shape;
+    s.period = m.period;
+    s.stream = 0x6d6163726f6d6f64ULL + static_cast<uint64_t>(k);   // "macromod" + k: its own random values
+    return static_cast<int>(static_cast<int64_t>(modSourceValue(s, t, seed, -1)) * m.depthPermille / 2000);
+}
+
 } // namespace genseq

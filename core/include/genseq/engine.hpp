@@ -1,5 +1,6 @@
 // genseq — the engine: voice graph, render loop, commands (ARCHITECTURE §9, §13).
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -201,7 +202,8 @@ enum class CommandType : uint8_t {
     FormGoto,         // a = section (0-based): it begins at the next bar line (−1: the next section)
     AutoRecord,       // a = macro (−1: every macro), b = bars: record the hand's moves from the next bar line, then loop them
     AutoLane,         // a = macro (−1: every macro), b = AutoOp
-    RecordPattern     // a = source voice (−1 the voice itself), b = bars: what it sounded, quantised to the voice's steps, as its pattern
+    RecordPattern,    // a = source voice (−1 the voice itself), b = bars: what it sounded, quantised to the voice's steps, as its pattern
+    MacroMod          // a = macro (−1: every macro), b = shape | (depth + 1000) << 8, c = period in 1/96 of a quarter (0: off)
 };
 // What a Markov command does.
 enum class MarkovOp : int32_t {
@@ -267,6 +269,12 @@ inline Command cmdFormGoto(int section) { return {CommandType::FormGoto, -1, sec
 inline Command cmdAutoRecord(int macro, int bars) { return {CommandType::AutoRecord, -1, macro, bars, 0}; }
 enum class AutoOp : int32_t { Stop = 0, Play = 1, Clear = 2 };
 inline Command cmdAutoLane(int macro, AutoOp op) { return {CommandType::AutoLane, -1, macro, static_cast<int32_t>(op), 0}; }
+// A modulator on a macro (−1: every macro): shape, period, depth −1 … 1 (±1 swings it ±0.5). Period 0 or depth 0: off.
+constexpr MusicalTime kMacroModUnit = kQuarter / 96;
+inline Command cmdMacroMod(int macro, ModShape shape, MusicalTime period, double depth) {
+    const int d = static_cast<int>(std::clamp(depth, -1.0, 1.0) * 1000 + (depth < 0 ? -0.5 : 0.5));
+    return {CommandType::MacroMod, -1, macro, static_cast<int32_t>(shape) | (d + 1000) << 8, static_cast<int32_t>(std::clamp<MusicalTime>(period / kMacroModUnit, 0, 1 << 30))};
+}
 inline Command cmdMotifReturn(int voice) { return {CommandType::RestoreOriginal, static_cast<int8_t>(voice), 0, 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
 // A macro, 0 … 1 (0.5 = the scene as written).
@@ -383,7 +391,11 @@ public:
     // Zero unless a voice humanises timing. The platform layer (and the render tool) subtract it.
     MusicalTime outputLatency() const { return latency_; }
     // Modulation: macro values (0 … 1000), and the routes the strictness guard refused (one line each).
+    // macro(): where the hand, the automation or the form set it; macroLive(): with its modulator, as the music hears it now.
     int macro(Macro m) const { return macros_[static_cast<std::size_t>(m)]; }
+    int macroLive(Macro m) const { return macroAt(static_cast<int>(m), now_); }
+    int macroLive(Macro m, MusicalTime t) const { return macroAt(static_cast<int>(m), t); }
+    const MacroMod& macroMod(Macro m) const { return macroMod_[static_cast<std::size_t>(m)]; }
     // Long-form position: the section playing (−1 none / not started), the bar within it, and whether the form has ended.
     struct FormPosition { int section = -1; int bar = 0; int passes = 0; bool ended = false; };
     FormPosition formPosition() const;
@@ -481,6 +493,8 @@ private:
     std::array<FixedVector<uint8_t, kMaxModRoutes>, kMaxVoices> voiceRoutes_{};
     FixedVector<uint8_t, kMaxModRoutes> sceneRoutes_;
     std::array<int, kMacroCount> macros_{};
+    std::array<MacroMod, kMacroCount> macroMod_{}, txModB_{};
+    int macroAt(int k, MusicalTime t) const;
     // Long-form development: the section playing, where it began, the macros as they were then, the macros
     // a hand has moved since (the form lets go of them until the next section), and when the next begins.
     int formSec_ = -1, formPasses_ = 0;

@@ -371,7 +371,7 @@ The Satie page's other names are labels for existing controls: Activity is `evol
 
 Modulation targets added for them, also available to routes: `ornamentRate`, `ornamentResolution` (−4 … 4 steps along immediate, delayed, harmony, phrase, none), `melodicResolution` (a line's pull toward stable pitches), `harmonicResolution` (the harmony's pull toward stable chords; scene-wide), `phraseLength` (motif) and `chordTension` (chords voices).
 
-`"macros": { "space": 0.7 }` sets a starting value. `"macros": { "tension": { "value": 0.3, "targets": [ { "to": "velocity", "depth": 0.2 } ] } }` replaces the factory mapping with your own. Macros can be moved live (`cmdSetMacro`).
+`"macros": { "space": 0.7 }` sets a starting value. `"macros": { "tension": { "value": 0.3, "targets": [ { "to": "velocity", "depth": 0.2 } ] } }` replaces the factory mapping with your own. Macros can be moved live (`cmdSetMacro`). `"lfo": { "shape": "sine", "period": "4 bars", "depth": 0.5 }` inside a macro's object gives it a modulator that moves it around its setting (`docs/MACRO_MODULATION.md`).
 
 ### `delay`
 
