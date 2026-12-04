@@ -280,6 +280,7 @@ struct HumanizeConfig {
     int driftPermille = 0;           // 0 = each note independent … 1000 = a slow random walk (rushing, dragging)
     int velocity = 0;                // largest velocity deviation, either way
     int gatePermille = 0;            // largest change of note length, as a fraction of it
+    int scalePermille = 1000;        // overall amount (the Humanize parameter; Motion)
     bool enabled() const { return timing > 0 || velocity > 0 || gatePermille > 0; }
 };
 // Ratchets: a trigger repeated quickly within its own duration.
@@ -327,6 +328,11 @@ struct VoiceConfig {
     CounterpointConfig cp;
     HumanizeConfig human;
     RatchetConfig ratchet;
+    // Performance controls (Phase 4): neutral unless written or modulated.
+    int densityPermille = 1000;                     // scales every trigger's probability
+    int velOffset = 0;                              // added to every velocity
+    int gateScale = 1000;                           // scales every note length
+    int octave = 0;                                 // moves what sounds by octaves
     int8_t chordFollow = -1;                        // as written: ChordFollow (−1 the scene's default)
     int8_t followMode = 0;                          // resolved at load (and changed live): 0 key, 1 root, 2 tones, 3 fixed
     RemapPolicy remapWritten = RemapPolicy::Auto;   // the remap policy as written, before following is resolved
@@ -338,6 +344,13 @@ struct VoiceConfig {
 constexpr int kNoTPitch = -100000;
 
 struct TuringFlip { int64_t step; int bit; };
+
+// The unmodulated values of the parameters modulation reaches (set at start and by live commands).
+struct ModBase {
+    int density = 1000, velOffset = 0, gateScale = 1000, swing = 500, human = 1000;
+    int knob = 1000, pulses = 0, octave = 0, strictness = 0, choice = 0;
+    Prob ratchet = 0, mutation = 0;
+};
 
 // A scheduled note of a delayed canon (logical onset, performed on/off, pitch, velocity, lineage).
 struct VoiceEventLite {
@@ -411,8 +424,13 @@ struct Voice {
     Rng rChoice;
 
     // Performance (Phase 4)
-    Rng rHuman, rRatchet;
+    Rng rHuman, rRatchet, rFill;
     int32_t humanWalk = 0;                         // drift: the walk's position, −1000 … 1000
+
+    // Modulation (Phase 4)
+    ModBase mb;
+    uint32_t modMask = 0;                          // parameters with at least one route (bit per ParamId)
+    int64_t modBar = INT64_MIN;                    // the bar last evaluated (Bar parameters)
 
     // Phasing
     MusicalTime phaseNext = kNever;                // master time of the next phasing boundary

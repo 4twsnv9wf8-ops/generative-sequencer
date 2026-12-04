@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 #include "genseq/midi.hpp"
+#include "genseq/modulation.hpp"
 #include "genseq/voice.hpp"
 
 namespace genseq {
@@ -30,6 +31,7 @@ struct SceneConfig {
     std::vector<ConnectionConfig> connections;
     HarmonyConfig harmony;                                   // the harmonic timeline (Phase 3)
     int8_t chordFollow = 1;                                  // default for voices (ChordFollow): the chord root
+    ModulationConfig mod;                                    // sources, routes and macros (Phase 4)
 };
 
 // What a dependent voice sees from its source (§9).
@@ -51,7 +53,8 @@ enum class CommandType : uint8_t {
     SetHarmony, SetTuringKnob, SetTuringBitLock, SetEuclidPulses, TuringRotate, TuringInvert, Panic,
     // live harmony (Phase 3.1): see the helpers below
     HarmonyAdvance, HarmonySelect, HarmonyHold, HarmonyResume, HarmonyResolve, HarmonyTension, HarmonyRate,
-    SetChordFollow
+    SetChordFollow,
+    SetMacro          // a = macro (Macro), b = value 0 … 1000
 };
 // When a harmonic command takes effect.
 enum class HarmonyQuantize : int32_t {
@@ -86,6 +89,8 @@ inline Command cmdHarmonyTension(double t) { return {CommandType::HarmonyTension
 // 1 = as written, 2 = twice as often, 0.5 = half as often (0.125 … 8).
 inline Command cmdHarmonyRate(double r) { return {CommandType::HarmonyRate, -1, static_cast<int32_t>(r * 1000 + 0.5), 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
+// A macro, 0 … 1 (0.5 = the scene as written).
+inline Command cmdSetMacro(Macro m, double value) { return {CommandType::SetMacro, -1, static_cast<int32_t>(m), static_cast<int32_t>(value * 1000 + 0.5), 0}; }
 // A chord symbol such as "IV", "ii7", "bVII", "V7"; false if it cannot be read.
 bool cmdHarmonySelect(std::string_view symbol, HarmonyQuantize q, Command& out);
 
@@ -155,6 +160,11 @@ public:
     // Every note is scheduled this much after its musical time, so humanised notes can also be early.
     // Zero unless a voice humanises timing. The platform layer (and the render tool) subtract it.
     MusicalTime outputLatency() const { return latency_; }
+    // Modulation: macro values (0 … 1000), and the routes the strictness guard refused (one line each).
+    int macro(Macro m) const { return macros_[static_cast<std::size_t>(m)]; }
+    const std::vector<std::string>& guardLog() const { return guardLog_; }
+    // A source's current value (−1000 … 1000), for display.
+    int modSourceNow(int source) const { return sourceValue(static_cast<int8_t>(source), now_); }
 
 private:
     friend struct EngineAccess;
@@ -182,6 +192,12 @@ private:
     void runHarmonyAction(const HarmonyAction& a, MusicalTime t);
     MusicalTime quantizeTime(int32_t q) const;
     void applyFollow(VoiceConfig& c, int mode) const;
+    // Phase 4
+    bool buildModulation(std::string* error);
+    int sourceValue(int8_t source, MusicalTime t) const;
+    void modulate(Voice& v, MusicalTime t);
+    int64_t sceneMod(ParamId p, MusicalTime t) const;
+    void modTriggers();
 
     SceneConfig scene_;
     std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;
@@ -194,6 +210,13 @@ private:
     FixedVector<HarmonyAction, 16> hactions_;              // quantised harmonic commands, in arrival order
     MusicalTime now_ = 0;
     MusicalTime latency_ = 0;                              // the largest humanised timing deviation
+    struct RouteRT { int8_t source; ParamId dest; int32_t depth; };
+    FixedVector<RouteRT, kMaxModRoutes> routes_;
+    std::array<FixedVector<uint8_t, kMaxModRoutes>, kMaxVoices> voiceRoutes_{};
+    FixedVector<uint8_t, kMaxModRoutes> sceneRoutes_;
+    std::array<int, kMacroCount> macros_{};
+    std::array<MusicalTime, kMaxModSources> envTrig_{};    // envelopes: the last trigger (−1 none)
+    std::vector<std::string> guardLog_;
     MusicalTime barLen_ = 0;
     PendingQueue heap_;
     NoteOwnership owners_;

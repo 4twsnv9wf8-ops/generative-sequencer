@@ -156,6 +156,7 @@ void seedVoiceStreams(Voice& v, uint64_t seed) {
     v.rChoice = Rng(seed, streamId(u, "choice/live"));
     v.rHuman = Rng(seed, streamId(u, "perform/human"));
     v.rRatchet = Rng(seed, streamId(u, "perform/ratchet"));
+    v.rFill = Rng(seed, streamId(u, "perform/fill"));
 }
 
 namespace {

@@ -75,11 +75,174 @@ MusicalTime Engine::quantizeTime(int32_t q) const {
 // key change), and schedule the change after it.
 void Engine::harmonyChange(MusicalTime t, bool advance) {
     const HarmonyConfig& hc = scene_.harmony;
-    if (advance && !harmonyAdvance(hc, hstate_, hrng_)) { hstate_.next = kNever; return; }   // a progression that does not loop has ended
+    // modulated tension and rate act on this change only; the live settings stay as they are
+    const int liveT = hstate_.tensionPermille, liveR = hstate_.ratePermille;
+    if (!sceneRoutes_.empty()) {
+        if (const int64_t mt = sceneMod(ParamId::HarmonyTension, t))
+            hstate_.tensionPermille = static_cast<int>(clampv<int64_t>((liveT < 0 ? hc.tensionPermille : liveT) + mt, 0, 1000));
+        if (const int64_t mr = clampv<int64_t>(sceneMod(ParamId::HarmonyRate, t), -1000, 1000))
+            hstate_.ratePermille = static_cast<int>(clampv<int64_t>(mr > 0 ? liveR * (1000 + mr) / 1000 : liveR * 1000 / (1000 - mr), 125, 8000));
+    }
+    if (advance && !harmonyAdvance(hc, hstate_, hrng_)) { hstate_.next = kNever; hstate_.tensionPermille = liveT; hstate_.ratePermille = liveR; return; }
     applyHarmony(harmonyContext(hc, hstate_), t);
     hstate_.chordStart = t;
     hstate_.chordDur = harmonyTakeDuration(hc, hstate_, barLen_);
     hstate_.next = hstate_.hold || !hc.active() ? kNever : t + hstate_.chordDur;
+    hstate_.tensionPermille = liveT; hstate_.ratePermille = liveR;
+}
+
+// --- Modulation (Phase 4) ----------------------------------------------------
+namespace {
+// Whether a parameter reaches a voice: 0 no (nothing to act on), 1 yes, 2 refused by the strictness guard.
+int modApplies(const VoiceConfig& c, ParamId p, const char*& why) {
+    const bool transformer = c.engine == EngineType::Tintinnabuli ||
+                             (c.engine == EngineType::Counterpoint && c.cp.rhythm == CounterpointConfig::Rhythm::Against) ||
+                             (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Events);
+    switch (p) {
+        case ParamId::Velocity: case ParamId::Gate: return 1;
+        case ParamId::Density: case ParamId::Swing: case ParamId::RatchetProb: return transformer ? 0 : 1;
+        case ParamId::Humanize: return c.human.enabled() ? 1 : 0;
+        case ParamId::MutationProb: return c.mutation.every == MutationBoundary::Never ? 0 : 1;
+        case ParamId::TuringKnob: return c.engine == EngineType::Turing ? 1 : 0;
+        case ParamId::EuclidPulses: return c.engine == EngineType::Euclidean ? 1 : 0;
+        case ParamId::Octave:
+            if (c.engine == EngineType::Tintinnabuli) { why = "the register is part of the tintinnabuli rule"; return c.tint.extended ? 0 : 2; }
+            if (c.engine == EngineType::TintMelody) { why = "the melody's register is part of its mode"; return 2; }
+            if (c.engine == EngineType::Counterpoint) { why = "counterpoint pitches are chosen against their sources"; return 2; }
+            if (c.engine == EngineType::Canon) { why = "the interval is part of the canon"; return 2; }
+            return transformer ? 0 : 1;
+        case ParamId::CpStrictness:
+            if (c.engine != EngineType::Counterpoint) return 0;
+            why = "a strict line stays strict";
+            return c.cp.rules.strictness == Strictness::Strict ? 2 : 1;
+        case ParamId::CpChoice: return c.engine == EngineType::Counterpoint ? 1 : 0;
+        default: return 0;
+    }
+}
+int permilleOf(Prob p) { return static_cast<int>((static_cast<uint64_t>(p) * 1000 + (1ull << 31)) >> 32); }
+} // namespace
+
+bool Engine::buildModulation(std::string* error) {
+    auto fail = [&](std::string m) { if (error) *error = std::move(m); return false; };
+    auto voiceIndex = [&](const std::string& id) {      // the voices are built later, in start()
+        for (int j = 0; j < nVoices_; ++j) if (scene_.voices[static_cast<std::size_t>(j)].id == id) return j;
+        return -1;
+    };
+    ModulationConfig& mc = scene_.mod;
+    routes_.clear(); sceneRoutes_.clear(); guardLog_.clear();
+    for (auto& r : voiceRoutes_) r.clear();
+    if (mc.sources.size() > static_cast<std::size_t>(kMaxModSources)) return fail("too many modulation sources (max 16)");
+    for (auto& s : mc.sources) {
+        s.stream = fnv1a64("modulation/" + s.id);
+        s.triggerVoice = -1;
+        if (s.shape == ModShape::Envelope && s.trigger != EnvTrigger::Period) {
+            s.triggerVoice = voiceIndex(s.triggerVoiceId);
+            if (s.triggerVoice < 0) return fail("modulation source '" + s.id + "': unknown trigger voice '" + s.triggerVoiceId + "'");
+        }
+    }
+    std::vector<ModRoute> all = mc.routes;
+    for (int k = 0; k < kMacroCount; ++k) {
+        if (mc.macroCustom[static_cast<std::size_t>(k)]) continue;
+        for (const MacroTarget& t : macroDefaults(k)) {
+            ModRoute r; r.source = static_cast<int8_t>(-1 - k); r.dest = t.param; r.depthPermille = t.depthPermille; r.fromMacroDefault = true;
+            all.push_back(r);
+        }
+    }
+    if (all.size() > static_cast<std::size_t>(kMaxModRoutes)) return fail("too many modulation routes (max 64, macros included)");
+    for (const ModRoute& r : all) {
+        if (r.source >= static_cast<int>(mc.sources.size())) return fail("modulation route from an unknown source");
+        const std::string from = r.source >= 0 ? mc.sources[static_cast<std::size_t>(r.source)].id : std::string("macro ") + macroName(-1 - r.source);
+        int only = -1;
+        if (!r.voiceId.empty() && (only = voiceIndex(r.voiceId)) < 0) return fail("modulation route " + from + ": unknown voice '" + r.voiceId + "'");
+        const auto idx = static_cast<uint8_t>(routes_.size());
+        routes_.push_back({r.source, r.dest, r.depthPermille});
+        const ParamDesc& d = paramDesc(r.dest);
+        if (d.scene) { sceneRoutes_.push_back(idx); continue; }
+        for (int i = 0; i < nVoices_; ++i) {
+            if (only >= 0 && i != only) continue;
+            const VoiceConfig& c = scene_.voices[static_cast<std::size_t>(i)];
+            const char* why = "";
+            const int a = modApplies(c, r.dest, why);
+            if (a == 2) guardLog_.push_back(from + " -> " + d.name + ": refused for voice '" + c.id + "' (" + why + ")");
+            else if (a == 0 && only >= 0) guardLog_.push_back(from + " -> " + d.name + ": no effect on voice '" + c.id + "'");
+            if (a == 1) voiceRoutes_[static_cast<std::size_t>(i)].push_back(idx);
+        }
+    }
+    return true;
+}
+
+int Engine::sourceValue(int8_t source, MusicalTime t) const {
+    if (source < 0) return macroSourceValue(macros_[static_cast<std::size_t>(-1 - source)]);
+    const auto k = static_cast<std::size_t>(source);
+    return modSourceValue(scene_.mod.sources[k], t, scene_.seed, envTrig_[k]);
+}
+
+int64_t Engine::sceneMod(ParamId p, MusicalTime t) const {
+    int64_t sum = 0;
+    for (auto ri : sceneRoutes_) {
+        const RouteRT& r = routes_[ri];
+        if (r.dest == p) sum += modContribution(sourceValue(r.source, t), r.depth, paramDesc(p));
+    }
+    return sum;
+}
+
+// Envelopes triggered by a voice's notes (or phrase starts) at this instant; they act from the next.
+void Engine::modTriggers() {
+    const auto& src = scene_.mod.sources;
+    for (std::size_t k = 0; k < src.size(); ++k) {
+        const ModSource& s = src[k];
+        if (s.triggerVoice < 0) continue;
+        for (const VoiceEvent& e : bus_)
+            if (e.voice == s.triggerVoice && !(e.flags & kEvRest) && (s.trigger == EnvTrigger::Notes || (e.flags & kEvPhraseStart)))
+                envTrig_[k] = e.time;
+    }
+}
+
+// Recomputes a voice's modulated parameters from their unmodulated values. Step parameters change
+// at once; Bar parameters at the bar line; Pattern parameters at the end of a cycle.
+void Engine::modulate(Voice& v, MusicalTime t) {
+    if (!v.modMask) return;
+    std::array<int64_t, static_cast<std::size_t>(ParamId::Count)> sum{};
+    for (auto ri : voiceRoutes_[static_cast<std::size_t>(v.index)]) {
+        const RouteRT& r = routes_[ri];
+        sum[static_cast<std::size_t>(r.dest)] += modContribution(sourceValue(r.source, t), r.depth, paramDesc(r.dest));
+    }
+    const int64_t bar = floorDiv(t, barLen_);
+    const bool atBar = bar != v.modBar;
+    v.modBar = bar;
+    const bool atPattern = v.cycleWrapped || v.stepIndex == 0;
+    auto has = [&](ParamId p) { return (v.modMask >> static_cast<int>(p)) & 1u; };
+    auto val = [&](ParamId p, int base) {
+        const int64_t s = sum[static_cast<std::size_t>(p)];
+        if (!s) return base;                                    // unmodulated: exactly as written
+        const ParamDesc& d = paramDesc(p);
+        return static_cast<int>(clampv<int64_t>(base + s, d.lo, d.hi));
+    };
+    auto prob = [&](ParamId p, Prob base) { return sum[static_cast<std::size_t>(p)] ? probFromPermille(val(p, permilleOf(base))) : base; };
+    VoiceConfig& c = v.cfg;
+    const ModBase& b = v.mb;
+    if (has(ParamId::Density)) c.densityPermille = val(ParamId::Density, b.density);
+    if (has(ParamId::Velocity)) c.velOffset = val(ParamId::Velocity, b.velOffset);
+    if (has(ParamId::Gate)) c.gateScale = val(ParamId::Gate, b.gateScale);
+    if (has(ParamId::Swing)) c.swingPermille = val(ParamId::Swing, b.swing);
+    if (has(ParamId::Humanize)) c.human.scalePermille = val(ParamId::Humanize, b.human);
+    if (has(ParamId::RatchetProb)) c.ratchet.prob = prob(ParamId::RatchetProb, b.ratchet);
+    if (has(ParamId::MutationProb)) c.mutation.prob = prob(ParamId::MutationProb, b.mutation);
+    if (has(ParamId::TuringKnob)) c.turing.knob = val(ParamId::TuringKnob, b.knob);
+    if (has(ParamId::CpChoice)) c.cp.rules.choicePermille = val(ParamId::CpChoice, b.choice);
+    if (atBar && has(ParamId::Octave)) c.octave = val(ParamId::Octave, b.octave);
+    if (atBar && has(ParamId::CpStrictness)) c.cp.rules.strictness = static_cast<Strictness>(val(ParamId::CpStrictness, b.strictness));
+    if (atPattern && has(ParamId::EuclidPulses) && v.pendingPulses < 0) {
+        const int pulses = clampv(val(ParamId::EuclidPulses, b.pulses), 0, c.euclid.steps);
+        if (pulses != c.euclid.pulses) {                        // a new pattern for the new cycle (not an edit: no undo step)
+            c.euclid.pulses = pulses;
+            FixedVector<uint8_t, kMaxSteps> e;
+            euclidPattern(c.euclid.pulses, c.euclid.steps, c.euclid.rotation, e);
+            Pattern& p = v.mem.currentMutable();
+            for (int i = 0; i < p.rhythm.length && i < static_cast<int>(e.size()); ++i)
+                if (!p.rhythm.isLocked(i)) p.rhythm.at(i).type = e[static_cast<std::size_t>(i)] ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest;
+        }
+    }
 }
 
 void Engine::runHarmonyAction(const HarmonyAction& a, MusicalTime t) {
@@ -251,6 +414,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
         topo_[static_cast<std::size_t>(placed++)] = pick;
         for (auto s : succ[static_cast<std::size_t>(pick)]) --indeg[static_cast<std::size_t>(s)];
     }
+    if (!buildModulation(error)) return false;
     start();
     return true;
 }
@@ -271,8 +435,9 @@ void Engine::start() {
     owners_ = NoteOwnership{};
     owners_.policy = scene_.overlap;
     nextToken_ = 1; seq_ = 0;
+    macros_ = scene_.mod.macros;
+    envTrig_.fill(-1);
     latency_ = 0;
-    for (const auto& vc : scene_.voices) latency_ = std::max(latency_, vc.human.timing);
     for (int k = 0; k < nVoices_; ++k) {
         int i = topo_[static_cast<std::size_t>(k)];
         Voice& v = (*voices_)[static_cast<std::size_t>(i)];
@@ -284,6 +449,16 @@ void Engine::start() {
         v.clock = VoiceClock{};
         v.clock.rateNum = v.cfg.rateNum; v.clock.rateDen = v.cfg.rateDen;
         seedVoiceStreams(v, scene_.seed);
+        {   // modulation: the unmodulated values, and which parameters have routes
+            const VoiceConfig& c = v.cfg;
+            v.mb = ModBase{c.densityPermille, c.velOffset, c.gateScale, c.swingPermille, c.human.scalePermille,
+                           c.turing.knob, c.euclid.pulses, c.octave, static_cast<int>(c.cp.rules.strictness), c.cp.rules.choicePermille,
+                           c.ratchet.prob, c.mutation.prob};
+            v.modMask = 0;
+            for (auto ri : voiceRoutes_[static_cast<std::size_t>(i)]) v.modMask |= 1u << static_cast<int>(routes_[ri].dest);
+            const MusicalTime reach = (v.modMask >> static_cast<int>(ParamId::Humanize)) & 1u ? c.human.timing * 2 : c.human.timing;
+            latency_ = std::max(latency_, reach);   // room for humanised notes to fall early
+        }
         if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Pattern) {
             // the follower plays the source's step grid, scaled and delayed
             const VoiceConfig& sc = scene_.voices[static_cast<std::size_t>(v.cfg.canon.sourceIndex)];
@@ -333,14 +508,16 @@ HumanDraw humanDraw(Voice& v) {
     const HumanizeConfig& h = v.cfg.human;
     const int step = v.rHuman.range(-250, 250);
     const int white = v.rHuman.range(-1000, 1000);
-    const int dv = v.rHuman.range(-h.velocity, h.velocity);
-    const int dg = v.rHuman.range(-h.gatePermille, h.gatePermille);
+    const int vr = h.velocity * h.scalePermille / 1000, gr = h.gatePermille * h.scalePermille / 1000;
+    const int dv = v.rHuman.range(-vr, vr);
+    const int dg = v.rHuman.range(-gr, gr);
     int w = v.humanWalk - v.humanWalk / 16 + step;          // a walk, drawn gently back toward the centre
     if (w > 1000) w = 2000 - w;
     if (w < -1000) w = -2000 - w;
     v.humanWalk = w;
     const int64_t mix = (static_cast<int64_t>(h.driftPermille) * w + static_cast<int64_t>(1000 - h.driftPermille) * white) / 1000;
-    return {h.timing * mix / 1000, dv, dg};
+    const MusicalTime timing = h.scalePermille == 1000 ? h.timing : h.timing * h.scalePermille / 1000;
+    return {timing * mix / 1000, dv, dg};
 }
 // Applies a draw to a performed note.
 void humanApply(const HumanDraw& d, MusicalTime& on, MusicalTime& off, int& vel) {
@@ -348,6 +525,13 @@ void humanApply(const HumanDraw& d, MusicalTime& on, MusicalTime& off, int& vel)
     on += d.dt;
     if (off != kNever) off = d.dg == 0 ? off + d.dt : on + std::max<MusicalTime>(kTick, len * (1000 + d.dg) / 1000);
     vel = clampv(vel + d.dv, 1, 127);
+}
+// Everything between a note's rule and its sounding: velocity offset, gate scale, humanisation.
+void performNote(const Voice& v, const HumanDraw& d, MusicalTime& on, MusicalTime& off, int& vel) {
+    const VoiceConfig& c = v.cfg;
+    vel += c.velOffset;
+    if (c.gateScale != 1000 && off != kNever) off = on + std::max<MusicalTime>(kTick, (off - on) * c.gateScale / 1000);
+    humanApply(d, on, off, vel);
 }
 // Position of repeat r of n within a ratcheted note, as a fraction num/den of its span.
 MusicalTime ratchetAt(MusicalTime span, int r, int n, RatchetSpacing sp) {
@@ -362,6 +546,7 @@ MusicalTime ratchetAt(MusicalTime span, int r, int n, RatchetSpacing sp) {
 } // namespace
 
 void Engine::stepVoice(Voice& v, MusicalTime t) {
+    modulate(v, t);
     const VoiceConfig& c = v.cfg;
     const MusicalTime vt = v.nextVoiceTime;
 
@@ -370,7 +555,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
         v.mutationsThisCycle = 0;
         if (c.engine == EngineType::Euclidean && v.pendingPulses >= 0) {
             v.mem.capture();
-            v.cfg.euclid.pulses = v.pendingPulses;
+            v.cfg.euclid.pulses = v.mb.pulses = v.pendingPulses;
             v.pendingPulses = -1;
             FixedVector<uint8_t, kMaxSteps> e;
             euclidPattern(v.cfg.euclid.pulses, v.cfg.euclid.steps, v.cfg.euclid.rotation, e);
@@ -421,7 +606,9 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
         const VelocityStep& vs = p.velocity.at(v.vpos % p.velocity.length);
         const ArticStep& as = p.artic.at(v.apos % p.artic.length);
         const ProbStep& prs = p.prob.at(v.prpos % p.prob.length);
-        bool pass = v.rProb.chance(prs.threshold);                // always one draw per trigger
+        Prob thr = prs.threshold;
+        if (c.densityPermille != 1000) thr = static_cast<Prob>(std::min<uint64_t>(kProbOne, static_cast<uint64_t>(thr) * static_cast<uint64_t>(c.densityPermille) / 1000));
+        bool pass = v.rProb.chance(thr);                          // always one draw per trigger
         HumanDraw hd;
         if (c.human.enabled()) hd = humanDraw(v);                 // four draws per trigger when humanised
         int nRat = rs.ratchet;
@@ -482,6 +669,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                     noteOff = v.clock.masterTimeOf(onV + std::max<MusicalTime>(kTick, c.stepLen * len * as.gatePermille / 1000)) + c.microOffset;
                 }
                 int sm = m;                                    // what sounds (a deliberate exception may differ)
+                if (c.octave && m + 12 * c.octave >= 0 && m + 12 * c.octave <= 127) sm = m + 12 * c.octave;
                 int vel = clampv(static_cast<int>(vs.value), 1, 127);
                 if (ex && first) {
                     if (ex->pitch >= 0) sm = ex->pitch;
@@ -491,7 +679,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                     const bool play = !c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly);
                     if (nRat <= 1 || hold || parts) {
                         MusicalTime on = perfOn, off = noteOff;
-                        humanApply(hd, on, off, vel);
+                        performNote(v, hd, on, off, vel);
                         bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
                         if (play) {
                             uint32_t tok = schedule(v, sm, vel, on, off);
@@ -504,7 +692,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                             MusicalTime on = v.clock.masterTimeOf(onV + a) + c.microOffset;
                             MusicalTime off = v.clock.masterTimeOf(onV + a + std::max<MusicalTime>(kTick, (b - a) * as.gatePermille / 1000)) + c.microOffset;
                             int rv = clampv(vel + vel * c.ratchet.rampPermille * r / ((nRat - 1) * 1000), 1, 127);
-                            humanApply(hd, on, off, rv);
+                            performNote(v, hd, on, off, rv);
                             if (r == 0) bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(rv), static_cast<int8_t>(v.index), 0, evFlags});
                             if (play) schedule(v, sm, rv, on, off);
                         }
@@ -527,7 +715,29 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
         if (p.artic.advance == AdvanceMode::PerTrigger) v.apos = (v.apos + 1) % p.artic.length;
         if (p.prob.advance == AdvanceMode::PerTrigger) v.prpos = (v.prpos + 1) % p.prob.length;
     }
-    else if (rs.type == RhythmStep::Type::Rest) bus_.push_back({t, t, t, -1, 0, static_cast<int8_t>(v.index), 0, kEvRest});
+    else if (rs.type == RhythmStep::Type::Rest) {
+        // Density above its middle fills rests with quiet repetitions of the coming pitch; the layers do not advance,
+        // so the melody is the same, only fuller. One draw per rest, and only while density is raised.
+        bool filled = false;
+        if (c.densityPermille > 1000 && c.engine != EngineType::Drone && c.engine != EngineType::Chords && c.engine != EngineType::Counterpoint &&
+            v.rFill.chance(probFromPermille(c.densityPermille - 1000))) {
+            const PitchStep& ps = pp.pitch.at(v.ppos % pp.pitch.length);
+            RealizeArgs ra{c.registerBase, c.remap, v.prevPitch, v.prevDir};
+            int m = ps.notes.empty() ? -1 : realize(ps.notes[0], pp.authored, v.ctx, ra);
+            if (m >= 0 && c.octave && m + 12 * c.octave >= 0 && m + 12 * c.octave <= 127) m += 12 * c.octave;
+            if (m >= 0) {
+                const ArticStep& as = p.artic.at(v.apos % p.artic.length);
+                MusicalTime on = v.clock.masterTimeOf(vt) + c.microOffset;
+                MusicalTime off = v.clock.masterTimeOf(vt + std::max<MusicalTime>(kTick, c.stepLen * as.gatePermille / 1000)) + c.microOffset;
+                int vel = clampv(static_cast<int>(p.velocity.at(v.vpos % p.velocity.length).value) * 7 / 10, 1, 127);
+                performNote(v, c.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel);
+                bus_.push_back({t, on, off, static_cast<int16_t>(m), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, 0});
+                if (!c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly)) schedule(v, m, vel, on, off);
+                filled = true;
+            }
+        }
+        if (!filled) bus_.push_back({t, t, t, -1, 0, static_cast<int8_t>(v.index), 0, kEvRest});
+    }
     if (pp.pitch.advance == AdvanceMode::PerStep) v.ppos = (v.ppos + 1) % pp.pitch.length;
     if (p.velocity.advance == AdvanceMode::PerStep) v.vpos = (v.vpos + 1) % p.velocity.length;
     if (p.artic.advance == AdvanceMode::PerStep) v.apos = (v.apos + 1) % p.artic.length;
@@ -554,6 +764,7 @@ void Engine::runTransformer(Voice& v) {
             forwardRest();
             continue;
         }
+        modulate(v, e.time);
         if (tc.phraseReset && (e.flags & kEvPhraseStart)) { v.tintPosIdx = 0; v.tintPrev = kNoTPitch; }
         uint32_t k = v.tintCount++;
         if (tc.followEvery > 1 && (k % static_cast<uint32_t>(tc.followEvery)) != 0) { forwardRest(); continue; }
@@ -593,7 +804,7 @@ void Engine::runTransformer(Voice& v) {
             if (tc.duration == TintDuration::Source) off = on + (e.offTime - e.perfTime);
             else off = v.clock.masterTimeOf(v.clock.voiceTime(on) + v.cfg.stepLen * v.cfg.gatePermille / 1000);
         }
-        if (v.cfg.human.enabled()) humanApply(humanDraw(v), on, off, vel);
+        performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel);
         bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
                         static_cast<uint8_t>(e.lineage + 1), e.flags});
         if (v.cfg.muted) continue;
@@ -628,6 +839,7 @@ void Engine::counterpointInput(Voice& v) {
             bus_.push_back({e.time, e.perfTime, e.perfTime, -1, 0, static_cast<int8_t>(v.index), static_cast<uint8_t>(e.lineage + 1), kEvRest});
             continue;
         }
+        modulate(v, e.time);
         int src[kMaxCpSources];
         for (int k = 0; k < cc.nSources; ++k) src[k] = v.cpSrc[static_cast<std::size_t>(k)];
         const MusicalTime on0 = cc.followPerformed ? e.perfTime : e.time;
@@ -648,7 +860,7 @@ void Engine::counterpointInput(Voice& v) {
             MusicalTime off;
             if (ratio == 1 && cc.durationSource && e.offTime != kNever) off = on + (e.offTime - e.perfTime);
             else off = v.clock.masterTimeOf(vt0 + v.cfg.stepLen * r + std::max<MusicalTime>(kTick, v.cfg.stepLen * v.cfg.gatePermille / 1000));
-            if (v.cfg.human.enabled()) humanApply(humanDraw(v), on, off, vel);
+            performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel);
             bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
                             static_cast<uint8_t>(e.lineage + 1), r == 0 ? e.flags : static_cast<uint8_t>(0)});
             if (!v.cfg.muted) schedule(v, tp, vel, on, off);
@@ -790,6 +1002,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
             Voice& v = (*voices_)[static_cast<std::size_t>(topo_[static_cast<std::size_t>(k)])];
             if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events && v.cfg.canon.delay > 0) canonInput(v);
         }
+        if (!scene_.mod.sources.empty()) modTriggers();
         for (auto r : mutReqs_) ++(*voices_)[static_cast<std::size_t>(r)].pendingMutations;   // delayed: next step
     }
     while (!heap_.empty() && heap_.top().time < t1) owners_.process(heap_.pop(), out);
@@ -806,9 +1019,10 @@ MusicalTime Engine::voiceNext(const Voice& v) const {
 
 // --- Canon -----------------------------------------------------------------
 void Engine::canonEmit(Voice& v, const VoiceEventLite& e) {
+    modulate(v, e.time);
     MusicalTime on = e.on, off = e.off;
     int vel = e.velocity;
-    if (v.cfg.human.enabled()) humanApply(humanDraw(v), on, off, vel);
+    performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel);
     bus_.push_back({e.time, on, off, e.pitch, static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), e.lineage, 0});
     if (!v.cfg.muted) schedule(v, e.pitch, vel, on, off);
     v.prevPitch = e.pitch;
@@ -1058,6 +1272,9 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             return;
         case CommandType::HarmonyTension: hstate_.tensionPermille = c.a < 0 ? -1 : clampv(c.a, 0, 1000); return;
         case CommandType::HarmonyRate: hstate_.ratePermille = clampv(c.a, 125, 8000); return;
+        case CommandType::SetMacro:
+            if (c.a >= 0 && c.a < kMacroCount) macros_[static_cast<std::size_t>(c.a)] = clampv(c.b, 0, 1000);
+            return;
         default: break;
     }
     if (c.voice < 0 || c.voice >= nVoices_) return;
@@ -1105,7 +1322,7 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             }
             break;
         }
-        case CommandType::SetTuringKnob: v.cfg.turing.knob = clampv(c.a, -1000, 1000); break;
+        case CommandType::SetTuringKnob: v.cfg.turing.knob = v.mb.knob = clampv(c.a, -1000, 1000); break;
         case CommandType::SetEuclidPulses: v.pendingPulses = clampv(c.a, 0, v.cfg.euclid.steps); break;
         case CommandType::TuringRotate: if (v.cfg.engine == EngineType::Turing) turingRotate(v, c.a); break;
         case CommandType::SetTuringBitLock:

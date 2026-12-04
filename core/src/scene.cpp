@@ -177,6 +177,8 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         v.human.velocity = clampv(geti(*h, "velocity", 0), 0, 64);
         v.human.gatePermille = clampv(permille(getd(*h, "gate", 0.0)), 0, 900);
     }
+    v.densityPermille = clampv(permille(getd(j, "density", 1.0)), 0, 2000);
+    v.octave = clampv(geti(j, "octave", 0), -3, 3);
     if (auto* r = j.get("ratchet")) {
         if (!r->isObject()) return c.fail("ratchet must be an object");
         v.ratchet.prob = probFromPermille(clampv(permille(getd(*r, "probability", 0.0)), 0, 1000));
@@ -833,6 +835,7 @@ bool migrate(Json& /*j*/, int from, std::string* err) {
 } // namespace
 
 bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err);
+bool parseModulation(const Json* m, const Json* macros, SceneConfig& sc, std::string* err);
 bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     if (!jin.isObject()) { if (err) *err = "scene must be a JSON object"; return false; }
     Json j = jin;
@@ -858,6 +861,7 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
             if (!parseOverlapPolicy(gets((*ports)[i], "overlap", "retrigger"), sc.overlap[i])) { if (err) *err = "overlap must be retrigger|merge|steal"; return false; }
     }
     if (auto* h = j.get("harmony")) { if (!parseHarmony(*h, sc, err)) return false; }
+    if (!parseModulation(j.get("modulation"), j.get("macros"), sc, err)) return false;
     auto* vs = j.get("voices");
     if (!vs || !vs->isArray() || vs->size() == 0) { if (err) *err = "scene needs a non-empty \"voices\" array"; return false; }
     for (const auto& x : vs->items()) {
@@ -887,6 +891,112 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
 }
 
 // The harmonic timeline (spec §8).
+// Modulation sources and routes, and the macros (Phase 4).
+bool parseModulation(const Json* m, const Json* macros, SceneConfig& sc, std::string* err) {
+    auto fail = [&](const std::string& what) { if (err) *err = what; return false; };
+    ModulationConfig& mc = sc.mod;
+    const MusicalTime bar = kQuarter * sc.beatsPerBar;
+    auto span = [&](const Json& x, MusicalTime& out) { return x.isString() && parseSpan(x.asString(), bar, out); };
+    auto readRoute = [&](const Json& r, ModRoute& out, const char* where) {
+        if (!r.isObject()) return fail(std::string(where) + ": each route is an object");
+        if (!parseParam(gets(r, "to", ""), out.dest))
+            return fail(std::string(where) + ": unknown parameter '" + gets(r, "to", "") + "' (density, velocity, gate, swing, humanize, ratchet, "
+                        "mutation, turingKnob, pulses, octave, strictness, choice, harmonyTension, harmonyRate)");
+        const double d = getd(r, "depth", 0.5);
+        if (d < -1 || d > 1) return fail(std::string(where) + ": depth is -1 … 1");
+        out.depthPermille = permille(d);
+        out.voiceId = gets(r, "voice", "");
+        return true;
+    };
+    if (m) {
+        if (!m->isObject()) return fail("modulation must be an object");
+        if (auto* ss = m->get("sources")) {
+            if (!ss->isArray()) return fail("modulation.sources must be an array");
+            for (const auto& x : ss->items()) {
+                ModSource s;
+                s.id = gets(x, "id", "");
+                if (s.id.empty()) return fail("modulation source without id");
+                for (const auto& o : mc.sources) if (o.id == s.id) return fail("duplicate modulation source '" + s.id + "'");
+                const std::string where = "modulation source '" + s.id + "'";
+                const std::string sh = gets(x, "shape", "sine");
+                if (sh == "sine") s.shape = ModShape::Sine;
+                else if (sh == "triangle") s.shape = ModShape::Triangle;
+                else if (sh == "ramp" || sh == "ramp-up") s.shape = ModShape::RampUp;
+                else if (sh == "ramp-down") s.shape = ModShape::RampDown;
+                else if (sh == "square") s.shape = ModShape::Square;
+                else if (sh == "random" || sh == "stepped" || sh == "sample-hold") s.shape = ModShape::Stepped;
+                else if (sh == "smooth") s.shape = ModShape::Smooth;
+                else if (sh == "envelope") s.shape = ModShape::Envelope;
+                else return fail(where + ": shape is sine, triangle, ramp, ramp-down, square, random, smooth or envelope");
+                if (s.shape != ModShape::Envelope) {
+                    if (auto* pd = x.get("period")) { if (!span(*pd, s.period) || s.period <= 0) return fail(where + ": period such as \"4 bars\" or \"1/8\""); }
+                    else s.period = 4 * bar;
+                    if (s.period < noteValue(1, 16) || s.period > 4096 * bar) return fail(where + ": period 1/16 … 4096 bars");
+                    if (auto* ph = x.get("phase")) {
+                        if (ph->isNumber()) s.phase = static_cast<MusicalTime>(ph->asDouble() * static_cast<double>(s.period));
+                        else if (!span(*ph, s.phase)) return fail(where + ": phase is a fraction of the period or a duration");
+                    }
+                } else {
+                    if (auto* ev = x.get("every")) {
+                        s.trigger = EnvTrigger::Period;
+                        if (!span(*ev, s.period) || s.period <= 0) return fail(where + ": every is a duration");
+                    } else {
+                        s.triggerVoiceId = gets(x, "trigger", "");
+                        if (s.triggerVoiceId.empty()) return fail(where + ": an envelope needs a trigger voice or \"every\"");
+                        const std::string on = gets(x, "on", "notes");
+                        if (on == "notes") s.trigger = EnvTrigger::Notes;
+                        else if (on == "phrase") s.trigger = EnvTrigger::Phrase;
+                        else return fail(where + ": on is notes or phrase");
+                    }
+                    for (auto [key, dst] : {std::pair<const char*, MusicalTime*>{"attack", &s.attack}, {"hold", &s.hold}, {"decay", &s.decay}})
+                        if (auto* d = x.get(key); d && !span(*d, *dst)) return fail(where + ": " + key + " is a duration");
+                    if (!x.get("decay")) s.decay = bar;
+                }
+                mc.sources.push_back(s);
+            }
+        }
+        if (auto* rs = m->get("routes")) {
+            if (!rs->isArray()) return fail("modulation.routes must be an array");
+            for (const auto& r : rs->items()) {
+                ModRoute route;
+                const std::string from = gets(r, "from", "");
+                int src = -1;
+                for (std::size_t k = 0; k < mc.sources.size(); ++k) if (mc.sources[k].id == from) src = static_cast<int>(k);
+                if (src >= 0) route.source = static_cast<int8_t>(src);
+                else if (int mk = macroIndex(from); mk >= 0) route.source = static_cast<int8_t>(-1 - mk);
+                else return fail("modulation route from unknown source '" + from + "'");
+                if (!readRoute(r, route, "modulation route")) return false;
+                mc.routes.push_back(route);
+            }
+        }
+    }
+    if (macros) {
+        if (!macros->isObject()) return fail("macros must be an object");
+        for (const auto& [name, val] : macros->members()) {
+            const int k = macroIndex(name);
+            if (k < 0) return fail("unknown macro '" + name + "' (memory, density, complexity, evolution, tension, space, motion)");
+            const Json* v = &val;
+            if (val.isObject()) {
+                v = val.get("value");
+                if (auto* ts = val.get("targets")) {
+                    if (!ts->isArray()) return fail("macro " + name + ": targets must be an array");
+                    mc.macroCustom[static_cast<std::size_t>(k)] = true;
+                    for (const auto& t : ts->items()) {
+                        ModRoute route; route.source = static_cast<int8_t>(-1 - k);
+                        if (!readRoute(t, route, ("macro " + name).c_str())) return false;
+                        mc.routes.push_back(route);
+                    }
+                }
+            }
+            if (v) {
+                if (!v->isNumber() || v->asDouble() < 0 || v->asDouble() > 1) return fail("macro " + name + ": value is 0 … 1");
+                mc.macros[static_cast<std::size_t>(k)] = permille(v->asDouble());
+            }
+        }
+    }
+    return true;
+}
+
 bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = "harmony: " + m; return false; };
     if (!h.isObject()) return fail("must be an object");
@@ -1182,6 +1292,14 @@ Json EngineAccess::save(const Engine& e) {
         for (const auto& a : e.hactions_) acts.push(ints({a.at, static_cast<int64_t>(a.kind), a.a, a.b}));
         o.set("harmonyActions", acts);
     }
+    {   // modulation: macro values and envelope triggers (the sources themselves are functions of time)
+        Json mo = Json::object();
+        Json mac = Json::array(); for (int k = 0; k < kMacroCount; ++k) mac.push(Json::integer(e.macros_[static_cast<std::size_t>(k)]));
+        mo.set("macros", mac);
+        Json env = Json::array(); for (std::size_t k = 0; k < e.scene_.mod.sources.size(); ++k) env.push(Json::integer(e.envTrig_[k]));
+        mo.set("envelopes", env);
+        o.set("modulation", mo);
+    }
     Json vs = Json::array();
     for (int i = 0; i < e.nVoices_; ++i) {
         const Voice& v = voices(e)[static_cast<std::size_t>(i)];
@@ -1189,9 +1307,9 @@ Json EngineAccess::save(const Engine& e) {
         x.set("id", Json::string(v.cfg.id));
         Json live = Json::object();
         live.set("muted", Json::boolean(v.cfg.muted));
-        live.set("turingKnob", Json::integer(v.cfg.turing.knob));
+        live.set("turingKnob", Json::integer(v.mb.knob));         // as set, not as modulated
         live.set("turingBitLocks", Json::string(hex64(v.cfg.turing.bitLocks)));
-        live.set("euclidPulses", Json::integer(v.cfg.euclid.pulses));
+        live.set("euclidPulses", Json::integer(v.mb.pulses));
         x.set("live", live);
         Json rng = Json::object();
         rng.set("generate", Json::integer(static_cast<int64_t>(v.rGen.counter())));
@@ -1251,7 +1369,8 @@ Json EngineAccess::save(const Engine& e) {
             p2.set("follow", Json::integer(v.cfg.followMode));
             p2.set("counterpoint", ints({v.cp.prev, v.cp.lastInterval, v.cp.prevSource, v.cp.prevDissonant ? 1 : 0, v.cp.parallelRun,
                                          v.cpSrc[0], v.cpSrc[1], v.cpSrc[2], v.cpSrc[3], static_cast<int64_t>(v.rChoice.counter())}));
-            p2.set("perform", ints({v.humanWalk, static_cast<int64_t>(v.rHuman.counter()), static_cast<int64_t>(v.rRatchet.counter())}));
+            p2.set("mod", ints({std::max<int64_t>(v.modBar, -1), v.cfg.octave, static_cast<int>(v.cfg.cp.rules.strictness), v.cfg.euclid.pulses}));
+            p2.set("perform", ints({v.humanWalk, static_cast<int64_t>(v.rHuman.counter()), static_cast<int64_t>(v.rRatchet.counter()), static_cast<int64_t>(v.rFill.counter())}));
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
             x.set("p2", p2);
         }
@@ -1313,6 +1432,10 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         }
     }
     e.hactions_.clear();
+    if (auto* mo = o.get("modulation")) {
+        if (auto* mac = mo->get("macros")) for (std::size_t k = 0; k < mac->size() && k < static_cast<std::size_t>(kMacroCount); ++k) e.macros_[k] = static_cast<int>((*mac)[k].asInt());
+        if (auto* env = mo->get("envelopes")) for (std::size_t k = 0; k < env->size() && k < e.scene_.mod.sources.size(); ++k) e.envTrig_[k] = (*env)[k].asInt();
+    }
     if (auto* acts = o.get("harmonyActions"))
         for (const auto& a : acts->items()) {
             if (a.size() < 4 || e.hactions_.size() >= e.hactions_.capacity()) continue;
@@ -1330,9 +1453,9 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         Voice& v = voices(e)[static_cast<std::size_t>(idx)];
         if (auto* l = x.get("live")) {
             v.cfg.muted = getb(*l, "muted", v.cfg.muted);
-            v.cfg.turing.knob = geti(*l, "turingKnob", v.cfg.turing.knob);
+            v.cfg.turing.knob = v.mb.knob = geti(*l, "turingKnob", v.cfg.turing.knob);
             if (auto* b = l->get("turingBitLocks")) readU64(*b, v.cfg.turing.bitLocks);
-            v.cfg.euclid.pulses = geti(*l, "euclidPulses", v.cfg.euclid.pulses);
+            v.cfg.euclid.pulses = v.mb.pulses = geti(*l, "euclidPulses", v.cfg.euclid.pulses);
         }
         if (auto* r = x.get("rng")) {
             v.rGen.setCounter(static_cast<uint64_t>(r->get("generate")->asInt()));
@@ -1404,10 +1527,17 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 for (std::size_t k = 0; k < 4; ++k) v.cpSrc[k] = static_cast<int16_t>(at(5 + k));
                 v.rChoice.setCounter(static_cast<uint64_t>(at(9)));
             }
+            if (auto* a = p2->get("mod"); a && a->size() >= 4) {    // values held until their next boundary
+                v.modBar = (*a)[0].asInt() < 0 ? INT64_MIN : (*a)[0].asInt();
+                v.cfg.octave = static_cast<int>((*a)[1].asInt());
+                v.cfg.cp.rules.strictness = static_cast<Strictness>(clampv(static_cast<int>((*a)[2].asInt()), 0, 3));
+                v.cfg.euclid.pulses = static_cast<int>((*a)[3].asInt());
+            }
             if (auto* a = p2->get("perform"); a && a->size() >= 3) {
                 v.humanWalk = static_cast<int32_t>((*a)[0].asInt());
                 v.rHuman.setCounter(static_cast<uint64_t>((*a)[1].asInt()));
                 v.rRatchet.setCounter(static_cast<uint64_t>((*a)[2].asInt()));
+                if (a->size() >= 4) v.rFill.setCounter(static_cast<uint64_t>((*a)[3].asInt()));
             }
             if (auto* a = p2->get("phasing"); a && a->size() >= 4) {
                 v.phaseNext = (*a)[0].asInt(); v.phaseDone = static_cast<int32_t>((*a)[1].asInt());

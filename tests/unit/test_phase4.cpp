@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include "genseq/engine.hpp"
 #include "genseq/scene.hpp"
 #include "test.hpp"
@@ -80,7 +81,7 @@ TEST_CASE("humanise: timing stays within its range either way, around the grid, 
     CHECK(pitches(plain) == pitches(human));
     // 20 ms at 120 bpm = 0.04 of a beat
     const MusicalTime lim = static_cast<MusicalTime>(0.04 * static_cast<double>(kQuarter) + 0.5);
-    CHECK_EQ(e.outputLatency(), lim);
+    CHECK_EQ(e.outputLatency(), 2 * lim);   // room for the Motion macro to double it
     int early = 0, late = 0, velMoved = 0;
     bool inRange = true, velInRange = true;
     for (std::size_t i = 0; i < plain.size(); ++i) {
@@ -220,4 +221,194 @@ TEST_CASE("performance: configuration errors are reported") {
     CHECK(!loads(melody(R"(, "ratchet": { "spacing": "sideways" })"), &err));
     CHECK(err.find("spacing") != std::string::npos);
     CHECK(!loads(melody("", "x9"), &err));
+}
+
+// =========================================================================== modulation
+
+namespace {
+std::string withMod(const std::string& voices, const std::string& extra, const char* scale = "major") {
+    return std::string(R"({ "seed": 11, "tempo": 120, "scale": ")") + scale + R"(", "voices": [ )" + voices + " ]" + extra + " }";
+}
+const char* kMel = R"({ "id": "m", "engine": "steps", "step": "1/8", "register": "C4", "range": ["C3","C6"], "velocity": [80, 80],
+                        "steps": { "pitchLength": 8, "rhythmLength": 8, "density": 0.7 }, "pattern": { "velocity": [80] } })";
+}
+
+TEST_CASE("modulation: the fixed-point sine is within 0.2% of the true sine") {
+    int worst = 0;
+    for (int p = 0; p < 65536; p += 7) {
+        const int exact = static_cast<int>(std::lround(1000.0 * std::sin(2.0 * 3.141592653589793 * p / 65536.0)));
+        worst = std::max(worst, std::abs(fixedSine(p) - exact));
+    }
+    std::printf("  worst sine error: %d / 1000\n", worst);
+    CHECK(worst <= 2);
+}
+
+TEST_CASE("modulation: sources are functions of time, so a relocation finds them in phase") {
+    ModSource s; s.period = 4 * kBar; s.shape = ModShape::Smooth; s.stream = 42;
+    const int a = modSourceValue(s, 7 * kBar + 123, 1, -1);
+    CHECK_EQ(modSourceValue(s, 7 * kBar + 123, 1, -1), a);
+    CHECK(modSourceValue(s, 7 * kBar + 123, 2, -1) != a);      // another seed, another line
+    s.shape = ModShape::Sine;
+    CHECK_EQ(modSourceValue(s, 0, 1, -1), 0);
+    CHECK_EQ(modSourceValue(s, kBar, 1, -1), 1000);
+    CHECK_EQ(modSourceValue(s, 3 * kBar, 1, -1), -1000);
+    s.shape = ModShape::Envelope; s.attack = kQuarter; s.hold = kQuarter; s.decay = 2 * kQuarter;
+    CHECK_EQ(modSourceValue(s, 5 * kBar, 1, -1), 0);            // never triggered
+    CHECK_EQ(modSourceValue(s, 5 * kBar + kQuarter / 2, 1, 5 * kBar), 500);
+    CHECK_EQ(modSourceValue(s, 5 * kBar + kQuarter * 3 / 2, 1, 5 * kBar), 1000);
+    CHECK_EQ(modSourceValue(s, 5 * kBar + kQuarter * 3, 1, 5 * kBar), 500);
+    CHECK_EQ(modSourceValue(s, 6 * kBar, 1, 5 * kBar), 0);
+}
+
+TEST_CASE("modulation: an LFO on velocity rises and falls with its phase; the pitches stay as they were") {
+    const auto plain = notesOf(withMod(kMel, ""), 8);
+    const auto mod = notesOf(withMod(kMel, R"(, "modulation": { "sources": [ { "id": "lfo", "shape": "sine", "period": "8 bars" } ],
+        "routes": [ { "from": "lfo", "to": "velocity", "depth": 0.25 } ] })"), 8);
+    REQUIRE(plain.size() == mod.size());
+    CHECK(pitches(plain) == pitches(mod));
+    double up = 0, down = 0; int nu = 0, nd = 0;
+    for (const auto& x : mod) { if (x.on < 4 * kBar) { up += x.vel; ++nu; } else { down += x.vel; ++nd; } }
+    CHECK(nu > 0 && nd > 0);
+    std::printf("  mean velocity: first half %.1f, second half %.1f\n", up / nu, down / nd);
+    CHECK(up / nu > 90 && down / nd < 70);
+}
+
+TEST_CASE("modulation: the Density macro thins or fills the texture; Space shortens the notes") {
+    auto count = [](const char* macros) { return notesOf(withMod(kMel, std::string(R"(, "macros": )") + macros), 32).size(); };
+    const auto sparse = count(R"({ "density": 0.1 })"), as = count("{}"), full = count(R"({ "density": 0.9 })");
+    std::printf("  notes in 32 bars: density 0.1 → %zu, 0.5 → %zu, 0.9 → %zu\n", sparse, as, full);
+    CHECK(sparse < as * 7 / 10);
+    CHECK(full > as);
+    // Space: average note length
+    auto meanLen = [](const char* macros) {
+        SceneConfig sc = parse(withMod(kMel, std::string(R"(, "macros": )") + macros));
+        Engine e; std::string err; e.prepare(sc, &err);
+        std::map<int, MusicalTime> on; double sum = 0; int n = 0;
+        for (const auto& x : renderRange(e, 16 * kBar)) {
+            if ((x.status & 0xF0) == 0x90 && x.d2 > 0) on[x.d1] = x.time;
+            else if (on.count(x.d1)) { sum += static_cast<double>(x.time - on[x.d1]); ++n; on.erase(x.d1); }
+        }
+        return sum / n;
+    };
+    CHECK(meanLen(R"({ "space": 1.0 })") < meanLen("{}") * 0.6);
+}
+
+TEST_CASE("modulation: octave changes only at the bar line") {
+    const auto plain = notesOf(withMod(kMel, ""), 16);
+    const auto mod = notesOf(withMod(kMel, R"(, "modulation": { "sources": [ { "id": "sq", "shape": "square", "period": "3 bars", "phase": "1/8" } ],
+        "routes": [ { "from": "sq", "to": "octave", "depth": 0.17 } ] })"), 16);
+    REQUIRE(plain.size() == mod.size());
+    std::map<int64_t, std::set<int>> shiftByBar;
+    bool octaves = true;
+    for (std::size_t i = 0; i < mod.size(); ++i) {
+        const int d = mod[i].pitch - plain[i].pitch;
+        octaves &= d == 12 || d == -12;
+        shiftByBar[mod[i].on / kBar].insert(d);
+    }
+    CHECK(octaves);
+    bool steady = true; for (auto& [b, s] : shiftByBar) steady &= s.size() == 1;
+    CHECK(steady);              // the square wave flips a 1/8 before some bar lines, but the octave waits for the bar
+}
+
+TEST_CASE("modulation: the strictness guard refuses rule parameters, says so, and the music is unchanged") {
+    const std::string voices = std::string(kMel) + R"(,
+        { "id": "t", "engine": "tintinnabuli", "channel": 2, "range": ["C3","C6"], "tintinnabuli": { "source": "m", "positions": [1], "triad": "major" } },
+        { "id": "cp", "engine": "counterpoint", "channel": 3, "register": "C3", "range": ["C2","C4"], "counterpoint": { "sources": ["m"], "strictness": "strict" } })";
+    const std::string routes = R"(, "modulation": { "sources": [ { "id": "lfo", "period": "2 bars" } ],
+        "routes": [ { "from": "lfo", "to": "octave", "voice": "t", "depth": 1 }, { "from": "lfo", "to": "octave", "voice": "cp", "depth": 1 },
+                    { "from": "lfo", "to": "strictness", "voice": "cp", "depth": 1 }, { "from": "lfo", "to": "pulses", "voice": "m", "depth": 1 } ] })";
+    SceneConfig sc = parse(withMod(voices, routes));
+    Engine e; std::string err; REQUIRE(e.prepare(sc, &err));
+    for (const auto& l : e.guardLog()) std::printf("  guard: %s\n", l.c_str());
+    REQUIRE(e.guardLog().size() == 4u);
+    CHECK(e.guardLog()[0].find("refused for voice 't'") != std::string::npos);
+    CHECK(e.guardLog()[2].find("a strict line stays strict") != std::string::npos);
+    CHECK(e.guardLog()[3].find("no effect") != std::string::npos);
+    const auto a = notesOf(withMod(voices, routes), 16), b = notesOf(withMod(voices, ""), 16);
+    bool same = a.size() == b.size();
+    for (std::size_t i = 0; same && i < a.size(); ++i) same = a[i].on == b[i].on && a[i].pitch == b[i].pitch && a[i].vel == b[i].vel;
+    CHECK(same);
+}
+
+TEST_CASE("modulation: Euclidean pulses change only when a cycle ends") {
+    const std::string v = R"({ "id": "e", "engine": "euclidean", "step": "1/16", "register": "C3", "euclid": { "steps": 16, "pulses": 5 } })";
+    const auto n = notesOf(withMod(v, R"(, "modulation": { "sources": [ { "id": "r", "shape": "random", "period": "1/4" } ],
+        "routes": [ { "from": "r", "to": "pulses", "depth": 0.25 } ] })"), 32);
+    std::map<int64_t, int> perBar;
+    for (const auto& x : n) ++perBar[x.on / kBar];
+    std::set<int> counts;
+    for (auto& [b, k] : perBar) counts.insert(k);
+    std::printf("  pulse counts seen: %zu different\n", counts.size());
+    CHECK(counts.size() >= 4);
+    for (int k : counts) CHECK(k >= 0 && k <= 13);
+}
+
+TEST_CASE("modulation: an envelope follows another voice's notes") {
+    const std::string voices = std::string(R"({ "id": "k", "engine": "steps", "step": "1/4", "register": "C2", "pattern": { "pitch": [0], "rhythm": "x..." } },
+        { "id": "h", "engine": "steps", "channel": 2, "step": "1/16", "register": "C5", "velocity": [60, 60], "pattern": { "pitch": [0], "rhythm": "x", "velocity": [60] } })");
+    const auto n = notesOf(withMod(voices, R"(, "modulation": { "sources": [ { "id": "env", "shape": "envelope", "trigger": "k", "attack": "0", "decay": "1/4" } ],
+        "routes": [ { "from": "env", "to": "velocity", "voice": "h", "depth": 0.25 } ] })"), 4);
+    // the hat right after each kick is loud, then fades over a beat
+    std::map<int, int> velByPos;
+    for (const auto& x : n) if (x.ch == 1 && x.on >= kBar) velByPos[static_cast<int>((x.on % kBar) / (kQuarter / 4))] = x.vel;
+    CHECK(velByPos[1] > velByPos[3]);
+    CHECK(velByPos[3] > velByPos[5]);
+    CHECK_EQ(velByPos[0], 60);   // at the kick's own instant the envelope has not yet started
+    CHECK_EQ(velByPos[8], 60);
+}
+
+TEST_CASE("modulation: Tension and Evolution reach the harmony") {
+    auto stats = [](const char* macros) {
+        const std::string text = std::string(R"({ "seed": 3, "harmony": { "mode": "weighted", "rhythm": "1 bars", "tension": 0.3 },
+            "voices": [ { "id": "c", "engine": "chords", "register": "C4", "range": ["C3","C5"], "chords": { "voices": 4 } } ], "macros": )") + macros + " }";
+        SceneConfig sc = parse(text);
+        Engine e; std::string err; e.prepare(sc, &err);
+        int changes = 0, sevenths = 0; int64_t lastEpoch = -1;
+        for (int k = 0; k < 400; ++k) {
+            renderRange(e, (k + 1) * kQuarter);
+            if (e.harmony().epoch != lastEpoch) { lastEpoch = e.harmony().epoch; ++changes; sevenths += chordPitchClasses(e.harmony()).count() >= 4; }
+        }
+        return std::pair<int, int>{changes, sevenths};
+    };
+    const auto calm = stats(R"({ "tension": 0.0 })"), tense = stats(R"({ "tension": 1.0 })");
+    std::printf("  sevenths: tension 0 → %d of %d chords, tension 1 → %d of %d\n", calm.second, calm.first, tense.second, tense.first);
+    CHECK(tense.second > calm.second * 2 + 5);
+    const auto slow = stats(R"({ "evolution": 0.0 })"), fast = stats(R"({ "evolution": 1.0 })");
+    std::printf("  chord changes in 100 bars: evolution 0 → %d, 1 → %d\n", slow.first, fast.first);
+    CHECK(fast.first > slow.first * 3);
+}
+
+TEST_CASE("modulation: macros move live and the whole state survives save and resume") {
+    const std::string voices = std::string(kMel) + R"(,
+        { "id": "b", "engine": "turing", "channel": 2, "step": "1/16", "register": "C2", "range": ["C1","C3"], "turing": { "length": 16, "knob": 0.6 },
+          "humanize": { "timing": 8, "drift": 0.5 } })";
+    const std::string text = withMod(voices, R"(, "modulation": {
+        "sources": [ { "id": "s", "shape": "smooth", "period": "3 bars" }, { "id": "env", "shape": "envelope", "trigger": "m", "on": "notes", "decay": "1/2" } ],
+        "routes": [ { "from": "s", "to": "density", "voice": "m", "depth": 0.3 }, { "from": "env", "to": "gate", "depth": 0.3 },
+                    { "from": "s", "to": "octave", "voice": "b", "depth": 0.17 } ] }, "macros": { "motion": 0.8, "memory": 0.2 })");
+    SceneConfig sc = parse(text);
+    Engine a; std::string err; REQUIRE(a.prepare(sc, &err));
+    static OutBuffer out;
+    renderRange(a, 5 * kBar);
+    out.clear(); a.apply(cmdSetMacro(Macro::Complexity, 0.9), out); a.apply(cmdSetMacro(Macro::Tension, 0.1), out);
+    CHECK_EQ(a.macro(Macro::Complexity), 900);
+    renderRange(a, 7 * kBar + kEighth);
+    Json st = saveRuntimeState(a), re; REQUIRE(Json::parse(st.dump(), re, &err));
+    const auto tail = renderRange(a, 24 * kBar);
+    Engine b; REQUIRE(b.prepare(sc, &err)); REQUIRE(loadRuntimeState(b, re, &err));
+    CHECK_EQ(b.macro(Macro::Complexity), 900);
+    CHECK(!tail.empty() && tail == renderRange(b, 24 * kBar));
+}
+
+TEST_CASE("modulation: configuration errors are reported") {
+    std::string err;
+    CHECK(!loads(withMod(kMel, R"(, "modulation": { "routes": [ { "from": "nowhere", "to": "gate" } ] })"), &err));
+    CHECK(err.find("nowhere") != std::string::npos);
+    CHECK(!loads(withMod(kMel, R"(, "modulation": { "sources": [ { "id": "l" } ], "routes": [ { "from": "l", "to": "pitch" } ] })"), &err));
+    CHECK(err.find("unknown parameter") != std::string::npos);
+    CHECK(!loads(withMod(kMel, R"(, "modulation": { "sources": [ { "id": "e", "shape": "envelope", "trigger": "ghost" } ] })"), &err));
+    CHECK(err.find("ghost") != std::string::npos);
+    CHECK(!loads(withMod(kMel, R"(, "macros": { "chaos": 1 })"), &err));
+    CHECK(!loads(withMod(kMel, R"(, "macros": { "space": 2 })"), &err));
+    CHECK(loads(withMod(kMel, R"(, "modulation": { "routes": [ { "from": "space", "to": "velocity", "depth": -0.2 } ] })"), &err));
 }
