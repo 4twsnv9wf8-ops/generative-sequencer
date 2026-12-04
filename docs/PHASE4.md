@@ -48,7 +48,7 @@ Field-by-field reference: `docs/SCENE_FORMAT.md`. Live control: `docs/LIVE_CONTR
 
 ## Not in this phase
 
-- **CC output.** Modulation reaches the engine's own parameters, not MIDI CCs. CC generation (with rate throttling) and CC learn are planned with the interface.
+- **CC output** followed in Phase 5a (controller lanes, `docs/SCENE_FORMAT.md`). CC learn and live MIDI input are planned with the interface.
 - **The external delay's own timing.** The delay model trusts the time it is given; it does not measure the real unit. A delay set in milliseconds keeps its time when the tempo changes, so its echoes move against the grid, as a real delay does.
 - **Mono echo collisions.** Echoes sent to the same mono destination as their source cut the source's release; the note-ownership rules decide, and the default is a separate channel.
 

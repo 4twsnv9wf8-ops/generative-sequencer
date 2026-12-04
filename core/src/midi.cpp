@@ -56,6 +56,7 @@ static void emit(OutBuffer& out, MusicalTime t, uint8_t port, uint8_t status, ui
 }
 
 void NoteOwnership::process(const PendingEvent& e, OutBuffer& out) {
+    if (e.kind == 1) { emit(out, e.time, e.port, static_cast<uint8_t>(e.status | e.channel), e.note, e.velocity, e.voice); return; }
     Entry& en = entry(e.port, e.channel, e.note);
     OverlapPolicy pol = policy[e.port];
     const uint8_t on = static_cast<uint8_t>(0x90 | e.channel), off = static_cast<uint8_t>(0x80 | e.channel);

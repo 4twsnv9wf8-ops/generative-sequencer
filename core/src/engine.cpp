@@ -184,6 +184,56 @@ int Engine::sourceValue(int8_t source, MusicalTime t) const {
     return modSourceValue(scene_.mod.sources[k], t, scene_.seed, envTrig_[k]);
 }
 
+MusicalTime Engine::ccNext() const {
+    MusicalTime n = kNever;
+    for (const auto& l : cc_) n = std::min(n, l.next);
+    return n;
+}
+
+// Controller output: each due lane reads its source, maps it to its range and sends it if it changed.
+// A port takes at most ccPortRate messages a second; a lane that finds its port busy waits for it.
+void Engine::runCc(MusicalTime t) {
+    const std::size_t n = cc_.size(), first = ccTurn_ % n;
+    for (std::size_t k = 0; k < n; ++k) {
+        const std::size_t idx = (first + k) % n;
+        CcLane& l = cc_[idx];
+        if (l.next > t) continue;
+        if (l.voice >= 0 && (*voices_)[static_cast<std::size_t>(l.voice)].cfg.muted) { l.next = t + l.interval; continue; }
+        const int x = sourceValue(l.source, t);
+        const bool bipolar = l.source < 0 || scene_.mod.sources[static_cast<std::size_t>(l.source)].shape != ModShape::Envelope;
+        const int64_t u = bipolar ? x + 1000 : 2 * x;         // 0 … 2000
+        const int value = static_cast<int>(l.lo + ((l.hi - l.lo) * u + (u >= 0 ? 1000 : -1000)) / 2000);
+        if (value == l.last) { l.next = t + l.interval; continue; }
+        if (ccPortFree_[l.port] > t) { l.next = ccPortFree_[l.port]; continue; }
+        PendingEvent e;
+        e.time = t + latency_; e.kind = 1; e.topo = 0; e.port = l.port; e.channel = l.channel; e.voice = l.voice;
+        int sent = 1;
+        switch (l.kind) {
+            case CcKind::Control: e.status = 0xB0; e.note = l.cc; e.velocity = static_cast<uint8_t>(clampv(value, 0, 127)); break;
+            case CcKind::Pressure: e.status = 0xD0; e.note = static_cast<uint8_t>(clampv(value, 0, 127)); e.velocity = 0; break;
+            case CcKind::PitchBend: {
+                const int v14 = clampv(value, 0, 16383);
+                e.status = 0xE0; e.note = static_cast<uint8_t>(v14 & 127); e.velocity = static_cast<uint8_t>(v14 >> 7);
+                break;
+            }
+            case CcKind::Control14: {                           // coarse, then fine (cc + 32)
+                const int v14 = clampv(value, 0, 16383);
+                e.status = 0xB0; e.note = l.cc; e.velocity = static_cast<uint8_t>(v14 >> 7);
+                e.seq = seq_++; heap_.push(e);
+                e.note = static_cast<uint8_t>(l.cc + 32); e.velocity = static_cast<uint8_t>(v14 & 127);
+                sent = 2;
+                break;
+            }
+        }
+        e.seq = seq_++;
+        heap_.push(e);
+        l.last = value;
+        l.next = t + l.interval;
+        ccPortFree_[l.port] = t + ccPortGap_ * sent;
+        ccTurn_ = static_cast<uint32_t>(idx + 1);           // the next lane goes first next time
+    }
+}
+
 int Engine::routeValue(const RouteRT& r, MusicalTime t) const {
     const int x = sourceValue(r.source, t);
     const bool bipolar = r.source < 0 || scene_.mod.sources[static_cast<std::size_t>(r.source)].shape != ModShape::Envelope;
@@ -423,6 +473,16 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
             scene_.delay.voiceMask |= 1u << s;
         }
     }
+    if (scene_.cc.size() > 32) return fail("too many controller lanes (max 32)");
+    for (auto& l : scene_.cc) {
+        if (l.source >= static_cast<int>(scene_.mod.sources.size())) return fail("controller lane from an unknown source");
+        l.voice = -1;
+        if (!l.voiceId.empty()) {
+            if ((l.voice = find(l.voiceId)) < 0) return fail("controller lane: unknown voice '" + l.voiceId + "'");
+            const VoiceConfig& vc = scene_.voices[static_cast<std::size_t>(l.voice)];
+            l.port = vc.port; l.channel = vc.channel;
+        }
+    }
     occOn_ = scene_.delay.active;
     for (const auto& c : scene_.voices) occOn_ |= c.engine == EngineType::Echo;
     for (auto& m : mutateTargets_) m.clear();
@@ -472,6 +532,17 @@ void Engine::start() {
     envTrig_.fill(-1);
     occ_.fill(OccSlot{});
     occBase_ = 0;
+    {   // controller lanes: each sends at most rateHz values a second, and only when its value changes
+        const double ticksPerSecond = static_cast<double>(kQuarter) * scene_.bpm / 60.0;
+        cc_.clear();
+        for (const auto& l : scene_.cc) {
+            const auto interval = std::max<MusicalTime>(kQuarter / 96, static_cast<MusicalTime>(ticksPerSecond / std::max(1, l.rateHz)));
+            cc_.push_back({l.source, l.kind, static_cast<uint8_t>(l.cc), l.port, l.channel, static_cast<int8_t>(l.voice), l.lo, l.hi, interval, 0, -1});
+        }
+        ccPortFree_.fill(0);
+        ccTurn_ = 0;
+        ccPortGap_ = static_cast<MusicalTime>(ticksPerSecond / std::max(1, scene_.ccPortRate));
+    }
     latency_ = 0;
     for (int k = 0; k < nVoices_; ++k) {
         int i = topo_[static_cast<std::size_t>(k)];
@@ -1030,6 +1101,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
         }
         for (const auto& a : hactions_) tn = std::min(tn, a.at);
         tn = std::min(tn, hstate_.next);
+        if (!cc_.empty()) tn = std::min(tn, ccNext());
         if (tn >= t1) break;
         if (!hactions_.empty()) {                               // commands from the interface whose time has come
             FixedVector<HarmonyAction, 16> later;
@@ -1069,6 +1141,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
             if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events && v.cfg.canon.delay > 0) canonInput(v);
             if (v.cfg.engine == EngineType::Echo) echoInput(v);
         }
+        if (!cc_.empty()) runCc(tn);
         if (!scene_.mod.sources.empty()) modTriggers();
         for (auto r : mutReqs_) ++(*voices_)[static_cast<std::size_t>(r)].pendingMutations;   // delayed: next step
     }

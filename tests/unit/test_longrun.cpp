@@ -159,7 +159,8 @@ TEST_CASE("realtime: Phase 4 performance, modulation and echoes do not allocate"
         "routes": [ { "from": "l", "to": "octave", "voice": "m", "depth": 0.17 }, { "from": "r", "to": "pulses", "voice": "b", "depth": 0.2 },
                     { "from": "env", "to": "velocity", "depth": 0.2 } ] },
       "macros": { "space": 0.7, "motion": 0.7 },
-      "delay": { "time": "3/16", "feedback": 0.5, "voices": ["m", "e"] } })";
+      "delay": { "time": "3/16", "feedback": 0.5, "voices": ["m", "e"] },
+      "cc": [ { "cc": 74, "from": "l", "voice": "m", "rate": 60 }, { "type": "pitchbend", "from": "r", "channel": 4 } ] })";
     Json j; std::string err;
     REQUIRE(Json::parse(text, j, &err));
     SceneConfig sc; REQUIRE(parseScene(j, sc, &err));

@@ -60,5 +60,11 @@
       { "from": "wander", "to": "density", "voice": "mel", "depth": 0.2 },
       { "from": "kickEnv", "to": "velocity", "voice": "chords", "depth": 0.2 }
     ]
-  }
+  },
+  // Controllers for the synths: filter cutoff (CC 74) on the chords follows the wandering
+  // source; the mod wheel (CC 1) on the melody follows the Tension macro.
+  "cc": [
+    { "cc": 74, "from": "wander", "voice": "chords", "range": [40, 110], "rate": 30 },
+    { "cc": 1, "from": "tension", "voice": "mel", "range": [0, 127] }
+  ]
 }

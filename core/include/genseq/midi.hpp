@@ -27,11 +27,12 @@ bool parseOverlapPolicy(std::string_view s, OverlapPolicy& out);
 // Scheduled note-on/off awaiting transmission, ordered by (time, kind, topo, seq).
 struct PendingEvent {
     MusicalTime time = 0;
-    uint8_t kind = 0;          // 0 = note-off, 2 = note-on
+    uint8_t kind = 0;          // 0 = note-off, 1 = controller (sent before a note-on at the same time), 2 = note-on
     uint8_t topo = 0;
     uint32_t seq = 0;
     uint32_t token = 0;        // note instance identity
-    uint8_t port = 0, channel = 0, note = 0, velocity = 0;
+    uint8_t port = 0, channel = 0, note = 0, velocity = 0;   // a controller: note = data 1, velocity = data 2
+    uint8_t status = 0;        // a controller: 0xB0, 0xD0 or 0xE0 (the channel is added)
     int8_t voice = -1;
     bool before(const PendingEvent& o) const {
         if (time != o.time) return time < o.time;

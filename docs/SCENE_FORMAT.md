@@ -312,6 +312,35 @@ The delay unit the music is played through, so the engine can predict its echoes
 
 The predicted echoes, and the notes echo voices have scheduled, go into an occupancy map: the predicted energy (velocity × level) and pitch classes for every 1/64 note, 128 beats ahead. Delay-aware voices consult it.
 
+## Scene: controller output (Phase 5)
+
+`cc` is a list of up to 32 lanes. Each sends a modulation source or a macro to a synth as MIDI controllers:
+
+```json
+"cc": [
+  { "cc": 74, "from": "wander", "voice": "chords", "range": [40, 110], "rate": 30 },
+  { "cc": 1, "hiRes": true, "from": "tension", "port": 0, "channel": 4 },
+  { "type": "pitchbend", "from": "slow", "voice": "lead", "range": [6144, 10240] },
+  { "type": "pressure", "from": "kickEnv", "channel": 2 }
+],
+"ccRate": 500
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `type` | "cc" | `cc`, `pitchbend` or `pressure` (channel aftertouch) |
+| `cc` | (required for cc) | 0–119. Numbers 120–127 are channel mode messages and are refused. |
+| `hiRes` | false | 14-bit: the coarse value on `cc` (0–31) and the fine value on `cc + 32` |
+| `from` | (required) | A modulation source id or a macro name |
+| `voice` | | Use this voice's port and channel. The lane is silent while the voice is muted. |
+| `port`, `channel` | 0, 1 | Otherwise |
+| `range` | full | Output range: 0–127, or 0–16383 for 14-bit and pitch bend (8192 is the centre). The whole swing of the source maps onto it; an envelope's 0 … 1 maps onto it from `low`. |
+| `rate` | 30 | At most this many values a second (1–200) |
+
+- A lane sends only when its value changes. A macro lane therefore sends once, and again only when the macro moves.
+- `ccRate` (10–1000, default 500) limits each port to that many controller messages a second, which leaves room for notes on a 5-pin DIN cable. Lanes that share a port take turns, so none is starved.
+- At the same instant, controllers are sent before notes, so a filter is set before the note it shapes.
+
 ## Runtime state
 
 `genseq-render --state state.json` writes the engine's complete runtime state:
@@ -320,6 +349,7 @@ The predicted echoes, and the notes echo voices have scheduled, go into an occup
 - clocks and play positions;
 - Turing registers;
 - the harmonic timeline (position, key, generated chord and its random stream), chord voicings and counterpoint memory;
+- controller lanes (last value sent, next time, port budget),
 - macro values, envelope triggers, values held until their next boundary (octave, strictness, pulses), the humanisation walk, waiting echoes and the occupancy map;
 - held notes and scheduled notes.
 

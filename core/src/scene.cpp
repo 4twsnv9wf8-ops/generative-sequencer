@@ -898,6 +898,44 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     }
     if (auto* h = j.get("harmony")) { if (!parseHarmony(*h, sc, err)) return false; }
     if (!parseModulation(j.get("modulation"), j.get("macros"), sc, err)) return false;
+    if (auto* cl = j.get("cc")) {                            // controller output (Phase 5)
+        auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
+        if (!cl->isArray()) return fail("cc is a list of controller lanes");
+        for (const auto& x : cl->items()) {
+            CcLaneConfig l;
+            const std::string type = gets(x, "type", "cc");
+            const bool hiRes = getb(x, "hiRes", false);
+            if (type == "cc") l.kind = hiRes ? CcKind::Control14 : CcKind::Control;
+            else if (type == "pitchbend") l.kind = CcKind::PitchBend;
+            else if (type == "pressure") l.kind = CcKind::Pressure;
+            else return fail("cc.type is cc, pitchbend or pressure");
+            if (l.kind == CcKind::Control || l.kind == CcKind::Control14) {
+                l.cc = geti(x, "cc", -1);
+                if (l.cc < 0 || l.cc > 119) return fail("cc: controller numbers are 0 … 119 (120 … 127 are channel mode messages)");
+                if (l.kind == CcKind::Control14 && l.cc > 31) return fail("cc: 14-bit controllers are 0 … 31 (the fine part is cc + 32)");
+            }
+            const std::string from = gets(x, "from", "");
+            int src = -1;
+            for (std::size_t k = 0; k < sc.mod.sources.size(); ++k) if (sc.mod.sources[k].id == from) src = static_cast<int>(k);
+            if (src >= 0) l.source = static_cast<int8_t>(src);
+            else if (int mk = macroIndex(from); mk >= 0) l.source = static_cast<int8_t>(-1 - mk);
+            else return fail("cc lane from unknown source '" + from + "' (a modulation source or a macro)");
+            l.voiceId = gets(x, "voice", "");
+            l.port = static_cast<uint8_t>(clampv(geti(x, "port", 0), 0, kMaxPortsMidi - 1));
+            l.channel = static_cast<uint8_t>(clampv(geti(x, "channel", 1), 1, 16) - 1);
+            const int top = (l.kind == CcKind::Control14 || l.kind == CcKind::PitchBend) ? 16383 : 127;
+            l.lo = 0; l.hi = top;
+            if (auto* r = x.get("range")) {
+                if (!r->isArray() || r->size() != 2) return fail("cc.range is [low, high]");
+                l.lo = static_cast<int>((*r)[0].asInt()); l.hi = static_cast<int>((*r)[1].asInt());
+                if (l.lo < 0 || l.hi < 0 || l.lo > top || l.hi > top) return fail("cc.range: 0 … " + std::to_string(top));
+            }
+            l.rateHz = geti(x, "rate", 30);
+            if (l.rateHz < 1 || l.rateHz > 200) return fail("cc.rate: 1 … 200 values a second");
+            sc.cc.push_back(l);
+        }
+        sc.ccPortRate = clampv(geti(j, "ccRate", 500), 10, 1000);
+    }
     if (auto* d = j.get("delay")) {                          // the delay unit the music is played through
         auto fail = [&](const char* m) { if (err) *err = m; return false; };
         if (!d->isObject()) return fail("delay must be an object");
@@ -1360,6 +1398,12 @@ Json EngineAccess::save(const Engine& e) {
         oc.set("base", Json::integer(e.occBase_));
         oc.set("slots", occ);
         o.set("occupancy", oc);
+        Json lanes = Json::array();
+        for (const auto& l : e.cc_) lanes.push(ints({l.next, l.last}));
+        o.set("ccLanes", lanes);
+        Json pf = Json::array(); for (auto t : e.ccPortFree_) pf.push(Json::integer(t));
+        o.set("ccPortFree", pf);
+        o.set("ccTurn", Json::integer(e.ccTurn_));
     }
     Json vs = Json::array();
     for (int i = 0; i < e.nVoices_; ++i) {
@@ -1503,6 +1547,12 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
             e.occ_[static_cast<std::size_t>(k % Engine::kOccSlots)] = {static_cast<int32_t>(x[1].asInt()), static_cast<uint16_t>(x[2].asInt())};
         }
     }
+    if (auto* lanes = o.get("ccLanes"))
+        for (std::size_t k = 0; k < lanes->size() && k < e.cc_.size(); ++k)
+            if ((*lanes)[k].size() == 2) { e.cc_[k].next = (*lanes)[k][0].asInt(); e.cc_[k].last = static_cast<int>((*lanes)[k][1].asInt()); }
+    if (auto* ct = o.get("ccTurn")) e.ccTurn_ = static_cast<uint32_t>(ct->asInt());
+    if (auto* pf = o.get("ccPortFree"))
+        for (std::size_t k = 0; k < pf->size() && k < e.ccPortFree_.size(); ++k) e.ccPortFree_[k] = (*pf)[k].asInt();
     if (auto* mo = o.get("modulation")) {
         if (auto* mac = mo->get("macros")) for (std::size_t k = 0; k < mac->size() && k < static_cast<std::size_t>(kMacroCount); ++k) e.macros_[k] = static_cast<int>((*mac)[k].asInt());
         if (auto* env = mo->get("envelopes")) for (std::size_t k = 0; k < env->size() && k < e.scene_.mod.sources.size(); ++k) e.envTrig_[k] = (*env)[k].asInt();

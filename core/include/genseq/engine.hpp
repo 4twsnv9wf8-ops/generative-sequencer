@@ -30,6 +30,19 @@ struct DelayConfig {
     uint32_t voiceMask = 0;          // resolved at prepare
 };
 
+// A MIDI controller stream driven by a modulation source or a macro (Phase 5).
+enum class CcKind : uint8_t { Control, Control14, PitchBend, Pressure };
+struct CcLaneConfig {
+    CcKind kind = CcKind::Control;
+    int cc = 1;                      // controller number (Control: 0–119; Control14: 0–31, with cc+32 as the fine part)
+    int8_t source = 0;               // as in a modulation route: ≥ 0 a source, −1 − k macro k
+    std::string voiceId;             // optional: the voice's port and channel, silent while it is muted
+    int voice = -1;
+    uint8_t port = 0, channel = 0;   // without a voice
+    int lo = 0, hi = 127;            // output range (14-bit kinds: 0 … 16383)
+    int rateHz = 30;                 // at most this many values per second
+};
+
 struct SceneConfig {
     int schemaVersion = 1;
     std::string name;
@@ -45,6 +58,8 @@ struct SceneConfig {
     int8_t chordFollow = 1;                                  // default for voices (ChordFollow): the chord root
     ModulationConfig mod;                                    // sources, routes and macros (Phase 4)
     DelayConfig delay;                                       // the delay unit after the sequencer (Phase 4)
+    std::vector<CcLaneConfig> cc;                            // controller output (Phase 5)
+    int ccPortRate = 500;                                    // at most this many controller messages per second per port
 };
 
 // What a dependent voice sees from its source (§9).
@@ -221,6 +236,8 @@ private:
     void occAdd(MusicalTime t, int energy, int pitch);
     void occAdvance(MusicalTime t);
     void predictEchoes(const Voice& v, int pitch, int vel, MusicalTime on);
+    void runCc(MusicalTime t);
+    MusicalTime ccNext() const;
 
     SceneConfig scene_;
     std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;
@@ -245,6 +262,15 @@ private:
     std::array<OccSlot, kOccSlots> occ_{};
     int64_t occBase_ = 0;                                  // the earliest slot held
     bool occOn_ = false;                                   // a delay or an echo voice exists
+    struct CcLane {
+        int8_t source; CcKind kind; uint8_t cc, port, channel; int8_t voice; int lo, hi;
+        MusicalTime interval, next; int last;
+        bool operator==(const CcLane&) const = default;
+    };
+    FixedVector<CcLane, 32> cc_;
+    std::array<MusicalTime, kMaxPortsMidi> ccPortFree_{};   // the earliest time each port may take another controller
+    MusicalTime ccPortGap_ = 0;
+    uint32_t ccTurn_ = 0;                                  // round robin: the lane that goes first when a port is shared
     MusicalTime barLen_ = 0;
     PendingQueue heap_;
     NoteOwnership owners_;

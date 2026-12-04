@@ -104,11 +104,17 @@ int main(int argc, char** argv) {
         for (const auto& e : all) {
             int64_t barNo = e.time / bar + 1;
             double beat = static_cast<double>(e.time % bar) / static_cast<double>(kQuarter) + 1.0;
-            bool on = (e.status & 0xF0) == 0x90;
+            const int kind = e.status & 0xF0;
+            const bool note = kind == 0x80 || kind == 0x90;
+            char what[16];
+            if (note) std::snprintf(what, sizeof what, "%s", noteName(e.d1).c_str());
+            else if (kind == 0xE0) std::snprintf(what, sizeof what, "%d", (e.d2 << 7) | e.d1);
+            else std::snprintf(what, sizeof what, "%d", e.d1);
             char line[160];
             std::snprintf(line, sizeof line, "%5" PRId64 ":%-7.3f %-14s ch%-2d %-4s %-5s %3d\n", barNo, beat,
                           e.voice >= 0 ? names[static_cast<std::size_t>(e.voice)].c_str() : "-", (e.status & 0x0F) + 1,
-                          on ? "on" : ((e.status & 0xF0) == 0x80 ? "off" : "cc"), noteName(e.d1).c_str(), e.d2);
+                          kind == 0x90 ? "on" : kind == 0x80 ? "off" : kind == 0xB0 ? "cc" : kind == 0xE0 ? "bend" : kind == 0xD0 ? "pres" : "?",
+                          what, kind == 0xE0 ? 0 : e.d2);
             f << line;
         }
     }

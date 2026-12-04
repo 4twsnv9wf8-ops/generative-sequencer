@@ -2,7 +2,7 @@
 
 This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
-## Status: Phase 4 (humanisation, ratchets, modulation, macros, delay awareness, MIDI echo) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`
+## Status: Phase 5a (controller output) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`
 
 | Area | State |
 |---|---|
@@ -34,7 +34,8 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Modulation: LFO, random and envelope sources as functions of time; 64-slot matrix; parameters applied at step, bar, cycle or chord; strictness guard | done |
 | Seven macros (Memory, Density, Complexity, Evolution, Tension, Space, Motion), live | done |
 | Delay model and occupancy map; delay-aware density and pitch; MIDI echo voices (decay, scale transposition, probability, marked echoes). See `docs/PHASE4.md` | done |
-| CC generation, CC learn, Markov, cellular automata | later phases (see the architecture plan) |
+| Controller output: CC, 14-bit CC, pitch bend and channel pressure from any modulation source or macro, with per-lane and per-port rate limits. See `docs/SCENE_FORMAT.md` | done |
+| CC learn, live MIDI input, scene transitions, Markov, cellular automata | later phases (see the architecture plan) |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 
 ## Build and test
