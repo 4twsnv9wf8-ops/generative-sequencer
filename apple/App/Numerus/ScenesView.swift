@@ -12,10 +12,13 @@ struct ScenesView: View {
     @State private var search = ""
     @State private var newTagFor: Preset?
     @State private var newTag = ""
+    @State private var renaming: Preset?
+    @State private var newName = ""
+    @State private var deleting: Preset?
 
     private var builtInTags: [String] {
         var seen: [String: Int] = [:]
-        for p in app.presets { for t in p.tags { seen[t, default: 0] += 1 } }
+        for p in app.presets { for t in p.tags where t != "mine" { seen[t, default: 0] += 1 } }
         return seen.keys.sorted()
     }
 
@@ -48,6 +51,14 @@ struct ScenesView: View {
             Button("Add") { if let p = newTagFor { library.addTag(newTag, to: p.id) }; newTag = ""; newTagFor = nil }
             Button("Cancel", role: .cancel) { newTag = ""; newTagFor = nil }
         } message: { Text(newTagFor.map { "For \($0.title)" } ?? "") }
+        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Rename") { if let p = renaming { app.rename(p, to: newName) }; renaming = nil }
+            Button("Cancel", role: .cancel) { renaming = nil }
+        }
+        .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let p = deleting { app.delete(p) }; deleting = nil }
+        } message: { Text("Your scene is removed from this iPad.") }
     }
 
     // MARK: Sidebar
@@ -66,6 +77,7 @@ struct ScenesView: View {
                 item("All scenes", .all, count: app.presets.count)
                 item("Favourites", .favourites, count: library.favourites.count)
                 item("Recently played", .recent, count: library.recent.count)
+                item("Your scenes", .tag("mine"), count: app.presets.filter(\.mine).count)
                 heading("Tags")
                 ForEach(builtInTags, id: \.self) { t in item(t, .tag(t), count: app.presets.filter { $0.tags.contains(t) }.count) }
                 heading("Your tags")
@@ -126,6 +138,7 @@ struct ScenesView: View {
     private var title: String {
         switch filter {
         case .all: "All scenes"; case .favourites: "Favourites"; case .recent: "Recently played"
+        case .tag("mine"): "Your scenes"
         case .tag(let t), .userTag(let t): t.prefix(1).uppercased() + t.dropFirst()
         }
     }
@@ -162,6 +175,10 @@ struct ScenesView: View {
         .background(playing ? c.faint : Color.clear)
         .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
         .contextMenu {
+            if p.mine {
+                Button { newName = p.title; renaming = p } label: { Label("Rename…", systemImage: "pencil") }
+                Button(role: .destructive) { deleting = p } label: { Label("Delete…", systemImage: "trash") }
+            }
             Button { newTagFor = p } label: { Label("Add a tag…", systemImage: "tag") }
             ForEach(library.allUserTags.filter { !mine.contains($0) }, id: \.self) { t in
                 Button { library.addTag(t, to: p.id) } label: { Label("Tag “\(t)”", systemImage: "plus") }

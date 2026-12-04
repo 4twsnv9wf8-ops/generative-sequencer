@@ -203,7 +203,16 @@ enum class CommandType : uint8_t {
     AutoRecord,       // a = macro (−1: every macro), b = bars: record the hand's moves from the next bar line, then loop them
     AutoLane,         // a = macro (−1: every macro), b = AutoOp
     RecordPattern,    // a = source voice (−1 the voice itself), b = bars: what it sounded, quantised to the voice's steps, as its pattern
-    MacroMod          // a = macro (−1: every macro), b = shape | (depth + 1000) << 8, c = period in 1/96 of a quarter (0: off)
+    MacroMod,         // a = macro (−1: every macro), b = shape | (depth + 1000) << 8, c = period in 1/96 of a quarter (0: off)
+    SetVoicePerf      // a voice's performance value, beneath its modulation: a = VoicePerf, b = value
+};
+// The performance values a voice can be set to live (the ranges are the modulation's).
+enum class VoicePerf : int32_t {
+    Density = 0,      // 0 … 2000 permille of its triggers (1000 as written)
+    Octave = 1,       // −3 … 3
+    Velocity = 2,     // −64 … 64 added
+    Length = 3,       // 100 … 2000 permille of each note's length
+    Swing = 4         // 500 … 750
 };
 // What a Markov command does.
 enum class MarkovOp : int32_t {
@@ -275,6 +284,7 @@ inline Command cmdMacroMod(int macro, ModShape shape, MusicalTime period, double
     const int d = static_cast<int>(std::clamp(depth, -1.0, 1.0) * 1000 + (depth < 0 ? -0.5 : 0.5));
     return {CommandType::MacroMod, -1, macro, static_cast<int32_t>(shape) | (d + 1000) << 8, static_cast<int32_t>(std::clamp<MusicalTime>(period / kMacroModUnit, 0, 1 << 30))};
 }
+inline Command cmdVoicePerf(int voice, VoicePerf p, int value) { return {CommandType::SetVoicePerf, static_cast<int8_t>(voice), static_cast<int32_t>(p), value, 0}; }
 inline Command cmdMotifReturn(int voice) { return {CommandType::RestoreOriginal, static_cast<int8_t>(voice), 0, 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
 // A macro, 0 … 1 (0.5 = the scene as written).

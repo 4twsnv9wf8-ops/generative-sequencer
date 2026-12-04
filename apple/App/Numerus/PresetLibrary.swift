@@ -10,6 +10,7 @@ struct Preset: Identifiable, Hashable {
     let tags: [String]      // built in: from the name's prefix and the engines the scene uses
     let tempo: Int?
     let key: String         // "D dorian"
+    var mine: Bool { id.hasPrefix(PresetLibrary.userPrefix) }
 }
 
 enum PresetLibrary {
@@ -25,6 +26,31 @@ enum PresetLibrary {
             out.append(preset(rel: rel, url: url, text: text))
         }
         return out.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+    }
+
+    /// The musician's own scenes: JSON files in Documents/Scenes.
+    static let userPrefix = "mine/"
+    static var userFolder: URL {
+        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Scenes", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    static func user() -> [Preset] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: userFolder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }.compactMap { url in
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+            let p = preset(rel: userPrefix + url.lastPathComponent, url: url, text: text)
+            return Preset(id: p.id, url: url, name: p.name, title: p.name, tags: ["mine"] + p.tags.filter { $0 != "mine" }, tempo: p.tempo, key: p.key)
+        }
+        .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+    }
+    /// A file name for a new scene called `name` that is not taken.
+    static func freshURL(for name: String) -> URL {
+        let base = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|")).joined(separator: "-").trimmingCharacters(in: .whitespaces)
+        var url = userFolder.appendingPathComponent((base.isEmpty ? "Scene" : base) + ".json")
+        var n = 2
+        while FileManager.default.fileExists(atPath: url.path) { url = userFolder.appendingPathComponent("\(base) \(n).json"); n += 1 }
+        return url
     }
 
     private static let prefixTags: [String: String] = [
@@ -43,7 +69,7 @@ enum PresetLibrary {
             if let t = prefixTags[prefix] { tags.append(t); title = String(name[colon.upperBound...]) }
         }
         for e in all(#""engine"\s*:\s*"(\w+)""#, in: text) { if let t = engineTags[e], !tags.contains(t) { tags.append(t) } }
-        if rel.contains("/") { let folder = String(rel.split(separator: "/").first!); if !tags.contains(folder.lowercased()) { tags.append(folder.lowercased()) } }
+        if rel.contains("/") && !rel.hasPrefix(userPrefix) { let folder = String(rel.split(separator: "/").first!); if !tags.contains(folder.lowercased()) { tags.append(folder.lowercased()) } }
         let tempo = first(#""tempo"\s*:\s*(\d+)"#, in: text).flatMap(Int.init)
         let tonic = first(#""tonic"\s*:\s*"([^"]+)""#, in: text) ?? ""
         let scale = (first(#""scale"\s*:\s*"([^"]+)""#, in: text) ?? "").replacingOccurrences(of: "-", with: " ")
@@ -92,6 +118,12 @@ final class SceneLibrary: ObservableObject {
         guard !t.isEmpty, !(userTags[id] ?? []).contains(t) else { return }
         userTags[id, default: []].append(t)
         store.set(userTags, forKey: "userTags")
+    }
+    /// A scene saved from another keeps its tags and favourite.
+    func carryOver(from old: String?, to new: String) {
+        guard let old, old != new else { return }
+        if favourites.contains(old) { favourites.insert(new); store.set(Array(favourites), forKey: "favourites") }
+        if let t = userTags[old], userTags[new] == nil { userTags[new] = t; store.set(userTags, forKey: "userTags") }
     }
     func removeTag(_ tag: String, from id: String) {
         userTags[id]?.removeAll { $0 == tag }

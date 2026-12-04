@@ -1,5 +1,6 @@
 // genseq — scene files: configuration parsing and runtime-state save/restore (§14).
 #pragma once
+#include "genseq/host_c.h"
 #include <string>
 #include "genseq/engine.hpp"
 #include "genseq/json.hpp"
@@ -26,6 +27,9 @@ Json variantPatch(const Json& base, const Json& scene, const std::string& baseNa
 // inside the added voices follow; a MIDI channel already used on the same port moves to the lowest free
 // one. `renamed` (optional) lists "old→new" for each change. False when the voices would exceed 16.
 bool addVoices(const Json& scene, const Json& other, Json& out, std::vector<std::string>* renamed, std::string* error);
+
+// Save as: the scene rewritten with what the snapshot shows was set live (live_scene.cpp).
+Json sceneWithLive(const Json& scene, const gs_snapshot& s, const std::string& name);
 
 // Runtime state (exact continuation). Restores onto an engine prepared from
 // the same configuration.

@@ -16,6 +16,16 @@ struct RootView: View {
             }
         }
         .background(c.ground.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if let m = app.message {
+                Text(m).font(Typeface.text(15)).foregroundStyle(c.ground)
+                    .padding(.horizontal, 18).frame(minHeight: 44).background(c.ink)
+                    .padding(.bottom, 28)
+                    .transition(.opacity)
+                    .task(id: m) { try? await Task.sleep(for: .seconds(3)); if app.message == m { app.message = nil } }
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: app.message)
     }
 }
 

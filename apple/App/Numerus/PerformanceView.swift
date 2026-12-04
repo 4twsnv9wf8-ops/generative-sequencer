@@ -36,6 +36,9 @@ private struct Header: View {
     static let pcNames = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
     private static let numerals = ["I", "♭II", "II", "♭III", "III", "IV", "♯IV", "V", "♭VI", "VI", "♭VII", "VII"]
 
+    @State private var saving = false
+    @State private var saveName = ""
+
     var body: some View {
         let s = seq.state
         let preset = app.current
@@ -52,6 +55,10 @@ private struct Header: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(library.isFavourite(p.id) ? "Remove from favourites" : "Add to favourites")
                     }
+                    Button { saveName = preset.map { $0.mine ? $0.title : "\($0.title), mine" } ?? seq.sceneName; saving = true } label: {
+                        Text("Save…").font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
                 }
                 if let p = preset {
                     Text((p.tags + library.tags(p.id)).joined(separator: " · ")).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(1)
@@ -82,6 +89,18 @@ private struct Header: View {
                     Text("\(s.lateEvents) late").font(Typeface.text(13)).foregroundStyle(c.accent)
                 }
             }
+        }
+        .alert("Save the scene", isPresented: $saving) {
+            TextField("Name", text: $saveName)
+            if preset?.mine == true {
+                Button("Replace “\(preset!.title)”") { app.save(as: saveName, replace: true) }
+                Button("Save as a new scene") { app.save(as: saveName, replace: false) }
+            } else {
+                Button("Save") { app.save(as: saveName, replace: false) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("With the key, tempo, macros and their modulation, the harmony and character controls, and each voice's settings as they are now.")
         }
     }
 
@@ -199,6 +218,7 @@ private struct FormTimeline: View {
 private struct VoiceRolls: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
+    @State private var open: VoiceRef?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -206,11 +226,20 @@ private struct VoiceRolls: View {
             ForEach(seq.voices) { v in
                 let st = v.index < seq.state.voices.count ? seq.state.voices[v.index] : EngineState.VoiceState()
                 HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(v.name).font(Typeface.text(16)).foregroundStyle(st.muted ? c.quiet : c.ink).lineLimit(1)
-                        Text("channel \(st.channel)").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                    Button { open = VoiceRef(id: v.index) } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                Text(v.name).font(Typeface.text(16)).foregroundStyle(st.muted ? c.quiet : c.ink).lineLimit(1)
+                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(c.quiet)
+                            }
+                            Text(st.take == 2 ? "take playing" : VoiceSheet.engineName(st.engine).lowercased())
+                                .font(Typeface.text(12)).foregroundStyle(st.take == 2 ? c.accent : c.quiet).lineLimit(1)
+                        }
+                        .frame(width: 150, height: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .frame(width: 150, alignment: .leading)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(v.name): open the voice")
                     Roll(spans: v.index < seq.history.count ? seq.history[v.index] : [], now: seq.state.positionBeats,
                          beatsPerBar: seq.state.beatsPerBar, muted: st.muted)
                         .frame(height: 44)
@@ -228,6 +257,7 @@ private struct VoiceRolls: View {
                 .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
             }
         }
+        .sheet(item: $open) { r in VoiceSheet(index: r.id).themed(c) }
     }
 }
 

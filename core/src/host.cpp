@@ -253,6 +253,20 @@ void EngineHost::publish(uint64_t nowNs) {
         o.channel = static_cast<uint8_t>(v.cfg.channel + 1);
         o.notes[0] = sounding_[static_cast<std::size_t>(i)][0];
         o.notes[1] = sounding_[static_cast<std::size_t>(i)][1];
+        o.engine = static_cast<uint8_t>(v.cfg.engine);
+        o.take = v.takePlaying ? 2 : (v.takePeriod > 0 ? 1 : 0);
+        const Pattern& p = v.mem.current();
+        o.locks = static_cast<uint8_t>((p.pitch.locked ? 1 : 0) | (p.rhythm.locked ? 2 : 0) | (p.velocity.locked ? 4 : 0));
+        o.follow = v.cfg.followMode;
+        o.motif_locked = v.cfg.motif.locked ? 1 : 0;
+        o.markov_listening = v.mkListening ? 1 : 0;
+        o.euclid_pulses = static_cast<uint8_t>(std::clamp(v.cfg.euclid.pulses, 0, 255));
+        o.euclid_steps = static_cast<uint8_t>(std::clamp(v.cfg.euclid.steps, 0, 255));
+        o.turing_knob = static_cast<int16_t>(v.mb.knob);
+        o.undo = static_cast<uint16_t>(std::min<std::size_t>(v.mem.historySize(), 65535));
+        o.density = static_cast<int16_t>(v.mb.density); o.octave = static_cast<int16_t>(v.mb.octave);
+        o.velocity = static_cast<int16_t>(v.mb.velOffset); o.length = static_cast<int16_t>(v.mb.gateScale);
+        o.swing = static_cast<int16_t>(v.mb.swing);
     }
     s.late_events = late_;
     back_ = middle_.exchange(back_ | 4, std::memory_order_acq_rel) & 3;
@@ -359,6 +373,48 @@ int gs_host_auto_record(gs_host* h, int m, int bars) { return push(h, genseq::cm
 int gs_host_auto_lane(gs_host* h, int m, int op) { return push(h, genseq::cmdAutoLane(m, static_cast<genseq::AutoOp>(op))); }
 int gs_host_form_goto(gs_host* h, int s) { return push(h, genseq::cmdFormGoto(s)); }
 int gs_host_mute(gs_host* h, int v, int muted) { return push(h, {genseq::CommandType::SetMute, static_cast<int8_t>(v), muted ? 1 : 0, 0, 0}); }
+const char* gs_engine_name(int e) { return e >= 0 && e <= static_cast<int>(genseq::EngineType::Cellular) ? genseq::toString(static_cast<genseq::EngineType>(e)) : ""; }
+namespace {
+int voiceCmd(gs_host* h, genseq::CommandType t, int v, int32_t a = 0, int32_t b = 0, int32_t c = 0) {
+    if (v < 0 || v >= GS_MAX_VOICES) return 0;
+    return push(h, {t, static_cast<int8_t>(v), a, b, c});
+}
+}
+int gs_host_voice_set(gs_host* h, int v, int what, int value) {
+    if (what < 0 || what > 4) return 0;
+    return voiceCmd(h, genseq::CommandType::SetVoicePerf, v, what, value);
+}
+int gs_host_voice_pattern(gs_host* h, int v, int op) {
+    using T = genseq::CommandType;
+    switch (op) {
+        case 0: return voiceCmd(h, T::MutateNow, v);
+        case 1: return voiceCmd(h, T::Undo, v);
+        case 2: return voiceCmd(h, T::RestoreOriginal, v);
+        default: return 0;
+    }
+}
+int gs_host_voice_lock(gs_host* h, int v, int layer, int on) {
+    if (layer < 0 || layer > 2) return 0;
+    return voiceCmd(h, genseq::CommandType::SetLayerLock, v, layer, on ? 1 : 0);
+}
+int gs_host_voice_follow(gs_host* h, int v, int mode) { return mode < 0 || mode > 3 ? 0 : voiceCmd(h, genseq::CommandType::SetChordFollow, v, mode); }
+int gs_host_voice_take(gs_host* h, int v, int bars) { return voiceCmd(h, genseq::CommandType::Take, v, std::clamp(bars, -1, 64)); }
+int gs_host_voice_record(gs_host* h, int v, int source, int bars) { return voiceCmd(h, genseq::CommandType::RecordPattern, v, source, std::clamp(bars, 1, 64)); }
+int gs_host_voice_turing(gs_host* h, int v, int op, int value) {
+    using T = genseq::CommandType;
+    switch (op) {
+        case 0: return voiceCmd(h, T::SetTuringKnob, v, std::clamp(value, -1000, 1000));
+        case 1: return voiceCmd(h, T::TuringRotate, v, value);
+        case 2: return voiceCmd(h, T::TuringInvert, v);
+        default: return 0;
+    }
+}
+int gs_host_voice_pulses(gs_host* h, int v, int n) { return voiceCmd(h, genseq::CommandType::SetEuclidPulses, v, std::max(0, n)); }
+int gs_host_voice_motif_lock(gs_host* h, int v, int on) { return voiceCmd(h, genseq::CommandType::SetMotifLock, v, on ? 1 : 0); }
+int gs_host_voice_markov(gs_host* h, int v, int op, int b, int c) {
+    if (op < 0 || op > 3) return 0;
+    return voiceCmd(h, genseq::CommandType::Markov, v, op, b, c);
+}
 int gs_host_command(gs_host* h, int type, int v, int32_t a, int32_t b, int32_t c) {
     return push(h, {static_cast<genseq::CommandType>(type), static_cast<int8_t>(v), a, b, c});
 }

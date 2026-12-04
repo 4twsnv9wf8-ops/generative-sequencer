@@ -2679,6 +2679,15 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             }
             break;
         }
+        case CommandType::SetVoicePerf:                // the base the modulation works on, and the value now
+            switch (static_cast<VoicePerf>(c.a)) {
+                case VoicePerf::Density: v.cfg.densityPermille = v.mb.density = clampv(c.b, 0, 2000); break;
+                case VoicePerf::Octave: v.cfg.octave = v.mb.octave = clampv(c.b, -3, 3); break;
+                case VoicePerf::Velocity: v.cfg.velOffset = v.mb.velOffset = clampv(c.b, -64, 64); break;
+                case VoicePerf::Length: v.cfg.gateScale = v.mb.gateScale = clampv(c.b, 100, 2000); break;
+                case VoicePerf::Swing: v.cfg.swingPermille = v.mb.swing = clampv(c.b, 500, 750); break;
+            }
+            break;
         case CommandType::SetTuringKnob: v.cfg.turing.knob = v.mb.knob = clampv(c.a, -1000, 1000); break;
         case CommandType::SetEuclidPulses: v.pendingPulses = clampv(c.a, 0, v.cfg.euclid.steps); break;
         case CommandType::TuringRotate: if (v.cfg.engine == EngineType::Turing) turingRotate(v, c.a); break;

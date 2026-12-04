@@ -24,6 +24,7 @@ add_library(genseq
   core/src/engines.cpp
   core/src/midi.cpp
   core/src/host.cpp
+  core/src/live_scene.cpp
   core/src/engine.cpp
   core/src/ornament.cpp
   core/src/motif.cpp

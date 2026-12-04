@@ -121,6 +121,15 @@ public struct EngineState: Sendable {
         public var notes: [UInt8] = []     // MIDI notes sounding now
         public var muted = false
         public var channel = 1
+        public var engine = ""            // "steps", "turing", "markov" …
+        public var take = 0               // 0 none, 1 kept, 2 playing
+        public var locks = 0              // bit 0 pitch, 1 rhythm, 2 velocity
+        public var follow = 0             // 0 key, 1 root, 2 tones, 3 fixed
+        public var motifLocked = false, markovListening = false
+        public var pulses = 0, euclidSteps = 0
+        public var knob = 0.0             // −1 … 1
+        public var undo = 0
+        public var density = 1.0, octave = 0, velocity = 0, length = 1.0, swing = 0.5
         public init(step: Int64 = 0, notes: [UInt8] = [], muted: Bool = false, channel: Int = 1) {
             self.step = step; self.notes = notes; self.muted = muted; self.channel = channel
         }
@@ -157,7 +166,15 @@ public struct EngineState: Sendable {
         voices = all.prefix(Int(s.voice_count)).map { v in
             var notes: [UInt8] = []
             for n in 0..<128 where (n < 64 ? v.notes.0 >> n : v.notes.1 >> (n - 64)) & 1 == 1 { notes.append(UInt8(n)) }
-            return VoiceState(step: v.step, notes: notes, muted: v.muted != 0, channel: Int(v.channel))
+            var o = VoiceState(step: v.step, notes: notes, muted: v.muted != 0, channel: Int(v.channel))
+            o.engine = String(cString: gs_engine_name(Int32(v.engine)))
+            o.take = Int(v.take); o.locks = Int(v.locks); o.follow = Int(v.follow)
+            o.motifLocked = v.motif_locked != 0; o.markovListening = v.markov_listening != 0
+            o.pulses = Int(v.euclid_pulses); o.euclidSteps = Int(v.euclid_steps)
+            o.knob = Double(v.turing_knob) / 1000; o.undo = Int(v.undo)
+            o.density = Double(v.density) / 1000; o.octave = Int(v.octave); o.velocity = Int(v.velocity)
+            o.length = Double(v.length) / 1000; o.swing = Double(v.swing) / 1000
+            return o
         }
         lateEvents = Int(s.late_events)
         var lo = s.auto_lo, hi = s.auto_hi, ft = s.form_target
@@ -181,6 +198,8 @@ public struct EngineState: Sendable {
 }
 
 /// A note a voice played: from `start` to `end` (nil: still sounding), in quarter notes.
+public struct SceneError: Error, Sendable { public let message: String }
+
 public struct NoteSpan: Sendable, Equatable {
     public let note: UInt8
     public let start: Double
@@ -244,14 +263,45 @@ public final class Sequencer: ObservableObject {
 
     // MARK: Scenes
 
+    /// The scene file playing, as it loads (a variant merged over its base): what Save as rewrites.
+    public private(set) var sceneJSON: String?
+
     @discardableResult
     public func load(url: URL) -> Bool {
-        load { err, n in gs_host_load_file(host, url.path, err, n) }
+        var err = [CChar](repeating: 0, count: 512)
+        guard let p = gs_scene_resolve_file(url.path, &err, Int32(err.count)) else {
+            lastError = String(cString: err)
+            return false
+        }
+        defer { gs_free(p) }
+        return load(json: String(cString: p))
     }
 
     @discardableResult
     public func load(json: String) -> Bool {
-        load { err, n in gs_host_load_json(host, json, err, n) }
+        let ok = load { err, n in gs_host_load_json(host, json, err, n) }
+        if ok { sceneJSON = json }
+        return ok
+    }
+
+    /// A scene file under another name.
+    nonisolated public static func renamedScene(_ json: String, _ name: String) -> String? {
+        guard let p = gs_scene_renamed(json, name) else { return nil }
+        defer { gs_free(p) }
+        return String(cString: p)
+    }
+
+    /// The scene playing, with what was set live, as a scene file named `name`.
+    public func sceneWithLive(name: String) -> Result<String, SceneError> {
+        guard let src = sceneJSON else { return .failure(SceneError(message: "No scene is loaded")) }
+        var snap = gs_snapshot()
+        gs_host_snapshot(host, &snap)
+        var err = [CChar](repeating: 0, count: 512)
+        guard let p = gs_scene_with_live(src, &snap, name, &err, Int32(err.count)) else {
+            return .failure(SceneError(message: String(cString: err)))
+        }
+        defer { gs_free(p) }
+        return .success(String(cString: p))
     }
 
     private func load(_ body: (UnsafeMutablePointer<CChar>, Int32) -> Int32) -> Bool {
@@ -288,6 +338,31 @@ public final class Sequencer: ObservableObject {
     public func automation(macro: Int?, _ op: AutomationOp) { gs_host_auto_lane(host, Int32(macro ?? -1), op.rawValue) }
     public func goToSection(_ s: Int?) { gs_host_form_goto(host, Int32(s ?? -1)) }
     public func setMuted(voice: Int, _ muted: Bool) { gs_host_mute(host, Int32(voice), muted ? 1 : 0) }
+
+    // MARK: A voice, live
+    public enum VoiceValue: Int32 { case density = 0, octave = 1, velocity = 2, length = 3, swing = 4 }
+    public enum PatternOp: Int32 { case mutate = 0, undo = 1, original = 2 }
+    public enum MarkovOp: Int32 { case forget = 0, clear = 1, learn = 2, listen = 3 }
+    /// density, length, swing as fractions (1 = as written; swing 0.5 straight); octave, velocity as integers.
+    public func setVoice(_ v: Int, _ what: VoiceValue, _ value: Double) {
+        let raw: Int32 = switch what {
+        case .density, .length, .swing: Int32((value * 1000).rounded())
+        case .octave, .velocity: Int32(value.rounded())
+        }
+        gs_host_voice_set(host, Int32(v), what.rawValue, raw)
+    }
+    public func pattern(_ v: Int, _ op: PatternOp) { gs_host_voice_pattern(host, Int32(v), op.rawValue) }
+    public func lock(_ v: Int, layer: Int, _ on: Bool) { gs_host_voice_lock(host, Int32(v), Int32(layer), on ? 1 : 0) }
+    public func follow(_ v: Int, _ mode: Int) { gs_host_voice_follow(host, Int32(v), Int32(mode)) }
+    /// bars > 0: loop the last bars it played; 0 release; −1 play the kept take again.
+    public func take(_ v: Int, bars: Int) { gs_host_voice_take(host, Int32(v), Int32(bars)) }
+    public func recordPattern(_ v: Int, from source: Int?, bars: Int) { gs_host_voice_record(host, Int32(v), Int32(source ?? -1), Int32(bars)) }
+    public func turingKnob(_ v: Int, _ x: Double) { gs_host_voice_turing(host, Int32(v), 0, Int32((x * 1000).rounded())) }
+    public func turingRotate(_ v: Int, by n: Int) { gs_host_voice_turing(host, Int32(v), 1, Int32(n)) }
+    public func turingInvert(_ v: Int) { gs_host_voice_turing(host, Int32(v), 2, 0) }
+    public func pulses(_ v: Int, _ n: Int) { gs_host_voice_pulses(host, Int32(v), Int32(n)) }
+    public func motifLock(_ v: Int, _ on: Bool) { gs_host_voice_motif_lock(host, Int32(v), on ? 1 : 0) }
+    public func markov(_ v: Int, _ op: MarkovOp, _ b: Int = 0, _ c: Int = 0) { gs_host_voice_markov(host, Int32(v), op.rawValue, Int32(b), Int32(c)) }
     /// Scene-wide live controls: nil returns each to the scene's own (the budget: nil is none).
     public func setGravity(_ v: Double?) { gs_host_set_gravity(host, v ?? -1) }
     public func setChromaticism(_ v: Double?) { gs_host_set_chromaticism(host, v ?? -1) }

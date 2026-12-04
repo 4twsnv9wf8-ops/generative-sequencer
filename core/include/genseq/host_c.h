@@ -35,6 +35,15 @@ typedef struct {
     uint64_t notes[2];           /* the pitches sounding now (bit n: MIDI note n) */
     uint8_t muted;
     uint8_t channel;             /* 1 … 16 */
+    uint8_t engine;              /* gs_engine_name(engine): "steps", "turing", "markov" … */
+    uint8_t take;                /* 0 none, 1 kept, 2 playing in the voice's place */
+    uint8_t locks;               /* pattern layers locked against mutation: bit 0 pitch, 1 rhythm, 2 velocity */
+    int8_t follow;               /* how it follows the harmony: 0 key, 1 root, 2 tones, 3 fixed */
+    uint8_t motif_locked, markov_listening;
+    uint8_t euclid_pulses, euclid_steps;
+    int16_t turing_knob;         /* −1000 … 1000 */
+    uint16_t undo;               /* pattern changes that can be undone */
+    int16_t density, octave, velocity, length, swing;   /* as gs_host_voice_set sets them */
 } gs_voice_state;
 
 /* A note starting or ending, as it sounds: for drawing what the voices play. */
@@ -134,7 +143,28 @@ int gs_host_auto_record(gs_host* h, int macro, int bars);   /* macro −1: every
 int gs_host_auto_lane(gs_host* h, int macro, int op);       /* 0 stop, 1 play, 2 clear */
 int gs_host_form_goto(gs_host* h, int section);             /* −1: the next */
 int gs_host_mute(gs_host* h, int voice, int muted);
+/* A voice, live. */
+const char* gs_engine_name(int engine);
+int gs_host_voice_set(gs_host* h, int voice, int what, int value);   /* 0 density 0…2000 (1000 as written), 1 octave −3…3, 2 velocity −64…64, 3 length 100…2000, 4 swing 500…750 */
+int gs_host_voice_pattern(gs_host* h, int voice, int op);            /* 0 mutate now, 1 undo, 2 back to the original */
+int gs_host_voice_lock(gs_host* h, int voice, int layer, int on);    /* layer 0 pitch, 1 rhythm, 2 velocity */
+int gs_host_voice_follow(gs_host* h, int voice, int mode);           /* 0 key, 1 root, 2 tones, 3 fixed */
+int gs_host_voice_take(gs_host* h, int voice, int bars);             /* > 0 loop the last bars it played, 0 release, −1 play the kept take again */
+int gs_host_voice_record(gs_host* h, int voice, int source, int bars);   /* what source (−1 itself) played in the last bars becomes its pattern */
+int gs_host_voice_turing(gs_host* h, int voice, int op, int value);  /* 0 knob −1000…1000, 1 rotate by value, 2 invert */
+int gs_host_voice_pulses(gs_host* h, int voice, int pulses);         /* a Euclidean voice, from its next cycle */
+int gs_host_voice_motif_lock(gs_host* h, int voice, int on);
+int gs_host_voice_markov(gs_host* h, int voice, int op, int b, int c);   /* 0 forget what it learned since the scene, 1 clear, 2 learn voice b's last c bars, 3 listen b = 1/0 */
 int gs_host_command(gs_host* h, int type, int voice, int32_t a, int32_t b, int32_t c);   /* any engine Command */
+
+/* Scene files (any thread). The strings returned are the caller's: free them with gs_free.
+ * A scene file with what was set live (key, tempo, macros and modulators, the scene-wide controls, each
+ * voice's performance values, following and mute), named `name`; NULL on failure, `err` explains. */
+char* gs_scene_with_live(const char* json, const gs_snapshot* snapshot, const char* name, char* err, int err_len);
+/* A scene file as it loads: a variant merged over its base. */
+char* gs_scene_resolve_file(const char* path, char* err, int err_len);
+char* gs_scene_renamed(const char* json, const char* name);   /* the same scene under another name */
+void gs_free(char* p);
 
 /* The latest snapshot (interface thread). Returns 1 if it is newer than the last one read. */
 int gs_host_snapshot(gs_host* h, gs_snapshot* out);

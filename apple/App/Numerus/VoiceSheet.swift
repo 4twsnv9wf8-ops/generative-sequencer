@@ -1,0 +1,298 @@
+import SwiftUI
+import GenSeqKit
+
+struct VoiceRef: Identifiable { let id: Int }
+
+/// One voice, live: how much and where it plays, how it follows the harmony, what it does to its own
+/// pattern, takes, and what its engine offers.
+struct VoiceSheet: View {
+    @EnvironmentObject var seq: Sequencer
+    @Environment(\.palette) private var c
+    @Environment(\.dismiss) private var dismiss
+    let index: Int
+
+    private var info: VoiceInfo? { seq.voices.first { $0.index == index } }
+    private var st: EngineState.VoiceState { index < seq.state.voices.count ? seq.state.voices[index] : EngineState.VoiceState() }
+    private var patterned: Bool { ["steps", "euclidean", "turing"].contains(st.engine) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    section("Playing") {
+                        LineSlider(name: "Density", value: st.density, range: 0...2, home: 1, text: pct(st.density)) { seq.setVoice(index, .density, $0) }
+                        StepRow(name: "Octave", value: st.octave, range: -3...3, text: st.octave == 0 ? "as written" : String(format: "%+d", st.octave)) { seq.setVoice(index, .octave, Double($0)) }
+                        LineSlider(name: "Velocity", value: Double(st.velocity), range: -64...64, home: 0, text: st.velocity == 0 ? "as written" : String(format: "%+d", st.velocity)) { seq.setVoice(index, .velocity, $0) }
+                        LineSlider(name: "Length", value: st.length, range: 0.1...2, home: 1, text: pct(st.length)) { seq.setVoice(index, .length, $0) }
+                        LineSlider(name: "Swing", value: st.swing, range: 0.5...0.75, home: 0.5, text: st.swing <= 0.5005 ? "straight" : String(format: "%.0f%%", st.swing * 100)) { seq.setVoice(index, .swing, $0) }
+                    }
+                    section("Harmony") {
+                        Choice(options: ["Key", "Root", "Chord tones", "Its own"], selected: st.follow) { seq.follow(index, $0) }
+                        Text(followNote).font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
+                    }
+                    engineSection
+                    if patterned {
+                        section("Pattern") {
+                            HStack(spacing: 8) {
+                                Button("Mutate now") { seq.pattern(index, .mutate) }.buttonStyle(OutlineButtonStyle())
+                                Button(st.undo > 0 ? "Undo (\(st.undo))" : "Undo") { seq.pattern(index, .undo) }.buttonStyle(OutlineButtonStyle()).disabled(st.undo == 0)
+                                Button("Back to the original") { seq.pattern(index, .original) }.buttonStyle(OutlineButtonStyle())
+                            }
+                            HStack(spacing: 8) {
+                                Text("Keep as it is").font(Typeface.text(15)).foregroundStyle(c.quiet).frame(width: 120, alignment: .leading)
+                                ForEach(Array(["Pitch", "Rhythm", "Velocity"].enumerated()), id: \.offset) { i, n in
+                                    Toggle(n, isOn: Binding(get: { st.locks >> i & 1 == 1 }, set: { seq.lock(index, layer: i, $0) }))
+                                        .toggleStyle(OutlineToggle())
+                                }
+                            }
+                            .padding(.top, 8)
+                        }
+                    }
+                    section("Takes") {
+                        HStack(spacing: 8) {
+                            Text("Loop the last").font(Typeface.text(15)).foregroundStyle(c.quiet).frame(width: 120, alignment: .leading)
+                            ForEach([1, 2, 4, 8], id: \.self) { b in
+                                Button("\(b) bar\(b == 1 ? "" : "s")") { seq.take(index, bars: b) }.buttonStyle(OutlineButtonStyle())
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            Text(takeText).font(Typeface.text(15)).foregroundStyle(st.take == 2 ? c.accent : c.quiet).frame(width: 120, alignment: .leading)
+                            if st.take == 2 { Button("Release") { seq.take(index, bars: 0) }.buttonStyle(OutlineButtonStyle()) }
+                            if st.take == 1 { Button("Play the take again") { seq.take(index, bars: -1) }.buttonStyle(OutlineButtonStyle()) }
+                            if patterned {
+                                Menu {
+                                    Section("What it played") {
+                                        ForEach([1, 2, 4, 8], id: \.self) { b in Button("The last \(b) bar\(b == 1 ? "" : "s")") { seq.recordPattern(index, from: nil, bars: b) } }
+                                    }
+                                    Section("What another voice played, the last 4 bars") {
+                                        ForEach(seq.voices.filter { $0.index != index }) { o in Button(o.name) { seq.recordPattern(index, from: o.index, bars: 4) } }
+                                    }
+                                } label: { Text("Make it the pattern").frame(maxWidth: .infinity) }
+                                .buttonStyle(OutlineButtonStyle())
+                            }
+                        }
+                        .padding(.top, 8)
+                    }
+                }
+                .padding(.horizontal, 32).padding(.bottom, 32)
+            }
+            .background(c.ground)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.font(Typeface.text(16, .semibold)) } }
+        }
+        .tint(c.accent)
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(info?.name ?? "Voice").font(Typeface.title(30)).foregroundStyle(c.ink)
+                Text("\(Self.engineName(st.engine)) · channel \(st.channel)").font(Typeface.text(14)).foregroundStyle(c.quiet)
+            }
+            Spacer()
+            Button(st.muted ? "Muted" : "Mute") { seq.setMuted(voice: index, !st.muted) }
+                .font(Typeface.text(15)).foregroundStyle(st.muted ? c.ground : c.ink)
+                .frame(width: 96, height: 44).background(st.muted ? c.ink : Color.clear)
+                .overlay(Rectangle().strokeBorder(st.muted ? c.ink : c.rule, lineWidth: 1))
+                .buttonStyle(.plain)
+        }
+        .padding(.top, 8).padding(.bottom, 8)
+    }
+
+    @ViewBuilder private var engineSection: some View {
+        switch st.engine {
+        case "turing":
+            section("Turing machine") {
+                LineSlider(name: "Change", value: st.knob, range: -1...1, home: 1, text: knobText) { seq.turingKnob(index, $0) }
+                HStack(spacing: 8) {
+                    Text("The register").font(Typeface.text(15)).foregroundStyle(c.quiet).frame(width: 120, alignment: .leading)
+                    Button("Rotate back") { seq.turingRotate(index, by: -1) }.buttonStyle(OutlineButtonStyle())
+                    Button("Rotate on") { seq.turingRotate(index, by: 1) }.buttonStyle(OutlineButtonStyle())
+                    Button("Invert") { seq.turingInvert(index) }.buttonStyle(OutlineButtonStyle())
+                }
+                .padding(.top, 8)
+            }
+        case "euclidean":
+            section("Euclidean rhythm") {
+                StepRow(name: "Pulses", value: st.pulses, range: 0...max(1, st.euclidSteps), text: "\(st.pulses) of \(st.euclidSteps)") { seq.pulses(index, $0) }
+                Text("From its next cycle.").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 4)
+            }
+        case "motif":
+            section("Motif") {
+                HStack(spacing: 8) {
+                    Toggle("Keep the motif as it is", isOn: Binding(get: { st.motifLocked }, set: { seq.motifLock(index, $0) })).toggleStyle(OutlineToggle())
+                    Button("Return to the original") { seq.pattern(index, .original) }.buttonStyle(OutlineButtonStyle())
+                }
+            }
+        case "markov":
+            section("Markov chain") {
+                HStack(spacing: 8) {
+                    Toggle("Keep listening", isOn: Binding(get: { st.markovListening }, set: { seq.markov(index, .listen, $0 ? 1 : 0) })).toggleStyle(OutlineToggle())
+                    Menu {
+                        ForEach(seq.voices.filter { $0.index != index }) { o in
+                            Menu(o.name) { ForEach([2, 4, 8, 16], id: \.self) { b in Button("Its last \(b) bars") { seq.markov(index, .learn, o.index, b) } } }
+                        }
+                    } label: { Text("Learn from…").frame(maxWidth: .infinity) }
+                    .buttonStyle(OutlineButtonStyle())
+                    Button("Forget what it learned") { seq.markov(index, .forget) }.buttonStyle(OutlineButtonStyle())
+                    Button("Clear") { seq.markov(index, .clear) }.buttonStyle(OutlineButtonStyle())
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func section<V: View>(_ title: String, @ViewBuilder _ content: () -> V) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(Typeface.text(14, .medium)).foregroundStyle(c.quiet).padding(.bottom, 6)
+            content()
+        }
+        .padding(.vertical, 18)
+        .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
+    }
+
+    private func pct(_ x: Double) -> String { abs(x - 1) < 0.005 ? "as written" : String(format: "%.0f%%", x * 100) }
+    private var knobText: String {
+        let k = st.knob
+        if k >= 0.995 { return "locked" }
+        if k <= -0.995 { return "locked, doubled" }
+        if abs(k) < 0.02 { return "random" }
+        return String(format: "%+.2f", k)
+    }
+    private var takeText: String { st.take == 2 ? "Take playing" : (st.take == 1 ? "A take is kept" : "No take") }
+    private var followNote: String {
+        switch st.follow {
+        case 0: "Moves with key changes; ignores the chords."
+        case 1: "Moves with each chord's root."
+        case 2: "Moves with each chord and leans on its tones."
+        default: "Keeps its own key, whatever the harmony does."
+        }
+    }
+
+    static func engineName(_ e: String) -> String {
+        [
+            "steps": "Step pattern", "turing": "Turing machine", "euclidean": "Euclidean rhythm", "drone": "Drone",
+            "tintinnabuli-melody": "Tintinnabuli melody", "tintinnabuli": "Tintinnabuli voice", "isorhythm": "Isorhythm",
+            "pendulum": "Pendulum", "additive": "Additive process", "canon": "Canon", "chords": "Chords",
+            "counterpoint": "Counterpoint", "echo": "Echo", "live": "Live input", "motif": "Motif", "markov": "Markov chain",
+            "cellular": "Cellular automaton",
+        ][e] ?? e
+    }
+}
+
+// MARK: Controls for the sheet
+
+/// A horizontal line with a handle: drag to set; double-tap for the value as written.
+struct LineSlider: View {
+    @Environment(\.palette) private var c
+    let name: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let home: Double
+    let text: String
+    let set: (Double) -> Void
+    @State private var drag: Double?
+    @State private var start: Double?
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(name).font(Typeface.text(16)).foregroundStyle(c.ink).frame(width: 120, alignment: .leading)
+            GeometryReader { g in
+                let w = g.size.width
+                let span = range.upperBound - range.lowerBound
+                let x = { (v: Double) in CGFloat((v - range.lowerBound) / span) * (w - 12) + 6 }
+                let shown = drag ?? value
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(c.track).frame(height: 2).offset(y: 0)
+                    Rectangle().fill(c.quiet).frame(width: 1, height: 12).offset(x: x(home))
+                    RoundedRectangle(cornerRadius: 2).fill(c.ink).frame(width: 10, height: 26).offset(x: x(shown) - 5)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { gs in
+                        let s0 = start ?? value
+                        if start == nil { start = s0 }
+                        let v = min(range.upperBound, max(range.lowerBound, s0 + Double(gs.translation.width / (w - 12)) * span))
+                        drag = v; set(v)
+                    }
+                    .onEnded { _ in start = nil; drag = nil })
+                .onTapGesture(count: 2) { set(home) }
+            }
+            .frame(height: 44)
+            Text(drag.map { _ in text } ?? text).font(Typeface.number(14)).foregroundStyle(c.ink).frame(width: 110, alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name).accessibilityValue(text)
+        .accessibilityAdjustableAction { d in set(min(range.upperBound, max(range.lowerBound, value + (d == .increment ? 1 : -1) * (range.upperBound - range.lowerBound) / 40))) }
+    }
+}
+
+/// A whole-number value with − and + buttons.
+struct StepRow: View {
+    @Environment(\.palette) private var c
+    let name: String
+    let value: Int
+    let range: ClosedRange<Int>
+    let text: String
+    let set: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(name).font(Typeface.text(16)).foregroundStyle(c.ink).frame(width: 120, alignment: .leading)
+            HStack(spacing: 0) {
+                button("minus", value - 1).disabled(value <= range.lowerBound)
+                Text(text).font(Typeface.number(15)).foregroundStyle(c.ink).frame(minWidth: 120).frame(height: 44)
+                    .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
+                    .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
+                button("plus", value + 1).disabled(value >= range.upperBound)
+            }
+            Spacer()
+        }
+    }
+
+    private func button(_ icon: String, _ to: Int) -> some View {
+        Button { set(to) } label: {
+            Image(systemName: icon).font(.system(size: 14, weight: .medium)).foregroundStyle(c.ink)
+                .frame(width: 44, height: 44).overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// One of a few, as adjoining outlined buttons.
+struct Choice: View {
+    @Environment(\.palette) private var c
+    let options: [String]
+    let selected: Int
+    let set: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(options.enumerated()), id: \.offset) { i, o in
+                let on = i == selected
+                Button { set(i) } label: {
+                    Text(o).font(Typeface.text(15, on ? .medium : .regular)).foregroundStyle(on ? c.ground : c.ink)
+                        .frame(maxWidth: .infinity, minHeight: 44).background(on ? c.ink : Color.clear)
+                        .overlay(Rectangle().strokeBorder(on ? c.ink : c.rule, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// A toggle drawn as an outlined button, filled when on.
+struct OutlineToggle: ToggleStyle {
+    @Environment(\.palette) private var c
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            configuration.label.font(Typeface.text(15)).foregroundStyle(configuration.isOn ? c.ground : c.ink)
+                .padding(.horizontal, 14).frame(minHeight: 44).frame(maxWidth: .infinity)
+                .background(configuration.isOn ? c.ink : Color.clear)
+                .overlay(Rectangle().strokeBorder(configuration.isOn ? c.ink : c.rule, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}

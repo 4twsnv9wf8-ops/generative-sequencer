@@ -271,3 +271,120 @@ TEST_CASE("host: key and harmony from the interface; the key and live controls s
     gs_host_stop(h); run(0.1);
     gs_host_destroy(h);
 }
+
+TEST_CASE("host: a voice, live: performance values, pattern, locks, following, take, Turing and Euclid") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    const char* json = R"({ "seed": 3, "tempo": 120, "tonic": "C", "scale": "major", "voices": [
+        { "id": "a", "engine": "steps", "channel": 1, "step": "1/16", "steps": { "density": 0.8 } },
+        { "id": "t", "engine": "turing", "channel": 2, "step": "1/8" },
+        { "id": "e", "engine": "euclidean", "channel": 3, "step": "1/16", "euclid": { "steps": 16, "pulses": 5 } } ] })";
+    REQUIRE(gs_host_load_json(h, json, err, 256) == 1);
+    static int notesA = 0;
+    auto sink = [](void*, const gs_midi* ev, int n) { for (int i = 0; i < n; ++i) if ((ev[i].bytes[0] & 0xF0) == 0x90 && (ev[i].bytes[0] & 15) == 0 && ev[i].bytes[2] > 0) ++notesA; };
+    uint64_t ns = 1'000'000;
+    auto run = [&](double seconds) { for (uint64_t end = ns + static_cast<uint64_t>(seconds * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, sink, nullptr); };
+    auto snap = [&] { gs_snapshot s{}; run(0.05); gs_host_snapshot(h, &s); return s; };
+    gs_host_play(h); run(2.0);
+    gs_snapshot s = snap();
+    CHECK(std::string(gs_engine_name(s.voices[0].engine)) == "steps");
+    CHECK(std::string(gs_engine_name(s.voices[1].engine)) == "turing");
+    CHECK_EQ(s.voices[0].density, 1000);
+    CHECK_EQ(s.voices[2].euclid_pulses, 5);
+    CHECK_EQ(s.voices[2].euclid_steps, 16);
+    CHECK(notesA > 0);
+    REQUIRE(gs_host_voice_set(h, 0, 0, 0) == 1);     // density 0: the voice falls silent
+    gs_host_voice_set(h, 0, 1, 2);                   // two octaves up
+    CHECK(gs_host_voice_set(h, 0, 9, 1) == 0);
+    s = snap();
+    CHECK_EQ(s.voices[0].density, 0);
+    CHECK_EQ(s.voices[0].octave, 2);
+    notesA = 0; run(2.0);
+    CHECK_EQ(notesA, 0);
+    gs_host_voice_set(h, 0, 0, 1000);
+    gs_host_voice_lock(h, 0, 0, 1);
+    gs_host_voice_follow(h, 0, 3);
+    s = snap();
+    CHECK_EQ(s.voices[0].locks, 1);
+    CHECK_EQ(s.voices[0].follow, 3);
+    gs_host_voice_turing(h, 1, 0, -400);
+    gs_host_voice_pulses(h, 2, 9);
+    run(2.5);                                        // the Euclid voice takes it at its next cycle
+    s = snap();
+    CHECK_EQ(s.voices[1].turing_knob, -400);
+    CHECK_EQ(s.voices[2].euclid_pulses, 9);
+    gs_host_voice_take(h, 0, 1);                     // loop its last bar
+    run(2.5);
+    s = snap();
+    CHECK_EQ(s.voices[0].take, 2);
+    gs_host_voice_take(h, 0, 0);
+    s = snap();
+    CHECK_EQ(s.voices[0].take, 1);                   // released, still kept
+    gs_host_voice_lock(h, 0, 0, 0);
+    gs_host_voice_pattern(h, 0, 0);                  // mutate
+    run(1.0);
+    s = snap();
+    const int undo = s.voices[0].undo;
+    gs_host_voice_pattern(h, 0, 1);
+    s = snap();
+    CHECK(s.voices[0].undo <= undo);
+    gs_host_stop(h); run(0.1);
+    gs_host_destroy(h);
+}
+
+TEST_CASE("save as: a scene rewritten with what was set live loads with those settings") {
+    char err[256];
+    const std::string path = std::string(GENSEQ_SOURCE_DIR) + "/presets/form_arc.json";
+    char* src = gs_scene_resolve_file(path.c_str(), err, 256);
+    REQUIRE(src != nullptr);
+    gs_host* h = gs_host_create();
+    REQUIRE(gs_host_load_json(h, src, err, 256) == 1);
+    auto sink = [](void*, const gs_midi*, int) {};
+    uint64_t ns = 1'000'000;
+    auto run = [&](double seconds) { for (uint64_t end = ns + static_cast<uint64_t>(seconds * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, sink, nullptr); };
+    auto snap = [&] { gs_snapshot s{}; run(0.05); gs_host_snapshot(h, &s); return s; };
+    int lydian = -1;
+    for (int i = 0; i < gs_scale_count(); ++i) if (std::string(gs_scale_name(i)) == "Lydian") lydian = i;
+    gs_host_play(h); run(0.5);
+    gs_host_set_key(h, 3, lydian, 0);
+    gs_host_set_tempo(h, 101);
+    gs_host_set_macro(h, 6, 0.8);
+    gs_host_macro_lfo(h, 2, 1, 6.0, -0.4);
+    gs_host_set_gravity(h, 0.35);
+    gs_host_set_chromaticism(h, 0.2);
+    gs_host_voice_set(h, 0, 1, -1);                  // an octave down
+    gs_host_voice_set(h, 0, 2, 10);                  // louder
+    gs_host_voice_set(h, 1, 3, 1500);                // longer notes
+    gs_host_voice_follow(h, 2, 3);
+    gs_host_mute(h, 3, 1);
+    run(0.5);
+    const gs_snapshot a = snap();
+    char* saved = gs_scene_with_live(src, &a, "An Arc, mine", err, 256);
+    if (!saved) std::printf("  %s\n", err);
+    REQUIRE(saved != nullptr);
+    gs_host_stop(h); run(0.1);
+
+    Json j; REQUIRE(Json::parse(saved, j));
+    CHECK(j.get("name")->asString() == "An Arc, mine");
+    CHECK(j.get("form") != nullptr);                 // what was not set live stays
+    REQUIRE(gs_host_load_json(h, saved, err, 256) == 1);
+    gs_host_play(h); run(0.3);
+    const gs_snapshot b = snap();
+    CHECK_EQ(b.tonic, 3);
+    CHECK_EQ(b.scale, lydian);
+    CHECK(std::abs(b.bpm - 101) < 1e-6);
+    CHECK_EQ(b.macros[6], a.macros[6]);
+    CHECK_EQ(b.lfo_shape[2], 1);
+    CHECK_EQ(b.lfo_depth[2], -400);
+    CHECK(std::abs(b.lfo_beats[2] - 6.0) < 1e-6);
+    CHECK_EQ(b.gravity, 350);
+    CHECK_EQ(b.chromaticism, 200);
+    CHECK_EQ(b.voices[0].octave, -1);
+    CHECK_EQ(b.voices[2].follow, 3);
+    CHECK_EQ(b.voices[3].muted, 1);
+    CHECK_EQ(b.voices[1].length, 1000);              // the scale went into the written gate
+    gs_host_stop(h); run(0.1);
+    gs_free(saved);
+    gs_free(src);
+    gs_host_destroy(h);
+}

@@ -37,7 +37,8 @@ final class AppModel: ObservableObject {
     @Published var startError: String?
     @Published var page = Page.performance
     @Published private(set) var currentID: String?
-    let presets = PresetLibrary.bundled()
+    @Published private(set) var presets = PresetLibrary.user() + PresetLibrary.bundled()
+    @Published var message: String?
     weak var library: SceneLibrary?
 
     var current: Preset? { presets.first { $0.id == currentID } }
@@ -52,6 +53,46 @@ final class AppModel: ObservableObject {
         if let p = presets.first(where: { $0.id == last }) ?? presets.first(where: { $0.id.hasSuffix("form_arc.json") }) ?? presets.first {
             open(p, show: false)
         }
+    }
+
+    func reloadLibrary() { presets = PresetLibrary.user() + PresetLibrary.bundled() }
+
+    /// Save the scene playing, with what was set live, as one of the musician's own. Over the current one
+    /// if it is already theirs and `replace` is set.
+    @discardableResult
+    func save(as name: String, replace: Bool) -> Bool {
+        guard let seq = sequencer else { return false }
+        switch seq.sceneWithLive(name: name) {
+        case .failure(let e):
+            message = "Could not save: \(e.message)"
+            return false
+        case .success(let text):
+            let url = replace && current?.mine == true ? current!.url : PresetLibrary.freshURL(for: name)
+            do { try text.write(to: url, atomically: true, encoding: .utf8) } catch {
+                message = "Could not save: \(error.localizedDescription)"
+                return false
+            }
+            reloadLibrary()
+            let id = PresetLibrary.userPrefix + url.lastPathComponent
+            library?.carryOver(from: currentID, to: id)
+            currentID = id
+            UserDefaults.standard.set(id, forKey: "currentScene")
+            library?.played(id)
+            message = "Saved “\(name)”"
+            return true
+        }
+    }
+
+    func delete(_ p: Preset) {
+        guard p.mine else { return }
+        try? FileManager.default.removeItem(at: p.url)
+        reloadLibrary()
+    }
+
+    func rename(_ p: Preset, to name: String) {
+        guard p.mine, let text = try? String(contentsOf: p.url, encoding: .utf8), let r = Sequencer.renamedScene(text, name) else { return }
+        try? r.write(to: p.url, atomically: true, encoding: .utf8)
+        reloadLibrary()
     }
 
     /// Load a scene and go to the performance page.
