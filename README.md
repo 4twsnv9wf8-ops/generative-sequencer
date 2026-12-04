@@ -80,6 +80,7 @@ core/include/genseq/   public headers   (util, time, random, pitch, pattern, voi
 core/src/              implementation
 tools/genseq-render/   offline renderer
 tools/render-audio/    preview synthesiser: .mid → .m4a / .wav
+tools/satie/           Satie measurements: metrics (render logs), score_profile (MIDI / MusicXML scores and renders), acceptance renders
 tests/unit/            test suite; tests/golden/ holds reference hashes of preset output
 presets/               factory scenes
 docs/                  ARCHITECTURE, SCENE_FORMAT, SCALES, TINTINNABULI, PHASE2

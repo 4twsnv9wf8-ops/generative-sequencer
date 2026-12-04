@@ -579,6 +579,19 @@ TEST_CASE("ogive: exact by default; transposition, modal reinterpretation, augme
     };
     const Take exact = take([](SceneConfig&) {});
     REQUIRE(exact.chant.size() >= 4);
+    // consonant scoring: no tritone in any chord under the chant; without it, the thin texture puts B under F
+    auto tritones = [&](bool consonant) {
+        SceneConfig sc; std::string err; loadSceneFile(g, sc, nullptr, &err);
+        sc.voices[0].motif.consonant = consonant;
+        Engine e; e.prepare(sc, &err);
+        std::map<MusicalTime, std::set<int>> at;
+        for (const auto& x : ons(renderTo(e, 32 * bar), 0)) at[x.t].insert(x.p % 12);
+        int n = 0;
+        for (const auto& [time, pcs] : at) { bool tt = false; for (int a : pcs) tt |= pcs.count((a + 6) % 12) > 0; n += tt; }
+        return n;
+    };
+    CHECK(tritones(true) == 0);
+    CHECK(tritones(false) > 0);
     bool same = true;
     for (const auto& c : exact.chant) same &= c == exact.chant[0];
     CHECK(same);                                              // exact repetition, the default

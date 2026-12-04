@@ -370,10 +370,24 @@ void motifBuildInto(Voice& v, const MotifSeq& m, int silence, Pattern& p, int le
         ps.notes.push_back(ref(e.degree));
         if (q < p.pitch.length && p.pitch.steps[static_cast<std::size_t>(q)].notes.size() >= 1 &&
             p.pitch.steps[static_cast<std::size_t>(q)].notes[0] == ps.notes[0]) ps.orn = p.pitch.steps[static_cast<std::size_t>(q)].orn;   // a restated note keeps its written ornament
-        if (tx && static_cast<std::size_t>(k) < v.motifHarm.size()) {
-            // Reharmonized: the texture's shape, its tones below the note re-read as a chord on root R
+        // The chord root below the note: reharmonized, or (consonant) moved off a chord holding a tritone.
+        int R = tx && static_cast<std::size_t>(k) < v.motifHarm.size() ? v.motifHarm[static_cast<std::size_t>(k)] : 1;
+        if (tx && mc.consonant) {
+            const ScaleShape& sc = modal ? mode : v.ctx.scale;
+            auto pc = [&](int d) { return floorMod(sc.offset(d), 12); };
+            auto dim = [&](int r) { return floorMod(pc(e.degree + r + 4) - pc(e.degree + r), 12) == 6; };
+            bool tritone = false;
+            if (R != 1) tritone = dim(R);
+            else {
+                FixedVector<int, 9> ps; ps.push_back(pc(e.degree));
+                for (auto d : tx->chord) if (d != 0 && !ps.full()) ps.push_back(pc(e.degree + d));
+                for (std::size_t a = 0; a < ps.size(); ++a) for (std::size_t b = a + 1; b < ps.size(); ++b) tritone |= floorMod(ps[a] - ps[b], 12) == 6;
+            }
+            if (tritone) for (int r : {-4, -2, 0}) if ((mc.readings >> (r == 0 ? 0 : r == -2 ? 1 : 2) & 1u) && !dim(r)) { R = r; break; }
+        }
+        if (tx && R != 1) {
+            // Re-read: the texture's shape, its tones below the note taken from a chord on root R
             // (the octaves of the note stay where they are).
-            const int R = v.motifHarm[static_cast<std::size_t>(k)];
             FixedVector<int16_t, 8> below;
             for (int x = -1; x >= -28 && !below.full(); --x)
                 if (floorMod(x, 7) != 0 && (floorMod(x - R, 7) == 0 || floorMod(x - R, 7) == 2 || floorMod(x - R, 7) == 4)) below.push_back(static_cast<int16_t>(x));

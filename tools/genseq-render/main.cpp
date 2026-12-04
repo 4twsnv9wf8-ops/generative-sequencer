@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
     std::vector<std::string> names;
     for (const auto& tr : tracks) names.push_back(tr.name);
     if (!midOut.empty()) {
-        auto bytes = writeSmfByVoice(all, names, tempo, ppq);
+        auto bytes = writeSmfByVoice(all, names, tempo, ppq, scene.beatsPerBar);
         std::ofstream f(midOut, std::ios::binary);
         f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     }

@@ -106,9 +106,10 @@ private:
 // Standard MIDI File (type 1) writer. Default 960 PPQ for compatibility; 6720 is
 // exact for every engine grid (including septuplets) and is legal in SMF.
 struct SmfTrack { std::string name; std::vector<OutEvent> events; };
-std::vector<uint8_t> writeSmf(const std::vector<SmfTrack>& tracks, const TempoMap& tempo, int ppq = 960);
+// beatsPerBar > 0 writes a time signature (n/4) at the start.
+std::vector<uint8_t> writeSmf(const std::vector<SmfTrack>& tracks, const TempoMap& tempo, int ppq = 960, int beatsPerBar = 0);
 // Convenience: one track per voice index (and port/channel preserved).
 std::vector<uint8_t> writeSmfByVoice(const std::vector<OutEvent>& events, const std::vector<std::string>& voiceNames,
-                                     const TempoMap& tempo, int ppq = 960);
+                                     const TempoMap& tempo, int ppq = 960, int beatsPerBar = 0);
 
 } // namespace genseq

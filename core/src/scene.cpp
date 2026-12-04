@@ -858,6 +858,7 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             }
             if (!mc.readings) return c.fail("motif.readings: at least one");
         }
+        mc.consonant = getb(*mo, "consonant", false);
         mc.developPermille = clampv(permille(getd(*mo, "develop", 0.6)), 0, 1000);
         mc.driftPermille = clampv(permille(getd(*mo, "drift", 0.0)), 0, 1000);
         mc.returnEvery = clampv(geti(*mo, "returnEvery", 0), 0, 1000);

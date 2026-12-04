@@ -100,13 +100,13 @@
     7:2.969   Chant          ch1  off  E3      0
     7:3.002   Chant          ch1  on   F5     97
     7:3.002   Chant          ch1  on   D5     97
-    7:3.002   Chant          ch1  on   B4     97
+    7:3.002   Chant          ch1  on   A4     97
     7:3.002   Chant          ch1  on   F4     97
     7:3.002   Chant          ch1  on   D4     97
     7:3.002   Chant          ch1  on   F3     97
     7:3.972   Chant          ch1  off  F5      0
     7:3.972   Chant          ch1  off  D5      0
-    7:3.972   Chant          ch1  off  B4      0
+    7:3.972   Chant          ch1  off  A4      0
     7:3.972   Chant          ch1  off  F4      0
     7:3.972   Chant          ch1  off  D4      0
     7:3.972   Chant          ch1  off  F3      0
@@ -136,13 +136,13 @@
     8:2.490   Chant          ch1  off  G3      0
     8:2.505   Chant          ch1  on   F5     94
     8:2.505   Chant          ch1  on   D5     94
-    8:2.505   Chant          ch1  on   B4     94
+    8:2.505   Chant          ch1  on   A4     94
     8:2.505   Chant          ch1  on   F4     94
     8:2.505   Chant          ch1  on   D4     94
     8:2.505   Chant          ch1  on   F3     94
     8:2.990   Chant          ch1  off  F5      0
     8:2.990   Chant          ch1  off  D5      0
-    8:2.990   Chant          ch1  off  B4      0
+    8:2.990   Chant          ch1  off  A4      0
     8:2.990   Chant          ch1  off  F4      0
     8:2.990   Chant          ch1  off  D4      0
     8:2.990   Chant          ch1  off  F3      0
@@ -172,25 +172,25 @@
     8:4.969   Chant          ch1  off  E3      0
     9:1.002   Chant          ch1  on   F5     91
     9:1.002   Chant          ch1  on   D5     91
-    9:1.002   Chant          ch1  on   B4     91
+    9:1.002   Chant          ch1  on   A4     91
     9:1.002   Chant          ch1  on   F4     91
     9:1.002   Chant          ch1  on   D4     91
     9:1.002   Chant          ch1  on   F3     91
     9:3.912   Chant          ch1  off  F5      0
     9:3.912   Chant          ch1  off  D5      0
-    9:3.912   Chant          ch1  off  B4      0
+    9:3.912   Chant          ch1  off  A4      0
     9:3.912   Chant          ch1  off  F4      0
     9:3.912   Chant          ch1  off  D4      0
     9:3.912   Chant          ch1  off  F3      0
    10:1.004   Chant          ch1  on   F5     95
    10:1.004   Chant          ch1  on   D5     95
-   10:1.004   Chant          ch1  on   B4     95
+   10:1.004   Chant          ch1  on   A4     95
    10:1.004   Chant          ch1  on   F4     95
    10:1.004   Chant          ch1  on   D4     95
    10:1.004   Chant          ch1  on   F3     95
    10:1.974   Chant          ch1  off  F5      0
    10:1.974   Chant          ch1  off  D5      0
-   10:1.974   Chant          ch1  off  B4      0
+   10:1.974   Chant          ch1  off  A4      0
    10:1.974   Chant          ch1  off  F4      0
    10:1.974   Chant          ch1  off  D4      0
    10:1.974   Chant          ch1  off  F3      0
@@ -232,13 +232,13 @@
    11:1.482   Chant          ch1  off  G3      0
    11:1.503   Chant          ch1  on   F5     94
    11:1.503   Chant          ch1  on   D5     94
-   11:1.503   Chant          ch1  on   B4     94
+   11:1.503   Chant          ch1  on   A4     94
    11:1.503   Chant          ch1  on   F4     94
    11:1.503   Chant          ch1  on   D4     94
    11:1.503   Chant          ch1  on   F3     94
    11:1.988   Chant          ch1  off  F5      0
    11:1.988   Chant          ch1  off  D5      0
-   11:1.988   Chant          ch1  off  B4      0
+   11:1.988   Chant          ch1  off  A4      0
    11:1.988   Chant          ch1  off  F4      0
    11:1.988   Chant          ch1  off  D4      0
    11:1.988   Chant          ch1  off  F3      0
@@ -256,13 +256,13 @@
    11:2.973   Chant          ch1  off  E3      0
    11:2.997   Chant          ch1  on   F5     94
    11:2.997   Chant          ch1  on   D5     94
-   11:2.997   Chant          ch1  on   B4     94
+   11:2.997   Chant          ch1  on   A4     94
    11:2.997   Chant          ch1  on   F4     94
    11:2.997   Chant          ch1  on   D4     94
    11:2.997   Chant          ch1  on   F3     94
    11:3.967   Chant          ch1  off  F5      0
    11:3.967   Chant          ch1  off  D5      0
-   11:3.967   Chant          ch1  off  B4      0
+   11:3.967   Chant          ch1  off  A4      0
    11:3.967   Chant          ch1  off  F4      0
    11:3.967   Chant          ch1  off  D4      0
    11:3.967   Chant          ch1  off  F3      0
@@ -315,10 +315,10 @@
    13:3.469   Chant          ch1  off  A4      0
    13:3.469   Chant          ch1  off  E4      0
    13:3.497   Chant          ch1  on   F5     29
-   13:3.497   Chant          ch1  on   B4     29
+   13:3.497   Chant          ch1  on   D5     29
    13:3.497   Chant          ch1  on   F4     29
    13:4.467   Chant          ch1  off  F5      0
-   13:4.467   Chant          ch1  off  B4      0
+   13:4.467   Chant          ch1  off  D5      0
    13:4.467   Chant          ch1  off  F4      0
    13:4.502   Chant          ch1  on   A5     28
    13:4.502   Chant          ch1  on   D5     28
@@ -333,10 +333,10 @@
    14:2.984   Chant          ch1  off  C5      0
    14:2.984   Chant          ch1  off  G4      0
    14:3.004   Chant          ch1  on   F5     32
-   14:3.004   Chant          ch1  on   B4     32
+   14:3.004   Chant          ch1  on   D5     32
    14:3.004   Chant          ch1  on   F4     32
    14:3.489   Chant          ch1  off  F5      0
-   14:3.489   Chant          ch1  off  B4      0
+   14:3.489   Chant          ch1  off  D5      0
    14:3.489   Chant          ch1  off  F4      0
    14:3.495   Chant          ch1  on   G5     28
    14:3.495   Chant          ch1  on   C5     28
@@ -351,16 +351,16 @@
    15:1.474   Chant          ch1  off  A4      0
    15:1.474   Chant          ch1  off  E4      0
    15:1.495   Chant          ch1  on   F5     33
-   15:1.495   Chant          ch1  on   B4     33
+   15:1.495   Chant          ch1  on   D5     33
    15:1.495   Chant          ch1  on   F4     33
    15:4.405   Chant          ch1  off  F5      0
-   15:4.405   Chant          ch1  off  B4      0
+   15:4.405   Chant          ch1  off  D5      0
    15:4.405   Chant          ch1  off  F4      0
    16:1.499   Chant          ch1  on   F5     30
-   16:1.499   Chant          ch1  on   B4     30
+   16:1.499   Chant          ch1  on   D5     30
    16:1.499   Chant          ch1  on   F4     30
    16:2.469   Chant          ch1  off  F5      0
-   16:2.469   Chant          ch1  off  B4      0
+   16:2.469   Chant          ch1  off  D5      0
    16:2.469   Chant          ch1  off  F4      0
    16:2.503   Chant          ch1  on   G5     27
    16:2.503   Chant          ch1  on   C5     27
@@ -381,10 +381,10 @@
    17:1.989   Chant          ch1  off  C5      0
    17:1.989   Chant          ch1  off  G4      0
    17:2.004   Chant          ch1  on   F5     31
-   17:2.004   Chant          ch1  on   B4     31
+   17:2.004   Chant          ch1  on   D5     31
    17:2.004   Chant          ch1  on   F4     31
    17:2.489   Chant          ch1  off  F5      0
-   17:2.489   Chant          ch1  off  B4      0
+   17:2.489   Chant          ch1  off  D5      0
    17:2.489   Chant          ch1  off  F4      0
    17:2.502   Chant          ch1  on   E5     30
    17:2.502   Chant          ch1  on   A4     30
@@ -393,10 +393,10 @@
    17:3.472   Chant          ch1  off  A4      0
    17:3.472   Chant          ch1  off  E4      0
    17:3.495   Chant          ch1  on   F5     30
-   17:3.495   Chant          ch1  on   B4     30
+   17:3.495   Chant          ch1  on   D5     30
    17:3.495   Chant          ch1  on   F4     30
    17:4.465   Chant          ch1  off  F5      0
-   17:4.465   Chant          ch1  off  B4      0
+   17:4.465   Chant          ch1  off  D5      0
    17:4.465   Chant          ch1  off  F4      0
    17:4.503   Chant          ch1  on   D5     29
    17:4.503   Chant          ch1  on   G4     29
@@ -442,13 +442,13 @@
    19:3.974   Chant          ch1  off  E3      0
    19:4.004   Chant          ch1  on   F5     94
    19:4.004   Chant          ch1  on   D5     94
-   19:4.004   Chant          ch1  on   B4     94
+   19:4.004   Chant          ch1  on   A4     94
    19:4.004   Chant          ch1  on   F4     94
    19:4.004   Chant          ch1  on   D4     94
    19:4.004   Chant          ch1  on   F3     94
    19:4.974   Chant          ch1  off  F5      0
    19:4.974   Chant          ch1  off  D5      0
-   19:4.974   Chant          ch1  off  B4      0
+   19:4.974   Chant          ch1  off  A4      0
    19:4.974   Chant          ch1  off  F4      0
    19:4.974   Chant          ch1  off  D4      0
    19:4.974   Chant          ch1  off  F3      0
@@ -478,13 +478,13 @@
    20:3.488   Chant          ch1  off  G3      0
    20:3.497   Chant          ch1  on   F5     97
    20:3.497   Chant          ch1  on   D5     97
-   20:3.497   Chant          ch1  on   B4     97
+   20:3.497   Chant          ch1  on   A4     97
    20:3.497   Chant          ch1  on   F4     97
    20:3.497   Chant          ch1  on   D4     97
    20:3.497   Chant          ch1  on   F3     97
    20:3.982   Chant          ch1  off  F5      0
    20:3.982   Chant          ch1  off  D5      0
-   20:3.982   Chant          ch1  off  B4      0
+   20:3.982   Chant          ch1  off  A4      0
    20:3.982   Chant          ch1  off  F4      0
    20:3.982   Chant          ch1  off  D4      0
    20:3.982   Chant          ch1  off  F3      0
@@ -514,25 +514,25 @@
    21:1.966   Chant          ch1  off  E3      0
    21:1.996   Chant          ch1  on   F5     92
    21:1.996   Chant          ch1  on   D5     92
-   21:1.996   Chant          ch1  on   B4     92
+   21:1.996   Chant          ch1  on   A4     92
    21:1.996   Chant          ch1  on   F4     92
    21:1.996   Chant          ch1  on   D4     92
    21:1.996   Chant          ch1  on   F3     92
    21:4.906   Chant          ch1  off  F5      0
    21:4.906   Chant          ch1  off  D5      0
-   21:4.906   Chant          ch1  off  B4      0
+   21:4.906   Chant          ch1  off  A4      0
    21:4.906   Chant          ch1  off  F4      0
    21:4.906   Chant          ch1  off  D4      0
    21:4.906   Chant          ch1  off  F3      0
    22:2.002   Chant          ch1  on   F5     94
    22:2.002   Chant          ch1  on   D5     94
-   22:2.002   Chant          ch1  on   B4     94
+   22:2.002   Chant          ch1  on   A4     94
    22:2.002   Chant          ch1  on   F4     94
    22:2.002   Chant          ch1  on   D4     94
    22:2.002   Chant          ch1  on   F3     94
    22:2.972   Chant          ch1  off  F5      0
    22:2.972   Chant          ch1  off  D5      0
-   22:2.972   Chant          ch1  off  B4      0
+   22:2.972   Chant          ch1  off  A4      0
    22:2.972   Chant          ch1  off  F4      0
    22:2.972   Chant          ch1  off  D4      0
    22:2.972   Chant          ch1  off  F3      0
@@ -574,13 +574,13 @@
    23:2.486   Chant          ch1  off  G3      0
    23:2.501   Chant          ch1  on   F5     91
    23:2.501   Chant          ch1  on   D5     91
-   23:2.501   Chant          ch1  on   B4     91
+   23:2.501   Chant          ch1  on   A4     91
    23:2.501   Chant          ch1  on   F4     91
    23:2.501   Chant          ch1  on   D4     91
    23:2.501   Chant          ch1  on   F3     91
    23:2.986   Chant          ch1  off  F5      0
    23:2.986   Chant          ch1  off  D5      0
-   23:2.986   Chant          ch1  off  B4      0
+   23:2.986   Chant          ch1  off  A4      0
    23:2.986   Chant          ch1  off  F4      0
    23:2.986   Chant          ch1  off  D4      0
    23:2.986   Chant          ch1  off  F3      0
@@ -598,13 +598,13 @@
    23:3.974   Chant          ch1  off  E3      0
    23:3.998   Chant          ch1  on   F5     92
    23:3.998   Chant          ch1  on   D5     92
-   23:3.998   Chant          ch1  on   B4     92
+   23:3.998   Chant          ch1  on   A4     92
    23:3.998   Chant          ch1  on   F4     92
    23:3.998   Chant          ch1  on   D4     92
    23:3.998   Chant          ch1  on   F3     92
    23:4.968   Chant          ch1  off  F5      0
    23:4.968   Chant          ch1  off  D5      0
-   23:4.968   Chant          ch1  off  B4      0
+   23:4.968   Chant          ch1  off  A4      0
    23:4.968   Chant          ch1  off  F4      0
    23:4.968   Chant          ch1  off  D4      0
    23:4.968   Chant          ch1  off  F3      0
@@ -746,13 +746,13 @@
    32:1.975   Chant          ch1  off  E3      0
    32:2.003   Chant          ch1  on   F5     91
    32:2.003   Chant          ch1  on   D5     91
-   32:2.003   Chant          ch1  on   B4     91
+   32:2.003   Chant          ch1  on   A4     91
    32:2.003   Chant          ch1  on   F4     91
    32:2.003   Chant          ch1  on   D4     91
    32:2.003   Chant          ch1  on   F3     91
    32:2.973   Chant          ch1  off  F5      0
    32:2.973   Chant          ch1  off  D5      0
-   32:2.973   Chant          ch1  off  B4      0
+   32:2.973   Chant          ch1  off  A4      0
    32:2.973   Chant          ch1  off  F4      0
    32:2.973   Chant          ch1  off  D4      0
    32:2.973   Chant          ch1  off  F3      0
@@ -782,13 +782,13 @@
    33:1.482   Chant          ch1  off  G3      0
    33:1.497   Chant          ch1  on   F5     94
    33:1.497   Chant          ch1  on   D5     94
-   33:1.497   Chant          ch1  on   B4     94
+   33:1.497   Chant          ch1  on   A4     94
    33:1.497   Chant          ch1  on   F4     94
    33:1.497   Chant          ch1  on   D4     94
    33:1.497   Chant          ch1  on   F3     94
    33:1.982   Chant          ch1  off  F5      0
    33:1.982   Chant          ch1  off  D5      0
-   33:1.982   Chant          ch1  off  B4      0
+   33:1.982   Chant          ch1  off  A4      0
    33:1.982   Chant          ch1  off  F4      0
    33:1.982   Chant          ch1  off  D4      0
    33:1.982   Chant          ch1  off  F3      0
@@ -818,25 +818,25 @@
    33:3.971   Chant          ch1  off  E3      0
    33:4.000   Chant          ch1  on   F5     97
    33:4.000   Chant          ch1  on   D5     97
-   33:4.000   Chant          ch1  on   B4     97
+   33:4.000   Chant          ch1  on   A4     97
    33:4.000   Chant          ch1  on   F4     97
    33:4.000   Chant          ch1  on   D4     97
    33:4.000   Chant          ch1  on   F3     97
    34:2.910   Chant          ch1  off  F5      0
    34:2.910   Chant          ch1  off  D5      0
-   34:2.910   Chant          ch1  off  B4      0
+   34:2.910   Chant          ch1  off  A4      0
    34:2.910   Chant          ch1  off  F4      0
    34:2.910   Chant          ch1  off  D4      0
    34:2.910   Chant          ch1  off  F3      0
    34:4.003   Chant          ch1  on   F5     91
    34:4.003   Chant          ch1  on   D5     91
-   34:4.003   Chant          ch1  on   B4     91
+   34:4.003   Chant          ch1  on   A4     91
    34:4.003   Chant          ch1  on   F4     91
    34:4.003   Chant          ch1  on   D4     91
    34:4.003   Chant          ch1  on   F3     91
    34:4.973   Chant          ch1  off  F5      0
    34:4.973   Chant          ch1  off  D5      0
-   34:4.973   Chant          ch1  off  B4      0
+   34:4.973   Chant          ch1  off  A4      0
    34:4.973   Chant          ch1  off  F4      0
    34:4.973   Chant          ch1  off  D4      0
    34:4.973   Chant          ch1  off  F3      0
@@ -878,13 +878,13 @@
    35:4.482   Chant          ch1  off  G3      0
    35:4.498   Chant          ch1  on   F5     95
    35:4.498   Chant          ch1  on   D5     95
-   35:4.498   Chant          ch1  on   B4     95
+   35:4.498   Chant          ch1  on   A4     95
    35:4.498   Chant          ch1  on   F4     95
    35:4.498   Chant          ch1  on   D4     95
    35:4.498   Chant          ch1  on   F3     95
    35:4.983   Chant          ch1  off  F5      0
    35:4.983   Chant          ch1  off  D5      0
-   35:4.983   Chant          ch1  off  B4      0
+   35:4.983   Chant          ch1  off  A4      0
    35:4.983   Chant          ch1  off  F4      0
    35:4.983   Chant          ch1  off  D4      0
    35:4.983   Chant          ch1  off  F3      0
@@ -902,13 +902,13 @@
    36:1.966   Chant          ch1  off  E3      0
    36:1.999   Chant          ch1  on   F5     94
    36:1.999   Chant          ch1  on   D5     94
-   36:1.999   Chant          ch1  on   B4     94
+   36:1.999   Chant          ch1  on   A4     94
    36:1.999   Chant          ch1  on   F4     94
    36:1.999   Chant          ch1  on   D4     94
    36:1.999   Chant          ch1  on   F3     94
    36:2.969   Chant          ch1  off  F5      0
    36:2.969   Chant          ch1  off  D5      0
-   36:2.969   Chant          ch1  off  B4      0
+   36:2.969   Chant          ch1  off  A4      0
    36:2.969   Chant          ch1  off  F4      0
    36:2.969   Chant          ch1  off  D4      0
    36:2.969   Chant          ch1  off  F3      0
@@ -961,8 +961,8 @@
    38:1.973   Chant          ch1  off  A4      0
    38:1.973   Chant          ch1  off  E4      0
    38:2.004   Chant          ch1  on   F5     30
-   38:2.004   Chant          ch1  on   B4     30
+   38:2.004   Chant          ch1  on   D5     30
    38:2.004   Chant          ch1  on   F4     30
    38:2.974   Chant          ch1  off  F5      0
-   38:2.974   Chant          ch1  off  B4      0
+   38:2.974   Chant          ch1  off  D5      0
    38:2.974   Chant          ch1  off  F4      0

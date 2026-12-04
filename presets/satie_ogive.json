@@ -4,7 +4,9 @@
   // A chant in two clauses, quarter and eighth notes with a few halves, each clause ending on a
   // long note. It is restated exactly, four times over, scored differently each time: in
   // octaves, softly; in full chords, strongly; in thin chords, very softly; in full chords again.
-  // No development: the change is in the scoring, as in a cathedral's repeated arches.
+  // No development: the change is in the scoring, as in a cathedral's repeated arches. The chords
+  // are consonant: where a scoring would put a tritone under the chant (F over B in D dorian), the
+  // note is re-read as the root or third of a major or minor chord.
   // Variation is prepared but off: raise "develop" (or the Evolution macro) and a statement may be
   // transposed, restated in Aeolian or Mixolydian on the same D, augmented, or reharmonized, the chant
   // unchanged and each note re-read as root, third or fifth of its chord, Gravity favouring stable roots.
@@ -23,6 +25,7 @@
         "notes":     [0, 1, 2, 4, 3, 2, 3, 1, 2, null, 2, 3, 4, 3, 2, 1, 2, 0, 1, 0],
         "durations": [2, 2, 2, 4, 1, 1, 2, 2, 6, 2,    2, 2, 4, 1, 1, 2, 2, 2, 2, 6],
         "develop": 0,
+        "consonant": true,
         "weights": { "transposition": 1, "modal": 1, "augmentation": 1, "reharmonization": 2 },
         "modes": ["aeolian", "mixolydian"],
         "transpose": 2,

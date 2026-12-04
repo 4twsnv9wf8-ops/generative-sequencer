@@ -47,6 +47,8 @@
           "E3"
         ],
         "commonTones": 1.0,
+        "fit": "free",
+        "collection": "mel",
         "parts": [
           "x---",
           ".x--",

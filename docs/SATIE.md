@@ -341,6 +341,10 @@ The calibration of these four against the source reference pack is in `docs/SATI
 
 The Gymnopédie's meter is tested: without humanisation, every bass note is on the first beat and every chord note is on the second.
 
+## Score profiles
+
+`tools/satie/score_profile.py` measures what the presets are tuned to (voicing, rhythmic spacing, silence, melodic contour, harmonic vocabulary, phrase construction) from MIDI or MusicXML, scores and renders alike. Round-2 findings and changes: `docs/SATIE_CALIBRATION.md`.
+
 ## Harmony beyond the melody's collection
 
 Strict scale membership is not imposed on the harmony. A chords voice may sound tones outside the melody's collection, and by default it does: the Gnossienne's B♭ minor under an F collection that holds B natural, not B♭. `chords.fit` makes the collection binding as an option, all the time (`strict`) or for a share of the chords (an amount).

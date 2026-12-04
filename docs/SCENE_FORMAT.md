@@ -175,6 +175,7 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - **`locked`**: never developed.
 - **`weights`**: an object over `repetition`, `transposition`, `augmentation`, `diminution`, `extension`, `fragmentation`, `ornamentation`, `inversion`, `modal` and `reharmonization`. The last three are 0 unless named.
 - **`modes`**: scale names for `modal` reinterpretation, each on the voice's tonic, e.g. `["aeolian", "mixolydian"]`.
+- **`consonant`** (default false): with `textures`, a chord that would hold a tritone (a diminished triad, or F over B) is re-read with the note as the fifth, third or root of a major or minor chord, in that order of preference (within `readings`). The Ogive uses it.
 - **`readings`**: for `reharmonization`, which members of its chord a note may be: any of `root`, `third`, `fifth` (default all three). Needs `textures`.
   - Default: 3, 3, 1, 1, 2, 2, 2, 0.
   - A given object names the only developments used.

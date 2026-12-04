@@ -7,8 +7,10 @@
   // and comes back. Four bars of accompaniment alone, then the melody: long notes, two motifs in
   // the form A A′ B A, each phrase ending on a note held one to two bars, with silence after it.
   // Gravity counts the added sevenths and ninths as stable, so the line may rest on them.
-  // Calibrated against the source reference pack (docs/SATIE_CALIBRATION.md). The motifs, key
-  // and progression are its own: a way of writing, not a copy of a piece.
+  // Calibrated against the source reference pack (docs/SATIE_CALIBRATION.md). The motifs are its
+  // own: a way of writing, not a copy of a piece. Motif A falls by step from the fifth with one
+  // turn back, and rests on the third: the falling, stepwise line and long close of the manner,
+  // without the contour of any written melody.
   "seed": 1888,
   "tempo": 72,
   "beatsPerBar": 3,
@@ -32,7 +34,7 @@
       "chordFollow": "key",
       "motif": {
         "motifs": [
-          { "notes": [2, 4, 3, 2, -1, 0], "durations": [4, 2, 2, 2, 2, 12] },
+          { "notes": [4, 3, 2, 3, 1, 2], "durations": [2, 2, 4, 2, 2, 12] },
           { "notes": [4, 5, 6, 4, 3, 1, 2], "durations": [2, 2, 4, 2, 2, 2, 8] }
         ],
         "form": "A A' B A",

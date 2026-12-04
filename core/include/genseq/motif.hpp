@@ -54,6 +54,8 @@ struct MotifConfig {
     std::array<uint16_t, kMotifOps> weights{3, 3, 1, 1, 2, 2, 2, 0, 0, 0};
     FixedVector<int16_t, 8> modes;         // modal reinterpretation: scales (library indices) on the same tonic
     uint8_t readings = 7;                  // reharmonization: the note as root (1), third (2), fifth (4) of its chord
+    bool consonant = false;                // textures: a chord that would hold a tritone (a diminished triad) is re-read
+                                           // with the note as fifth, third or root of a major or minor chord instead
     int developPermille = 600;             // chance a phrase is developed rather than stated as it stands
     int driftPermille = 0;                 // chance a development becomes the motif from then on
     int returnEvery = 0;                   // phrases: state the original every n (0 never)

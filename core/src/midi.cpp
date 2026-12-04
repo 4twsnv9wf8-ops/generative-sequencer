@@ -157,7 +157,7 @@ uint32_t toTicks(MusicalTime t, int ppq) {
 }
 } // namespace
 
-std::vector<uint8_t> writeSmf(const std::vector<SmfTrack>& tracks, const TempoMap& tempo, int ppq) {
+std::vector<uint8_t> writeSmf(const std::vector<SmfTrack>& tracks, const TempoMap& tempo, int ppq, int beatsPerBar) {
     ppq = clampv(ppq, 24, 32767);
     std::vector<uint8_t> out;
     std::vector<uint8_t> hdr;
@@ -168,6 +168,10 @@ std::vector<uint8_t> writeSmf(const std::vector<SmfTrack>& tracks, const TempoMa
     // Tempo track
     {
         std::vector<uint8_t> t;
+        if (beatsPerBar > 0) {                                 // time signature n/4
+            vlq(t, 0); t.push_back(0xFF); t.push_back(0x58); t.push_back(4);
+            t.push_back(static_cast<uint8_t>(clampv(beatsPerBar, 1, 255))); t.push_back(2); t.push_back(24); t.push_back(8);
+        }
         uint32_t last = 0;
         for (const auto& s : tempo.segments()) {
             uint32_t tk = toTicks(s.start, ppq);
@@ -198,7 +202,7 @@ std::vector<uint8_t> writeSmf(const std::vector<SmfTrack>& tracks, const TempoMa
     return out;
 }
 
-std::vector<uint8_t> writeSmfByVoice(const std::vector<OutEvent>& events, const std::vector<std::string>& names, const TempoMap& tempo, int ppq) {
+std::vector<uint8_t> writeSmfByVoice(const std::vector<OutEvent>& events, const std::vector<std::string>& names, const TempoMap& tempo, int ppq, int beatsPerBar) {
     std::vector<SmfTrack> tracks(names.size() + 1);
     for (std::size_t i = 0; i < names.size(); ++i) tracks[i].name = names[i];
     tracks.back().name = "system";
@@ -207,7 +211,7 @@ std::vector<uint8_t> writeSmfByVoice(const std::vector<OutEvent>& events, const 
         tracks[k].events.push_back(e);
     }
     if (tracks.back().events.empty()) tracks.pop_back();
-    return writeSmf(tracks, tempo, ppq);
+    return writeSmf(tracks, tempo, ppq, beatsPerBar);
 }
 
 } // namespace genseq

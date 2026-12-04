@@ -138,6 +138,36 @@ nothing sounded.
 | Gravity 0.5–0.75 | 0.35 | 0.6 (it has nothing to act on while the chant is not developed) |
 | Response chord | present | removed |
 
+## Score tendencies (round 2)
+
+The aim is music in the manner of Satie, not his pieces. The scores were meant to set tendencies (voicing, rhythmic spacing, silence, contour, harmonic vocabulary, phrase construction) and not to supply material.
+
+**The scores could not be read here.** Fetching the public-domain MIDI files from IMSLP was refused by this environment's permission rules, so nothing below was measured from a score. What follows is from general knowledge of the published pieces and is marked as such. The source pack stays the authority where it speaks: no change below overrides a pack check.
+
+**The tool.** `tools/satie/score_profile.py` measures the six tendencies from a MIDI or MusicXML file, with no dependencies. It reads genseq renders the same way, so a score and a render can be compared directly:
+
+    python3 tools/satie/score_profile.py gymnopedie1.mid renders/satie_gymnopedie.mid
+
+Given score files, each preset can be checked against its model the same way the pack checks were.
+
+**Changes.**
+
+| Preset | Finding | Change |
+|---|---|---|
+| Gymnopédie | Motif A (F♯ A G F♯ C♯ D in D) followed the opening of the first Gymnopédie almost note for note: reproduction, not manner | An original line: A G F♯ G E F♯, falling by step with one turn and resting on the third. Every pack check is unchanged (phrases 11.8 beats, final hold 5.8, melody-only rest 0.314, 0.99 changes a bar). Melody now 74% steps, 2% leaps; median G5 |
+| Ogive | 21% of chords under the chant were diminished triads and 5% bare tritones (the thin texture puts B under F in D dorian). The Ogives are harmonised in consonant triads and octaves (general knowledge) | `motif.consonant`: such a chord is re-read as a major or minor chord. Now 48% minor, 28% major, the rest open fourths and thirds; no tritones (tested) |
+| Sarabande | Considered: more ninth chords, parallel motion. The pack names A♭maj7 Fm9 D♭maj7 Emaj7 with common tones | Kept as the pack has it |
+| Gnossienne | Paired statements are never note-for-note repeats here, because live ornaments vary each one; the score's repeats are literal | Unchanged: ornaments stay live by default. `ornamentCommit` or a take makes repeats exact |
+
+**Profiles of the four presets** (three-minute renders):
+
+| | Voicing | Rhythm (melody attacks a bar) | Silence (melody rests while others play) | Contour | Harmony | Phrases (beats, final hold) |
+|---|---|---|---|---|---|---|
+| Gymnopédie | bass, then 3-note chords spanning a fifth | 1.47 | 0.27 | 74% steps, falling | maj7 83%, m7 17% | 11.8, hold 5.8 |
+| Gnossienne | bass, then 3-note chords spanning a sixth | 4.79 | 0.25 | 50% steps, 30% thirds, arches | minor 100% | 4.8, hold 1.8 |
+| Sarabande | 5 voices across two octaves | 2.01 | (one part) | top voice holds common tones | maj7 52%, m9 26% | 5.0, hold 2.0 |
+| Ogive | octaves, dyads, 5-note chords | 3.12 | 0 | 74% steps, arches | minor 48%, major 28%, fourths 18% | 18.9, hold 2.9 |
+
 ## Exports
 
 - **MIDI and logs:** `renders/satie_{gymnopedie,gnossienne,sarabande,ogive}.{mid,txt}`, three minutes each. The acceptance set is in `renders/satie/`. The sweep is in `renders/satie/gravity_sweep/`.
