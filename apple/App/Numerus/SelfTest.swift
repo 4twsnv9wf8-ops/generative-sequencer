@@ -50,6 +50,11 @@ enum SelfTest {
         check(app.edit(goTo: 1) { Sequencer.scene($0, setting: "form", to: formJSON) }, "form applied")
         await wait(0.5)
         check(seq.sections.count == 2 && seq.sections[1].bars == 8, "two sections (\(seq.sections.map(\.bars)))")
+        app.undoEdit()
+        await wait(0.4)
+        check(seq.sections.isEmpty && app.undoStack.isEmpty, "undone: no form again")
+        check(app.edit(goTo: 1) { Sequencer.scene($0, setting: "form", to: formJSON) }, "form applied again")
+        await wait(0.4)
 
         // 5. add a voice from the catalog (a Turing machine from another scene)
         let catalog = VoiceCatalog.load(app.presets)

@@ -44,6 +44,8 @@ final class AppModel: ObservableObject {
     @Published var message: String?
     /// The scene playing was changed (its form, its voices) and not saved yet.
     @Published var edited = false
+    /// The scene as it was before each change (form, voices, definitions), the latest last.
+    @Published private(set) var undoStack: [String] = []
     /// The voice whose definition is being edited (VoiceEditor, over the performance page).
     @Published var editVoice: VoiceSheet.EditRef?
     weak var library: SceneLibrary?
@@ -98,11 +100,13 @@ final class AppModel: ObservableObject {
     @discardableResult
     func edit(goTo section: Int? = nil, _ change: (String) -> Result<String, SceneError>) -> Bool {
         guard let seq = sequencer else { return false }
-        let r = seq.sceneWithLive(name: seq.sceneName).flatMap(change)
-        switch r {
+        guard case .success(let before) = seq.sceneWithLive(name: seq.sceneName) else { message = "The scene could not be read"; return false }
+        switch change(before) {
         case .failure(let e): message = e.message; return false
         case .success(let json):
             guard seq.replace(json: json, goTo: section) else { message = seq.lastError ?? "The scene would not load"; return false }
+            undoStack.append(before)
+            if undoStack.count > 30 { undoStack.removeFirst() }
             edited = true
             return true
         }
@@ -121,6 +125,13 @@ final class AppModel: ObservableObject {
         open(p)
         message = "Created “\(name)”"
         return true
+    }
+
+    /// The scene as it was before the last change, playing on.
+    func undoEdit() {
+        guard let seq = sequencer, let before = undoStack.popLast() else { return }
+        if seq.replace(json: before, goTo: nil) { message = "Undone"; edited = true }
+        else { message = seq.lastError ?? "Could not undo" }
     }
 
     func delete(_ p: Preset) {
@@ -142,6 +153,7 @@ final class AppModel: ObservableObject {
         guard seq.load(url: p.url) else { return }
         currentID = p.id
         edited = false
+        undoStack = []
         UserDefaults.standard.set(p.id, forKey: "currentScene")
         library?.played(p.id)
         if wasPlaying || ProcessInfo.processInfo.arguments.contains("--autoplay") { seq.play() }   // --autoplay: for screenshots and tests

@@ -75,9 +75,16 @@ private struct Header: View {
                         .accessibilityLabel(library.isFavourite(p.id) ? "Remove from favourites" : "Add to favourites")
                     }
                     Button { saveName = preset.map { $0.mine ? $0.title : "\($0.title), mine" } ?? seq.sceneName; saving = true } label: {
-                        Text("Save…").font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
+                        Text(app.edited ? "Save… (changed)" : "Save…").font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
+                    if !app.undoStack.isEmpty {
+                        Button { app.undoEdit() } label: {
+                            Text(app.undoStack.count > 1 ? "Undo (\(app.undoStack.count))" : "Undo").font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain).padding(.leading, 6)
+                        .accessibilityLabel("Undo the last change to the scene")
+                    }
                 }
                 if let p = preset {
                     Text((p.tags + library.tags(p.id)).joined(separator: " · ")).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(1)
