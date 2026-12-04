@@ -85,6 +85,26 @@ The iPad layer forwards CoreMIDI input to `Engine::input()` with the musical tim
 
 Interface (proposal): a scene list where tapping a scene arms it; the transition length, switch point and curve sit beside it; a bar shows the fade-out, switch and fade-in as it runs.
 
+## Contextual chromaticism (Satie addendum)
+
+`cmdChromaticism(0.0 … 1.0)` sets the chance that an ornament takes its chromatic form; `cmdChromaticism(-1)` returns to the scene's value. Only voices with `ornament` are affected. `cmdTensionBudget(x)` sets the ensemble's tension budget (`-1` the scene's, `-2` none).
+
+In a performance: `{ "bar": 9, "do": "chromaticism", "value": 0.7 }`, `{ "bar": 17, "do": "tensionBudget", "value": "none" }`. On a controller: `"to": "chromaticism"`.
+
+## Motifs (Satie addendum)
+
+For a motif voice:
+
+- `cmdMotifLock(voice, true)`: states its motif as it stands at every phrase. `false` frees it.
+- `cmdMotifReturn(voice)`: brings back the original at the next phrase. The voice's Restore does the same.
+
+In a performance: `{ "bar": 12, "do": "motifLock", "voice": "mel" }`, `"motifFree"`, `"motifReturn"`.
+
+The macros reach motif voices:
+
+- Evolution: how often phrases are developed;
+- Space: the silence between phrases.
+
 ## Harmonic Gravity (Satie addendum)
 
 `cmdGravity(0.0 … 1.0)` sets how strongly lines and harmony are drawn back to their anchor; `cmdGravity(-1)` returns to the scene's value. It acts on the next choices and never retunes a sounding note.

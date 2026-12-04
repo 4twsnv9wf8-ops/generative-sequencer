@@ -119,7 +119,8 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
     const char* names[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes", "tintinnabuli_paired",
     "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble",
     "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony",
-    "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli", "breathing_night"};
+    "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli", "breathing_night",
+    "satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }
@@ -143,6 +144,29 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
         }
     }
     if (update) { std::ofstream f(path); for (auto& [n, h] : now) f << n << " " << h << "\n"; std::printf("  golden hashes written\n"); }
+}
+
+TEST_CASE("realtime: Satie presets (motifs, ornaments, Gravity) do not allocate") {
+    for (const char* name : {"satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive"}) {
+        SceneConfig sc; std::string err;
+        REQUIRE(loadSceneFile(std::string(GENSEQ_SOURCE_DIR) + "/presets/" + name + ".json", sc, nullptr, &err));
+        Engine e; REQUIRE(e.prepare(sc, &err));
+        static OutBuffer out;
+        gAllocs = 0; gCount = true;
+        for (MusicalTime t = 0; t < 48 * e.barLength();) {
+            t += noteValue(1, 96);
+            out.clear();
+            e.drainCommands(out);
+            e.render(t, out);
+            if (t % (8 * e.barLength()) == 0) {
+                e.commands().push(cmdSetMacro(Macro::Space, (t / e.barLength()) % 16 == 0 ? 0.2 : 0.9));
+                e.commands().push(cmdMotifReturn(sc.voices.size() > 1 ? 1 : 0));
+                e.commands().push(cmdGravity((t / e.barLength()) % 16 == 0 ? 0.9 : 0.2));
+            }
+        }
+        gCount = false;
+        CHECK_EQ(gAllocs.load(), 0);
+    }
 }
 
 TEST_CASE("realtime: Phase 4 performance, modulation and echoes do not allocate") {

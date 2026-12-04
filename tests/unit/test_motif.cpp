@@ -1,0 +1,256 @@
+// Motif memory and development, and the four Satie modes (Satie addendum, docs/SATIE.md).
+#include <algorithm>
+#include <map>
+#include <set>
+#include "genseq/engine.hpp"
+#include "genseq/motif.hpp"
+#include "genseq/scene.hpp"
+#include "test.hpp"
+
+using namespace genseq;
+
+namespace {
+SceneConfig parse(const std::string& text) {
+    Json j; SceneConfig sc; std::string e;
+    if (!Json::parse(text, j, &e) || !parseScene(j, sc, &e)) std::printf("  parse: %s\n", e.c_str());
+    return sc;
+}
+std::vector<OutEvent> renderTo(Engine& e, MusicalTime end) {
+    std::vector<OutEvent> all;
+    static OutBuffer buf;
+    for (MusicalTime t = e.now(); t < end;) {
+        t = std::min(end, t + noteValue(1, 96));
+        buf.clear();
+        e.drainCommands(buf);
+        e.render(t, buf);
+        all.insert(all.end(), buf.begin(), buf.end());
+    }
+    return all;
+}
+struct On { MusicalTime t; int p, vel; };
+std::vector<On> ons(const std::vector<OutEvent>& all, int channel) {
+    std::vector<On> out;
+    for (const auto& x : all) if ((x.status & 0xF0) == 0x90 && x.d2 > 0 && (x.status & 15) == channel) out.push_back({x.time, x.d1, x.d2});
+    return out;
+}
+// Groups a line's onsets into phrases (separated by a gap of at least `gap`).
+std::vector<std::vector<int>> phrases(const std::vector<On>& o, MusicalTime gap) {
+    std::vector<std::vector<int>> out;
+    MusicalTime last = -kNever;
+    for (const auto& x : o) {
+        if (out.empty() || x.t - last >= gap) out.emplace_back();
+        if (out.back().empty() || x.t != last) out.back().push_back(x.p);
+        last = x.t;
+    }
+    if (!out.empty()) out.pop_back();                     // the last may be cut off by the end of the render
+    return out;
+}
+MotifSeq seq(std::initializer_list<int> degrees, std::initializer_list<int> durs) {
+    MotifSeq m;
+    auto d = durs.begin();
+    for (int x : degrees) { m.push_back({static_cast<int16_t>(x), static_cast<uint16_t>(*d), false}); if (d + 1 != durs.end()) ++d; }
+    return m;
+}
+std::vector<int> degs(const MotifSeq& m) { std::vector<int> v; for (const auto& x : m) v.push_back(x.rest ? -99 : x.degree); return v; }
+std::vector<int> durs(const MotifSeq& m) { std::vector<int> v; for (const auto& x : m) v.push_back(x.dur); return v; }
+
+// A motif voice in C major: one note a quarter, motif C D E C (the third note two steps), 4 steps of silence.
+std::string motifScene(const std::string& motifExtra, int seed = 7, const std::string& sceneExtra = "") {
+    return R"({ "seed": )" + std::to_string(seed) + R"(, "tempo": 120, "tonic": "C", "scale": "major", )" + sceneExtra + R"(
+      "voices": [ { "id": "m", "engine": "motif", "channel": 1, "step": "1/4", "register": "C5", "range": ["C4", "C6"], "chordFollow": "key",
+                    "motif": { "notes": [0, 1, 2, 0], "durations": [1, 1, 2, 1], "silence": 4 )" + motifExtra + R"( } } ] })";
+}
+std::vector<On> run(const std::string& text, int bars, Engine* keep = nullptr) {
+    Engine local; Engine& e = keep ? *keep : local; std::string err;
+    if (!e.prepare(parse(text), &err)) { std::printf("  prepare: %s\n", err.c_str()); return {}; }
+    return ons(renderTo(e, bars * kQuarter * 4), 0);
+}
+} // namespace
+
+TEST_CASE("motif: each development, by hand") {
+    const MotifSeq m = seq({0, 1, 2, 0}, {1, 1, 2, 2});
+    Rng r(1, 2);
+    MotifSeq out;
+    REQUIRE(developMotif(m, MotifOp::Repeat, r, 3, out)); CHECK(out == m);
+    REQUIRE(developMotif(m, MotifOp::Transpose, r, 3, out));
+    const int k = out[0].degree;
+    CHECK(k != 0); CHECK(std::abs(k) <= 3);
+    CHECK((degs(out) == std::vector<int>{k, 1 + k, 2 + k, k})); CHECK(durs(out) == durs(m));
+    REQUIRE(developMotif(m, MotifOp::Augment, r, 3, out)); CHECK((durs(out) == std::vector<int>{2, 2, 4, 4})); CHECK(degs(out) == degs(m));
+    REQUIRE(developMotif(m, MotifOp::Diminish, r, 3, out)); CHECK((durs(out) == std::vector<int>{1, 1, 1, 1}));
+    CHECK(!developMotif(seq({0, 1}, {1, 1}), MotifOp::Diminish, r, 3, out));   // nothing to halve
+    // extension: the last two notes again, a step on in the direction the motif travels (here none: down)
+    REQUIRE(developMotif(m, MotifOp::Extend, r, 3, out)); CHECK((degs(out) == std::vector<int>{0, 1, 2, 0, 1, -1}));
+    REQUIRE(developMotif(seq({0, 2, 4}, {1}), MotifOp::Extend, r, 3, out)); CHECK((degs(out) == std::vector<int>{0, 2, 4, 3, 5}));
+    // fragmentation: the head or the tail, half the motif
+    REQUIRE(developMotif(m, MotifOp::Fragment, r, 3, out));
+    CHECK((degs(out) == std::vector<int>{0, 1} || degs(out) == std::vector<int>{2, 0}));
+    CHECK(!developMotif(seq({0, 1}, {1}), MotifOp::Fragment, r, 3, out));
+    // ornamentation: a passing note between notes a third apart takes half of the first
+    REQUIRE(developMotif(seq({0, 2}, {2, 2}), MotifOp::Ornament, r, 3, out));
+    CHECK((degs(out) == std::vector<int>{0, 1, 2})); CHECK((durs(out) == std::vector<int>{1, 1, 2}));
+    // else an appoggiatura from above
+    REQUIRE(developMotif(seq({0, 0}, {2, 1}), MotifOp::Ornament, r, 3, out));
+    CHECK((degs(out) == std::vector<int>{1, 0, 0})); CHECK((durs(out) == std::vector<int>{1, 1, 1}));
+    CHECK(!developMotif(seq({0, 4}, {1}), MotifOp::Ornament, r, 3, out));
+    REQUIRE(developMotif(m, MotifOp::Invert, r, 3, out)); CHECK((degs(out) == std::vector<int>{0, -1, -2, 0}));
+    // a generated motif: n notes, steps and small skips
+    MotifSeq g; generateMotif(6, {}, r, g);
+    CHECK(g.size() == 6);
+    for (std::size_t i = 1; i < g.size(); ++i) CHECK(std::abs(g[i].degree - g[i - 1].degree) <= 3);
+}
+
+TEST_CASE("motif: stated as it stands when development is off or locked; the original returns on time") {
+    // develop 0: every phrase is the motif
+    auto ph = phrases(run(motifScene(R"(, "develop": 0)"), 16), kQuarter * 3);
+    REQUIRE(ph.size() >= 6);
+    for (const auto& p : ph) CHECK((p == std::vector<int>{72, 74, 76, 72}));
+    // locked: the same even when development is certain
+    ph = phrases(run(motifScene(R"(, "develop": 1, "locked": true)"), 16), kQuarter * 3);
+    for (const auto& p : ph) CHECK((p == std::vector<int>{72, 74, 76, 72}));
+    // developing, with the original every third phrase: phrases 0, 3, 6 … are the motif; others vary
+    ph = phrases(run(motifScene(R"(, "develop": 1, "returnEvery": 3, "weights": { "transposition": 1 })"), 40), kQuarter * 3);
+    REQUIRE(ph.size() >= 9);
+    int differ = 0;
+    for (std::size_t i = 0; i < ph.size(); ++i) {
+        if (i % 3 == 0) CHECK((ph[i] == std::vector<int>{72, 74, 76, 72}));
+        else differ += ph[i] != std::vector<int>{72, 74, 76, 72};
+    }
+    CHECK(differ >= 4);
+    // the same seed repeats
+    CHECK(phrases(run(motifScene(R"(, "develop": 0.7, "drift": 0.5)"), 32), kQuarter * 3) ==
+          phrases(run(motifScene(R"(, "develop": 0.7, "drift": 0.5)"), 32), kQuarter * 3));
+}
+
+TEST_CASE("motif: drift carries developments forward; without it every development starts from the motif") {
+    // transposition only, without drift: every phrase is the motif moved by at most 2 steps
+    auto ph = phrases(run(motifScene(R"(, "develop": 1, "transpose": 2, "weights": { "transposition": 1 })"), 48), kQuarter * 3);
+    for (const auto& p : ph) CHECK(std::abs(p[0] - 72) <= 4);
+    // with full drift the motif wanders further (transpositions accumulate, folded into the range)
+    std::set<int> starts;
+    ph = phrases(run(motifScene(R"(, "develop": 1, "drift": 1, "transpose": 2, "weights": { "transposition": 1 })"), 48), kQuarter * 3);
+    for (const auto& p : ph) starts.insert(p[0]);
+    CHECK(starts.size() >= 4);
+}
+
+TEST_CASE("motif: an answering chord under the phrase's last note, held, quieter") {
+    const auto o = run(motifScene(R"(, "develop": 0, "response": { "chord": [-7, -3, 0], "length": 3, "velocity": 0.5 })"), 8);
+    // phrase: C5 D5 E5 C5 (5 steps), then the answer C4 G4 C5 for 3 steps, then 1 step of silence
+    std::vector<int> answer;
+    for (const auto& x : o) if (x.t == 5 * kQuarter) answer.push_back(x.p);
+    std::sort(answer.begin(), answer.end());
+    CHECK((answer == std::vector<int>{60, 67, 72}));
+    int vMel = 0, vAns = 0;
+    for (const auto& x : o) { if (x.t == 0) vMel = x.vel; if (x.t == 5 * kQuarter) vAns = x.vel; }
+    CHECK(vAns < vMel);
+    // the next phrase begins after the answer and the remaining silence: 5 + 4 steps
+    bool next = false;
+    for (const auto& x : o) next |= x.t == 9 * kQuarter && x.p == 72;
+    CHECK(next);
+}
+
+TEST_CASE("motif: live lock and return, modulation of development and silence, exact resumption") {
+    const std::string text = motifScene(R"(, "develop": 1, "drift": 1, "weights": { "transposition": 1 })");
+    Engine e; std::string err;
+    REQUIRE(e.prepare(parse(text), &err));
+    renderTo(e, 32 * kQuarter);
+    static OutBuffer out; out.clear();
+    e.apply(cmdMotifReturn(0), out);
+    e.apply(cmdMotifLock(0, true), out);
+    const auto ph = phrases(ons(renderTo(e, 96 * kQuarter), 0), kQuarter * 3);
+    REQUIRE(ph.size() >= 4);
+    for (std::size_t i = 1; i < ph.size(); ++i) CHECK((ph[i] == std::vector<int>{72, 74, 76, 72}));   // the first may be under way
+    // the Space macro lengthens the silence (Silence), Evolution reaches Development
+    auto gaps = [&](double space) {
+        Engine x; std::string er;
+        SceneConfig sc = parse(motifScene(R"(, "develop": 0, "silence": [4, 4])"));
+        if (!x.prepare(sc, &er)) return MusicalTime(-1);
+        static OutBuffer o; o.clear();
+        x.apply(cmdSetMacro(Macro::Space, space), o);
+        const auto on = ons(renderTo(x, 64 * kQuarter), 0);
+        MusicalTime most = 0;
+        for (std::size_t i = 1; i < on.size(); ++i) most = std::max(most, on[i].t - on[i - 1].t);
+        return most;
+    };
+    CHECK(gaps(1.0) > gaps(0.5));
+    CHECK(gaps(0.0) < gaps(0.5));
+    // resumption: save at three points and continue identically
+    for (int cut : {13, 27, 41}) {
+        Engine a; REQUIRE(a.prepare(parse(text), &err));
+        renderTo(a, cut * kQuarter);
+        const std::string st = saveRuntimeState(a).dump();
+        Engine b; REQUIRE(b.prepare(parse(text), &err));
+        Json j; REQUIRE(Json::parse(st, j, &err));
+        REQUIRE(loadRuntimeState(b, j, &err));
+        const auto ra = ons(renderTo(a, 120 * kQuarter), 0), rb = ons(renderTo(b, 120 * kQuarter), 0);
+        REQUIRE(ra.size() == rb.size());
+        bool same = true;
+        for (std::size_t i = 0; i < ra.size(); ++i) same &= ra[i].t == rb[i].t && ra[i].p == rb[i].p && ra[i].vel == rb[i].vel;
+        CHECK(same);
+    }
+}
+
+TEST_CASE("satie modes: the four presets load, play, stay in range and leave nothing sounding; Gymnopédie keeps its meter") {
+    for (const char* name : {"satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive"}) {
+        SceneConfig sc; std::string err;
+        REQUIRE(loadSceneFile(std::string(GENSEQ_SOURCE_DIR) + "/presets/" + name + ".json", sc, nullptr, &err));
+        Engine e; REQUIRE(e.prepare(sc, &err));
+        const auto all = renderTo(e, 64 * kQuarter * sc.beatsPerBar);
+        std::map<int, int> held;
+        long n = 0;
+        for (const auto& x : all) {
+            const int st = x.status & 0xF0, key = (x.status & 15) * 128 + x.d1;
+            if (st == 0x90 && x.d2 > 0) { ++held[key]; ++n; }
+            else if (st == 0x80 || (st == 0x90 && x.d2 == 0)) --held[key];
+        }
+        static OutBuffer out; out.clear();
+        e.apply(Command{CommandType::Panic}, out);
+        for (const auto& x : out) {
+            const int st = x.status & 0xF0;
+            if (st == 0x80 || (st == 0x90 && x.d2 == 0)) --held[(x.status & 15) * 128 + x.d1];
+        }
+        bool clear = true;
+        for (const auto& [k, c] : held) clear &= c <= 0;
+        CHECK(clear);
+        CHECK(n > 100);
+        for (const auto& v : sc.voices) if (v.engine == EngineType::Motif) {   // the line and its ornaments stay in range
+            bool inRange = true;
+            for (const auto& x : ons(all, v.channel)) inRange &= x.p >= v.constraints.low && x.p <= v.constraints.high;
+            CHECK(inRange);
+        }
+        std::printf("  %s: %ld notes\n", name, n);
+    }
+    // Gymnopédie without humanisation: the bass only on the first beat, the chord only on the second
+    SceneConfig sc; std::string err;
+    REQUIRE(loadSceneFile(std::string(GENSEQ_SOURCE_DIR) + "/presets/satie_gymnopedie.json", sc, nullptr, &err));
+    for (auto& v : sc.voices) v.human = HumanizeConfig{};
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    const auto acc = ons(renderTo(e, 32 * 3 * kQuarter), 0);
+    bool ok = true; int bass = 0, chord = 0;
+    for (const auto& x : acc) {
+        const MusicalTime beat = (x.t % (3 * kQuarter)) / kQuarter;
+        if (x.p < 48) { ++bass; ok &= beat == 0; } else { ++chord; ok &= beat == 1; }
+    }
+    CHECK(ok); CHECK(bass == 32); CHECK(chord == 96);
+}
+
+TEST_CASE("motif: Gravity draws transposed phrases to end on the anchor; off leaves them as they were") {
+    // a motif ending on E (degree 2): transpositions only, with drift so they accumulate
+    auto endings = [&](const std::string& gravity) {
+        long home = 0, n = 0;
+        for (int seed = 1; seed <= 6; ++seed) {
+            const std::string text = R"({ "seed": )" + std::to_string(seed) + R"(, "tempo": 120, "tonic": "C", "scale": "major", )" + gravity + R"(
+              "voices": [ { "id": "m", "engine": "motif", "channel": 1, "step": "1/4", "register": "C5", "range": ["C4", "C6"], "chordFollow": "key",
+                            "motif": { "notes": [0, 1, 2], "silence": 3, "develop": 1, "drift": 1, "transpose": 3, "weights": { "transposition": 1 } } } ] })";
+            for (const auto& p : phrases(run(text, 64), kQuarter * 2)) { home += p.back() % 12 == 0; ++n; }
+        }
+        return static_cast<double>(home) / static_cast<double>(std::max(1L, n));
+    };
+    const double strong = endings(R"("gravity": 1.0,)"), weak = endings(R"("gravity": 0.1,)"), off = endings("");
+    std::printf("  phrases ending on the tonic: strong %.2f, weak %.2f, off %.2f\n", strong, weak, off);
+    CHECK(strong > weak + 0.15);
+    CHECK(strong > off + 0.15);
+    // off is the engine as it was: identical to gravity none
+    CHECK(phrases(run(motifScene(R"(, "develop": 1, "drift": 1)"), 32), kQuarter * 3) ==
+          phrases(run(motifScene(R"(, "develop": 1, "drift": 1)", 7, R"("gravity": "none",)"), 32), kQuarter * 3));
+}

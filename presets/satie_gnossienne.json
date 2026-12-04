@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "name": "Satie Mode: Gnossienne",
+  // A free melody over a regular accompaniment. The accompaniment keeps its pulse: a pedal bass
+  // on the first beat, the chord on the third. The melody does not: a motif of uneven notes is
+  // stated, broken off, extended and ornamented with borrowed and chromatic notes, then left to
+  // long silences. The chords change over a tonic pedal, so the mode is never quite settled.
+  // Gravity is weak: the line is allowed to stay away.
+  "seed": 1890,
+  "tempo": 58,
+  "tonic": "E",
+  "scale": "dorian",
+  "harmony": { "progression": ["i", "bVII", "i", "iv", "i", "v"], "rhythm": ["2 bars", "1 bars"], "pedal": "I" },
+  "gravity": { "amount": 0.25, "harmony": 0.0 },
+  "chromaticism": { "amount": 0.5, "budget": 0.6 },
+  "voices": [
+    {
+      "id": "acc", "name": "Accompaniment", "engine": "chords",
+      "port": 0, "channel": 1, "step": "1/4", "register": "E4", "range": ["G3", "G4"], "velocity": [42, 50], "gate": 0.9,
+      "chords": { "voices": 4, "spacing": "close", "bass": "pedal", "bassRange": ["E2", "B2"],
+                  "parts": ["x---", "..x-", "..x-", "..x-"] },
+      "humanize": { "timing": 6, "drift": 0.4, "velocity": 4 }
+    },
+    {
+      "id": "mel", "name": "Melody", "engine": "motif",
+      "port": 0, "channel": 2, "step": "1/8", "register": "E5", "range": ["B4", "E6"], "velocity": [46, 66], "gate": 0.9,
+      "chordFollow": "key",
+      "motif": {
+        "generate": 6, "durations": [1, 1, 3, 1, 2, 6],
+        "develop": 0.8, "drift": 0.3, "returnEvery": 6, "transpose": 2,
+        "weights": { "repetition": 1, "transposition": 2, "extension": 3, "fragmentation": 3, "ornamentation": 3, "diminution": 1, "augmentation": 1 },
+        "silence": [6, 20]
+      },
+      "ornament": { "mode": "modal", "rate": 0.35, "length": "1/16", "resolution": "phrase" },
+      "humanize": { "timing": 14, "drift": 0.7, "velocity": 6 }
+    }
+  ]
+}

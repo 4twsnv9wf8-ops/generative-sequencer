@@ -11,6 +11,7 @@
 #include "genseq/counterpoint.hpp"
 #include "genseq/pattern.hpp"
 #include "genseq/ornament.hpp"
+#include "genseq/motif.hpp"
 #include "genseq/pitch.hpp"
 #include "genseq/random.hpp"
 #include "genseq/time.hpp"
@@ -22,7 +23,7 @@ constexpr int kMaxPorts = 8;
 using VoiceUuid = uint64_t;
 
 enum class EngineType : uint8_t { Steps, Turing, Euclidean, Drone, TintMelody, Tintinnabuli,
-                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint, Echo, Live };
+                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint, Echo, Live, Motif };
 const char* toString(EngineType t);
 bool parseEngineType(std::string_view s, EngineType& out);
 
@@ -363,6 +364,7 @@ struct VoiceConfig {
     IsorhythmConfig iso;
     PendulumConfig pend;
     AdditiveConfig add;
+    MotifConfig motif;
     CanonConfig canon;
     PhasingConfig phasing;
     ChordsConfig chords;
@@ -402,6 +404,7 @@ struct ModBase {
     int density = 1000, velOffset = 0, gateScale = 1000, swing = 500, human = 1000;
     int knob = 1000, pulses = 0, octave = 0, strictness = 0, choice = 0, aware = 0, echoFeedback = 0;
     Prob ratchet = 0, mutation = 0;
+    int develop = 600, silence = 1000;
 };
 
 // A scheduled note of a delayed canon (logical onset, performed on/off, pitch, velocity, lineage).
@@ -461,6 +464,14 @@ struct Voice {
     FixedVector<uint8_t, kMaxSteps> addOrder;      // derived at prepare
     uint32_t addStage = 0, addRepeat = 0;
     uint8_t addPhase = 0;                          // 0 first direction, 1 second direction, 2 finished
+
+    // Motif (Satie addendum): the motif as first stated, as it stands now, and the phrase playing
+    Rng rMotif;
+    MotifSeq motifOrig, motifCur, motifPhraseSeq;
+    uint32_t motifPhrase = 0;                      // phrases stated
+    int motifAway = 0;                             // phrases since one ended on the Gravity anchor
+    int8_t motifLastOp = -1;                       // the development of the phrase playing (−1 the motif as it stands)
+    bool motifReturn = false;                      // return to the original at the next phrase (live)
 
     // Canon (Events mode)
     FixedVector<VoiceEventLite, 256> canonPending; // sorted by onset
@@ -565,6 +576,7 @@ void restoreVoiceOriginal(Voice& v);
 void pendulumClock(Voice& v);                              // next pendulum note → layers
 void additiveRebuild(Voice& v);                            // stage counts → layers
 void additiveAdvance(Voice& v);                            // next stage
+void motifAdvance(Voice& v);                               // the next phrase: the motif, or one development of it
 bool skipStepSilently(Voice& v);                           // advance play positions by one rhythm step
 bool rewindStep(Voice& v);                                 // move play positions back one rhythm step
 int diatonicShift(int midi, int steps, const HarmonicContext& ctx, int registerBase);

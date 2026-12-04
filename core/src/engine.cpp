@@ -124,6 +124,7 @@ int modApplies(const VoiceConfig& c, ParamId p, const char*& why) {
         case ParamId::DelayAware: return !transformer && (c.aware.densityPermille > 0 || c.aware.pitch) ? 1 : 0;
         case ParamId::EchoFeedback: return c.engine == EngineType::Echo ? 1 : 0;
         case ParamId::Chromaticism: return c.orn.enabled ? 1 : 0;
+        case ParamId::Development: case ParamId::Silence: return c.engine == EngineType::Motif ? 1 : 0;
         case ParamId::Gravity:
             if (c.engine == EngineType::Tintinnabuli && !c.tint.extended) { why = "a strict T-voice keeps its positional rule"; return 2; }
             return transformer ? 0 : 1;
@@ -319,6 +320,8 @@ void Engine::modulate(Voice& v, MusicalTime t) {
     if (has(ParamId::CpChoice)) c.cp.rules.choicePermille = val(ParamId::CpChoice, b.choice);
     if (has(ParamId::DelayAware)) c.aware.densityPermille = val(ParamId::DelayAware, b.aware);
     if (has(ParamId::EchoFeedback)) c.echo.feedbackPermille = val(ParamId::EchoFeedback, b.echoFeedback);
+    if (atPattern && has(ParamId::Development)) c.motif.developPermille = val(ParamId::Development, b.develop);
+    if (atPattern && has(ParamId::Silence)) c.motif.silencePermille = val(ParamId::Silence, b.silence);
     if (atBar && has(ParamId::Octave)) c.octave = val(ParamId::Octave, b.octave);
     if (atBar && has(ParamId::CpStrictness)) c.cp.rules.strictness = static_cast<Strictness>(val(ParamId::CpStrictness, b.strictness));
     if (atPattern && has(ParamId::EuclidPulses) && v.pendingPulses < 0) {
@@ -623,6 +626,7 @@ void Engine::start() {
             v.mb = ModBase{c.densityPermille, c.velOffset, c.gateScale, c.swingPermille, c.human.scalePermille,
                            c.turing.knob, c.euclid.pulses, c.octave, static_cast<int>(c.cp.rules.strictness), c.cp.rules.choicePermille,
                            c.aware.densityPermille, c.echo.feedbackPermille, c.ratchet.prob, c.mutation.prob};
+            v.mb.develop = c.motif.developPermille; v.mb.silence = c.motif.silencePermille;
             v.modMask = 0;
             for (auto ri : voiceRoutes_[static_cast<std::size_t>(i)]) v.modMask |= 1u << static_cast<int>(routes_[ri].dest);
             const MusicalTime reach = (v.modMask >> static_cast<int>(ParamId::Humanize)) & 1u ? c.human.timing * 2 : c.human.timing;
@@ -760,6 +764,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             if (++v.addRepeat >= need) { v.addRepeat = 0; additiveAdvance(v); }
         }
         if (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Pattern && c.canon.live) deriveCanonPattern(v);
+        if (c.engine == EngineType::Motif) motifAdvance(v);     // the phrase and its silence have sounded
     }
     bool due = false;
     switch (c.mutation.every) {
@@ -846,7 +851,8 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             for (const PitchRef& ref : ps.notes) {
                 ++noteIndex;
                 int m = realize(ref, pp.authored, v.ctx, ra);  // the rule's pitch: drives all state below
-                if (c.constraints.chordFollow && m >= 0 && pp.authored.chordRootDegree != v.ctx.chordRootDegree) {   // moved with the chord: stay in range
+                if (m >= 0 && ((c.constraints.chordFollow && pp.authored.chordRootDegree != v.ctx.chordRootDegree) ||   // moved with the chord: stay in range
+                               (c.engine == EngineType::Motif && noteIndex == 0))) {                                  // a developed motif: its line stays in range
                     while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
                     while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
                 }
@@ -997,7 +1003,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
 bool Engine::ornPeek(const Voice& v, const Pattern& rp, const Pattern& pp, MusicalTime vt, int dur, int cur,
                      MusicalTime& stepAt, MusicalTime& perfAt, int& pitch, bool& phrase) const {
     const VoiceConfig& c = v.cfg;
-    const bool written = c.engine == EngineType::Steps || c.engine == EngineType::Euclidean || c.engine == EngineType::Additive ||
+    const bool written = c.engine == EngineType::Steps || c.engine == EngineType::Euclidean || c.engine == EngineType::Additive || c.engine == EngineType::Motif ||
                          (c.engine == EngineType::Isorhythm && c.iso.colorFromIndex < 0 && c.iso.taleaFromIndex < 0);
     if (!written || rp.rhythm.length <= 0 || pp.pitch.length <= 0) return false;
     MusicalTime vn = vt + c.stepLen * dur;
@@ -1010,7 +1016,7 @@ bool Engine::ornPeek(const Voice& v, const Pattern& rp, const Pattern& pp, Music
             RealizeArgs ra{c.registerBase, c.remap, cur, v.prevPitch < 0 ? 0 : (cur > v.prevPitch) - (cur < v.prevPitch)};
             int m = realize(ps.notes[0], pp.authored, v.ctx, ra);
             if (m < 0) return false;
-            if (c.constraints.chordFollow && pp.authored.chordRootDegree != v.ctx.chordRootDegree) {
+            if ((c.constraints.chordFollow && pp.authored.chordRootDegree != v.ctx.chordRootDegree) || c.engine == EngineType::Motif) {   // as when it sounds
                 while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
                 while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
             }
@@ -1625,6 +1631,7 @@ bool txIndependent(const VoiceConfig& c) {
     switch (c.engine) {
         case EngineType::Steps: case EngineType::Turing: case EngineType::Euclidean: case EngineType::Drone:
         case EngineType::TintMelody: case EngineType::Pendulum: case EngineType::Additive: case EngineType::Chords:
+        case EngineType::Motif:
             return true;
         case EngineType::Isorhythm: return c.iso.colorFrom.empty() && c.iso.taleaFrom.empty();
         default: return false;
@@ -2168,6 +2175,7 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::MutateNow: ++v.pendingMutations; break;
         case CommandType::Undo: undoVoice(v); break;
         case CommandType::RestoreOriginal: restoreVoiceOriginal(v); break;
+        case CommandType::SetMotifLock: v.cfg.motif.locked = c.a != 0; break;
         case CommandType::Capture: v.mem.capture(); break;
         case CommandType::Recall: v.mem.recall(static_cast<std::size_t>(std::max(0, c.a))); break;
         case CommandType::SetMute:

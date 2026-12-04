@@ -160,7 +160,8 @@ enum class CommandType : uint8_t {
     BeginTransition,  // start the transition made ready by prepareTransition
     SetGravity,       // a = 0 … 1000, or −1 for the scene's
     SetChromaticism,  // a = 0 … 1000, or −1 for the scene's
-    SetTensionBudget  // a = 0 … 1000, −1 the scene's, −2 none
+    SetTensionBudget, // a = 0 … 1000, −1 the scene's, −2 none
+    SetMotifLock      // a motif voice: a = 1 locked (never developed), 0 free
 };
 // When a harmonic command takes effect.
 enum class HarmonyQuantize : int32_t {
@@ -197,6 +198,9 @@ inline Command cmdGravity(double g) { return {CommandType::SetGravity, -1, g < 0
 inline Command cmdHarmonyTension(double t) { return {CommandType::HarmonyTension, -1, t < 0 ? -1 : static_cast<int32_t>(t * 1000 + 0.5), 0, 0}; }
 // 1 = as written, 2 = twice as often, 0.5 = half as often (0.125 … 8).
 inline Command cmdHarmonyRate(double r) { return {CommandType::HarmonyRate, -1, static_cast<int32_t>(r * 1000 + 0.5), 0, 0}; }
+// A motif voice: lock its motif (stated as it stands), or free it; return to the original at the next phrase.
+inline Command cmdMotifLock(int voice, bool on) { return {CommandType::SetMotifLock, static_cast<int8_t>(voice), on ? 1 : 0, 0, 0}; }
+inline Command cmdMotifReturn(int voice) { return {CommandType::RestoreOriginal, static_cast<int8_t>(voice), 0, 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
 // A macro, 0 … 1 (0.5 = the scene as written).
 inline Command cmdSetMacro(Macro m, double value) { return {CommandType::SetMacro, -1, static_cast<int32_t>(m), static_cast<int32_t>(value * 1000 + 0.5), 0}; }

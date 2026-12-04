@@ -63,6 +63,8 @@ enum class ParamId : uint8_t {
     Gravity,        // a voice's Harmonic Gravity (permille, 0 … 1000), for its next choices
     HarmonyGravity, // scene: the harmony's Gravity, 0 … 1000, at each chord change
     Chromaticism,   // a voice's chromaticism (permille), for its next ornaments
+    Development,    // a motif voice: chance a phrase is developed (permille), at the next phrase
+    Silence,        // a motif voice: the silence after a phrase (permille of as written, 0 … 3000), at the next phrase
     Count
 };
 enum class ApplyAt : uint8_t { Step, Bar, Pattern, Chord };

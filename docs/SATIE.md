@@ -12,7 +12,7 @@ The addendum asks for its sources to be reviewed before coding: IMSLP scores, an
 
 1. **Harmonic Gravity**: done (this step).
 2. **Contextual chromaticism**: done (see below).
-3. **Motif memory and development**, then the four modes (Gymnopédie, Gnossienne, Sarabande, Ogive) as presets with whatever engine support they need.
+3. **Motif memory and development**, and the four modes: done (see below).
 4. **Interface**: warm ivory, graphite and oxide; Gravity, Chromaticism, Tension and Resolution on the main page; Harmony and Composition pages.
 
 Each step leaves the engine unchanged when the new feature is off. The golden renders of every existing preset are checked on each commit.
@@ -225,13 +225,117 @@ Saved state holds each voice's ornament stream, the last note that sounded, the 
 
 Committing ornaments into a pattern as a mutation ("unless the user commits a mutation"). The plans are kept apart for this; writing them in needs a sub-step pattern format, which the motif work will bring.
 
-## Still to come (from the addendum)
+## Motif memory and development
 
-- **Motif memory and development**: repetition, transposition, augmentation, diminution, extension, fragmentation, ornamentation; lockable motifs; a quick return to the original.
-- **Four modes** as presets and engine support:
-  - Gymnopédie: slow 3/4; bass on 1; chord on 2 held through 3; independent melody; two- or three-chord cycles of major sevenths.
-  - Gnossienne: free or irregular phrases over a regular accompaniment, modal ambiguity, pedals, long rests.
-  - Sarabande: sevenths and ninths, parallel motion, chromatic mediants, no required cadence.
-  - Ogive: chant-like modal phrases answered by sustained chords in open fifths and octaves.
-- **Satie-specific controls**: activity, harmonic movement, ambiguity, phrase length, silence, richness, expression.
-- **Acceptance renders**: the same seed under each chromatic mode; strong against weak Gravity with chromaticism fixed.
+### The engine
+
+`"engine": "motif"`. A motif voice states a short motif phrase by phrase. Each phrase is one of:
+
+- the motif as it stands;
+- one development of it;
+- the original, when it is due back.
+
+Each phrase is followed by silence and, if asked, a sustained chord in answer.
+
+### The developments
+
+| Development | What it does |
+|---|---|
+| repetition | the motif as it stands |
+| transposition | every note moved by up to `transpose` scale steps either way |
+| augmentation | every duration doubled |
+| diminution | every duration of two steps or more halved |
+| extension | the last two notes again, a step further in the direction the motif travels (a sequence) |
+| fragmentation | the first or the last half of the motif, at least two notes |
+| ornamentation | a written passing note between two notes a third apart, else a written appoggiatura from above; each takes half of a note of two steps or more |
+| inversion | mirrored about the first note (off unless weighted) |
+
+### Memory
+
+The voice keeps three versions of its motif: the original, the motif as it stands, and the phrase playing.
+
+- **`develop`**: the chance a phrase is developed.
+- **`drift`**: the chance a development becomes the motif from then on. At 0, every development starts again from the same motif.
+- **`returnEvery`**: brings back the original every n phrases.
+- **Return**: the original can also be brought back live, at the next phrase.
+- **`locked`**: a locked motif is always stated as it stands. Its range is enforced by octave.
+
+### Phrasing
+
+- **`silence`**: steps of rest after each phrase, drawn between a shortest and a longest value.
+- **Velocity**: rises toward two thirds of the phrase and falls away.
+- **`response`**: a chord built on the phrase's last note (or on the tonic), held for `length` steps or for the whole silence, then silence.
+
+### Interactions
+
+**Gravity.** The written degrees of a motif are not choices, so Gravity does not move them. It acts on the transpositions, which become a weighted choice. The weighting draws the phrase's last note toward the anchor, more strongly the more phrases in a row have ended away from it.
+
+- Tested: with drift, at full Gravity 36% of phrases end on the tonic; at weak Gravity, 15%.
+- Contextual chromaticism applies over the written line as for any voice written ahead.
+- The next note is known within a phrase, so tail ornaments work.
+
+### Live and saved
+
+- **Modulation targets:**
+  - `development` (the develop chance);
+  - `silence` (as written × 0 … 3).
+- **Macros:** Evolution reaches Development; Space reaches Silence.
+- **Commands:**
+  - `cmdMotifLock(voice, on)`;
+  - `cmdMotifReturn(voice)`, which is also the voice's Restore.
+- **Performance files:** `motifLock`, `motifFree`, `motifReturn`.
+- **Saved state:** the stream, the phrase count, the three motifs, lock, return, and the Gravity count.
+
+## The four Satie modes
+
+These are presets (`presets/satie_*.json`) built from the engines, not separate engines. Each is a reading of a way of writing, with its own motifs, keys and chords. None is a copy of a piece.
+
+| Mode | How it is made |
+|---|---|
+| **Gymnopédie** (`satie_gymnopedie`) | 3/4 at 72. A chords voice with per-part rhythms: the bass `x--` sounds on the first beat and holds; three upper parts `.x-` sound on the second and hold through the third. `Imaj7` and `IVmaj7` alternate each bar, sharing two tones (all common tones held). A motif melody in long notes: transposed, extended, fragmented, lightly ornamented, back to the original every 8 phrases; moderate Gravity, light chromaticism. |
+| **Gnossienne** (`satie_gnossienne`) | 4/4 at 58, E Dorian. A regular accompaniment over a tonic pedal (bass on 1, chord on 3); i, ♭VII, iv and v over the pedal leave the mode ambiguous. A generated motif of uneven notes, developed 80% of the time, with long and varied silences; modal ornaments (borrowed thirds, sixths, sevenths) and chromaticism 0.5 with a tension budget; weak Gravity. |
+| **Sarabande** (`satie_sarabande`) | 3/4 at 52. Six-part chords of sevenths and ninths moved in parallel (parallels 1, no common-tone holding), weighted on the second beat. The progression runs through chromatic mediants (`bIIImaj7`, `bVImaj7`, `bVII9`) and returns to its start without a cadence. |
+| **Ogive** (`satie_ogive`) | D Dorian at 60. One motif voice: a chant-like line in even quarters, mostly by step, answered by a held chord of bare fifths and octaves built under its last note (`response`: −14, −10, −7, −3, 0 degrees). The chant is restated, transposed, extended or cut short, and returns every four phrases. No ornaments. |
+
+The Gymnopédie's meter is tested: without humanisation, every bass note is on the first beat and every chord note is on the second.
+
+## Satie controls
+
+The addendum asks for activity, harmonic movement, ambiguity, phrase length, silence, richness and expression. Each maps onto an engine control:
+
+| Control | Engine control |
+|---|---|
+| Activity | `development` (motif), `density` (other voices); macro Evolution |
+| Harmonic movement | the harmony's `rate` (live) and `harmonyGravity` |
+| Ambiguity | chromaticism and the ornament mode (modal, ambiguous); Gravity lowered |
+| Phrase length | the motif's weights (extension and augmentation lengthen, fragmentation and diminution shorten) |
+| Silence | `silence` (motif); macro Space |
+| Richness | the chords' `tension` (sevenths) and the number of parts; the harmony's tension |
+| Expression | humanisation (macro Motion), the phrase's velocity arch, ornament rate |
+
+The interface will put these under those names (task: interface).
+
+## Acceptance renders
+
+`python3 tools/satie/acceptance.py` writes `renders/satie/`. Each scene file sits next to its `.mid` and `.txt`.
+
+### Chromatic modes
+
+`chromatic_{off,strict,ornamental,expressive,modal,ambiguous}`: the Gnossienne, seed 1890, chromaticism 0.6, ornament rate 0.45. Only the ornament mode differs. Distinct pitches in 32 bars:
+
+| off | strict | ornamental | expressive | modal | ambiguous |
+|---|---|---|---|---|---|
+| 5 | 7 | 10 | 12 | 11 | 6 |
+
+### Gravity
+
+`gravity_{strong,weak}`: Gravity 0.9 against 0.1, with chromaticism fixed at 0.4 (ornamental).
+
+- A motif voice gives Gravity only its transpositions, so this pair uses a generated melody that rewrites itself every cycle, over weighted harmony with a tonic pedal.
+- The tonic E sounds in the melody 41 times under strong Gravity and 22 times under weak.
+
+## Still to come
+
+- Committing ornaments into a pattern as a mutation (a sub-step pattern format).
+- The interface: warm ivory, graphite and oxide; Gravity, Chromaticism, Tension and Resolution on the main page; Harmony and Composition pages.
+- The reference sources were not reachable from here. Once they have been read, the mode defaults should be checked against the scores.

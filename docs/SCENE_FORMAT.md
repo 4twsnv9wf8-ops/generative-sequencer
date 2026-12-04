@@ -150,6 +150,26 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - `timing`: `even` (default) or `pendulum`. With `pendulum`, notes near the extremes last longer, up to `slowest` steps.
 - The pendulum stays inside `range`: if a swing would cross it, the turning point moves in, so the shape of the swing is kept.
 
+**`motif`** (Satie addendum, `docs/SATIE.md`): a motif stated phrase by phrase, developed, with silences and an optional answering chord.
+
+- **`notes`**: scale degrees, `null` for a rest (up to 32). If omitted, a motif of `generate` notes (default 5) is made from the seed.
+- **`durations`**: steps or note values, cycled. For a generated motif without durations, they are drawn from 1, 2, 2 and 3 steps.
+- **`develop`** (default 0.6): the chance a phrase is developed.
+- **`drift`** (default 0): the chance a development becomes the motif from then on.
+- **`returnEvery`** (default 0, never): phrases between statements of the original.
+- **`locked`**: never developed.
+- **`weights`**: an object over `repetition`, `transposition`, `augmentation`, `diminution`, `extension`, `fragmentation`, `ornamentation` and `inversion`.
+  - Default: 3, 3, 1, 1, 2, 2, 2, 0.
+  - A given object names the only developments used.
+- **`transpose`** (default 3): the largest transposition, in scale steps.
+- **`silence`**: steps of rest after each phrase: a number, a note value, or `[shortest, longest]` (default `[2, 4]`).
+- **`response`**: `{ "chord": [degrees], "length", "velocity", "from": "last" | "tonic" }`.
+  - A held chord after each phrase, with degrees relative to the phrase's last note.
+  - It lasts `length`, or the whole silence when no length is given.
+  - It makes the voice polyphonic.
+
+Notes are kept in the voice's range by octave. Modulation targets: `development`, `silence`.
+
 **`additive`** (spec §12): additive and subtractive processes on a phrase.
 - `phrase`: elements are pitches; `null` is a rest. Optional `durations` cycle, in steps.
 - `mode`:

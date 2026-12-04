@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "Satie Mode: Sarabande",
+  // Slow chords in three, the weight on the second beat. Sevenths and ninths throughout, moved
+  // in parallel rather than voice-led, through chords a third apart (chromatic mediants). There
+  // is no cadence to reach: the progression turns back on itself. A top line is not added; the
+  // highest voice of each chord is the melody.
+  "seed": 1887,
+  "tempo": 52,
+  "beatsPerBar": 3,
+  "tonic": "D",
+  "scale": "major",
+  "harmony": { "progression": ["Imaj7", "bIIImaj7", "vi9", "bVImaj7", "IVmaj7", "ii9", "bVII9", "Imaj7"], "rhythm": ["2 bars", "1 bars"] },
+  "gravity": { "amount": 0.2 },
+  "voices": [
+    {
+      "id": "ch", "name": "Chords", "engine": "chords",
+      "port": 0, "channel": 1, "step": "1/4", "register": "D4", "range": ["F#3", "A5"], "velocity": [44, 62], "gate": 1.0,
+      "chords": { "voices": 6, "spacing": "open", "bass": "root", "bassRange": ["D2", "A2"], "commonTones": 0.0, "parallels": 1.0, "maxMove": 12,
+                  "parts": ["x--", "xx-", ".x-", "xx-", ".x-", "xx-"] },
+      "humanize": { "timing": 10, "drift": 0.5, "velocity": 6 }
+    }
+  ]
+}

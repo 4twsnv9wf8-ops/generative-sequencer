@@ -725,6 +725,65 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         ac.subtractReverse = so == "reverse";
     } else if (v.engine == EngineType::Additive) return c.fail("engine 'additive' requires an \"additive\" block");
 
+    if (auto* mo = j.get("motif")) {
+        auto& mc = v.motif;
+        FixedVector<uint16_t, kMaxMotif> durs;
+        if (auto* du = mo->get("durations")) for (const auto& x : du->items()) {
+            int n; if (!stepsOf(x, n) || n < 1 || n > kMaxMotifDur) return c.fail("motif.durations: steps or note values, whole numbers of steps (1–64)");
+            if (!durs.full()) durs.push_back(static_cast<uint16_t>(n));
+            if (!mc.durations.full()) mc.durations.push_back(static_cast<uint16_t>(n));
+        }
+        if (auto* ns = mo->get("notes")) {
+            if (!ns->isArray() || ns->size() == 0 || ns->size() > static_cast<std::size_t>(kMaxMotif)) return c.fail("motif.notes: a list of 1–32 scale degrees (null for a rest)");
+            std::size_t i = 0;
+            for (const auto& x : ns->items()) {
+                MotifNote n;
+                if (x.isNull()) n.rest = true;
+                else if (x.isNumber()) n.degree = static_cast<int16_t>(clampv(static_cast<int>(x.asInt()), -63, 63));
+                else return c.fail("motif.notes: scale degrees (whole numbers) or null");
+                n.dur = durs.empty() ? 1 : durs[i % durs.size()];
+                mc.motif.push_back(n);
+                ++i;
+            }
+            if (motifNotes(mc.motif) == 0) return c.fail("motif.notes: at least one note");
+        }
+        mc.generate = clampv(geti(*mo, "generate", 5), 1, kMaxMotif);
+        if (auto* w = mo->get("weights")) {
+            if (!w->isObject()) return c.fail("motif.weights: an object such as { \"transposition\": 3, \"fragmentation\": 1 }");
+            mc.weights.fill(0);                                // only the developments named
+            for (const auto& [k, x] : w->members()) {
+                MotifOp op;
+                if (!parseMotifOp(k, op)) return c.fail("motif.weights: repetition|transposition|augmentation|diminution|extension|fragmentation|ornamentation|inversion");
+                mc.weights[static_cast<std::size_t>(op)] = static_cast<uint16_t>(clampv(static_cast<int>(x.asInt()), 0, 100));
+            }
+        }
+        mc.developPermille = clampv(permille(getd(*mo, "develop", 0.6)), 0, 1000);
+        mc.driftPermille = clampv(permille(getd(*mo, "drift", 0.0)), 0, 1000);
+        mc.returnEvery = clampv(geti(*mo, "returnEvery", 0), 0, 1000);
+        mc.locked = getb(*mo, "locked", false);
+        mc.transposeMax = clampv(geti(*mo, "transpose", 3), 0, 7);
+        if (auto* si = mo->get("silence")) {
+            int lo = 0, hi = 0;
+            auto steps0 = [&](const Json& x, int& o) { if (x.isNumber() && x.asInt() == 0) { o = 0; return true; } return stepsOf(x, o); };
+            if (si->isArray() && si->size() == 2) { if (!steps0((*si)[0], lo) || !steps0((*si)[1], hi)) return c.fail("motif.silence: steps or note values"); }
+            else if (!steps0(*si, lo)) return c.fail("motif.silence: steps, a note value, or [shortest, longest]");
+            else hi = lo;
+            if (lo < 0 || hi < lo || hi > 256) return c.fail("motif.silence: 0–256 steps, shortest first");
+            mc.restMin = lo; mc.restMax = hi;
+        }
+        if (auto* re = mo->get("response")) {
+            auto* ch = re->get("chord");
+            if (!ch || !ch->isArray() || ch->size() == 0 || ch->size() > 8) return c.fail("motif.response.chord: 1–8 scale degrees relative to the phrase's last note");
+            for (const auto& x : ch->items()) mc.response.push_back(static_cast<int16_t>(clampv(static_cast<int>(x.asInt()), -42, 42)));
+            if (auto* st = re->get("length")) { int n; if (!stepsOf(*st, n) || n < 1) return c.fail("motif.response.length: steps or a note value"); mc.responseSteps = n; }
+            mc.responseVelocityPermille = clampv(permille(getd(*re, "velocity", 0.7)), 10, 2000);
+            const std::string fr = gets(*re, "from", "last");
+            if (fr != "last" && fr != "tonic") return c.fail("motif.response.from must be last|tonic");
+            mc.responseFromTonic = fr == "tonic";
+            v.mono = false;
+        }
+    } else if (v.engine == EngineType::Motif) return c.fail("engine 'motif' requires a \"motif\" block");
+
     if (auto* cn = j.get("canon")) {
         auto& cc = v.canon;
         cc.sourceId = gets(*cn, "source", "");
@@ -1700,6 +1759,14 @@ Json EngineAccess::save(const Engine& e) {
             p2.set("mod", ints({std::max<int64_t>(v.modBar, -1), v.cfg.octave, static_cast<int>(v.cfg.cp.rules.strictness), v.cfg.euclid.pulses}));
             p2.set("perform", ints({v.humanWalk, static_cast<int64_t>(v.rHuman.counter()), static_cast<int64_t>(v.rRatchet.counter()), static_cast<int64_t>(v.rFill.counter())}));
             p2.set("ornament", ints({static_cast<int64_t>(v.rOrn.counter()), v.ornPrev, v.ornEpoch, v.ornTargetAt, v.ornTargetPitch}));
+            if (v.cfg.engine == EngineType::Motif) {
+                auto seq = [](const MotifSeq& m) { Json a = Json::array(); for (const auto& n : m) a.push(ints({n.degree, n.dur, n.rest ? 1 : 0})); return a; };
+                Json mo = Json::object();
+                mo.set("state", ints({static_cast<int64_t>(v.rMotif.counter()), static_cast<int64_t>(v.motifPhrase), v.motifLastOp, v.motifReturn ? 1 : 0,
+                                      v.cfg.motif.locked ? 1 : 0, v.cfg.motif.developPermille, v.cfg.motif.silencePermille, v.motifAway}));
+                mo.set("original", seq(v.motifOrig)); mo.set("current", seq(v.motifCur)); mo.set("phrase", seq(v.motifPhraseSeq));
+                p2.set("motif", mo);
+            }
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
             x.set("p2", p2);
         }
@@ -1953,6 +2020,19 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 v.rRatchet.setCounter(static_cast<uint64_t>((*a)[2].asInt()));
                 if (a->size() >= 4) v.rFill.setCounter(static_cast<uint64_t>((*a)[3].asInt()));
             }
+            if (auto* mo = p2->get("motif")) {
+                auto seq = [](const Json* a, MotifSeq& m) {
+                    m.clear();
+                    if (a) for (const auto& e : a->items()) if (e.size() == 3) m.push_back({static_cast<int16_t>(e[0].asInt()), static_cast<uint16_t>(e[1].asInt()), e[2].asInt() != 0});
+                };
+                if (auto* st = mo->get("state"); st && st->size() == 8) {
+                    v.rMotif.setCounter(static_cast<uint64_t>((*st)[0].asInt())); v.motifPhrase = static_cast<uint32_t>((*st)[1].asInt());
+                    v.motifLastOp = static_cast<int8_t>((*st)[2].asInt()); v.motifReturn = (*st)[3].asInt() != 0;
+                    v.cfg.motif.locked = (*st)[4].asInt() != 0; v.cfg.motif.developPermille = static_cast<int>((*st)[5].asInt());
+                    v.cfg.motif.silencePermille = static_cast<int>((*st)[6].asInt()); v.motifAway = static_cast<int>((*st)[7].asInt());
+                }
+                seq(mo->get("original"), v.motifOrig); seq(mo->get("current"), v.motifCur); seq(mo->get("phrase"), v.motifPhraseSeq);
+            }
             if (auto* a = p2->get("ornament"); a && a->size() >= 5) {
                 v.rOrn.setCounter(static_cast<uint64_t>((*a)[0].asInt()));
                 v.ornPrev = static_cast<int>((*a)[1].asInt()); v.ornEpoch = static_cast<int32_t>((*a)[2].asInt());
@@ -2052,6 +2132,10 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
             const Json* m = x.get("mode");
             if (!m || !parseFollow(*m, f, false)) return fail("follow mode must be root|tones|key|fixed");
             tc.cmd = cmdChordFollow(v, static_cast<ChordFollow>(f));
+        } else if (d == "motifLock" || d == "motifFree" || d == "motifReturn") {
+            const int v = e.voiceIndex(gets(x, "voice", ""));
+            if (v < 0 || e.scene().voices[static_cast<std::size_t>(v)].engine != EngineType::Motif) return fail(d + " needs a motif voice");
+            tc.cmd = d == "motifReturn" ? cmdMotifReturn(v) : cmdMotifLock(v, d == "motifLock");
         } else if (d == "play") {                       // notes on an input: a live voice, the keyboard harmony, a pad
             std::vector<int> notes;
             const Json* n = x.get("note");

@@ -27,6 +27,8 @@ constexpr ParamDesc kParams[] = {
     {ParamId::Gravity, "gravity", 0, 1000, ApplyAt::Step, false},
     {ParamId::HarmonyGravity, "harmonyGravity", 0, 1000, ApplyAt::Chord, true},
     {ParamId::Chromaticism, "chromaticism", 0, 1000, ApplyAt::Step, false},
+    {ParamId::Development, "development", 0, 1000, ApplyAt::Pattern, false},
+    {ParamId::Silence, "silence", 0, 3000, ApplyAt::Pattern, false},
 };
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == static_cast<std::size_t>(ParamId::Count));
 
@@ -55,9 +57,9 @@ std::vector<MacroTarget> macroDefaults(int k) {
         case Macro::Memory: return {{ParamId::MutationProb, -500}, {ParamId::TuringKnob, 500}};
         case Macro::Density: return {{ParamId::Density, 400}, {ParamId::EuclidPulses, 125}};
         case Macro::Complexity: return {{ParamId::RatchetProb, 300}, {ParamId::CpChoice, 500}};
-        case Macro::Evolution: return {{ParamId::MutationProb, 500}, {ParamId::HarmonyRate, 500}};
+        case Macro::Evolution: return {{ParamId::MutationProb, 500}, {ParamId::HarmonyRate, 500}, {ParamId::Development, 500}};
         case Macro::Tension: return {{ParamId::HarmonyTension, 1000}, {ParamId::Velocity, 150}};
-        case Macro::Space: return {{ParamId::Gate, -300}, {ParamId::Density, -300}, {ParamId::DelayAware, 500}, {ParamId::EchoFeedback, 300}};
+        case Macro::Space: return {{ParamId::Gate, -300}, {ParamId::Density, -300}, {ParamId::DelayAware, 500}, {ParamId::EchoFeedback, 300}, {ParamId::Silence, 300}};
         case Macro::Motion: return {{ParamId::Humanize, 500}, {ParamId::Swing, 400}};
     }
     return {};

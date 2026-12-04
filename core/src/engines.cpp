@@ -21,11 +21,12 @@ const char* toString(EngineType t) {
         case EngineType::Counterpoint: return "counterpoint";
         case EngineType::Echo: return "echo";
         case EngineType::Live: return "live";
+        case EngineType::Motif: return "motif";
     }
     return "steps";
 }
 bool parseEngineType(std::string_view s, EngineType& out) {
-    for (int i = 0; i <= static_cast<int>(EngineType::Live); ++i) {
+    for (int i = 0; i <= static_cast<int>(EngineType::Motif); ++i) {
         auto t = static_cast<EngineType>(i);
         if (s == toString(t)) { out = t; return true; }
     }
@@ -160,6 +161,8 @@ void seedVoiceStreams(Voice& v, uint64_t seed) {
     v.rRatchet = Rng(seed, streamId(u, "perform/ratchet"));
     v.rFill = Rng(seed, streamId(u, "perform/fill"));
     v.rOrn = Rng(seed, streamId(u, "perform/ornament"));
+    v.rMotif = Rng(seed, streamId(u, "compose/motif"));
+    v.motifPhrase = 0; v.motifLastOp = -1; v.motifReturn = false; v.motifAway = 0;
     v.ornPrev = -1; v.ornEpoch = -1; v.ornTargetAt = kNever; v.ornTargetPitch = -1;
 }
 
@@ -322,6 +325,57 @@ void writeTuringStep(Pattern& p, int idx, const TuringOut& o) {
     p.pitch.at(idx) = PitchStep::single(o.degree);
     p.rhythm.at(idx).type = o.trigger ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest;
     p.rhythm.at(idx).duration = 1;
+}
+
+// Motif: the silence after a phrase (one draw), scaled by the live silence amount.
+int motifSilence(Voice& v) {
+    const auto& mc = v.cfg.motif;
+    const int r = v.rMotif.range(std::min(mc.restMin, mc.restMax), std::max(mc.restMin, mc.restMax));
+    return clampv(r * mc.silencePermille / 1000, 0, kMaxMotifDur * 4);
+}
+
+// Motif: write one phrase (its notes, then the answering chord, then silence) into the layers.
+// Velocities rise toward two thirds of the phrase and fall away; the answer is quieter and held.
+void motifBuildInto(Voice& v, const MotifSeq& m, int silence, Pattern& p) {
+    const VoiceConfig& c = v.cfg;
+    const auto& mc = c.motif;
+    int r = 0, q = 0;
+    const int n = motifNotes(m);
+    int k = 0, last = 0;
+    auto rhythm = [&](RhythmStep::Type t, int d) {
+        while (d > 0 && r < kMaxSteps) { const int x = std::min(d, 65535); p.rhythm.steps[static_cast<std::size_t>(r++)] = {t, static_cast<uint16_t>(x)}; d -= x; }
+    };
+    for (const auto& e : m) {
+        if (e.rest) { rhythm(RhythmStep::Type::Rest, e.dur); continue; }
+        if (q >= kMaxSteps || r >= kMaxSteps) break;
+        rhythm(RhythmStep::Type::Trigger, e.dur);
+        const int x = n > 1 ? k * 1000 / (n - 1) : 667;
+        const int shape = x <= 667 ? x * 1000 / 667 : (1000 - x) * 1000 / 333;
+        const int vel = c.velLow + (c.velHigh - c.velLow) * (400 + 600 * shape / 1000) / 1000;
+        p.pitch.steps[static_cast<std::size_t>(q)] = PitchStep::single(e.degree);
+        p.velocity.steps[static_cast<std::size_t>(q)].value = static_cast<uint8_t>(clampv(vel, 1, 127));
+        p.artic.steps[static_cast<std::size_t>(q)].gatePermille = static_cast<uint16_t>(c.gatePermille);
+        ++q; ++k; last = e.degree;
+    }
+    int rest = silence;
+    if (!mc.response.empty() && q < kMaxSteps && r < kMaxSteps) {
+        const int len = mc.responseSteps > 0 ? mc.responseSteps : std::max(1, silence);
+        PitchStep ch;
+        for (auto d : mc.response) { PitchRef pr; pr.degree = static_cast<int16_t>((mc.responseFromTonic ? 0 : last) + d); ch.notes.push_back(pr); }
+        rhythm(RhythmStep::Type::Trigger, len);
+        p.pitch.steps[static_cast<std::size_t>(q)] = ch;
+        p.velocity.steps[static_cast<std::size_t>(q)].value = static_cast<uint8_t>(clampv((c.velLow + c.velHigh) / 2 * mc.responseVelocityPermille / 1000, 1, 127));
+        p.artic.steps[static_cast<std::size_t>(q)].gatePermille = 1000;
+        ++q;
+        rest = std::max(0, silence - len);
+    }
+    rhythm(RhythmStep::Type::Rest, rest);
+    if (r == 0) { p.rhythm.steps[0] = {RhythmStep::Type::Rest, 1}; r = 1; }
+    if (q == 0) { p.pitch.steps[0] = PitchStep{}; q = 1; }
+    p.rhythm.length = static_cast<uint16_t>(r);
+    p.pitch.length = p.velocity.length = p.artic.length = static_cast<uint16_t>(q);
+    p.pitch.advance = p.velocity.advance = p.artic.advance = AdvanceMode::PerTrigger;
+    p.prob.length = 1; p.prob.advance = AdvanceMode::PerStep;
 }
 
 } // namespace
@@ -558,6 +612,15 @@ void generatePattern(Voice& v, MusicalTime barLen) {
         case EngineType::Canon:
             // Events mode has no pattern of its own; Pattern mode is derived in Engine::start.
             break;
+        case EngineType::Motif: {
+            if (c.motif.motif.empty()) generateMotif(c.motif.generate, c.motif.durations, v.rMotif, v.motifOrig);
+            else v.motifOrig = c.motif.motif;
+            v.motifCur = v.motifOrig;
+            v.motifPhrase = 0; v.motifLastOp = -1; v.motifReturn = false;
+            v.motifPhraseSeq = v.motifOrig;
+            motifBuildInto(v, v.motifOrig, motifSilence(v), p);   // the first phrase states the motif as it stands
+            break;
+        }
         case EngineType::Chords: {
             // the pitch layer holds the current voicing (written by the engine at every harmony change)
             p.pitch.length = 1; p.pitch.at(0) = PitchStep{};
@@ -717,7 +780,7 @@ bool mutateVoice(Voice& v) {
     const VoiceConfig& c = v.cfg;
     if (c.engine == EngineType::Drone || c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Pendulum ||
         c.engine == EngineType::Additive || c.engine == EngineType::Canon || c.engine == EngineType::Chords ||
-        c.engine == EngineType::Counterpoint) return false;   // their layers are written by the process
+        c.engine == EngineType::Counterpoint || c.engine == EngineType::Motif) return false;   // their layers are written by the process
     if (c.engine == EngineType::Turing && !c.turing.extended) {
         int len = clampv(c.turing.length, 2, 64);
         int bit = static_cast<int>(v.rMutWhat.below(static_cast<uint64_t>(len)));
@@ -762,6 +825,7 @@ bool undoVoice(Voice& v) {
 }
 
 void restoreVoiceOriginal(Voice& v) {
+    if (v.cfg.engine == EngineType::Motif) { v.motifReturn = true; return; }   // at the next phrase
     if (v.cfg.engine == EngineType::Turing && !v.cfg.turing.extended) {
         v.reg = v.regInitial;
         v.flips.clear();
@@ -1030,6 +1094,57 @@ int canonPitch(int midi, const CanonConfig& c, const HarmonicContext& ctx, int r
     }
     if (c.interval) p = diatonicShift(p, c.interval, ctx, registerBase);
     return p + c.transpose;
+}
+
+// Motif: the next phrase. Draws, in order: develop or not, the development, its form, drift, the
+// silence. The same number of draws whatever is chosen, except inside the development itself.
+void motifAdvance(Voice& v) {
+    const auto& mc = v.cfg.motif;
+    ++v.motifPhrase;
+    const bool develop = v.rMotif.chance(probFromPermille(mc.developPermille));
+    std::array<uint32_t, kMotifOps> w{};
+    for (int i = 0; i < kMotifOps; ++i) w[static_cast<std::size_t>(i)] = mc.weights[static_cast<std::size_t>(i)];
+    const int op = v.rMotif.weighted(std::span<const uint32_t>(w.data(), w.size()));
+    const bool back = v.motifReturn || (mc.returnEvery > 0 && v.motifPhrase % static_cast<uint32_t>(mc.returnEvery) == 0);
+    v.motifReturn = false;
+    MotifSeq phrase = v.motifCur;
+    v.motifLastOp = -1;
+    if (back) {
+        v.motifCur = v.motifOrig;
+        phrase = v.motifOrig;
+    } else if (develop && !mc.locked && op >= 0) {
+        MotifSeq out;
+        const MelodicConstraints& gc = v.cfg.constraints;
+        if (static_cast<MotifOp>(op) == MotifOp::Transpose && gc.gravityPermille > 0 && mc.transposeMax > 0 && motifNotes(v.motifCur) > 0) {
+            // Harmonic Gravity: the transposition is a weighted choice that draws the phrase's last
+            // note toward the anchor, more strongly the longer the phrases have ended away from it.
+            int lastDeg = 0;
+            for (const auto& x : v.motifCur) if (!x.rest) lastDeg = x.degree;
+            auto pcOf = [&](int d) { return floorMod(v.ctx.tonic + v.ctx.scale.offset(d), 12); };
+            std::array<int, 14> ks{}; std::array<uint32_t, 14> ws{};
+            int n = 0; int64_t mean = 0;
+            for (int k = -mc.transposeMax; k <= mc.transposeMax && n < 14; ++k) if (k) { ks[static_cast<std::size_t>(n++)] = k; mean += gravityLevel(pcOf(lastDeg + k), v.ctx, gc); }
+            mean = mean * 1000 / n;
+            for (int i = 0; i < n; ++i)
+                ws[static_cast<std::size_t>(i)] = expWeight(1000, gravityLogit(gc.gravityPermille, gc.pullPermille, gravityLevel(pcOf(lastDeg + ks[static_cast<std::size_t>(i)]), v.ctx, gc), mean, v.motifAway));
+            const int k = ks[static_cast<std::size_t>(std::max(0, v.rMotif.weighted(std::span<const uint32_t>(ws.data(), static_cast<std::size_t>(n)))))];
+            out = v.motifCur;
+            for (auto& x : out) if (!x.rest) x.degree = static_cast<int16_t>(x.degree + k);
+            phrase = out; v.motifLastOp = static_cast<int8_t>(op);
+        } else if (developMotif(v.motifCur, static_cast<MotifOp>(op), v.rMotif, mc.transposeMax, out)) { phrase = out; v.motifLastOp = static_cast<int8_t>(op); }
+    }
+    const bool drift = v.rMotif.chance(probFromPermille(mc.driftPermille));
+    if (drift && v.motifLastOp >= 0 && !mc.locked) v.motifCur = phrase;
+    v.motifPhraseSeq = phrase;
+    {   // phrases since one ended on the anchor (Gravity's time term)
+        int lastDeg = 0;
+        for (const auto& x : phrase) if (!x.rest) lastDeg = x.degree;
+        const int pc = floorMod(v.ctx.tonic + v.ctx.scale.offset(lastDeg), 12);
+        v.motifAway = gravityLevel(pc, v.ctx, v.cfg.constraints) >= 4 ? 0 : std::min(v.motifAway + 1, 1000);
+    }
+    Pattern& p = v.mem.currentMutable();
+    motifBuildInto(v, phrase, motifSilence(v), p);
+    v.rpos = v.ppos = v.vpos = v.apos = v.prpos = 0;
 }
 
 } // namespace genseq

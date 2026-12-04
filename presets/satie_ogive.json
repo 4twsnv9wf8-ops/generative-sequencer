@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "Satie Mode: Ogive",
+  // A chant-like line in even notes, mostly by step, in a church mode. Each phrase is answered
+  // by a sustained chord of bare fifths and octaves built under its last note, then silence.
+  // The phrase is restated, transposed, extended or cut short; it returns to its first form
+  // every four phrases. No ornaments, little Gravity: the mode itself holds it together.
+  "seed": 1886,
+  "tempo": 60,
+  "tonic": "D",
+  "scale": "dorian",
+  "gravity": { "amount": 0.35 },
+  "voices": [
+    {
+      "id": "chant", "name": "Chant and response", "engine": "motif",
+      "port": 0, "channel": 1, "step": "1/4", "register": "D5", "range": ["D3", "D6"], "velocity": [56, 70], "gate": 0.98,
+      "chordFollow": "key",
+      "motif": {
+        "notes": [0, 1, 2, 1, 3, 2, 1, 0],
+        "durations": [1, 1, 1, 1, 1, 1, 2, 2],
+        "develop": 0.6, "returnEvery": 4, "transpose": 2,
+        "weights": { "repetition": 2, "transposition": 3, "extension": 2, "fragmentation": 2 },
+        "silence": [8, 8],
+        "response": { "chord": [-14, -10, -7, -3, 0], "length": 6, "velocity": 0.8 }
+      },
+      "humanize": { "timing": 6, "velocity": 3 }
+    }
+  ]
+}
