@@ -350,12 +350,56 @@ DegreeWeights shapeWeights(const DegreeWeights& w, const ScaleShape& s, int tens
     return out;
 }
 
+int gravityAnchorPc(const HarmonicContext& h, const MelodicConstraints& c) {
+    if (c.anchor == 1) return chordRootPitchClass(h);
+    if (c.anchor == 2 && c.anchorPc >= 0) return c.anchorPc;
+    return h.tonic;
+}
+
+int gravityLevel(int pc, const HarmonicContext& h, const MelodicConstraints& c) {
+    const int a = gravityAnchorPc(h, c);
+    const int iv = floorMod(pc - a, 12);
+    if (iv == 0) return 4;
+    if (iv == 7) return 3;
+    const auto inScale = [&](int q) {
+        const int o = floorMod(q - h.tonic, 12);
+        for (int i = 0; i < h.scale.n; ++i) if (h.scale.offs[static_cast<std::size_t>(i)] == o) return i;
+        return -1;
+    };
+    if (c.anchor == 1) { if (chordPitchClasses(h).has(pc)) return 2; }
+    else {
+        const int d = inScale(a);
+        if (d >= 0) {
+            for (int k : {2, 4}) if (floorMod(h.tonic + h.scale.offset(d + k), 12) == floorMod(pc, 12)) return 2;
+        } else if (iv == 4) return 2;
+    }
+    return inScale(pc) >= 0 ? 1 : 0;
+}
+
+uint32_t expWeight(uint32_t w, int64_t logit) {
+    if (w == 0) return 0;
+    static constexpr uint16_t kT[17] = {1024, 1069, 1116, 1166, 1217, 1271, 1327, 1386, 1448, 1512, 1579, 1649, 1722, 1798, 1878, 1961, 2048};
+    logit = clampv<int64_t>(logit, -6000, 6000);
+    const int64_t y = logit * 1443 / 1000;                     // log2, ×1000
+    const int64_t q = floorDiv(y, int64_t{1000}), f = y - q * 1000;
+    const int64_t idx = f * 16 / 1000, rem = f * 16 - idx * 1000;
+    const uint64_t m = kT[idx] + static_cast<uint64_t>((kT[idx + 1] - kT[idx]) * rem / 1000);
+    uint64_t x = static_cast<uint64_t>(w) * m;
+    x = q >= 0 ? (x << q) >> 10 : (x >> (-q)) >> 10;
+    return static_cast<uint32_t>(clampv<uint64_t>(x, 1, 0xFFFFFFFFull));
+}
+
+int64_t gravityLogit(int g, int pull, int level, int64_t meanMilli, int since) {
+    const int64_t tf = 1000 + int64_t{2} * pull * g / 1000 * std::min(std::max(since, 0), 12) / 12;
+    return (int64_t{level} * 1000 - meanMilli) * 693 / 1000 * g / 1000 * tf / 1000;
+}
+
 static uint64_t scaleBy(uint64_t w, int permille) { return w * static_cast<uint64_t>(std::max(permille, 0)) / 1000; }
 
 PitchRef choosePitch(const HarmonicContext& ctx, int registerBase, const DegreeWeights& weights,
                      const MelodicConstraints& c, int prevPitch, int stepsSinceTonic, Rng& rng) {
     DegreeWeights w = shapeWeights(weights, ctx.scale, c.tensionPermille, c.resolutionPermille, stepsSinceTonic);
-    FixedVector<int, 128> degs;
+    FixedVector<int, 128> degs, pitches;
     FixedVector<uint32_t, 128> ws;
     int prevDeg = prevPitch >= 0 ? degreeOfPitch(prevPitch, ctx, registerBase) : INT16_MIN;
     for (int p = std::max(c.low, 0); p <= std::min(c.high, 127); ++p) {
@@ -376,7 +420,15 @@ PitchRef choosePitch(const HarmonicContext& ctx, int registerBase, const DegreeW
             if (iv < 0) x = scaleBy(x, c.downPermille);
         }
         degs.push_back(d);
+        pitches.push_back(p);
         ws.push_back(static_cast<uint32_t>(std::min<uint64_t>(x, 0xFFFFFFFFull)));
+    }
+    if (c.gravityPermille > 0 && !ws.empty()) {                // Harmonic Gravity: toward the anchor
+        int64_t mean = 0;
+        for (int p : pitches) mean += gravityLevel(p, ctx, c);
+        mean = mean * 1000 / static_cast<int64_t>(pitches.size());
+        for (std::size_t i = 0; i < ws.size(); ++i)
+            ws[i] = expWeight(ws[i], gravityLogit(c.gravityPermille, c.pullPermille, gravityLevel(pitches[i], ctx, c), mean, stepsSinceTonic));
     }
     int k = rng.weighted(ws.span());
     PitchRef r;

@@ -335,6 +335,23 @@ The delay unit the music is played through, so the engine can predict its echoes
 
 The predicted echoes, and the notes echo voices have scheduled, go into an occupancy map: the predicted energy (velocity × level) and pitch classes for every 1/64 note, 128 beats ahead. Delay-aware voices consult it.
 
+## Scene: Harmonic Gravity (Satie addendum)
+
+How strongly lines and harmony are drawn back to an anchor. It is separate from tension, resolution and chromaticism. Without the field the engine is exactly as before. Full design: `docs/SATIE.md`.
+
+| Field | Values | |
+|---|---|---|
+| `gravity` (scene) | `0 … 1`, `"strong"` (0.85), `"moderate"` (0.55), `"weak"` (0.25), `"none"` (0), or an object | |
+| `gravity.amount` | as above | |
+| `gravity.anchor` | `"tonic"` (default), `"chord"`, or a note name (`"E"`) | what lines are drawn to |
+| `gravity.pull` | `0 … 1`, default 0.5 | how much more likely a return becomes the longer a line stays away |
+| `gravity.harmony` | `0 … 1` | the harmony's own amount (weighted, common-tone and modal-drift modes); default `amount` |
+| `gravity` (voice) | as the scene's, without `harmony` | this voice's own, in place of the scene's |
+
+It acts on generated pitch patterns, pitch mutations and Turing machines, and in the harmony's weighted, common-tone and modal-drift modes. Strict tintinnabuli voices are not affected.
+
+Modulation targets: `gravity` (a voice) and `harmonyGravity` (the scene). Controller target: `"to": "gravity"`. Performance command: `{ "do": "gravity", "value": 0.2 }`, or `-1` for the scene's value.
+
 ## Scene: controller output (Phase 5)
 
 `cc` is a list of up to 32 lanes. Each sends a modulation source or a macro to a synth as MIDI controllers:

@@ -85,6 +85,11 @@ void Engine::harmonyChange(MusicalTime t, bool advance) {
         if (const int64_t mr = clampv<int64_t>(sceneMod(ParamId::HarmonyRate, t), -1000, 1000))
             hstate_.ratePermille = static_cast<int>(clampv<int64_t>(mr > 0 ? liveR * (1000 + mr) / 1000 : liveR * 1000 / (1000 - mr), 125, 8000));
     }
+    {   // Harmonic Gravity on the harmony: its own, else the scene's; modulated for this change
+        int g = scene_.gravity.harmonyPermille >= 0 && gravityLive_ < 0 ? scene_.gravity.harmonyPermille : sceneGravity();
+        if (g >= 0 && !sceneRoutes_.empty()) if (const int64_t mg = sceneMod(ParamId::HarmonyGravity, t)) g = static_cast<int>(clampv<int64_t>(g + mg, 0, 1000));
+        hstate_.gravityPermille = g;
+    }
     if (advance && !harmonyAdvance(hc, hstate_, hrng_)) { hstate_.next = kNever; hstate_.tensionPermille = liveT; hstate_.ratePermille = liveR; return; }
     applyHarmony(harmonyContext(hc, hstate_), t);
     hstate_.chordStart = t;
@@ -118,6 +123,9 @@ int modApplies(const VoiceConfig& c, ParamId p, const char*& why) {
         case ParamId::CpChoice: return c.engine == EngineType::Counterpoint ? 1 : 0;
         case ParamId::DelayAware: return !transformer && (c.aware.densityPermille > 0 || c.aware.pitch) ? 1 : 0;
         case ParamId::EchoFeedback: return c.engine == EngineType::Echo ? 1 : 0;
+        case ParamId::Gravity:
+            if (c.engine == EngineType::Tintinnabuli && !c.tint.extended) { why = "a strict T-voice keeps its positional rule"; return 2; }
+            return transformer ? 0 : 1;
         default: return 0;
     }
 }
@@ -265,9 +273,16 @@ void Engine::modTriggers() {
 
 // Recomputes a voice's modulated parameters from their unmodulated values. Step parameters change
 // at once; Bar parameters at the bar line; Pattern parameters at the end of a cycle.
+void Engine::voiceGravity(Voice& v, const int64_t* sum) const {
+    int g = v.cfg.gravityOwn >= 0 ? v.cfg.gravityOwn : sceneGravity();
+    if (g >= 0 && sum && sum[static_cast<std::size_t>(ParamId::Gravity)])
+        g = static_cast<int>(clampv<int64_t>(g + sum[static_cast<std::size_t>(ParamId::Gravity)], 0, 1000));
+    v.cfg.constraints.gravityPermille = g;
+}
+
 void Engine::modulate(Voice& v, MusicalTime t) {
     if (v.txLerp || v.txFade) txUpdate(v, t);
-    if (!v.modMask) return;
+    if (!v.modMask) { voiceGravity(v, nullptr); return; }
     std::array<int64_t, static_cast<std::size_t>(ParamId::Count)> sum{};
     for (auto ri : voiceRoutes_[static_cast<std::size_t>(v.index)]) {
         const RouteRT& r = routes_[ri];
@@ -285,6 +300,7 @@ void Engine::modulate(Voice& v, MusicalTime t) {
         return static_cast<int>(clampv<int64_t>(base + s, d.lo, d.hi));
     };
     auto prob = [&](ParamId p, Prob base) { return sum[static_cast<std::size_t>(p)] ? probFromPermille(val(p, permilleOf(base))) : base; };
+    voiceGravity(v, sum.data());
     VoiceConfig& c = v.cfg;
     const ModBase& b = v.mb;
     if (has(ParamId::Density)) c.densityPermille = val(ParamId::Density, b.density);
@@ -359,6 +375,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     if (scene.voices.size() > static_cast<std::size_t>(kMaxVoices)) return fail("too many voices (max 16)");
     if (ScaleLibrary::builtin().indexOf(scene.scale) < 0) return fail("unknown scale: " + scene.scale);
     scene_ = scene;
+    gravityLive_ = -1;
     nVoices_ = static_cast<int>(scene.voices.size());
     barLen_ = kQuarter * std::max(1, scene.beatsPerBar);
     for (int i = 0; i < kMaxVoices; ++i) voices_->slot[static_cast<std::size_t>(i)] = &(*pool_)[static_cast<std::size_t>(i)];
@@ -379,6 +396,11 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
         // Following the harmony: the voice's own choice, else the scene's default (the chord root).
         c.remapWritten = c.remap;
         applyFollow(c, c.chordFollow >= 0 ? c.chordFollow : scene_.chordFollow);
+        // Harmonic Gravity: the voice's own, else the scene's (−1 off: choices exactly as without it)
+        c.constraints.anchor = static_cast<uint8_t>(c.gravityAnchor >= 0 ? c.gravityAnchor : scene_.gravity.anchor);
+        c.constraints.anchorPc = c.gravityAnchor >= 0 ? c.gravityAnchorPc : scene_.gravity.anchorPc;
+        c.constraints.pullPermille = c.gravityPull >= 0 ? c.gravityPull : scene_.gravity.pullPermille;
+        c.constraints.gravityPermille = c.gravityOwn >= 0 ? c.gravityOwn : scene_.gravity.amountPermille;
         if (c.engine == EngineType::Chords) {
             VoicingSpec& vs = c.chords.voicing;
             vs.low = c.constraints.low; vs.high = c.constraints.high;
@@ -1875,6 +1897,7 @@ int Engine::targetValue(InputTarget t, int arg) const {
     switch (t) {
         case InputTarget::Macro: return macros_[static_cast<std::size_t>(arg)];
         case InputTarget::HarmonyTension: return hstate_.tensionPermille < 0 ? scene_.harmony.tensionPermille : hstate_.tensionPermille;
+        case InputTarget::Gravity: return std::max(0, sceneGravity());
         case InputTarget::HarmonyRate: return sweepFromRate(hstate_.ratePermille);
         case InputTarget::TuringKnob: return voice(arg).mb.knob;
         case InputTarget::Hold: return 0;
@@ -1886,6 +1909,7 @@ void Engine::setTarget(InputTarget t, int arg, int value) {
     switch (t) {
         case InputTarget::Macro: macros_[static_cast<std::size_t>(arg)] = clampv(value, 0, 1000); break;
         case InputTarget::HarmonyTension: hstate_.tensionPermille = clampv(value, 0, 1000); break;
+        case InputTarget::Gravity: gravityLive_ = clampv(value, 0, 1000); break;
         case InputTarget::HarmonyRate: hstate_.ratePermille = rateFromSweep(value); break;
         case InputTarget::TuringKnob: {
             Voice& v = (*voices_)[static_cast<std::size_t>(arg)];
@@ -2013,6 +2037,7 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::HarmonyResume: case CommandType::HarmonyResolve:
             if (hactions_.size() < hactions_.capacity()) hactions_.push_back({quantizeTime(c.c), c.type, c.a, c.b});
             return;
+        case CommandType::SetGravity: gravityLive_ = c.a < 0 ? -1 : clampv(c.a, 0, 1000); return;
         case CommandType::HarmonyTension: hstate_.tensionPermille = c.a < 0 ? -1 : clampv(c.a, 0, 1000); return;
         case CommandType::HarmonyRate: hstate_.ratePermille = clampv(c.a, 125, 8000); return;
         case CommandType::SetMacro:
@@ -2031,7 +2056,7 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::LearnCc: {
             const auto t = static_cast<InputTarget>(c.a);
             if (c.c == 1) { learn_.active = false; return; }
-            if (c.a < 0 || c.a > static_cast<int>(InputTarget::Hold)) return;
+            if (c.a < 0 || c.a > static_cast<int>(InputTarget::Gravity)) return;
             if (t == InputTarget::Macro && (c.b < 0 || c.b >= kMacroCount)) return;
             if (t == InputTarget::TuringKnob && (c.b < 0 || c.b >= nVoices_ || voice(c.b).cfg.engine != EngineType::Turing)) return;
             learn_ = {true, t, static_cast<int8_t>(t == InputTarget::Macro || t == InputTarget::TuringKnob ? c.b : 0)};

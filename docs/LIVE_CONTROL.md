@@ -84,3 +84,11 @@ The iPad layer forwards CoreMIDI input to `Engine::input()` with the musical tim
 `scene`: the target scene file (a path relative to the performance file works). `bars` (default 4), `switch` (0–1, default 0.5), `curve` (`smooth` or `linear`), `quantize` (default `bar`), `align` (start on a multiple of this many bars). What happens to each voice is in `docs/PHASE5.md` (5c). Example: `presets/performances/breathing_ensemble_transitions.json`.
 
 Interface (proposal): a scene list where tapping a scene arms it; the transition length, switch point and curve sit beside it; a bar shows the fade-out, switch and fade-in as it runs.
+
+## Harmonic Gravity (Satie addendum)
+
+`cmdGravity(0.0 … 1.0)` sets how strongly lines and harmony are drawn back to their anchor; `cmdGravity(-1)` returns to the scene's value. It acts on the next choices and never retunes a sounding note.
+
+In a performance: `{ "bar": 17, "do": "gravity", "value": 0.15 }`. On a controller: `"to": "gravity"`, or learned with `cmdLearnCc(InputTarget::Gravity, 0)`.
+
+It is independent of Tension (the harmony's wish for instability) and Resolution (a line's wish to land). Example: begin strong; lower Gravity with no chromaticism to hear diatonic ambiguity; raise it again to come home. See `docs/SATIE.md`.

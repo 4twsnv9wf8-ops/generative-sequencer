@@ -24,6 +24,8 @@ constexpr ParamDesc kParams[] = {
     {ParamId::HarmonyRate, "harmonyRate", -1000, 1000, ApplyAt::Chord, true},
     {ParamId::DelayAware, "delayAware", 0, 1000, ApplyAt::Step, false},
     {ParamId::EchoFeedback, "echoFeedback", 0, 950, ApplyAt::Step, false},
+    {ParamId::Gravity, "gravity", 0, 1000, ApplyAt::Step, false},
+    {ParamId::HarmonyGravity, "harmonyGravity", 0, 1000, ApplyAt::Chord, true},
 };
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == static_cast<std::size_t>(ParamId::Count));
 

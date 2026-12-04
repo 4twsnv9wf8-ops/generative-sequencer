@@ -55,7 +55,8 @@ enum class InputTarget : uint8_t {
     HarmonyTension,   // live tension, 0 … 1000
     HarmonyRate,      // speed of harmonic change: ¼ … 4 (500 = as written)
     TuringKnob,       // a Turing voice's knob, −1000 … 1000
-    Hold              // ≥ 64 holds the current chord, < 64 lets the timeline go on (a sustain pedal)
+    Hold,             // ≥ 64 holds the current chord, < 64 lets the timeline go on (a sustain pedal)
+    Gravity           // Harmonic Gravity, 0 … 1000
 };
 struct CcBindingConfig {
     int cc = 1;
@@ -93,6 +94,16 @@ struct InputConfig {
     std::vector<NoteTriggerConfig> notes;
 };
 
+// Harmonic Gravity (docs/SATIE.md): the strength of tonal attraction, independent of tension,
+// resolution and chromaticism. amount −1: off (the scene behaves exactly as without it).
+struct GravityConfig {
+    int amountPermille = -1;
+    uint8_t anchor = 0;               // 0 the key's tonic, 1 the current chord's root, 2 anchorPc
+    int8_t anchorPc = -1;
+    int pullPermille = 500;           // return grows more likely the longer a line stays away
+    int harmonyPermille = -1;         // the harmony's own; −1 the same as amount
+};
+
 struct SceneConfig {
     int schemaVersion = 1;
     std::string name;
@@ -111,6 +122,7 @@ struct SceneConfig {
     std::vector<CcLaneConfig> cc;                            // controller output (Phase 5)
     int ccPortRate = 500;                                    // at most this many controller messages per second per port
     InputConfig input;                                       // live MIDI input (Phase 5b)
+    GravityConfig gravity;                                   // Harmonic Gravity (Satie addendum)
 };
 
 // What a dependent voice sees from its source (§9).
@@ -138,7 +150,8 @@ enum class CommandType : uint8_t {
     SetMacro,         // a = macro (Macro), b = value 0 … 1000
     LearnCc,          // a = InputTarget, b = macro or voice, c = 1 cancels: the next incoming controller is bound to it
     ClearCc,          // a = InputTarget, b = macro or voice: remove its bindings
-    BeginTransition   // start the transition made ready by prepareTransition
+    BeginTransition,  // start the transition made ready by prepareTransition
+    SetGravity        // a = 0 … 1000, or −1 for the scene's
 };
 // When a harmonic command takes effect.
 enum class HarmonyQuantize : int32_t {
@@ -169,6 +182,7 @@ inline Command cmdHarmonyHold(HarmonyQuantize q) { return {CommandType::HarmonyH
 inline Command cmdHarmonyResume(HarmonyQuantize q) { return {CommandType::HarmonyResume, -1, 0, 0, static_cast<int32_t>(q)}; }
 inline Command cmdHarmonyResolve(HarmonyQuantize q) { return {CommandType::HarmonyResolve, -1, 0, 0, static_cast<int32_t>(q)}; }
 // 0 = resolution … 1 = tension; a negative value returns to the scene's own tension.
+inline Command cmdGravity(double g) { return {CommandType::SetGravity, -1, g < 0 ? -1 : static_cast<int32_t>(g * 1000 + 0.5), 0, 0}; }
 inline Command cmdHarmonyTension(double t) { return {CommandType::HarmonyTension, -1, t < 0 ? -1 : static_cast<int32_t>(t * 1000 + 0.5), 0, 0}; }
 // 1 = as written, 2 = twice as often, 0.5 = half as often (0.125 … 8).
 inline Command cmdHarmonyRate(double r) { return {CommandType::HarmonyRate, -1, static_cast<int32_t>(r * 1000 + 0.5), 0, 0}; }
@@ -288,6 +302,8 @@ public:
     MusicalTime outputLatency() const { return latency_; }
     // Modulation: macro values (0 … 1000), and the routes the strictness guard refused (one line each).
     int macro(Macro m) const { return macros_[static_cast<std::size_t>(m)]; }
+    // Harmonic Gravity in force for the scene (live, else as written): 0 … 1000, −1 off.
+    int gravity() const { return sceneGravity(); }
     const std::vector<std::string>& guardLog() const { return guardLog_; }
     // A source's current value (−1000 … 1000), for display.
     int modSourceNow(int source) const { return sourceValue(static_cast<int8_t>(source), now_); }
@@ -370,6 +386,9 @@ private:
     std::array<FixedVector<uint8_t, kMaxModRoutes>, kMaxVoices> voiceRoutes_{};
     FixedVector<uint8_t, kMaxModRoutes> sceneRoutes_;
     std::array<int, kMacroCount> macros_{};
+    int gravityLive_ = -1;                          // live Harmonic Gravity; −1: the scene's
+    int sceneGravity() const { return gravityLive_ >= 0 ? gravityLive_ : scene_.gravity.amountPermille; }
+    void voiceGravity(Voice& v, const int64_t* modSum) const;
     std::array<MusicalTime, kMaxModSources> envTrig_{};    // envelopes: the last trigger (−1 none)
     std::vector<std::string> guardLog_;
     struct OccSlot { int32_t energy = 0; uint16_t pcs = 0; bool operator==(const OccSlot&) const = default; };

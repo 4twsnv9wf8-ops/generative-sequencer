@@ -158,7 +158,22 @@ struct MelodicConstraints {
     int upPermille = 1000, downPermille = 1000; // directional preference
     int tensionPermille = 0;           // 0..1000
     int resolutionPermille = 0;        // 0..1000
+    // Harmonic Gravity (docs/SATIE.md): how strongly choices are drawn to an anchor. −1: off, and
+    // choices are exactly as without it; 0 … 1000 otherwise (0 removes the attraction term).
+    int gravityPermille = -1;
+    uint8_t anchor = 0;                // 0 the key's tonic, 1 the current chord's root, 2 anchorPc
+    int8_t anchorPc = -1;              // anchor 2: a pitch class
+    int pullPermille = 500;            // how much more likely a return grows the longer a line stays away
 };
+// Gravity: the anchor's pitch class, a pitch class's stability against it (4 the anchor, 3 its fifth,
+// 2 its triad (the chord's tones for the chord anchor), 1 the scale, 0 outside), and a weight
+// multiplied by e^(logit/1000), bounded to ±6 so no candidate is ever excluded by it.
+int gravityAnchorPc(const HarmonicContext& h, const MelodicConstraints& c);
+int gravityLevel(int pc, const HarmonicContext& h, const MelodicConstraints& c);
+uint32_t expWeight(uint32_t w, int64_t logitMilli);
+// The logit for a candidate at `level` among candidates of mean level `meanMilli` (×1000), after
+// `since` choices away from the anchor.
+int64_t gravityLogit(int gravityPermille, int pullPermille, int level, int64_t meanMilli, int since);
 // Apply tension/resolution to base weights.
 DegreeWeights shapeWeights(const DegreeWeights& w, const ScaleShape& s, int tensionPermille,
                            int resolutionPermille, int stepsSinceTonic);

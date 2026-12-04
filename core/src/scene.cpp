@@ -127,6 +127,31 @@ struct Ctx {
 };
 
 int geti(const Json& o, const char* k, int def) { auto* x = o.get(k); return x && x->isNumber() ? static_cast<int>(x->asInt()) : def; }
+// Harmonic Gravity: a number 0 … 1, a word (strong, moderate, weak, none), or
+// { "amount", "anchor": "tonic" | "chord" | a note name, "pull": 0 … 1 }. Unset fields stay −1.
+bool parseGravity(const Json& x, int& amount, int& anchor, int& anchorPc, int& pull, std::string& why) {
+    auto level = [&](const Json& a) -> bool {
+        if (a.isNumber()) { amount = clampv(permille(a.asDouble()), 0, 1000); return true; }
+        if (!a.isString()) return false;
+        const std::string w = a.asString();
+        if (w == "strong") amount = 850; else if (w == "moderate") amount = 550; else if (w == "weak") amount = 250; else if (w == "none") amount = 0;
+        else return false;
+        return true;
+    };
+    if (!x.isObject()) { if (!level(x)) { why = "a number 0 … 1, strong, moderate, weak or none"; return false; } return true; }
+    if (auto* a = x.get("amount")) { if (!level(*a)) { why = "amount: a number 0 … 1, strong, moderate, weak or none"; return false; } }
+    if (auto* an = x.get("anchor")) {
+        const std::string s = an->isString() ? an->asString() : "";
+        int pc = -1;
+        if (s == "tonic") anchor = 0;
+        else if (s == "chord") anchor = 1;
+        else if (parsePitchClass(s, pc)) { anchor = 2; anchorPc = pc; }
+        else { why = "anchor: tonic, chord or a note name"; return false; }
+    }
+    if (auto* p = x.get("pull")) { if (!p->isNumber()) { why = "pull: 0 … 1"; return false; } pull = clampv(permille(p->asDouble()), 0, 1000); }
+    return true;
+}
+
 // How a voice follows the harmony ("none" is the older name of "key").
 bool parseFollow(const Json& x, int& out, bool allowAuto) {
     const std::string f = x.isString() ? x.asString() : "";
@@ -204,6 +229,12 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         k.downPermille = permille(getd(*m, "down", 1.0));
         k.tensionPermille = clampv(permille(getd(*m, "tension", 0.0)), 0, 1000);
         k.resolutionPermille = clampv(permille(getd(*m, "resolution", 0.0)), 0, 1000);
+    }
+    if (auto* g = j.get("gravity")) {                        // this voice's own Harmonic Gravity
+        int amount = -1, anchor = -1, apc = -1, pull = -1;
+        std::string m;
+        if (!parseGravity(*g, amount, anchor, apc, pull, m)) return c.fail("gravity: " + m);
+        v.gravityOwn = amount; v.gravityAnchor = static_cast<int8_t>(anchor); v.gravityAnchorPc = static_cast<int8_t>(apc); v.gravityPull = pull;
     }
     if (auto* r = j.get("remap")) { if (!r->isString() || !parseRemapPolicy(r->asString(), v.remap)) return c.fail("unknown remap policy"); }
     if (auto* vel = j.get("velocity")) {
@@ -951,6 +982,16 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
         for (std::size_t i = 0; i < ports->size() && i < kMaxPortsMidi; ++i)
             if (!parseOverlapPolicy(gets((*ports)[i], "overlap", "retrigger"), sc.overlap[i])) { if (err) *err = "overlap must be retrigger|merge|steal"; return false; }
     }
+    if (auto* g = j.get("gravity")) {                        // Harmonic Gravity (docs/SATIE.md)
+        int amount = -1, anchor = -1, apc = -1, pull = -1;
+        std::string m;
+        if (!parseGravity(*g, amount, anchor, apc, pull, m)) { if (err) *err = "gravity: " + m; return false; }
+        GravityConfig& gc = sc.gravity;
+        gc.amountPermille = amount;
+        if (anchor >= 0) { gc.anchor = static_cast<uint8_t>(anchor); gc.anchorPc = static_cast<int8_t>(apc); }
+        if (pull >= 0) gc.pullPermille = pull;
+        if (g->isObject() && g->get("harmony")) gc.harmonyPermille = clampv(permille(getd(*g, "harmony", 0.0)), 0, 1000);
+    }
     if (auto* h = j.get("harmony")) { if (!parseHarmony(*h, sc, err)) return false; }
     if (!parseModulation(j.get("modulation"), j.get("macros"), sc, err)) return false;
     if (auto* cl = j.get("cc")) {                            // controller output (Phase 5)
@@ -1026,7 +1067,8 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
                 else if (to == "harmonyRate") b.target = InputTarget::HarmonyRate;
                 else if (to == "turingKnob") { b.target = InputTarget::TuringKnob; b.voiceId = gets(x, "voice", ""); lo = -1; }
                 else if (to == "hold") b.target = InputTarget::Hold;
-                else return fail("cc.to: a macro name, harmonyTension, harmonyRate, turingKnob or hold");
+                else if (to == "gravity") b.target = InputTarget::Gravity;
+                else return fail("cc.to: a macro name, harmonyTension, harmonyRate, gravity, turingKnob or hold");
                 if (auto* r = x.get("range")) {
                     if (!r->isArray() || r->size() != 2 || !(*r)[0].isNumber() || !(*r)[1].isNumber()) return fail("cc.range is [low, high]");
                     lo = (*r)[0].asDouble(); hi = (*r)[1].asDouble();
@@ -1515,7 +1557,8 @@ Json EngineAccess::save(const Engine& e) {
         o.set("timeline", ints({h.index, h.rhythmIndex, h.root, h.drift, h.relative ? 1 : 0, h.seventh ? 1 : 0, h.tonic, h.scaleIndex,
                                 h.baseTonic, h.baseScaleIndex, h.next, static_cast<int64_t>(e.hrng_.counter()),
                                 h.hold ? 1 : 0, h.tensionPermille, h.ratePermille, h.manual ? 1 : 0, h.manualChord, h.resolveNext ? 1 : 0,
-                                h.chordStart, h.chordDur}));
+                                h.chordStart, h.chordDur, h.sinceTonic}));
+        o.set("gravity", Json::integer(e.gravityLive_));
         Json acts = Json::array();
         for (const auto& a : e.hactions_) acts.push(ints({a.at, static_cast<int64_t>(a.kind), a.a, a.b, a.fromInput ? 1 : 0}));
         o.set("harmonyActions", acts);
@@ -1733,7 +1776,9 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
             h.manual = at(15) != 0; h.manualChord = static_cast<int32_t>(at(16)); h.resolveNext = at(17) != 0;
             h.chordStart = at(18); h.chordDur = at(19);
         }
+        if (t->size() >= 21) h.sinceTonic = static_cast<int>(at(20));
     }
+    if (auto* g = o.get("gravity")) e.gravityLive_ = static_cast<int>(g->asInt());
     e.hactions_.clear();
     if (auto* oc = o.get("occupancy")) {
         e.occ_.fill(Engine::OccSlot{});
@@ -1951,6 +1996,7 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
         else if (d == "resolve") tc.cmd = cmdHarmonyResolve(hq);
         else if (d == "select") { if (!cmdHarmonySelect(gets(x, "chord", ""), hq, tc.cmd)) return fail("cannot read chord '" + gets(x, "chord", "") + "'"); }
         else if (d == "tension") tc.cmd = cmdHarmonyTension(getd(x, "value", -1.0));
+        else if (d == "gravity") tc.cmd = cmdGravity(getd(x, "value", -1.0));
         else if (d == "macro") {
             const int k = macroIndex(gets(x, "macro", ""));
             const double val = getd(x, "value", 0.5);

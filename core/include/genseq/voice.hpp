@@ -336,6 +336,11 @@ struct VoiceConfig {
     std::string scaleOverride;
     DegreeWeights weights{};
     MelodicConstraints constraints;
+    // Harmonic Gravity as written for this voice: −1 the scene's; anchor −1 the scene's (else as
+    // MelodicConstraints::anchor), pull −1 the scene's.
+    int gravityOwn = -1;
+    int8_t gravityAnchor = -1, gravityAnchorPc = -1;
+    int gravityPull = -1;
     RemapPolicy remap = RemapPolicy::Auto;
     int velLow = 70, velHigh = 100;
     int gatePermille = 500, gateVariation = 0;

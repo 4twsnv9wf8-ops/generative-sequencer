@@ -429,6 +429,7 @@ void harmonyStart(const HarmonyConfig& cfg, HarmonyState& st, int tonic, int sca
     }
     if (cfg.mode == HarmonyConfig::Mode::Progression) enterItem(cfg, st);
     st.seventh = rng.chance(probFromPermille(cfg.tensionPermille));   // one draw for the first chord
+    st.sinceTonic = 0;
 }
 
 bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
@@ -441,6 +442,7 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
         harmonySelect(cfg, st, tonic, false);
         if (cfg.mode == M::Progression && !cfg.items.empty()) { st.index = 0; st.tonic = st.baseTonic; st.scaleIndex = st.baseScaleIndex; }   // the progression starts again after the cadence
         st.seventh = rng.chance(probFromPermille(tension));   // the same one draw per change
+        st.sinceTonic = 0;
         return true;
     }
     st.manual = false;                                   // a hand-chosen chord lasts one change
@@ -469,6 +471,14 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
                 total += static_cast<uint32_t>(x);
             }
             if (total == 0) for (int r = 0; r < n && r < 12; ++r) w[static_cast<std::size_t>(r)] = r == cur ? 0u : 1u;
+            if (st.gravityPermille > 0 && n == 7) {           // Harmonic Gravity: toward the tonic chord, more so the longer away
+                static constexpr int kLevel[7] = {4, 1, 1, 2, 3, 2, 0};   // I ii iii IV V vi vii: an interpretable ranking, not a theory
+                int64_t mean = 0; int cnt = 0;
+                for (int r = 0; r < 7; ++r) if (r != cur) { mean += kLevel[r]; ++cnt; }
+                mean = mean * 1000 / std::max(cnt, 1);
+                for (int r = 0; r < 7; ++r)
+                    if (r != cur) w[static_cast<std::size_t>(r)] = expWeight(w[static_cast<std::size_t>(r)], gravityLogit(st.gravityPermille, 500, kLevel[r], mean, st.sinceTonic * 2));
+            }
             const int k = rng.weighted(std::span<const uint32_t>(w.data(), static_cast<std::size_t>(std::min(n, 12))));
             st.root = k >= 0 ? k : cur;
             break;
@@ -481,8 +491,19 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
             st.relative = !st.relative;
             break;
         case M::ModalDrift: {
-            const bool stay = rng.chance(probFromPermille(cfg.stayPermille));
-            const bool up = rng.below(2) == 1;
+            int stayP = cfg.stayPermille;
+            if (st.gravityPermille > 0) {                     // Gravity: linger at home, and lean back toward it
+                int home = 0;
+                for (std::size_t i = 0; i < cfg.modes.size(); ++i) if (cfg.modes[i] == st.baseScaleIndex) home = static_cast<int>(i);
+                if (st.drift == home) stayP += (1000 - stayP) * st.gravityPermille / 1000;
+            }
+            const bool stay = rng.chance(probFromPermille(stayP));
+            bool up = rng.below(2) == 1;
+            if (st.gravityPermille > 0 && !stay) {
+                int home = 0;
+                for (std::size_t i = 0; i < cfg.modes.size(); ++i) if (cfg.modes[i] == st.baseScaleIndex) home = static_cast<int>(i);
+                if (st.drift != home && (rng.below(1000) < static_cast<uint64_t>(st.gravityPermille))) up = home > st.drift;
+            }
             const int m = static_cast<int>(cfg.modes.size());
             if (!stay && m > 1) {
                 int d = st.drift + (up ? 1 : -1);
@@ -494,6 +515,7 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
         }
     }
     st.seventh = rng.chance(probFromPermille(tension));   // one draw per change, always
+    st.sinceTonic = floorMod(st.root, n) == 0 && st.tonic == st.baseTonic && !st.relative ? 0 : st.sinceTonic + 1;
     return true;
 }
 

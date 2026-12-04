@@ -211,7 +211,9 @@ void generatePitchSeq(Pattern& p, const Voice& v, int len, Rng& r) {
         p.pitch.at(i).notes.clear();
         p.pitch.at(i).notes.push_back(ref);
         prev = realizeIn(ref, v.ctx, v.cfg.registerBase);
-        since = floorMod(ref.degree, v.ctx.scale.n) == 0 ? 0 : since + 1;
+        if (v.cfg.constraints.gravityPermille >= 0)                  // Gravity counts time away from its anchor
+            since = floorMod(prev - gravityAnchorPc(v.ctx, v.cfg.constraints), 12) == 0 ? 0 : since + 1;
+        else since = floorMod(ref.degree, v.ctx.scale.n) == 0 ? 0 : since + 1;
     }
 }
 
@@ -234,12 +236,17 @@ TuringOut turingMap(const Voice& v, const HarmonicContext& frame, uint64_t reg) 
         const auto& mc = v.cfg.constraints;
         uint32_t w = v.cfg.weights[static_cast<std::size_t>(floorMod(mc.chordFollow ? d - frame.chordRootDegree : d, frame.scale.n))];
         if (mc.chordFollow >= 2 && chordPitchClasses(frame).has(p)) w = static_cast<uint32_t>(std::min<uint64_t>(0xFFFFFFFFu, uint64_t(w) * static_cast<uint64_t>(mc.chordTonePermille) / 1000));
+        if (mc.gravityPermille > 0) {                               // Harmonic Gravity: toward the anchor
+            const int lv = gravityLevel(p, frame, mc);
+            if (!t.weighted) w = 1000;                                // the authentic machine's even spread, reweighted
+            w = expWeight(w, gravityLogit(mc.gravityPermille, 0, lv, 1500, 0));
+        }
         degs.push_back(static_cast<int16_t>(d));
         ws.push_back(w);
     }
     TuringOut o{0, true};
     if (!degs.empty()) {
-        if (t.weighted) {
+        if (t.weighted || v.cfg.constraints.gravityPermille > 0) {
             uint64_t total = 0;
             for (auto w : ws) total += w;
             if (total == 0) { o.degree = degs[0]; }
@@ -657,6 +664,18 @@ bool mutatePitch(Voice& v, bool octave) {
             cand.push_back(d + k);
             uint32_t base = v.cfg.weights[static_cast<std::size_t>(floorMod(d + k, n))];
             w.push_back(base * 1000u / static_cast<uint32_t>(k < 0 ? -k : k));
+        }
+        const auto& mc = v.cfg.constraints;
+        if (mc.gravityPermille > 0 && !cand.empty()) {           // Harmonic Gravity: a changed note leans toward the anchor
+            FixedVector<int, 64> lv;
+            int64_t mean = 0;
+            for (int deg : cand) {
+                PitchRef x = ref; x.degree = static_cast<int16_t>(deg);
+                lv.push_back(gravityLevel(realizeIn(x, p.authored, v.cfg.registerBase), p.authored, mc));
+                mean += lv.back();
+            }
+            mean = mean * 1000 / static_cast<int64_t>(cand.size());
+            for (std::size_t k = 0; k < w.size(); ++k) w[k] = expWeight(w[k], gravityLogit(mc.gravityPermille, 0, lv[k], mean, 0));
         }
         int c = v.rMutWhat.weighted(w.span());
         if (c < 0) return false;

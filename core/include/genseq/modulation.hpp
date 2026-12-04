@@ -60,6 +60,8 @@ enum class ParamId : uint8_t {
     HarmonyRate,    // scene: −1000 (half as often) … 1000 (twice as often), at each chord change
     DelayAware,     // how strongly a voice avoids predicted echoes (permille)
     EchoFeedback,   // an echo voice's velocity ratio between repeats (permille, 0 … 950)
+    Gravity,        // a voice's Harmonic Gravity (permille, 0 … 1000), for its next choices
+    HarmonyGravity, // scene: the harmony's Gravity, 0 … 1000, at each chord change
     Count
 };
 enum class ApplyAt : uint8_t { Step, Bar, Pattern, Chord };

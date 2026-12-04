@@ -109,6 +109,9 @@ struct HarmonyState {
     int32_t manualChord = 0;      // packed ChordSymbol
     bool resolveNext = false;     // a cadence is under way: the next change goes to I
     MusicalTime chordStart = 0, chordDur = 0;   // when the current chord began, and its scheduled length
+    // Harmonic Gravity: set by the engine before each change (−1 off); changes since the tonic chord.
+    int gravityPermille = -1;
+    int sinceTonic = 0;
 };
 
 // Context for the current state.
