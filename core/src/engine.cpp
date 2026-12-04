@@ -123,6 +123,7 @@ int modApplies(const VoiceConfig& c, ParamId p, const char*& why) {
         case ParamId::CpChoice: return c.engine == EngineType::Counterpoint ? 1 : 0;
         case ParamId::DelayAware: return !transformer && (c.aware.densityPermille > 0 || c.aware.pitch) ? 1 : 0;
         case ParamId::EchoFeedback: return c.engine == EngineType::Echo ? 1 : 0;
+        case ParamId::Chromaticism: return c.orn.enabled ? 1 : 0;
         case ParamId::Gravity:
             if (c.engine == EngineType::Tintinnabuli && !c.tint.extended) { why = "a strict T-voice keeps its positional rule"; return 2; }
             return transformer ? 0 : 1;
@@ -278,6 +279,10 @@ void Engine::voiceGravity(Voice& v, const int64_t* sum) const {
     if (g >= 0 && sum && sum[static_cast<std::size_t>(ParamId::Gravity)])
         g = static_cast<int>(clampv<int64_t>(g + sum[static_cast<std::size_t>(ParamId::Gravity)], 0, 1000));
     v.cfg.constraints.gravityPermille = g;
+    int x = v.cfg.orn.chromaticOwn >= 0 ? v.cfg.orn.chromaticOwn : sceneChromatic();
+    if (sum && sum[static_cast<std::size_t>(ParamId::Chromaticism)])
+        x = static_cast<int>(clampv<int64_t>(x + sum[static_cast<std::size_t>(ParamId::Chromaticism)], 0, 1000));
+    v.cfg.chromaticPermille = x;
 }
 
 void Engine::modulate(Voice& v, MusicalTime t) {
@@ -375,7 +380,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     if (scene.voices.size() > static_cast<std::size_t>(kMaxVoices)) return fail("too many voices (max 16)");
     if (ScaleLibrary::builtin().indexOf(scene.scale) < 0) return fail("unknown scale: " + scene.scale);
     scene_ = scene;
-    gravityLive_ = -1;
+    gravityLive_ = -1; chromaticLive_ = -1; budgetLive_ = -1; ornUsed_ = 0; ornUsedAt_ = 0;
     nVoices_ = static_cast<int>(scene.voices.size());
     barLen_ = kQuarter * std::max(1, scene.beatsPerBar);
     for (int i = 0; i < kMaxVoices; ++i) voices_->slot[static_cast<std::size_t>(i)] = &(*pool_)[static_cast<std::size_t>(i)];
@@ -802,6 +807,9 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             }
         }
         bool pass = v.rProb.chance(thr);                          // always one draw per trigger
+        const bool ornForced = v.ornTargetAt == t && v.ornTargetPitch >= 0;   // a planned resolution claims this step
+        if (v.ornTargetAt != kNever && v.ornTargetAt <= t) v.ornTargetAt = kNever;
+        if (ornForced) pass = true;
         HumanDraw hd;
         if (c.human.enabled()) hd = humanDraw(v);                 // four draws per trigger when humanised
         int nRat = rs.ratchet;
@@ -834,7 +842,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                                          ? v.phraseStart.test(static_cast<std::size_t>(pidx)) : pidx == 0;
             const uint8_t evFlags = phraseStart ? kEvPhraseStart : 0;
             if (hold) { v.droneHeld.clear(); v.droneTokens.clear(); }
-            int noteIndex = -1;
+            int noteIndex = -1, ornLast = -1;
             for (const PitchRef& ref : ps.notes) {
                 ++noteIndex;
                 int m = realize(ref, pp.authored, v.ctx, ra);  // the rule's pitch: drives all state below
@@ -869,13 +877,51 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                     if (ex->pitch >= 0) sm = ex->pitch;
                     if (ex->velocity >= 0) vel = clampv(static_cast<int>(ex->velocity), 1, 127);
                 }
+                if (ornForced && first) sm = v.ornTargetPitch;
+                // Contextual chromaticism: an ornament planned around this note (target first), never written into the pattern.
+                OrnPlan plan;
+                if (c.orn.enabled && first && !hold && !parts && ps.notes.size() == 1 && nRat <= 1 && !ornForced &&
+                    v.rOrn.chance(probFromPermille(c.orn.ratePermille))) {
+                    OrnInput in;
+                    in.prev = v.ornPrev; in.cur = sm; in.dur = noteOff - perfOn;
+                    in.unit = c.orn.length > 0 ? c.orn.length : noteValue(1, 16);
+                    in.harmonyChanged = v.ornEpoch >= 0 && v.ornEpoch != v.ctx.epoch;
+                    in.low = c.constraints.low + 12 * c.octave; in.high = c.constraints.high + 12 * c.octave;
+                    in.chromaticPermille = c.chromaticPermille;
+                    MusicalTime nStep = kNever, nPerf = kNever; int nPitch = -1; bool nPhrase = false;
+                    if (ornPeek(v, rp, pp, vt, dur, m, nStep, nPerf, nPitch, nPhrase) && (hstate_.next == kNever || nStep < hstate_.next)) {
+                        in.next = nPitch + 12 * c.octave; in.gap = nPerf - perfOn; in.phraseEnd = nPhrase;
+                        if (in.gap <= 0) in.next = -1;
+                    }
+                    plan = planOrnament(in, v.ctx, c.orn.mode, c.orn.resolution, v.rOrn);
+                    if (plan.kind != OrnKind::None) {
+                        const int cap = tensionBudget();
+                        if (cap >= 0) {                        // the ensemble's tension budget: it drains a beat's worth per beat
+                            ornUsed_ = static_cast<int>(std::max<int64_t>(0, ornUsed_ - (perfOn - ornUsedAt_) * 1000 / kQuarter));
+                            ornUsedAt_ = std::max(ornUsedAt_, perfOn);
+                            const int cost = ornTension(plan, v.ctx);
+                            if (ornUsed_ + cost > cap * 4) plan = OrnPlan{};
+                            else ornUsed_ += cost;
+                        }
+                    }
+                    if (plan.kind != OrnKind::None && plan.target >= 0) { v.ornTargetAt = nStep; v.ornTargetPitch = plan.target; }
+                }
                 if (sounds) {
                     const bool play = !c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly);
                     if (nRat <= 1 || hold || parts) {
                         MusicalTime on = perfOn, off = noteOff;
                         performNote(v, hd, on, off, vel);
                         bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
-                        if (play) {
+                        ornLast = sm;
+                        if (plan.kind != OrnKind::None) {      // the note as ornamented: followers still hear it as written
+                            const MusicalTime sh = on - perfOn;
+                            for (std::size_t k = 0; k < plan.n; ++k) {
+                                const OrnNote& x = plan.notes[k];
+                                const int ov = x.pitch == sm ? vel : clampv(x.accent ? vel * 11 / 10 : vel * 85 / 100, 1, 127);
+                                if (play) schedule(v, x.pitch, ov, perfOn + sh + x.at, perfOn + sh + x.at + x.len);
+                            }
+                            ornLast = plan.notes[plan.n - 1].pitch;
+                        } else if (play) {
                             uint32_t tok = schedule(v, sm, vel, on, off);
                             if (hold) { v.droneHeld.push_back(static_cast<int8_t>(sm)); v.droneTokens.push_back(tok); }
                         }
@@ -893,6 +939,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                     }
                 }
                 if (first) {
+                    if (sounds && c.orn.enabled) { v.ornPrev = ornLast >= 0 ? ornLast : sm; v.ornEpoch = v.ctx.epoch; }
                     v.prevDir = v.prevPitch < 0 ? 0 : (m > v.prevPitch) - (m < v.prevPitch);
                     v.prevPitch = m;
                     v.stepsSinceTonic = floorMod(m - tonicMidi(c.registerBase, v.ctx.tonic), 12) == 0 ? 0 : v.stepsSinceTonic + 1;
@@ -945,6 +992,39 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
     ++v.stepIndex;
     v.lastStepMaster = t;
     v.nextVoiceTime = hold ? kNever : vt + c.stepLen * dur;
+}
+
+bool Engine::ornPeek(const Voice& v, const Pattern& rp, const Pattern& pp, MusicalTime vt, int dur, int cur,
+                     MusicalTime& stepAt, MusicalTime& perfAt, int& pitch, bool& phrase) const {
+    const VoiceConfig& c = v.cfg;
+    const bool written = c.engine == EngineType::Steps || c.engine == EngineType::Euclidean || c.engine == EngineType::Additive ||
+                         (c.engine == EngineType::Isorhythm && c.iso.colorFromIndex < 0 && c.iso.taleaFromIndex < 0);
+    if (!written || rp.rhythm.length <= 0 || pp.pitch.length <= 0) return false;
+    MusicalTime vn = vt + c.stepLen * dur;
+    for (int j = 1; v.rpos + j < rp.rhythm.length; ++j) {       // within this cycle only: the next may be rewritten at its end
+        const RhythmStep& s = rp.rhythm.at(v.rpos + j);
+        if (s.type == RhythmStep::Type::Trigger) {
+            const int idx = pp.pitch.advance == AdvanceMode::PerStep ? (v.ppos + j) % pp.pitch.length : (v.ppos + 1) % pp.pitch.length;
+            const PitchStep& ps = pp.pitch.at(idx);
+            if (ps.notes.size() != 1) return false;
+            RealizeArgs ra{c.registerBase, c.remap, cur, v.prevPitch < 0 ? 0 : (cur > v.prevPitch) - (cur < v.prevPitch)};
+            int m = realize(ps.notes[0], pp.authored, v.ctx, ra);
+            if (m < 0) return false;
+            if (c.constraints.chordFollow && pp.authored.chordRootDegree != v.ctx.chordRootDegree) {
+                while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
+                while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
+            }
+            MusicalTime swing = 0;
+            if (c.swingPermille != 500 && (floorDiv(vn, c.stepLen) & 1)) swing = c.stepLen * (2 * c.swingPermille - 1000) / 1000;
+            stepAt = v.clock.masterTimeOf(vn);
+            perfAt = v.clock.masterTimeOf(vn + swing) + c.microOffset;
+            pitch = m;
+            phrase = idx == 0;
+            return true;
+        }
+        vn += c.stepLen * std::max<int>(1, s.duration);
+    }
+    return false;
 }
 
 void Engine::runTransformer(Voice& v) {
@@ -1898,6 +1978,7 @@ int Engine::targetValue(InputTarget t, int arg) const {
         case InputTarget::Macro: return macros_[static_cast<std::size_t>(arg)];
         case InputTarget::HarmonyTension: return hstate_.tensionPermille < 0 ? scene_.harmony.tensionPermille : hstate_.tensionPermille;
         case InputTarget::Gravity: return std::max(0, sceneGravity());
+        case InputTarget::Chromaticism: return sceneChromatic();
         case InputTarget::HarmonyRate: return sweepFromRate(hstate_.ratePermille);
         case InputTarget::TuringKnob: return voice(arg).mb.knob;
         case InputTarget::Hold: return 0;
@@ -1910,6 +1991,7 @@ void Engine::setTarget(InputTarget t, int arg, int value) {
         case InputTarget::Macro: macros_[static_cast<std::size_t>(arg)] = clampv(value, 0, 1000); break;
         case InputTarget::HarmonyTension: hstate_.tensionPermille = clampv(value, 0, 1000); break;
         case InputTarget::Gravity: gravityLive_ = clampv(value, 0, 1000); break;
+        case InputTarget::Chromaticism: chromaticLive_ = clampv(value, 0, 1000); break;
         case InputTarget::HarmonyRate: hstate_.ratePermille = rateFromSweep(value); break;
         case InputTarget::TuringKnob: {
             Voice& v = (*voices_)[static_cast<std::size_t>(arg)];
@@ -2038,6 +2120,8 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             if (hactions_.size() < hactions_.capacity()) hactions_.push_back({quantizeTime(c.c), c.type, c.a, c.b});
             return;
         case CommandType::SetGravity: gravityLive_ = c.a < 0 ? -1 : clampv(c.a, 0, 1000); return;
+        case CommandType::SetChromaticism: chromaticLive_ = c.a < 0 ? -1 : clampv(c.a, 0, 1000); return;
+        case CommandType::SetTensionBudget: budgetLive_ = c.a < -1 ? -2 : (c.a < 0 ? -1 : clampv(c.a, 0, 1000)); return;
         case CommandType::HarmonyTension: hstate_.tensionPermille = c.a < 0 ? -1 : clampv(c.a, 0, 1000); return;
         case CommandType::HarmonyRate: hstate_.ratePermille = clampv(c.a, 125, 8000); return;
         case CommandType::SetMacro:
@@ -2056,7 +2140,7 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::LearnCc: {
             const auto t = static_cast<InputTarget>(c.a);
             if (c.c == 1) { learn_.active = false; return; }
-            if (c.a < 0 || c.a > static_cast<int>(InputTarget::Gravity)) return;
+            if (c.a < 0 || c.a > static_cast<int>(InputTarget::Chromaticism)) return;
             if (t == InputTarget::Macro && (c.b < 0 || c.b >= kMacroCount)) return;
             if (t == InputTarget::TuringKnob && (c.b < 0 || c.b >= nVoices_ || voice(c.b).cfg.engine != EngineType::Turing)) return;
             learn_ = {true, t, static_cast<int8_t>(t == InputTarget::Macro || t == InputTarget::TuringKnob ? c.b : 0)};

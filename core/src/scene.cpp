@@ -236,6 +236,19 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         if (!parseGravity(*g, amount, anchor, apc, pull, m)) return c.fail("gravity: " + m);
         v.gravityOwn = amount; v.gravityAnchor = static_cast<int8_t>(anchor); v.gravityAnchorPc = static_cast<int8_t>(apc); v.gravityPull = pull;
     }
+    if (auto* o = j.get("ornament")) {                       // contextual chromaticism (docs/SATIE.md)
+        OrnamentConfig& oc = v.orn;
+        oc.enabled = true;
+        if (o->isString()) { if (!parseOrnMode(o->asString(), oc.mode)) return c.fail("ornament: strict, ornamental, expressive, modal, ambiguous or free"); }
+        else if (o->isObject()) {
+            if (auto* m = o->get("mode")) { if (!m->isString() || !parseOrnMode(m->asString(), oc.mode)) return c.fail("ornament.mode: strict, ornamental, expressive, modal, ambiguous or free"); }
+            oc.ratePermille = clampv(permille(getd(*o, "rate", 0.25)), 0, 1000);
+            if (auto* l = o->get("length")) { if (!l->isString() || !parseDuration(l->asString(), oc.length)) return c.fail("ornament.length: a note value"); }
+            if (auto* r = o->get("resolution")) { if (!r->isString() || !parseOrnResolution(r->asString(), oc.resolution)) return c.fail("ornament.resolution: immediate, delayed, phrase, harmony or none"); }
+            if (auto* x = o->get("chromaticism")) oc.chromaticOwn = clampv(permille(x->asDouble()), 0, 1000);
+            if (auto* e = o->get("enabled")) oc.enabled = e->asBool();
+        } else return c.fail("ornament: a mode name or an object");
+    }
     if (auto* r = j.get("remap")) { if (!r->isString() || !parseRemapPolicy(r->asString(), v.remap)) return c.fail("unknown remap policy"); }
     if (auto* vel = j.get("velocity")) {
         if (!vel->isArray() || vel->size() != 2) return c.fail("velocity must be [low, high]");
@@ -992,6 +1005,13 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
         if (pull >= 0) gc.pullPermille = pull;
         if (g->isObject() && g->get("harmony")) gc.harmonyPermille = clampv(permille(getd(*g, "harmony", 0.0)), 0, 1000);
     }
+    if (auto* ch = j.get("chromaticism")) {                  // contextual chromaticism: scene-wide amount and tension budget
+        if (ch->isNumber()) sc.chromatic.amountPermille = clampv(permille(ch->asDouble()), 0, 1000);
+        else if (ch->isObject()) {
+            sc.chromatic.amountPermille = clampv(permille(getd(*ch, "amount", 0.0)), 0, 1000);
+            if (auto* b = ch->get("budget")) sc.chromatic.budgetPermille = clampv(permille(b->asDouble()), 0, 1000);
+        } else { if (err) *err = "chromaticism: 0 … 1 or { amount, budget }"; return false; }
+    }
     if (auto* h = j.get("harmony")) { if (!parseHarmony(*h, sc, err)) return false; }
     if (!parseModulation(j.get("modulation"), j.get("macros"), sc, err)) return false;
     if (auto* cl = j.get("cc")) {                            // controller output (Phase 5)
@@ -1068,6 +1088,7 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
                 else if (to == "turingKnob") { b.target = InputTarget::TuringKnob; b.voiceId = gets(x, "voice", ""); lo = -1; }
                 else if (to == "hold") b.target = InputTarget::Hold;
                 else if (to == "gravity") b.target = InputTarget::Gravity;
+                else if (to == "chromaticism") b.target = InputTarget::Chromaticism;
                 else return fail("cc.to: a macro name, harmonyTension, harmonyRate, gravity, turingKnob or hold");
                 if (auto* r = x.get("range")) {
                     if (!r->isArray() || r->size() != 2 || !(*r)[0].isNumber() || !(*r)[1].isNumber()) return fail("cc.range is [low, high]");
@@ -1559,6 +1580,7 @@ Json EngineAccess::save(const Engine& e) {
                                 h.hold ? 1 : 0, h.tensionPermille, h.ratePermille, h.manual ? 1 : 0, h.manualChord, h.resolveNext ? 1 : 0,
                                 h.chordStart, h.chordDur, h.sinceTonic}));
         o.set("gravity", Json::integer(e.gravityLive_));
+        o.set("chromatic", ints({e.chromaticLive_, e.budgetLive_, e.ornUsed_, e.ornUsedAt_}));
         Json acts = Json::array();
         for (const auto& a : e.hactions_) acts.push(ints({a.at, static_cast<int64_t>(a.kind), a.a, a.b, a.fromInput ? 1 : 0}));
         o.set("harmonyActions", acts);
@@ -1677,6 +1699,7 @@ Json EngineAccess::save(const Engine& e) {
                                          v.cpSrc[0], v.cpSrc[1], v.cpSrc[2], v.cpSrc[3], static_cast<int64_t>(v.rChoice.counter())}));
             p2.set("mod", ints({std::max<int64_t>(v.modBar, -1), v.cfg.octave, static_cast<int>(v.cfg.cp.rules.strictness), v.cfg.euclid.pulses}));
             p2.set("perform", ints({v.humanWalk, static_cast<int64_t>(v.rHuman.counter()), static_cast<int64_t>(v.rRatchet.counter()), static_cast<int64_t>(v.rFill.counter())}));
+            p2.set("ornament", ints({static_cast<int64_t>(v.rOrn.counter()), v.ornPrev, v.ornEpoch, v.ornTargetAt, v.ornTargetPitch}));
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
             x.set("p2", p2);
         }
@@ -1779,6 +1802,10 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         if (t->size() >= 21) h.sinceTonic = static_cast<int>(at(20));
     }
     if (auto* g = o.get("gravity")) e.gravityLive_ = static_cast<int>(g->asInt());
+    if (auto* c = o.get("chromatic"); c && c->size() >= 4) {
+        e.chromaticLive_ = static_cast<int>((*c)[0].asInt()); e.budgetLive_ = static_cast<int>((*c)[1].asInt());
+        e.ornUsed_ = static_cast<int>((*c)[2].asInt()); e.ornUsedAt_ = (*c)[3].asInt();
+    }
     e.hactions_.clear();
     if (auto* oc = o.get("occupancy")) {
         e.occ_.fill(Engine::OccSlot{});
@@ -1926,6 +1953,11 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 v.rRatchet.setCounter(static_cast<uint64_t>((*a)[2].asInt()));
                 if (a->size() >= 4) v.rFill.setCounter(static_cast<uint64_t>((*a)[3].asInt()));
             }
+            if (auto* a = p2->get("ornament"); a && a->size() >= 5) {
+                v.rOrn.setCounter(static_cast<uint64_t>((*a)[0].asInt()));
+                v.ornPrev = static_cast<int>((*a)[1].asInt()); v.ornEpoch = static_cast<int32_t>((*a)[2].asInt());
+                v.ornTargetAt = (*a)[3].asInt(); v.ornTargetPitch = static_cast<int>((*a)[4].asInt());
+            }
             if (auto* a = p2->get("phasing"); a && a->size() >= 4) {
                 v.phaseNext = (*a)[0].asInt(); v.phaseDone = static_cast<int32_t>((*a)[1].asInt());
                 v.phaseStage = static_cast<uint8_t>((*a)[2].asInt()); v.phaseDir = static_cast<int8_t>((*a)[3].asInt());
@@ -1997,6 +2029,8 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
         else if (d == "select") { if (!cmdHarmonySelect(gets(x, "chord", ""), hq, tc.cmd)) return fail("cannot read chord '" + gets(x, "chord", "") + "'"); }
         else if (d == "tension") tc.cmd = cmdHarmonyTension(getd(x, "value", -1.0));
         else if (d == "gravity") tc.cmd = cmdGravity(getd(x, "value", -1.0));
+        else if (d == "chromaticism") tc.cmd = cmdChromaticism(getd(x, "value", -1.0));
+        else if (d == "tensionBudget") tc.cmd = x.get("value") && x.get("value")->isString() && x.get("value")->asString() == "none" ? cmdTensionBudget(-2) : cmdTensionBudget(getd(x, "value", -1.0));
         else if (d == "macro") {
             const int k = macroIndex(gets(x, "macro", ""));
             const double val = getd(x, "value", 0.5);

@@ -10,6 +10,7 @@
 #include "genseq/harmony.hpp"
 #include "genseq/counterpoint.hpp"
 #include "genseq/pattern.hpp"
+#include "genseq/ornament.hpp"
 #include "genseq/pitch.hpp"
 #include "genseq/random.hpp"
 #include "genseq/time.hpp"
@@ -339,6 +340,9 @@ struct VoiceConfig {
     // Harmonic Gravity as written for this voice: −1 the scene's; anchor −1 the scene's (else as
     // MelodicConstraints::anchor), pull −1 the scene's.
     int gravityOwn = -1;
+    // Contextual chromaticism (docs/SATIE.md): ornaments over what the voice plays; never written into its patterns.
+    OrnamentConfig orn;
+    int chromaticPermille = 0;                      // runtime: the chromaticism in force (own, else the scene's; modulated)
     int8_t gravityAnchor = -1, gravityAnchorPc = -1;
     int gravityPull = -1;
     RemapPolicy remap = RemapPolicy::Auto;
@@ -474,6 +478,12 @@ struct Voice {
 
     // Performance (Phase 4)
     Rng rHuman, rRatchet, rFill;
+    // Ornaments (Satie addendum)
+    Rng rOrn;
+    int ornPrev = -1;                              // the last pitch that sounded (an ornament's included)
+    int32_t ornEpoch = -1;                         // the harmony at that note
+    MusicalTime ornTargetAt = kNever;              // a planned resolution: the next note sounds this pitch at this step
+    int ornTargetPitch = -1;
     int32_t humanWalk = 0;                         // drift: the walk's position, −1000 … 1000
 
     // Modulation (Phase 4)

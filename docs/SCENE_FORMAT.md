@@ -352,6 +352,22 @@ It acts on generated pitch patterns, pitch mutations and Turing machines, and in
 
 Modulation targets: `gravity` (a voice) and `harmonyGravity` (the scene). Controller target: `"to": "gravity"`. Performance command: `{ "do": "gravity", "value": 0.2 }`, or `-1` for the scene's value.
 
+## Scene: contextual chromaticism (Satie addendum)
+
+Ornaments chosen target first, as a layer over what a voice plays. They are never written into its patterns. Full design: `docs/SATIE.md`.
+
+| Field | Values | |
+|---|---|---|
+| `chromaticism` (scene) | `0 … 1`, or `{ "amount", "budget" }` | chance a chromatic form is used where one exists (default 0: the scale only); `budget` 0 … 1 sets the ensemble tension budget |
+| `ornament` (voice) | a mode name, or an object | switches ornaments on for the voice |
+| `ornament.mode` | `strict`, `ornamental` (default), `expressive`, `modal`, `ambiguous`, `free` | |
+| `ornament.rate` | `0 … 1`, default 0.25 | chance a note is ornamented where one fits |
+| `ornament.length` | a note value, default `"1/16"` | an ornament note |
+| `ornament.resolution` | `immediate` (default), `delayed`, `phrase`, `harmony`, `none` | |
+| `ornament.chromaticism` | `0 … 1` | the voice's own, in place of the scene's |
+
+Modulation target: `chromaticism`. Controller target: `"to": "chromaticism"`. Performance commands: `"do": "chromaticism"` and `"do": "tensionBudget"` (a number, or `"none"`).
+
 ## Scene: controller output (Phase 5)
 
 `cc` is a list of up to 32 lanes. Each sends a modulation source or a macro to a synth as MIDI controllers:

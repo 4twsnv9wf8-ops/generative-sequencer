@@ -159,6 +159,8 @@ void seedVoiceStreams(Voice& v, uint64_t seed) {
     v.rHuman = Rng(seed, streamId(u, "perform/human"));
     v.rRatchet = Rng(seed, streamId(u, "perform/ratchet"));
     v.rFill = Rng(seed, streamId(u, "perform/fill"));
+    v.rOrn = Rng(seed, streamId(u, "perform/ornament"));
+    v.ornPrev = -1; v.ornEpoch = -1; v.ornTargetAt = kNever; v.ornTargetPitch = -1;
 }
 
 namespace {

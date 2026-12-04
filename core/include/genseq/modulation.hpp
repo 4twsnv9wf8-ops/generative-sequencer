@@ -62,6 +62,7 @@ enum class ParamId : uint8_t {
     EchoFeedback,   // an echo voice's velocity ratio between repeats (permille, 0 … 950)
     Gravity,        // a voice's Harmonic Gravity (permille, 0 … 1000), for its next choices
     HarmonyGravity, // scene: the harmony's Gravity, 0 … 1000, at each chord change
+    Chromaticism,   // a voice's chromaticism (permille), for its next ornaments
     Count
 };
 enum class ApplyAt : uint8_t { Step, Bar, Pattern, Chord };

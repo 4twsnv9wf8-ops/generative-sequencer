@@ -56,7 +56,8 @@ enum class InputTarget : uint8_t {
     HarmonyRate,      // speed of harmonic change: ¼ … 4 (500 = as written)
     TuringKnob,       // a Turing voice's knob, −1000 … 1000
     Hold,             // ≥ 64 holds the current chord, < 64 lets the timeline go on (a sustain pedal)
-    Gravity           // Harmonic Gravity, 0 … 1000
+    Gravity,          // Harmonic Gravity, 0 … 1000
+    Chromaticism      // the scene's chromaticism, 0 … 1000
 };
 struct CcBindingConfig {
     int cc = 1;
@@ -103,6 +104,11 @@ struct GravityConfig {
     int pullPermille = 500;           // return grows more likely the longer a line stays away
     int harmonyPermille = -1;         // the harmony's own; −1 the same as amount
 };
+// Contextual chromaticism, scene-wide (docs/SATIE.md).
+struct ChromaticConfig {
+    int amountPermille = 0;           // chance a chromatic form is used where one exists (0: the scale only)
+    int budgetPermille = -1;          // the ensemble tension budget (−1: none)
+};
 
 struct SceneConfig {
     int schemaVersion = 1;
@@ -123,6 +129,7 @@ struct SceneConfig {
     int ccPortRate = 500;                                    // at most this many controller messages per second per port
     InputConfig input;                                       // live MIDI input (Phase 5b)
     GravityConfig gravity;                                   // Harmonic Gravity (Satie addendum)
+    ChromaticConfig chromatic;                               // contextual chromaticism (Satie addendum)
 };
 
 // What a dependent voice sees from its source (§9).
@@ -151,7 +158,9 @@ enum class CommandType : uint8_t {
     LearnCc,          // a = InputTarget, b = macro or voice, c = 1 cancels: the next incoming controller is bound to it
     ClearCc,          // a = InputTarget, b = macro or voice: remove its bindings
     BeginTransition,  // start the transition made ready by prepareTransition
-    SetGravity        // a = 0 … 1000, or −1 for the scene's
+    SetGravity,       // a = 0 … 1000, or −1 for the scene's
+    SetChromaticism,  // a = 0 … 1000, or −1 for the scene's
+    SetTensionBudget  // a = 0 … 1000, −1 the scene's, −2 none
 };
 // When a harmonic command takes effect.
 enum class HarmonyQuantize : int32_t {
@@ -182,6 +191,8 @@ inline Command cmdHarmonyHold(HarmonyQuantize q) { return {CommandType::HarmonyH
 inline Command cmdHarmonyResume(HarmonyQuantize q) { return {CommandType::HarmonyResume, -1, 0, 0, static_cast<int32_t>(q)}; }
 inline Command cmdHarmonyResolve(HarmonyQuantize q) { return {CommandType::HarmonyResolve, -1, 0, 0, static_cast<int32_t>(q)}; }
 // 0 = resolution … 1 = tension; a negative value returns to the scene's own tension.
+inline Command cmdChromaticism(double x) { return {CommandType::SetChromaticism, -1, x < 0 ? -1 : static_cast<int32_t>(x * 1000 + 0.5), 0, 0}; }
+inline Command cmdTensionBudget(double x) { return {CommandType::SetTensionBudget, -1, x < 0 ? static_cast<int32_t>(x <= -2 ? -2 : -1) : static_cast<int32_t>(x * 1000 + 0.5), 0, 0}; }
 inline Command cmdGravity(double g) { return {CommandType::SetGravity, -1, g < 0 ? -1 : static_cast<int32_t>(g * 1000 + 0.5), 0, 0}; }
 inline Command cmdHarmonyTension(double t) { return {CommandType::HarmonyTension, -1, t < 0 ? -1 : static_cast<int32_t>(t * 1000 + 0.5), 0, 0}; }
 // 1 = as written, 2 = twice as often, 0.5 = half as often (0.125 … 8).
@@ -304,6 +315,9 @@ public:
     int macro(Macro m) const { return macros_[static_cast<std::size_t>(m)]; }
     // Harmonic Gravity in force for the scene (live, else as written): 0 … 1000, −1 off.
     int gravity() const { return sceneGravity(); }
+    int chromaticism() const { return sceneChromatic(); }
+    int tensionBudget() const { return budgetLive_ == -1 ? scene_.chromatic.budgetPermille : (budgetLive_ == -2 ? -1 : budgetLive_); }
+    int tensionUsed() const { return ornUsed_; }
     const std::vector<std::string>& guardLog() const { return guardLog_; }
     // A source's current value (−1000 … 1000), for display.
     int modSourceNow(int source) const { return sourceValue(static_cast<int8_t>(source), now_); }
@@ -389,6 +403,15 @@ private:
     int gravityLive_ = -1;                          // live Harmonic Gravity; −1: the scene's
     int sceneGravity() const { return gravityLive_ >= 0 ? gravityLive_ : scene_.gravity.amountPermille; }
     void voiceGravity(Voice& v, const int64_t* modSum) const;
+    int chromaticLive_ = -1;                        // live chromaticism; −1: the scene's
+    int budgetLive_ = -1;                           // live tension budget; −1 the scene's, −2 none
+    int ornUsed_ = 0;                               // the ensemble's outstanding tension (see ornTension)
+    MusicalTime ornUsedAt_ = 0;
+    int sceneChromatic() const { return chromaticLive_ >= 0 ? chromaticLive_ : scene_.chromatic.amountPermille; }
+    // The next note of a voice whose line is written ahead (steps, Euclidean, isorhythm, additive), if it falls
+    // in the same cycle: its step time, its performed onset, its pitch, and whether it begins a phrase.
+    bool ornPeek(const Voice& v, const Pattern& rp, const Pattern& pp, MusicalTime vt, int dur, int cur,
+                 MusicalTime& stepAt, MusicalTime& perfAt, int& pitch, bool& phrase) const;
     std::array<MusicalTime, kMaxModSources> envTrig_{};    // envelopes: the last trigger (−1 none)
     std::vector<std::string> guardLog_;
     struct OccSlot { int32_t energy = 0; uint16_t pcs = 0; bool operator==(const OccSlot&) const = default; };

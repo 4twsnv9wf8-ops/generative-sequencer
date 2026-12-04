@@ -11,7 +11,7 @@ The addendum asks for its sources to be reviewed before coding: IMSLP scores, an
 ## Order of work
 
 1. **Harmonic Gravity**: done (this step).
-2. **Contextual chromaticism**: a shared transformation layer with chromatic annotations kept apart from the written pattern.
+2. **Contextual chromaticism**: done (see below).
 3. **Motif memory and development**, then the four modes (Gymnopédie, Gnossienne, Sarabande, Ogive) as presets with whatever engine support they need.
 4. **Interface**: warm ivory, graphite and oxide; Gravity, Chromaticism, Tension and Resolution on the main page; Harmony and Composition pages.
 
@@ -108,13 +108,125 @@ The same field on a voice overrides the scene's for that voice. `harmony` gives 
 - A strict T-voice is unchanged.
 - Live command, controller and exact resumption.
 
+## Contextual chromaticism
+
+### What it is
+
+A layer over what a voice plays. It picks the stable target first, then shapes the note or the approach to the next note. Nothing is written into the voice's patterns.
+
+### The note functions
+
+| Function | Where it sits | Example (C major) |
+|---|---|---|
+| passing | the tail of a note, leading to the next | C–C♯–D (chromatic) or C–D–E (diatonic) |
+| neighbour | inside the note: the note, neighbour, the note again | G–A♭–G or G–A–G |
+| appoggiatura | on the note's onset, resolving into it (accented) | D♯ → E, or F → E |
+| approach | the tail, a step from the side the line comes from | E♭–E |
+| enclosure | the tail: above, then below the next note | F–E♭–E |
+| suspension | the previous note held over a change of chord, resolving down a step | F over C, then E |
+| anticipation | the next note sounded early in the tail | |
+| escape tone | a step away from the next note, then a leap to it | |
+| borrowed | the parallel mode's third, sixth or seventh | E → E♭ in C major |
+| colour | a non-chord scale tone in place of a chord tone, left or resolved by the resolution setting | |
+
+### Modes
+
+| Mode | Functions allowed |
+|---|---|
+| strict | passing, neighbour, anticipation; the scale only, at any chromaticism |
+| ornamental | passing, neighbour, approach, mostly resolving |
+| expressive | appoggiatura, suspension, approach, enclosure, escape, and a little passing and neighbour |
+| modal | borrowing, with diatonic passing and neighbours |
+| ambiguous | colour tones and suspensions |
+| free | everything |
+
+### Resolution
+
+| Setting | What happens to the dissonance |
+|---|---|
+| immediate | it resolves at once |
+| delayed | appoggiaturas and suspensions hold half or two thirds of the note |
+| phrase | colour may stand inside a phrase but not on the note before a new phrase |
+| harmony | it resolves as the chord changes |
+| none | colour and suspensions may stand unresolved |
+
+### Chromaticism
+
+The chance that a chromatic form is used wherever one exists. At 0 every ornament stays in the scale, which is still useful: diatonic passing notes and neighbours.
+
+It is set for the scene, and a voice can have its own. It is live and can be modulated. "Chromaticism" never means wrong notes: every chromatic pitch has a function and a target.
+
+### Timing
+
+- Written onsets keep their time.
+- Neighbours sit inside the note's own length.
+- Passing notes, approaches, enclosures, anticipations and escape tones take the tail of the note before their target. The note is shortened, never moved.
+- Appoggiaturas and suspensions sound on the onset and delay the written pitch within the note. Only expressive, ambiguous and free modes use them.
+- In ornamental and strict modes every written note sounds at its own time and pitch (tested).
+
+### The next note
+
+Tail ornaments need the next note. They are used only by voices whose line is written ahead: steps, Euclidean, isorhythm with its own layers, and additive. The next note must fall in the same cycle and before the next chord change.
+
+Once an ornament aims at a note, that note is honoured: if the step would have been thinned out by density or probability, or a mutation rewrote it meanwhile, the planned target still sounds once.
+
+Voices with no known future (Turing machines, live playing) use only ornaments inside the note: neighbours, appoggiaturas, suspensions, borrowed notes and colour. This is the addendum's "causal transformations".
+
+### The tension budget
+
+An optional ensemble budget. Each ornament note outside the chord costs:
+
+```
+length in beats × roughness × accent × register
+```
+
+- Roughness is 3 for a semitone from a chord tone, 2 for a whole tone, 1 otherwise.
+- Accented notes cost 1.5 times as much.
+- Notes below middle C cost 1.5 times as much.
+
+The budget drains one beat's worth per beat. An ornament that would overdraw it is not used. It can be relaxed, tightened or switched off live.
+
+### What followers hear
+
+Voices that follow (tintinnabuli, canon, echo, counterpoint) hear the written line, not the ornaments. Each can have its own ornaments: the addendum's "independent variants". A strict T-voice is therefore never asked to answer a chromatic note.
+
+### Scene file
+
+```json
+"chromaticism": 0.4,                                       // or { "amount": 0.4, "budget": 0.5 }
+"ornament": "expressive",                                  // on a voice; or:
+"ornament": { "mode": "expressive", "rate": 0.3, "length": "1/16", "resolution": "delayed", "chromaticism": 0.6 }
+```
+
+### Live control
+
+- Commands: `cmdChromaticism(x)` and `cmdTensionBudget(x)`. `-1` returns to the scene's value; `-2` switches the budget off.
+- Performance files: `"do": "chromaticism"` and `"do": "tensionBudget"`.
+- Controller target: `"to": "chromaticism"`.
+- Modulation target: `chromaticism` (per voice).
+
+### Saved state
+
+Saved state holds each voice's ornament stream, the last note that sounded, the harmony at that note, a planned resolution that is still waiting, and the budget.
+
+### Tests
+
+`tests/unit/test_ornament.cpp`:
+
+- The addendum's examples: C–C♯–D, G–A♭–G, E♭–E, F–E♭–E, a suspension, and E → E♭.
+- Over 7,000 plans across all modes: every pitch is in range and every ornament fits its time; strict and chromaticism 0 never leave the scale.
+- In a voice: every written note keeps its time and pitch, and some notes are chromatic.
+- The T-voice is identical with and without ornaments.
+- No stuck notes.
+- The budget cuts ornaments: 178 → 105 notes at a budget of 0.05.
+- Live control, and exact resumption at three points, including one with a resolution waiting.
+
+### Not done
+
+Committing ornaments into a pattern as a mutation ("unless the user commits a mutation"). The plans are kept apart for this; writing them in needs a sub-step pattern format, which the motif work will bring.
+
 ## Still to come (from the addendum)
 
-- **Contextual chromaticism**:
-  - target-first ornaments: passing, neighbour, appoggiatura, approach, enclosure, suspension, anticipation, escape;
-  - six modes: strict, ornamental, expressive, modal, ambiguous, free;
-  - an ensemble tension budget, and the choice of resolution;
-  - annotations kept apart from scale-degree patterns until a mutation is committed.
 - **Motif memory and development**: repetition, transposition, augmentation, diminution, extension, fragmentation, ornamentation; lockable motifs; a quick return to the original.
 - **Four modes** as presets and engine support:
   - Gymnopédie: slow 3/4; bass on 1; chord on 2 held through 3; independent melody; two- or three-chord cycles of major sevenths.
