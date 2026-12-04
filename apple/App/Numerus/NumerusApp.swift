@@ -24,7 +24,10 @@ struct NumerusApp: App {
             .environment(\.palette, c)
             .preferredColorScheme(c.scheme)
             .tint(c.accent)
-            .onAppear { model.library = library; model.start() }
+            .onAppear {
+                model.library = library; model.start()
+                if SelfTest.wanted { Task { await SelfTest.run(model); exit(0) } }
+            }
         }
     }
 }

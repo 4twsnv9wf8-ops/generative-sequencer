@@ -1,0 +1,116 @@
+import Foundation
+import GenSeqKit
+
+/// --selftest: drives the app's own paths (open, play, mutate, save, reopen, form, voices, new scene) and
+/// prints a line for each check, "SELFTEST ok …" or "SELFTEST FAIL …", then "SELFTEST DONE n failures".
+/// For the simulator: `simctl launch --console-pty … --selftest`. It removes the scenes it saves.
+@MainActor
+enum SelfTest {
+    static var wanted: Bool { ProcessInfo.processInfo.arguments.contains("--selftest") }
+
+    static func run(_ app: AppModel) async {
+        guard let seq = app.sequencer else { print("SELFTEST FAIL no sequencer"); return }
+        var failures = 0
+        func check(_ ok: Bool, _ what: String) {
+            print("SELFTEST \(ok ? "ok  " : "FAIL") \(what)")
+            if !ok { failures += 1 }
+        }
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        let made = Set(app.presets.filter(\.mine).map(\.id))
+        defer {
+            for p in app.presets where p.mine && !made.contains(p.id) { app.delete(p) }
+        }
+
+        // 1. open and play
+        guard let glass = app.presets.first(where: { $0.id == "glass_canon.json" }) else { check(false, "glass_canon.json bundled"); return }
+        app.open(glass, show: false)
+        seq.play()
+        await wait(1.5)
+        check(seq.state.playing, "plays")
+        check(seq.voices.count == 4, "Glass Canon has 4 voices (\(seq.voices.count))")
+
+        // 2. mutate the figure, save, and the file carries the pattern
+        for _ in 0..<3 { seq.pattern(0, .mutate); await wait(0.2) }
+        check(app.save(as: "Selftest A", replace: false), "save as")
+        guard let saved = app.current, saved.mine else { check(false, "the saved scene is current and mine"); return }
+        let text = (try? String(contentsOf: saved.url, encoding: .utf8)) ?? ""
+        check(text.contains("\"pattern\""), "the saved file has the mutated pattern")
+
+        // 3. reopen it
+        app.open(saved, show: false)
+        seq.play()
+        await wait(0.8)
+        check(seq.sceneName == "Selftest A", "reopened by name (\(seq.sceneName))")
+
+        // 4. a form of two sections
+        var form = FormModel()
+        form.sections = [FormSection(name: "One", bars: 4), FormSection(name: "Two", bars: 8)]
+        form.sections[1].mute = [seq.voices.last!.id]
+        let formJSON = form.json
+        check(app.edit(goTo: 1) { Sequencer.scene($0, setting: "form", to: formJSON) }, "form applied")
+        await wait(0.5)
+        check(seq.sections.count == 2 && seq.sections[1].bars == 8, "two sections (\(seq.sections.map(\.bars)))")
+
+        // 5. add a voice from the catalog (a Turing machine from another scene)
+        let catalog = VoiceCatalog.load(app.presets)
+        check(catalog.count > 50, "catalog of \(catalog.count) voices")
+        let before = seq.voices.count
+        if let tm = catalog.first(where: { $0.engine == "turing" && $0.follows.isEmpty }) {
+            check(app.edit { Sequencer.scene($0, addingVoice: tm.voiceID, from: tm.sceneJSON) }, "add \(tm.name) from \(tm.sceneTitle)")
+            await wait(0.5)
+            check(seq.voices.count == before + 1, "one more voice (\(seq.voices.count))")
+        } else { check(false, "a Turing voice in the catalog") }
+
+        // 6. edit its definition: a new name, then a new engine
+        if let added = seq.voices.last, case .success(let scene) = seq.sceneWithLive(name: seq.sceneName),
+           let defText = Sequencer.voiceDefinition(scene, added.id), var def = Def.parse(defText) {
+            def["name"] = "Renamed"
+            let t1 = Def.text(def)
+            check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t1) }, "definition applied")
+            await wait(0.4)
+            check(seq.voices.last?.name == "Renamed", "renamed (\(seq.voices.last?.name ?? "-"))")
+            let t2 = Def.text(Def.switching(def, to: "euclidean", source: nil))
+            check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t2) }, "engine changed")
+            await wait(0.6)
+            let i = seq.voices.count - 1
+            check(i < seq.state.voices.count && seq.state.voices[i].engine == "euclidean", "now euclidean (\(i < seq.state.voices.count ? seq.state.voices[i].engine : "-"))")
+            let t3 = Def.text(Def.switching(def, to: "canon", source: seq.voices[0].id))
+            check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t3) }, "a canon following \(seq.voices[0].name)")
+            // 7. and remove it
+            let n = seq.voices.count
+            check(app.edit { Sequencer.scene($0, removingVoice: added.id) }, "removed")
+            await wait(0.4)
+            check(seq.voices.count == n - 1, "one fewer voice (\(seq.voices.count))")
+        } else { check(false, "the added voice's definition") }
+
+        // 8. a voice's page setting survives stop and play
+        seq.setVoice(0, .density, 0.5)
+        seq.setVoice(0, .octave, 1)
+        await wait(0.3)
+        seq.stop(); await wait(0.3); seq.play(); await wait(0.5)
+        let v0 = seq.state.voices.first
+        check(v0.map { abs($0.density - 0.5) < 0.01 && $0.octave == 1 } ?? false, "density and octave kept through stop and play (\(v0.map { "\($0.density), \($0.octave)" } ?? "-"))")
+
+        // 9. save again over it: the edits are in the file
+        check(app.save(as: "Selftest A", replace: true), "saved over")
+        let again = app.current.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
+        check(again.contains("\"form\"") && again.contains("\"octave\": 1"), "the file has the form and the octave")
+
+        // 10. a new scene from one voice, in E♭ minor at 72
+        if let line = catalog.first(where: { $0.engine == "tintinnabuli" && !$0.follows.isEmpty }) {
+            let minor = Sequencer.scales.first { $0.name.lowercased().contains("natural minor") }?.index ?? 0
+            switch Sequencer.newScene(name: "Selftest B", bpm: 72, tonic: 3, scale: minor, beatsPerBar: 3, voice: line.voiceID, from: line.sceneJSON) {
+            case .failure(let e): check(false, "new scene: \(e.message)")
+            case .success(let json):
+                check(app.create(json, name: "Selftest B"), "new scene created and opened")
+                seq.play()
+                await wait(0.8)
+                check(seq.sceneName == "Selftest B" && seq.voices.count >= 2, "\(seq.sceneName): \(seq.voices.map(\.name))")
+                check(seq.state.tonic % 12 == 3, "in E♭ (tonic \(seq.state.tonic))")
+            }
+        } else { check(false, "a tintinnabuli voice in the catalog") }
+
+        seq.stop()
+        print("SELFTEST DONE \(failures) failures")
+    }
+}
