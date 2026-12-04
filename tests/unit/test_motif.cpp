@@ -1,5 +1,6 @@
 // Motif memory and development, and the four Satie modes (Satie addendum, docs/SATIE.md).
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include "genseq/engine.hpp"
@@ -374,4 +375,116 @@ TEST_CASE("motif: Gravity draws transposed phrases to end on the anchor; off lea
     // off is the engine as it was: identical to gravity none
     CHECK(phrases(run(motifScene(R"(, "develop": 1, "drift": 1)"), 32), kQuarter * 3) ==
           phrases(run(motifScene(R"(, "develop": 1, "drift": 1)", 7, R"("gravity": "none",)"), 32), kQuarter * 3));
+}
+
+namespace {
+// A written line of eight notes, one cycle a bar, ornamented live half the time.
+std::string ornScene() {
+    return R"({ "seed": 11, "tempo": 120, "tonic": "C", "scale": "major", "chromaticism": 0.5,
+      "voices": [ { "id": "m", "channel": 1, "step": "1/8", "register": "C5", "range": ["C4", "C6"], "chordFollow": "key",
+                    "pattern": { "pitch": [0, 2, 4, 2, 5, 4, 2, 0], "rhythm": "xxxxxxxx" }, "velocity": [80, 80],
+                    "ornament": { "mode": "expressive", "rate": 0.5, "length": "1/32" } } ] })";
+}
+// Onsets of one bar (8 eighths at 120 BPM), as offsets from the bar's start.
+std::vector<std::pair<MusicalTime, int>> bar(const std::vector<On>& o, int b) {
+    std::vector<std::pair<MusicalTime, int>> out;
+    for (const auto& x : o) if (x.t >= b * 4 * kQuarter && x.t < (b + 1) * 4 * kQuarter) out.push_back({x.t - b * 4 * kQuarter, x.p});
+    return out;
+}
+} // namespace
+
+TEST_CASE("ornaments: committed into the pattern they repeat exactly; freed they are chosen again; recall undoes") {
+    Engine e; std::string err;
+    REQUIRE(e.prepare(parse(ornScene()), &err));
+    const auto live = ons(renderTo(e, 4 * 4 * kQuarter), 0);
+    CHECK(bar(live, 2) != bar(live, 3));                  // live: each bar ornamented afresh
+    static OutBuffer out; out.clear();
+    e.apply(cmdOrnamentCommit(0, true), out);
+    const auto fixed = ons(renderTo(e, 10 * 4 * kQuarter), 0);
+    CHECK(bar(fixed, 4) == bar(live, 3));                 // the bar last heard, now written
+    for (int b = 5; b < 10; ++b) CHECK(bar(fixed, b) == bar(fixed, 4));
+    int written = 0;
+    for (int i = 0; i < 8; ++i) written += e.voice(0).mem.current().pitch.at(i).orn.state == 2;
+    CHECK(written > 0);
+    // saved and resumed: the written ornaments and the heard ones come back exactly
+    const std::string st = saveRuntimeState(e).dump();
+    Engine b2; REQUIRE(b2.prepare(parse(ornScene()), &err));
+    Json js; REQUIRE(Json::parse(st, js, &err));
+    REQUIRE(loadRuntimeState(b2, js, &err));
+    {
+        Engine a2; REQUIRE(a2.prepare(parse(ornScene()), &err));
+        REQUIRE(loadRuntimeState(a2, js, &err));
+        const auto ra = ons(renderTo(a2, 14 * 4 * kQuarter), 0), rb = ons(renderTo(e, 14 * 4 * kQuarter), 0);
+        REQUIRE(ra.size() == rb.size());
+        bool same = true;
+        for (std::size_t i = 0; i < ra.size(); ++i) same &= ra[i].t == rb[i].t && ra[i].p == rb[i].p;
+        CHECK(same);
+    }
+    // free: chosen live again
+    e.apply(cmdOrnamentCommit(0, false), out);
+    const auto again = ons(renderTo(e, 20 * 4 * kQuarter), 0);
+    bool differs = false;
+    for (int b = 15; b < 19; ++b) differs |= bar(again, b) != bar(again, b + 1);
+    CHECK(differs);
+    for (int i = 0; i < 8; ++i) CHECK(e.voice(0).mem.current().pitch.at(i).orn.state == 0);
+    // recall the snapshot taken at the free: the written pattern returns
+    e.apply(Command{CommandType::Recall, 0, 0, 0, 0}, out);
+    int back = 0;
+    for (int i = 0; i < 8; ++i) back += e.voice(0).mem.current().pitch.at(i).orn.state == 2;
+    CHECK(back == written);
+}
+
+TEST_CASE("satie controls: the character macros are named, neutral at the middle, and Resolution draws everything home") {
+    for (const char* n : {"activity", "movement", "ambiguity", "phraseLength", "silence", "richness", "expression", "resolution"}) CHECK(macroIndex(n) >= 0);
+    // at the middle every macro leaves the music as written
+    const std::string g = std::string(GENSEQ_SOURCE_DIR) + "/presets/satie_gnossienne.json";
+    auto render = [&](const char* macro, double value, int bars) {
+        SceneConfig sc; std::string err;
+        loadSceneFile(g, sc, nullptr, &err);
+        Engine e; e.prepare(sc, &err);
+        static OutBuffer o; o.clear();
+        if (macro) e.apply(cmdSetMacro(static_cast<Macro>(macroIndex(macro)), value), o);
+        return renderTo(e, bars * 4 * kQuarter);
+    };
+    const auto plain = render(nullptr, 0, 16), mid = render("resolution", 0.5, 16);
+    CHECK(plain.size() == mid.size());
+    // Resolution high: a chosen line sits on the tonic more, over a harmony with fewer sevenths
+    auto home = [&](double value) {
+        long f = 0, n = 0, sevenths = 0;
+        for (int seed = 1; seed <= 6; ++seed) {
+            const std::string text = R"({ "seed": )" + std::to_string(seed) + R"(, "tempo": 72, "tonic": "C", "scale": "major", "gravity": 0.3,
+              "harmony": { "mode": "weighted", "rhythm": "1 bars", "tension": 0.5, "pedal": "I" },
+              "voices": [ { "id": "mel", "engine": "steps", "channel": 1, "step": "1/8", "register": "C5", "range": ["G4", "C6"], "weights": "equal",
+                            "chordFollow": "key", "steps": { "pitchLength": 7, "rhythmLength": 12, "density": 0.6 }, "mutation": { "every": "cycle", "probability": 1.0, "count": 2 } },
+                          { "id": "ch", "engine": "chords", "channel": 2, "step": "1/1", "register": "C4", "range": ["E3", "E4"], "velocity": [50, 50],
+                            "chords": { "voices": 4, "tension": 0.5 } } ] })";
+            Engine e; std::string err;
+            if (!e.prepare(parse(text), &err)) { std::printf("  %s\n", err.c_str()); return std::pair<double, double>{0, 0}; }
+            static OutBuffer o; o.clear();
+            e.apply(cmdSetMacro(Macro::Resolution, value), o);
+            const auto all = renderTo(e, 32 * 4 * kQuarter);
+            for (const auto& x : ons(all, 0)) { f += x.p % 12 == 0; ++n; }
+            std::map<MusicalTime, std::set<int>> chord;
+            for (const auto& x : ons(all, 1)) chord[x.t].insert(x.p % 12);
+            for (const auto& [t, s] : chord) sevenths += s.size() >= 4 && (s.count(11) || s.count(10) || s.count(5) || s.count(4) || s.count(9) || s.count(2)) && s.size() > 3;
+        }
+        return std::pair<double, double>{static_cast<double>(f) / static_cast<double>(std::max(1L, n)), static_cast<double>(sevenths)};
+    };
+    const auto hi = home(1.0), lo = home(0.0);
+    std::printf("  Resolution 1: tonic %.3f, chords with a seventh %.0f; Resolution 0: %.3f, %.0f\n", hi.first, hi.second, lo.first, lo.second);
+    CHECK(hi.first > lo.first + 0.03);
+    CHECK(hi.second < lo.second);
+    // Phrase length: a motif's phrases longer at 1 than at 0
+    const std::string text = motifScene(R"(, "develop": 1, "weights": { "extension": 1, "fragmentation": 1 })");
+    auto mean = [&](double v) {
+        Engine e; std::string err; e.prepare(parse(text), &err);
+        static OutBuffer o; o.clear();
+        e.apply(cmdSetMacro(Macro::PhraseLength, v), o);
+        const auto ph = phrases(ons(renderTo(e, 160 * kQuarter), 0), kQuarter * 3);
+        long s = 0; for (const auto& p : ph) s += static_cast<long>(p.size());
+        return static_cast<double>(s) / static_cast<double>(std::max<std::size_t>(1, ph.size()));
+    };
+    const double longer = mean(1.0), shorter = mean(0.0);
+    std::printf("  notes per phrase: Phrase length 1 %.2f, 0 %.2f\n", longer, shorter);
+    CHECK(longer > shorter);
 }

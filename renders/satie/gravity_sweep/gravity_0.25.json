@@ -16,16 +16,16 @@
       "channel": 1,
       "step": "1/1",
       "register": "C3",
-      "pitch": [
-        [
-          0,
-          2,
-          4
-        ]
-      ],
-      "rhythm": [
-        "x"
-      ],
+      "pattern": {
+        "pitch": [
+          [
+            0,
+            2,
+            4
+          ]
+        ],
+        "rhythm": "x"
+      },
       "velocity": [
         50,
         50

@@ -6,7 +6,8 @@
 namespace genseq {
 
 namespace {
-constexpr const char* kMacroNames[kMacroCount] = {"memory", "density", "complexity", "evolution", "tension", "space", "motion"};
+constexpr const char* kMacroNames[kMacroCount] = {"memory", "density", "complexity", "evolution", "tension", "space", "motion",
+                                                 "activity", "movement", "ambiguity", "phraseLength", "silence", "richness", "expression", "resolution"};
 constexpr ParamDesc kParams[] = {
     {ParamId::Density, "density", 0, 2000, ApplyAt::Step, false},
     {ParamId::Velocity, "velocity", -64, 64, ApplyAt::Step, false},
@@ -29,6 +30,11 @@ constexpr ParamDesc kParams[] = {
     {ParamId::Chromaticism, "chromaticism", 0, 1000, ApplyAt::Step, false},
     {ParamId::Development, "development", 0, 1000, ApplyAt::Pattern, false},
     {ParamId::Silence, "silence", 0, 3000, ApplyAt::Pattern, false},
+    {ParamId::OrnamentRate, "ornamentRate", 0, 1000, ApplyAt::Step, false},
+    {ParamId::OrnamentResolution, "ornamentResolution", -4, 4, ApplyAt::Step, false},
+    {ParamId::MelodicResolution, "resolution", 0, 1000, ApplyAt::Step, false},
+    {ParamId::PhraseLength, "phraseLength", -1000, 1000, ApplyAt::Pattern, false},
+    {ParamId::ChordTension, "chordTension", 0, 1000, ApplyAt::Step, false},
 };
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == static_cast<std::size_t>(ParamId::Count));
 
@@ -61,6 +67,16 @@ std::vector<MacroTarget> macroDefaults(int k) {
         case Macro::Tension: return {{ParamId::HarmonyTension, 1000}, {ParamId::Velocity, 150}};
         case Macro::Space: return {{ParamId::Gate, -300}, {ParamId::Density, -300}, {ParamId::DelayAware, 500}, {ParamId::EchoFeedback, 300}, {ParamId::Silence, 300}};
         case Macro::Motion: return {{ParamId::Humanize, 500}, {ParamId::Swing, 400}};
+        // The Satie character controls: each a name for several engine controls at once.
+        case Macro::Activity: return {{ParamId::Development, 500}, {ParamId::Density, 300}, {ParamId::MutationProb, 300}};
+        case Macro::Movement: return {{ParamId::HarmonyRate, 600}, {ParamId::HarmonyGravity, -400}};
+        case Macro::Ambiguity: return {{ParamId::Chromaticism, 500}, {ParamId::Gravity, -400}, {ParamId::OrnamentRate, 200}};
+        case Macro::PhraseLength: return {{ParamId::PhraseLength, 500}};
+        case Macro::Silence: return {{ParamId::Silence, 400}, {ParamId::Density, -250}};
+        case Macro::Richness: return {{ParamId::ChordTension, 500}, {ParamId::HarmonyTension, 400}};
+        case Macro::Expression: return {{ParamId::Humanize, 500}, {ParamId::OrnamentRate, 300}, {ParamId::Velocity, 100}};
+        // Resolution: the harmony toward rest, lines toward the tonic, ornaments resolved sooner
+        case Macro::Resolution: return {{ParamId::HarmonyTension, -800}, {ParamId::Gravity, 500}, {ParamId::MelodicResolution, 600}, {ParamId::OrnamentResolution, -500}};
     }
     return {};
 }

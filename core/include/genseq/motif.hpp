@@ -57,6 +57,7 @@ struct MotifConfig {
     int transposeMax = 3;                  // scale degrees either way
     int restMin = 2, restMax = 4;          // silence after a phrase, in steps
     int silencePermille = 1000;            // scales the silence (live; modulation target `silence`)
+    int phrasePermille = 0;                // −1000 shorter … 1000 longer: tilts the developments (live; modulation target `phraseLength`)
     FixedVector<int16_t, 8> response;      // a chord answering each phrase: degrees relative to its last note
     int responseSteps = 0;                 // its length; 0 = all the silence after the phrase
     int responseVelocityPermille = 700;

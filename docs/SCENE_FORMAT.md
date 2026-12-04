@@ -306,7 +306,7 @@ Not allowed: a live voice as the source of a pattern-mode canon or of an isorhyt
 ```
 
 - **Sources** (up to 16): `sine`, `triangle`, `ramp`, `ramp-down`, `square`, `random` (a new value each period), `smooth` (random values joined smoothly), `envelope`. Periods run from 1/16 to 4096 bars; `phase` is a fraction of the period or a duration. Every source is a function of the master timeline, so after a relocation or a resumed save it is in the same phase, and a random source gives the same values. An envelope is triggered by a voice's notes (`"on": "notes"`), its phrase starts (`"on": "phrase"`), or a fixed interval (`"every": "2 bars"`); it acts from the instant after its trigger.
-- **Routes** (up to 64 with the macros): `from` a source or a macro name, `to` a parameter, optionally one `voice` (default: every voice it applies to), `depth` −1 … 1 of the parameter's range, `unipolar` to swing 0 … 1 instead of −1 … 1.
+- **Routes** (up to 96 with the macros): `from` a source or a macro name, `to` a parameter, optionally one `voice` (default: every voice it applies to), `depth` −1 … 1 of the parameter's range, `unipolar` to swing 0 … 1 instead of −1 … 1.
 
 | Parameter | Range | Takes effect | Reaches |
 |---|---|---|---|
@@ -340,7 +340,7 @@ A refused route is skipped for that voice, and the engine reports it once (`Engi
 
 ### `macros`
 
-Seven performance controls, each 0 … 1, with 0.5 meaning "as written":
+Fifteen performance controls, each 0 … 1, with 0.5 meaning "as written". The first seven are the Phase 4 macros; the last eight are the Satie character controls (`docs/SATIE.md`):
 
 | Macro | Factory mapping |
 |---|---|
@@ -351,6 +351,16 @@ Seven performance controls, each 0 … 1, with 0.5 meaning "as written":
 | `tension` | harmonic tension (sevenths, unstable chords); velocity ±19 |
 | `space` | shorter notes; lower density; stronger delay awareness; longer echo tails |
 | `motion` | humanisation ×0 … ×2; swing up to 0.6 |
+| `activity` | motif development; density; mutation chance |
+| `movement` | faster harmonic rhythm; the harmony's Gravity lowered |
+| `ambiguity` | chromaticism up; Gravity down; ornament rate up |
+| `phraseLength` | motif developments tilted toward extension and augmentation (up) or fragmentation and diminution (down) |
+| `silence` | the silence after motif phrases; lower density |
+| `richness` | added sevenths in chords voices; harmonic tension |
+| `expression` | humanisation; ornament rate; velocity |
+| `resolution` | harmonic tension down; Gravity and melodic resolution up; ornaments resolved sooner (immediate … none) |
+
+New modulation targets used by them, also available to routes: `ornamentRate`, `ornamentResolution` (−4 … 4 steps along immediate, delayed, harmony, phrase, none), `resolution` (a line's pull to the tonic), `phraseLength` (motif) and `chordTension` (chords voices).
 
 `"macros": { "space": 0.7 }` sets a starting value. `"macros": { "tension": { "value": 0.3, "targets": [ { "to": "velocity", "depth": 0.2 } ] } }` replaces the factory mapping with your own. Macros can be moved live (`cmdSetMacro`).
 

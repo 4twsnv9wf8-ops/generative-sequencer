@@ -14,10 +14,12 @@
 namespace genseq {
 
 constexpr int kMaxModSources = 16;
-constexpr int kMaxModRoutes = 64;
-constexpr int kMacroCount = 7;
+constexpr int kMaxModRoutes = 96;
+constexpr int kMacroCount = 15;
 
-enum class Macro : uint8_t { Memory, Density, Complexity, Evolution, Tension, Space, Motion };
+enum class Macro : uint8_t { Memory, Density, Complexity, Evolution, Tension, Space, Motion,
+                             // the Satie character controls (docs/SATIE.md)
+                             Activity, Movement, Ambiguity, PhraseLength, Silence, Richness, Expression, Resolution };
 const char* macroName(int k);
 int macroIndex(std::string_view name);      // −1 if unknown
 
@@ -65,6 +67,11 @@ enum class ParamId : uint8_t {
     Chromaticism,   // a voice's chromaticism (permille), for its next ornaments
     Development,    // a motif voice: chance a phrase is developed (permille), at the next phrase
     Silence,        // a motif voice: the silence after a phrase (permille of as written, 0 … 3000), at the next phrase
+    OrnamentRate,   // a voice's ornament rate (permille), for its next notes
+    OrnamentResolution, // how soon ornaments resolve: −4 (sooner) … 4 (later) steps along immediate, delayed, harmony, phrase, none
+    MelodicResolution,  // a voice's pull to the tonic the longer it is away (permille), for its next choices
+    PhraseLength,   // a motif voice: −1000 (fragment, diminish) … 1000 (extend, augment), at the next phrase
+    ChordTension,   // a chords voice: chance of an added seventh (permille), at the next chord
     Count
 };
 enum class ApplyAt : uint8_t { Step, Bar, Pattern, Chord };
@@ -92,7 +99,7 @@ struct ModRoute {
 struct ModulationConfig {
     std::vector<ModSource> sources;
     std::vector<ModRoute> routes;
-    std::array<int, kMacroCount> macros{500, 500, 500, 500, 500, 500, 500};   // 0 … 1000; 500 = as written
+    std::array<int, kMacroCount> macros{500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500};   // 0 … 1000; 500 = as written
     std::array<bool, kMacroCount> macroCustom{};                              // own targets replace the factory mapping
 };
 

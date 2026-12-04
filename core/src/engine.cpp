@@ -124,7 +124,10 @@ int modApplies(const VoiceConfig& c, ParamId p, const char*& why) {
         case ParamId::DelayAware: return !transformer && (c.aware.densityPermille > 0 || c.aware.pitch) ? 1 : 0;
         case ParamId::EchoFeedback: return c.engine == EngineType::Echo ? 1 : 0;
         case ParamId::Chromaticism: return c.orn.enabled ? 1 : 0;
-        case ParamId::Development: case ParamId::Silence: return c.engine == EngineType::Motif ? 1 : 0;
+        case ParamId::Development: case ParamId::Silence: case ParamId::PhraseLength: return c.engine == EngineType::Motif ? 1 : 0;
+        case ParamId::OrnamentRate: case ParamId::OrnamentResolution: return c.orn.enabled ? 1 : 0;
+        case ParamId::MelodicResolution: return transformer || c.engine == EngineType::Chords ? 0 : 1;
+        case ParamId::ChordTension: return c.engine == EngineType::Chords ? 1 : 0;
         case ParamId::Gravity:
             if (c.engine == EngineType::Tintinnabuli && !c.tint.extended) { why = "a strict T-voice keeps its positional rule"; return 2; }
             return transformer ? 0 : 1;
@@ -160,7 +163,7 @@ bool Engine::buildModulation(std::string* error) {
             all.push_back(r);
         }
     }
-    if (all.size() > static_cast<std::size_t>(kMaxModRoutes)) return fail("too many modulation routes (max 64, macros included)");
+    if (all.size() > static_cast<std::size_t>(kMaxModRoutes)) return fail("too many modulation routes (max 96, macros included)");
     for (auto& c : scene_.voices) {                         // pitch awareness moves notes: the same guard as octave
         const char* why = "";
         if (c.aware.pitch && modApplies(c, ParamId::Octave, why) != 1) {
@@ -182,7 +185,7 @@ bool Engine::buildModulation(std::string* error) {
             const VoiceConfig& c = scene_.voices[static_cast<std::size_t>(i)];
             const char* why = "";
             const int a = modApplies(c, r.dest, why);
-            if (a == 2) guardLog_.push_back(from + " -> " + d.name + ": refused for voice '" + c.id + "' (" + why + ")");
+            if (a == 2 && !r.fromMacroDefault) guardLog_.push_back(from + " -> " + d.name + ": refused for voice '" + c.id + "' (" + why + ")");
             else if (a == 0 && only >= 0) guardLog_.push_back(from + " -> " + d.name + ": no effect on voice '" + c.id + "'");
             if (a == 1) voiceRoutes_[static_cast<std::size_t>(i)].push_back(idx);
         }
@@ -322,6 +325,17 @@ void Engine::modulate(Voice& v, MusicalTime t) {
     if (has(ParamId::EchoFeedback)) c.echo.feedbackPermille = val(ParamId::EchoFeedback, b.echoFeedback);
     if (atPattern && has(ParamId::Development)) c.motif.developPermille = val(ParamId::Development, b.develop);
     if (atPattern && has(ParamId::Silence)) c.motif.silencePermille = val(ParamId::Silence, b.silence);
+    if (atPattern && has(ParamId::PhraseLength)) c.motif.phrasePermille = val(ParamId::PhraseLength, b.phrase);
+    if (has(ParamId::OrnamentRate)) c.orn.ratePermille = val(ParamId::OrnamentRate, b.ornRate);
+    if (has(ParamId::OrnamentResolution)) {                     // sooner … later: immediate, delayed, harmony, phrase, none
+        static constexpr OrnResolution kOrder[] = {OrnResolution::Immediate, OrnResolution::Delayed, OrnResolution::Harmony, OrnResolution::Phrase, OrnResolution::None};
+        int at = 0;
+        for (int k = 0; k < 5; ++k) if (static_cast<int>(kOrder[k]) == b.ornRes) at = k;
+        const int64_t s = sum[static_cast<std::size_t>(ParamId::OrnamentResolution)];
+        c.orn.resolution = kOrder[clampv<int64_t>(at + s, 0, 4)];
+    }
+    if (has(ParamId::MelodicResolution)) c.constraints.resolutionPermille = val(ParamId::MelodicResolution, b.resolution);
+    if (has(ParamId::ChordTension)) c.chords.tensionPermille = val(ParamId::ChordTension, b.chordTension);
     if (atBar && has(ParamId::Octave)) c.octave = val(ParamId::Octave, b.octave);
     if (atBar && has(ParamId::CpStrictness)) c.cp.rules.strictness = static_cast<Strictness>(val(ParamId::CpStrictness, b.strictness));
     if (atPattern && has(ParamId::EuclidPulses) && v.pendingPulses < 0) {
@@ -628,6 +642,8 @@ void Engine::start() {
                            c.turing.knob, c.euclid.pulses, c.octave, static_cast<int>(c.cp.rules.strictness), c.cp.rules.choicePermille,
                            c.aware.densityPermille, c.echo.feedbackPermille, c.ratchet.prob, c.mutation.prob};
             v.mb.develop = c.motif.developPermille; v.mb.silence = c.motif.silencePermille;
+            v.mb.ornRate = c.orn.ratePermille; v.mb.ornRes = static_cast<int>(c.orn.resolution); v.mb.resolution = c.constraints.resolutionPermille;
+            v.mb.phrase = c.motif.phrasePermille; v.mb.chordTension = c.chords.tensionPermille;
             v.modMask = 0;
             for (auto ri : voiceRoutes_[static_cast<std::size_t>(i)]) v.modMask |= 1u << static_cast<int>(routes_[ri].dest);
             const MusicalTime reach = (v.modMask >> static_cast<int>(ParamId::Humanize)) & 1u ? c.human.timing * 2 : c.human.timing;
@@ -891,10 +907,29 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                     if (ex->velocity >= 0) vel = clampv(static_cast<int>(ex->velocity), 1, 127);
                 }
                 if (ornForced && first) sm = v.ornTargetPitch;
-                // Contextual chromaticism: an ornament planned around this note (target first), never written into the pattern.
+                // Contextual chromaticism: an ornament planned around this note (target first). It is written
+                // into the pattern only when committed; a written one is replayed exactly, with no draws.
                 OrnPlan plan;
-                if (c.orn.enabled && first && !hold && !parts && ps.notes.size() == 1 && nRat <= 1 && !ornForced &&
-                    v.rOrn.chance(probFromPermille(c.orn.ratePermille))) {
+                const bool ornable = first && !hold && !parts && ps.notes.size() == 1 && nRat <= 1 && !ornForced;
+                if (ornable && ps.orn.state != 0) {
+                    if (ps.orn.state == 2) {
+                        MusicalTime nStep = kNever, nPerf = kNever; int nPitch = -1; bool nPhrase = false;
+                        MusicalTime span = noteOff - perfOn;
+                        if (ornPeek(v, rp, pp, vt, dur, m, nStep, nPerf, nPitch, nPhrase) && nPerf > perfOn) span = nPerf - perfOn;
+                        else nStep = kNever;
+                        const WrittenOrn& w = ps.orn;
+                        plan.kind = static_cast<OrnKind>(w.kind);
+                        bool fits = w.n > 0 && w.n <= 4;
+                        for (std::size_t k = 0; fits && k < w.n; ++k) {
+                            const int p = sm + w.offset[k];
+                            fits = p >= 0 && p <= 127;
+                            plan.add(span * w.at[k] / 240, std::max<MusicalTime>(kTick, span * w.len[k] / 240), p, (w.accents >> k) & 1u);
+                        }
+                        if (!fits) plan = OrnPlan{};
+                        else if (w.target != -128 && nStep != kNever) { v.ornTargetAt = nStep; v.ornTargetPitch = clampv(sm + w.target, 0, 127); }
+                    }
+                    if (c.orn.enabled) v.ornHeard[static_cast<std::size_t>(pidx)] = ps.orn;
+                } else if (c.orn.enabled && ornable && v.rOrn.chance(probFromPermille(c.orn.ratePermille))) {
                     OrnInput in;
                     in.prev = v.ornPrev; in.cur = sm; in.dur = noteOff - perfOn;
                     in.unit = c.orn.length > 0 ? c.orn.length : noteValue(1, 16);
@@ -918,6 +953,24 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                         }
                     }
                     if (plan.kind != OrnKind::None && plan.target >= 0) { v.ornTargetAt = nStep; v.ornTargetPitch = plan.target; }
+                    // what was heard here, ready to be committed (a plan that cannot be written is not offered)
+                    WrittenOrn w; w.state = 1;
+                    if (plan.kind != OrnKind::None) {
+                        const MusicalTime span = in.gap > 0 ? in.gap : in.dur;
+                        w.state = 2; w.kind = static_cast<uint8_t>(plan.kind); w.n = plan.n;
+                        if (plan.target >= 0) w.target = static_cast<int8_t>(clampv(plan.target - sm, -127, 127));
+                        for (std::size_t k = 0; k < plan.n && w.state; ++k) {
+                            const OrnNote& x = plan.notes[k];
+                            const int64_t a = span > 0 ? (x.at * 240 + span / 2) / span : -1, l = span > 0 ? (x.len * 240 + span / 2) / span : -1;
+                            const int off = x.pitch - sm;
+                            if (a < 0 || a > 255 || l < 0 || l > 255 || off < -127 || off > 127) { w.state = 0; break; }
+                            w.at[k] = static_cast<uint8_t>(a); w.len[k] = static_cast<uint8_t>(l); w.offset[k] = static_cast<int8_t>(off);
+                            if (x.accent) w.accents = static_cast<uint8_t>(w.accents | (1u << k));
+                        }
+                    }
+                    v.ornHeard[static_cast<std::size_t>(pidx)] = w;
+                } else if (c.orn.enabled && ornable) {
+                    v.ornHeard[static_cast<std::size_t>(pidx)] = WrittenOrn{1};   // heard plain
                 }
                 if (sounds) {
                     const bool play = !c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly);
@@ -2184,6 +2237,19 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::Undo: undoVoice(v); break;
         case CommandType::RestoreOriginal: restoreVoiceOriginal(v); break;
         case CommandType::SetMotifLock: v.cfg.motif.locked = c.a != 0; break;
+        case CommandType::OrnamentCommit: {
+            // Commit: the ornament (or its absence) last heard at each step is written into the pattern.
+            // Free: written ornaments are removed. Either way the pattern before is kept as a snapshot.
+            v.mem.capture();
+            Pattern& p = v.mem.currentMutable();
+            for (int i = 0; i < p.pitch.length; ++i) {
+                if (p.pitch.isLocked(i)) continue;
+                WrittenOrn& w = p.pitch.at(i).orn;
+                if (c.a) { if (v.ornHeard[static_cast<std::size_t>(i)].state != 0) w = v.ornHeard[static_cast<std::size_t>(i)]; }
+                else w = WrittenOrn{};
+            }
+            break;
+        }
         case CommandType::Capture: v.mem.capture(); break;
         case CommandType::Recall: v.mem.recall(static_cast<std::size_t>(std::max(0, c.a))); break;
         case CommandType::SetMute:

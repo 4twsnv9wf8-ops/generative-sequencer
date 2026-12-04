@@ -1582,6 +1582,29 @@ void layerFrom(Layer<T>& l, const Json& o, F stepFn) {
     if (auto* st = o.get("steps")) for (std::size_t i = 0; i < st->size() && i < static_cast<std::size_t>(kMaxSteps); ++i) l.at(static_cast<int>(i)) = stepFn((*st)[i]);
 }
 
+// A written ornament: [state, kind, n, accents, target, offsets ×4, at ×4, len ×4].
+Json writtenOrnJson(const WrittenOrn& w) {
+    Json a = Json::array();
+    for (int x : {static_cast<int>(w.state), static_cast<int>(w.kind), static_cast<int>(w.n), static_cast<int>(w.accents), static_cast<int>(w.target)}) a.push(Json::integer(x));
+    for (auto x : w.offset) a.push(Json::integer(x));
+    for (auto x : w.at) a.push(Json::integer(x));
+    for (auto x : w.len) a.push(Json::integer(x));
+    return a;
+}
+WrittenOrn writtenOrnFrom(const Json& a) {
+    WrittenOrn w;
+    if (a.size() != 17) return w;
+    w.state = static_cast<uint8_t>(clampv(static_cast<int>(a[0].asInt()), 0, 2));
+    w.kind = static_cast<uint8_t>(clampv(static_cast<int>(a[1].asInt()), 0, static_cast<int>(OrnKind::Count) - 1));
+    w.n = static_cast<uint8_t>(clampv(static_cast<int>(a[2].asInt()), 0, 4));
+    w.accents = static_cast<uint8_t>(a[3].asInt()); w.target = static_cast<int8_t>(clampv(static_cast<int>(a[4].asInt()), -128, 127));
+    for (std::size_t k = 0; k < 4; ++k) {
+        w.offset[k] = static_cast<int8_t>(clampv(static_cast<int>(a[5 + k].asInt()), -127, 127));
+        w.at[k] = static_cast<uint8_t>(clampv(static_cast<int>(a[9 + k].asInt()), 0, 255));
+        w.len[k] = static_cast<uint8_t>(clampv(static_cast<int>(a[13 + k].asInt()), 0, 255));
+    }
+    return w;
+}
 Json pitchStepJson(const PitchStep& s) {
     Json a = Json::array();
     for (const auto& r : s.notes) {
@@ -1589,10 +1612,20 @@ Json pitchStepJson(const PitchStep& s) {
         n.push(Json::integer(static_cast<int>(r.kind))); n.push(Json::integer(r.degree)); n.push(Json::integer(r.octave)); n.push(Json::integer(r.alteration));
         a.push(n);
     }
-    return a;
+    if (s.orn.state == 0) return a;
+    Json o = Json::object();                                 // with a written ornament: { notes, orn }
+    o.set("notes", a); o.set("orn", writtenOrnJson(s.orn));
+    return o;
 }
-PitchStep pitchStepFrom(const Json& a) {
+PitchStep pitchStepFrom(const Json& j) {
     PitchStep s;
+    const Json* ap = &j;
+    if (j.isObject()) {
+        if (auto* o = j.get("orn")) s.orn = writtenOrnFrom(*o);
+        ap = j.get("notes");
+        if (!ap) return s;
+    }
+    const Json& a = *ap;
     for (const auto& n : a.items()) {
         if (n.size() < 4) continue;
         PitchRef r;
@@ -1826,6 +1859,11 @@ Json EngineAccess::save(const Engine& e) {
             p2.set("mod", ints({std::max<int64_t>(v.modBar, -1), v.cfg.octave, static_cast<int>(v.cfg.cp.rules.strictness), v.cfg.euclid.pulses}));
             p2.set("perform", ints({v.humanWalk, static_cast<int64_t>(v.rHuman.counter()), static_cast<int64_t>(v.rRatchet.counter()), static_cast<int64_t>(v.rFill.counter())}));
             p2.set("ornament", ints({static_cast<int64_t>(v.rOrn.counter()), v.ornPrev, v.ornEpoch, v.ornTargetAt, v.ornTargetPitch}));
+            {   // what was heard at each step, ready to commit
+                Json h = Json::array();
+                for (std::size_t i = 0; i < v.ornHeard.size(); ++i) if (v.ornHeard[i].state) { Json e = writtenOrnJson(v.ornHeard[i]); Json x = Json::array(); x.push(Json::integer(static_cast<int64_t>(i))); x.push(e); h.push(x); }
+                if (h.size()) p2.set("ornHeard", h);
+            }
             if (v.cfg.engine == EngineType::Motif) {
                 auto seq = [](const MotifSeq& m) { Json a = Json::array(); for (const auto& n : m) a.push(ints({n.degree, n.dur, n.rest ? 1 : 0})); return a; };
                 Json mo = Json::object();
@@ -2111,6 +2149,9 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 seq(mo->get("phrase"), v.motifPhraseSeq); seq(mo->get("variant"), v.motifVariant);
                 v.motifSlot = static_cast<int8_t>(clampv(static_cast<int>(geti(*mo, "slot", 0)), 0, std::max(0, static_cast<int>(v.motifOrig.size()) - 1)));
             }
+            v.ornHeard.fill(WrittenOrn{});
+            if (auto* h = p2->get("ornHeard")) for (const auto& x : h->items())
+                if (x.size() == 2) { const int i = static_cast<int>(x[0].asInt()); if (i >= 0 && i < kMaxSteps) v.ornHeard[static_cast<std::size_t>(i)] = writtenOrnFrom(x[1]); }
             if (auto* a = p2->get("ornament"); a && a->size() >= 5) {
                 v.rOrn.setCounter(static_cast<uint64_t>((*a)[0].asInt()));
                 v.ornPrev = static_cast<int>((*a)[1].asInt()); v.ornEpoch = static_cast<int32_t>((*a)[2].asInt());
@@ -2210,6 +2251,10 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
             const Json* m = x.get("mode");
             if (!m || !parseFollow(*m, f, false)) return fail("follow mode must be root|tones|key|fixed");
             tc.cmd = cmdChordFollow(v, static_cast<ChordFollow>(f));
+        } else if (d == "ornamentCommit" || d == "ornamentFree") {
+            const int v = e.voiceIndex(gets(x, "voice", ""));
+            if (v < 0) return fail(d + " needs a voice");
+            tc.cmd = cmdOrnamentCommit(v, d == "ornamentCommit");
         } else if (d == "motifLock" || d == "motifFree" || d == "motifReturn") {
             const int v = e.voiceIndex(gets(x, "voice", ""));
             if (v < 0 || e.scene().voices[static_cast<std::size_t>(v)].engine != EngineType::Motif) return fail(d + " needs a motif voice");

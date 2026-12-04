@@ -356,6 +356,8 @@ void motifBuildInto(Voice& v, const MotifSeq& m, int silence, Pattern& p, int le
         const int shape = x <= 667 ? x * 1000 / 667 : (1000 - x) * 1000 / 333;
         const int vel = tx && tx->velocity >= 0 ? tx->velocity : c.velLow + (c.velHigh - c.velLow) * (400 + 600 * shape / 1000) / 1000;
         PitchStep ps = PitchStep::single(e.degree);   // the line first: the range fold follows it
+        if (q < p.pitch.length && p.pitch.steps[static_cast<std::size_t>(q)].notes.size() >= 1 &&
+            p.pitch.steps[static_cast<std::size_t>(q)].notes[0] == ps.notes[0]) ps.orn = p.pitch.steps[static_cast<std::size_t>(q)].orn;   // a restated note keeps its written ornament
         if (tx) for (auto d : tx->chord) if (d != 0 && !ps.notes.full()) { PitchRef pr; pr.degree = static_cast<int16_t>(e.degree + d); ps.notes.push_back(pr); }
         p.pitch.steps[static_cast<std::size_t>(q)] = ps;
         p.velocity.steps[static_cast<std::size_t>(q)].value = static_cast<uint8_t>(clampv(vel, 1, 127));
@@ -1116,6 +1118,13 @@ void motifAdvance(Voice& v) {
     const bool develop = v.rMotif.chance(probFromPermille(mc.developPermille));
     std::array<uint32_t, kMotifOps> w{};
     for (int i = 0; i < kMotifOps; ++i) w[static_cast<std::size_t>(i)] = mc.weights[static_cast<std::size_t>(i)];
+    if (mc.phrasePermille) {                                     // Phrase length: tilt toward lengthening or shortening developments
+        auto tilt = [&](MotifOp o, int dir) {
+            auto& x = w[static_cast<std::size_t>(o)];
+            x = static_cast<uint32_t>(std::max<int64_t>(0, static_cast<int64_t>(x) * (1000 + dir * mc.phrasePermille * 3 / 2) / 1000));
+        };
+        tilt(MotifOp::Extend, 1); tilt(MotifOp::Augment, 1); tilt(MotifOp::Fragment, -1); tilt(MotifOp::Diminish, -1);
+    }
     const int op = v.rMotif.weighted(std::span<const uint32_t>(w.data(), w.size()));
     const bool back = v.motifReturn || (mc.returnEvery > 0 && v.motifPhrase % static_cast<uint32_t>(mc.returnEvery) == 0);
     v.motifReturn = false;

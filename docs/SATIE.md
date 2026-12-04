@@ -339,19 +339,41 @@ The Gymnopédie's meter is tested: without humanisation, every bass note is on t
 
 ## Satie controls
 
-The addendum asks for activity, harmonic movement, ambiguity, phrase length, silence, richness and expression. Each maps onto an engine control:
+The addendum's character controls are macros, under these names. Each is 0 … 1, and 0.5 leaves the scene as written. Each moves several engine controls at once, and voices a control cannot reach are skipped without comment.
 
-| Control | Engine control |
-|---|---|
-| Activity | `development` (motif), `density` (other voices); macro Evolution |
-| Harmonic movement | the harmony's `rate` (live) and `harmonyGravity` |
-| Ambiguity | chromaticism and the ornament mode (modal, ambiguous); Gravity lowered |
-| Phrase length | the motif's weights (extension and augmentation lengthen, fragmentation and diminution shorten) |
-| Silence | `silence` (motif); macro Space |
-| Richness | the chords' `tension` (sevenths) and the number of parts; the harmony's tension |
-| Expression | humanisation (macro Motion), the phrase's velocity arch, ornament rate |
+| Control | Macro | What it moves |
+|---|---|---|
+| Activity | `activity` | motif development, density, mutation chance |
+| Harmonic movement | `movement` | harmonic rhythm faster; the harmony's Gravity lower |
+| Ambiguity | `ambiguity` | chromaticism up, Gravity down, ornament rate up |
+| Phrase length | `phraseLength` | motif developments tilted toward extension and augmentation, or toward fragmentation and diminution |
+| Silence | `silence` | the silence after motif phrases; density lower |
+| Richness | `richness` | added sevenths in chords voices; harmonic tension |
+| Expression | `expression` | humanisation, ornament rate, velocity |
+| Resolution | `resolution` | see below |
 
-The interface will put these under those names (task: interface).
+**Resolution** combines three things, because a listener hears them as one:
+
+- the harmony toward rest (harmonic tension down);
+- lines toward the tonic (Gravity and melodic resolution up);
+- ornaments resolved sooner, stepping along immediate, delayed, harmony, phrase and none.
+
+Turned down, all three go the other way. Tested: on a generated melody over weighted harmony, Resolution at 1 puts 24.5% of the melody on the tonic, against 13% at 0, with half as many seventh chords.
+
+Tension (the Phase 4 macro) stays as it was. Resolution is not its mirror: Tension reaches only the harmony and velocity, while Resolution also reaches melodies and ornaments.
+
+## Ornaments written into the pattern
+
+Ornaments are chosen live. `cmdOrnamentCommit(voice, true)` writes the ones last heard into the pattern.
+
+- **What a step keeps:** each pitch step keeps what was last played there, an ornament or none.
+- **How it is stored:** pitches are relative to the note, and times are relative to the note's span. A written ornament therefore follows its note when the harmony moves it.
+- **Replay:** written steps sound the same each cycle and draw nothing.
+- **Free:** `false` removes them.
+- **Recall:** both take a snapshot first, so Recall restores the pattern as it was.
+- **Saved state:** written ornaments are saved with the pattern; what was last heard is saved with the voice.
+
+There is no sub-step grid. An ornament stays attached to its step rather than becoming steps of its own, so the pattern's length, its locks and its mutations are unchanged. A mutation that rewrites a note drops that note's ornament with it.
 
 ## Acceptance renders
 
@@ -385,6 +407,5 @@ Ornaments by function in the same renders (`genseq-render` prints them):
 
 ## Still to come
 
-- Committing ornaments into a pattern as a mutation (a sub-step pattern format).
-- The interface itself (Phase 6, Apple layer). Mockups exist in the design canvas: Home with Gravity, Chromaticism, Tension and Resolution; a Harmony page (timeline, the Gravity stability ladder, chromatic modes, resolution, tension budget); a Composition page (motif memory, developments, the seven character controls). Tension and Resolution are drawn as two controls; in the engine the harmony has one tension axis (0 resolution … 1 tension), and melodic resolution is a per-voice weight, so a single live Resolution control still needs to be defined.
+- The interface itself (Phase 6, Apple layer). Mockups exist in the design canvas: Home with Gravity, Chromaticism, Tension and Resolution; a Harmony page (timeline, the Gravity stability ladder, chromatic modes, resolution, tension budget); a Composition page (motif memory, developments, the seven character controls). Tension and Resolution are drawn as two controls; Resolution is now defined (the `resolution` macro, above).
 - The mode defaults have been checked against the source reference pack (`docs/SATIE_CALIBRATION.md`). They have not been checked against the scores themselves.

@@ -45,7 +45,7 @@ The aim is that harmony is one gesture away during performance without adding co
 
 ## Macros (Phase 4)
 
-`cmdSetMacro(Macro::Space, 0.8)` sets one of the seven macros (Memory, Density, Complexity, Evolution, Tension, Space, Motion) at once. 0.5 is the scene as written. Each macro reaches several parameters in every voice through its mapping (`docs/SCENE_FORMAT.md`), skipping rule parameters that the strictness guard protects. In a performance script: `{ "bar": 9, "do": "macro", "macro": "density", "value": 0.8 }`.
+`cmdSetMacro(Macro::Space, 0.8)` sets one of the fifteen macros at once: Memory, Density, Complexity, Evolution, Tension, Space and Motion (Phase 4); Activity, Movement, Ambiguity, PhraseLength, Silence, Richness, Expression and Resolution (the Satie character controls). 0.5 is the scene as written. Each macro reaches several parameters in every voice through its mapping (`docs/SCENE_FORMAT.md`), skipping rule parameters that the strictness guard protects. In a performance script: `{ "bar": 9, "do": "macro", "macro": "density", "value": 0.8 }`.
 
 ### Interface (proposal)
 
@@ -102,8 +102,21 @@ In a performance: `{ "bar": 12, "do": "motifLock", "voice": "mel" }`, `"motifFre
 
 The macros reach motif voices:
 
-- Evolution: how often phrases are developed;
-- Space: the silence between phrases.
+- Evolution and Activity: how often phrases are developed;
+- Space and Silence: the silence between phrases;
+- Phrase length: longer developments (extension, augmentation) or shorter ones (fragmentation, diminution).
+
+### Writing ornaments into the pattern
+
+`cmdOrnamentCommit(voice, true)` writes the ornaments last heard into the voice's pattern. Each pitch step keeps what was last played there: an ornament, or none.
+
+- **Replay:** written steps then sound the same every cycle, with no random choice. Steps where nothing was heard yet stay live.
+- **Moving notes:** a written ornament is stored relative to its note, so it follows the note if the harmony moves it.
+- **Locked steps** are left alone.
+- **Free:** `cmdOrnamentCommit(voice, false)` removes the written ornaments.
+- **Undo:** both take a snapshot first, so Recall (`cmdRecall(voice, 0)`) brings back the pattern as it was. Undo cannot, because a commit can change more steps than one undo entry holds.
+- **Motif voices:** a restated note keeps its written ornament; a developed note loses it.
+- **Performance file:** `{ "bar": 9, "do": "ornamentCommit", "voice": "mel" }`, or `"ornamentFree"`.
 
 ## Harmonic Gravity (Satie addendum)
 

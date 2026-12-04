@@ -13,8 +13,21 @@ constexpr int kMaxChord = 8;
 constexpr int kHistory = 256;
 constexpr int kSnapshots = 32;
 
+// An ornament written into a step (committed from what was heard, docs/SATIE.md). Pitches are
+// semitones from the note as it sounds; times are 1/240 of the span the ornament had (the note's
+// onset to the next onset, or its length), so a written ornament follows the note if it moves.
+struct WrittenOrn {
+    uint8_t state = 0;                         // 0 none (ornaments chosen live), 1 written plain, 2 written ornament
+    uint8_t kind = 0, n = 0, accents = 0;      // OrnKind; sub-notes; accent bits
+    int8_t target = -128;                      // tail ornaments: the next note's pitch, from this one (−128 none)
+    std::array<int8_t, 4> offset{};
+    std::array<uint8_t, 4> at{}, len{};
+    bool operator==(const WrittenOrn&) const = default;
+};
+
 struct PitchStep {
     FixedVector<PitchRef, kMaxChord> notes;     // empty = rest
+    WrittenOrn orn;                             // a committed ornament (state 0: none)
     bool operator==(const PitchStep&) const = default;
     static PitchStep single(int degree) { PitchStep s; PitchRef r; r.degree = static_cast<int16_t>(degree); s.notes.push_back(r); return s; }
 };

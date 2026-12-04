@@ -30,7 +30,7 @@ def scene(g, seed):
         "gravity": {"amount": g},
         "voices": [
             {"id": "pad", "name": "Pad", "engine": "steps", "channel": 1, "step": "1/1", "register": "C3",
-             "pitch": [[0, 2, 4]], "rhythm": ["x"], "velocity": [50, 50]},
+             "pattern": {"pitch": [[0, 2, 4]], "rhythm": "x"}, "velocity": [50, 50]},
             {"id": "mel", "name": "Melody", "engine": "steps", "channel": 2, "step": "1/8", "register": "C5",
              "range": ["G4", "C6"], "weights": "equal",
              "steps": {"pitchLength": 7, "rhythmLength": 12, "density": 0.6},
