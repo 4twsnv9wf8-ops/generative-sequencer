@@ -1,6 +1,6 @@
 # Scene file format (schema version 1)
 
-A scene is a JSON file. Comments that start with `//` are allowed. Probabilities and fractions are written as decimals between 0 and 1. Notes can be written as names (`"D2"`, `"F#3"`, `"Bb1"`; C4 = 60) or as MIDI numbers. Durations are written as note values: `"1/16"`, `"1/8."` (dotted) or `"1/8t"` (triplet).
+A scene is a JSON file. Comments that start with `//` are allowed. Probabilities and fractions are written as decimals between 0 and 1. Notes can be written as names (`"D2"`, `"F#3"`, `"Bb1"`; C4 = 60) or as MIDI numbers. Durations are written as note values: `"1/16"`, `"1/8."` (dotted) or `"1/8t"` (triplet). Longer spans (delays, phasing times) may also be `"n bars"`, `"n beats"` or `"0"`.
 
 See `presets/` for complete examples.
 
@@ -25,7 +25,8 @@ See `presets/` for complete examples.
 |---|---|---|
 | `id` | (required) | Stable identifier. It also identifies the voice's random streams, so renaming a voice changes its random choices. |
 | `name` | id | |
-| `engine` | "steps" | `steps`, `turing`, `euclidean`, `drone`, `tintinnabuli-melody` or `tintinnabuli` |
+| `engine` | "steps" | `steps`, `turing`, `euclidean`, `drone`, `tintinnabuli-melody`, `tintinnabuli`, `isorhythm`, `pendulum`, `additive` or `canon` |
+| `copyOf` | | The id of another voice to duplicate. Keys given here override the original's. The copy shares the original's random streams, so it generates identical material; `"streams": "own"` gives it its own. `phasing` is never copied. |
 | `port`, `channel` | 0, 1 | MIDI destination; channel is 1–16 |
 | `step` | "1/16" | Length of one step |
 | `rate` | [1, 1] | Clock ratio against the master clock. [3, 2] is faster; [401, 400] drifts slowly ahead for continuous phasing. |
@@ -83,6 +84,70 @@ See `presets/` for complete examples.
 - `extended`.
 
 See `docs/TINTINNABULI.md` for the rules themselves.
+
+**`isorhythm`** (spec §10): a pitch cycle (color) and a rhythm cycle (talea) of independent lengths.
+- `color`: a list of pitches (degrees, note names, `null`, chords). Alternatively `{ "generate": n }` generates n pitches from the voice's weights, or `{ "from": id }` borrows another voice's pitch layer, live.
+- `talea`: a list of durations in steps or note values. An `"r"` prefix makes a rest, e.g. `"r2"`. Rests take no color. Alternatively `{ "euclid": [pulses, steps], "rotation": r }` or `{ "from": id }` (another voice's rhythm layer).
+- `accents`: a third independent cycle, e.g. `"x..x."`. Accented notes take the top of `velocity`, the others the bottom.
+- `colorRotation`, `taleaRotation`: start offsets.
+- `scale`: `[num, den]`, rhythmic augmentation (`[2, 1]`) or diminution (`[1, 2]`) of the whole voice.
+
+**`pendulum`** (spec §17): one note per step, swinging around a centre in scale degrees.
+- `center` (a degree), `amplitude` (degrees), `side`: `both` | `above` | `below`, `start`: `up` | `down`, `stride` (degrees per step).
+- `envelope`: `constant` | `expand` | `contract` | `breathe` | `damped`. It is applied after each swing, meaning each return to or crossing of the centre. Related settings:
+  - `growth` (degrees per swing);
+  - `min` and `max`;
+  - `damping` (the fraction kept per swing);
+  - `restart` (true: expand and contract start over at the limit; false: they stay there).
+- `holdCenter` and `repeatExtremes`: extra steps spent at the centre and at each turning point.
+- `centerMotion`: `{ "every": swings, "step": degrees }` or `{ "every": swings, "path": [degrees…] }`.
+- `timing`: `even` (default) or `pendulum`. With `pendulum`, notes near the extremes last longer, up to `slowest` steps.
+- The pendulum's span is fixed by `center`, `amplitude` and `max`. `range` does not fold it, so set `range` to cover the span.
+
+**`additive`** (spec §12): additive and subtractive processes on a phrase.
+- `phrase`: elements are pitches; `null` is a rest. Optional `durations` cycle, in steps.
+- `mode`:
+  - `expand`: absent elements are left out, so the phrase grows;
+  - `reveal`: absent elements are rests, so the frame is fixed;
+  - `extend`: each element repeats 1 to `maxRepeat` times;
+  - `fill`: rests are filled with the nearest note at least `fillOffset` places earlier.
+- `order`: `start` | `end` | `center` | `random` (a seeded permutation) | `probability` (each absent element joins with `probability` at each stage), or a list of element indices.
+- `process`: `add` | `subtract` | `add-subtract` | `subtract-add`. With `subtractOrder` set to `reverse` (default), removal runs in the reverse of `order`; with `same`, in the same order.
+- `repeats`: how many passes each stage is played. A number, or a list cycled per stage. Default 2.
+- `perStage`: elements added or removed per stage. `minimum`: elements always present (`expand`/`reveal`). `loop`: start the process again once it completes. Without `loop`, the final stage repeats indefinitely.
+
+**`canon`** (spec §15): imitation of another voice.
+- `source`: the voice imitated. `mode`:
+  - `events` (default) imitates what the source actually plays, note by note;
+  - `pattern` derives one full period of the source's pattern and plays it transformed on its own clock.
+- `delay`: e.g. `"1 bars"`, `"2 beats"`, `"1/8"`, `"0"`.
+- Pitch, applied in this order:
+  1. `inversion`: `none` | `chromatic` | `diatonic`, about `axis` (a note, default C4);
+  2. `interval`: a diatonic interval in scale steps (2 = a third), keeping chromatic alterations;
+  3. `transpose`: in semitones;
+  4. `octave`.
+- `retrograde` and `scale` (`[num, den]`, augmentation or diminution) need `pattern` mode. In events mode the canon cannot see notes that have not happened yet.
+- `eventOffset` (events mode): imitates the pitch of the source event n places earlier, at the time of the current one.
+- `partial`: a mask over source events, e.g. `"x.x"`. `probability`: chance of imitating each event (seeded).
+- `register`: `keep` | `fold` (by octaves into `range`) | `rest` (skip notes out of range).
+- `timing`: `logical` (default) or `performed`.
+- `follow`: `live` (default; a pattern-mode canon re-derives when the source changes) or `snapshot`.
+- A delayed canon may imitate a voice that imitates it, so cycles are possible. Every event carries a lineage count, and imitation stops after 8 generations. An immediate (`"0"`) cycle is refused.
+
+**`phasing`** (spec §11): available on any clocked voice.
+- `mode`:
+  - `continuous`: the voice's clock runs fast or slow for `transition` until it has gained or lost exactly `shift`, then returns to the original rate;
+  - `discrete`: the voice jumps by `shift` at once, then holds for `hold`.
+- `shift`: steps (a number) or a note value. Default one step. In discrete mode it must be a whole number of steps.
+- `direction`: `ahead` | `behind`. `offset`: a starting displacement in steps.
+- `start`: when the first transition begins. `hold`: time spent at each new alignment.
+- `transitions`: how many shifts before `after` takes effect:
+  - `stabilize`: stop at the new alignment;
+  - `continue`: keep shifting indefinitely;
+  - `return`: the same number of shifts back to the start, then stop;
+  - `cycle`: out and back, forever.
+- Displacement is exact: the drift is integer arithmetic on the voice clock, so after n transitions the voice is exactly n × `shift` ahead, with no accumulated error.
+
 
 ## Runtime state
 

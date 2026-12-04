@@ -115,6 +115,14 @@ private:
     void applyHarmony(const HarmonicContext& h, MusicalTime t);
     void updateDrone(Voice& v, MusicalTime t);
     HarmonicContext voiceContext(const VoiceConfig& c) const;
+    // Phase 2
+    MusicalTime voiceNext(const Voice& v) const;           // next master time this voice acts
+    void deriveCanonPattern(Voice& v);                     // canon, Pattern mode
+    void canonInput(Voice& v);                             // canon, Events mode: read source events
+    void canonEmit(Voice& v, const VoiceEventLite& e);
+    void canonEmitDue(Voice& v, MusicalTime t);
+    void phasingInit(Voice& v);
+    void phasingBoundary(Voice& v, MusicalTime t);
 
     SceneConfig scene_;
     std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;

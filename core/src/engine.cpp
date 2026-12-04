@@ -1,6 +1,7 @@
 // The render loop and voice graph (ARCHITECTURE §9.4, §12, §13).
 #include "genseq/engine.hpp"
 #include <algorithm>
+#include <numeric>
 
 namespace genseq {
 
@@ -45,7 +46,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
         VoiceConfig& c = scene_.voices[static_cast<std::size_t>(i)];
         if (c.id.empty()) return fail("voice without id");
         for (int j = 0; j < i; ++j) if (scene_.voices[static_cast<std::size_t>(j)].id == c.id) return fail("duplicate voice id: " + c.id);
-        if (c.uuid == 0) c.uuid = fnv1a64(c.id);
+        if (c.uuid == 0) c.uuid = fnv1a64(c.streamId.empty() ? c.id : c.streamId);
         if (c.port >= kMaxPortsMidi) return fail("port out of range in voice " + c.id);
         if (!c.scaleOverride.empty() && ScaleLibrary::builtin().indexOf(c.scaleOverride) < 0) return fail("unknown scale: " + c.scaleOverride);
         if (c.stepLen <= 0 || c.rateNum <= 0 || c.rateDen <= 0) return fail("invalid step/rate in voice " + c.id);
@@ -55,8 +56,50 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     // Tintinnabuli sources (immediate edges) and mutation connections (delayed).
     std::array<FixedVector<int8_t, kMaxVoices>, kMaxVoices> succ{};
     std::array<int, kMaxVoices> indeg{};
+    auto find = [&](const std::string& id) {
+        for (int j = 0; j < nVoices_; ++j) if (scene_.voices[static_cast<std::size_t>(j)].id == id) return j;
+        return -1;
+    };
+    auto edge = [&](int from, int to) {
+        succ[static_cast<std::size_t>(from)].push_back(static_cast<int8_t>(to));
+        ++indeg[static_cast<std::size_t>(to)];
+    };
     for (int i = 0; i < nVoices_; ++i) {
         VoiceConfig& c = scene_.voices[static_cast<std::size_t>(i)];
+        if (c.phasing.mode != PhasingConfig::Mode::None) {
+            if (c.engine == EngineType::Tintinnabuli || (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Events))
+                return fail("voice " + c.id + ": phasing needs a voice with its own pattern");
+            if (c.phasing.mode == PhasingConfig::Mode::Discrete && c.phasing.hold <= 0) return fail("voice " + c.id + ": discrete phasing needs a hold time between shifts");
+            if (c.phasing.mode == PhasingConfig::Mode::Discrete && c.phasing.shift % c.stepLen != 0) return fail("voice " + c.id + ": a discrete shift must be a whole number of steps");
+            if (c.phasing.mode == PhasingConfig::Mode::Continuous && c.phasing.transition <= 0) return fail("voice " + c.id + ": continuous phasing needs a transition time");
+        }
+        if (c.engine == EngineType::Isorhythm) {
+            for (auto [id, idx] : {std::pair<const std::string*, int*>{&c.iso.colorFrom, &c.iso.colorFromIndex},
+                                   std::pair<const std::string*, int*>{&c.iso.taleaFrom, &c.iso.taleaFromIndex}}) {
+                if (id->empty()) continue;
+                int s = find(*id);
+                if (s < 0) return fail("isorhythm voice " + c.id + ": unknown voice '" + *id + "'");
+                if (s == i) return fail("isorhythm voice " + c.id + " cannot follow itself");
+                const EngineType se = scene_.voices[static_cast<std::size_t>(s)].engine;
+                if (se == EngineType::Tintinnabuli || se == EngineType::Canon) return fail("isorhythm voice " + c.id + ": '" + *id + "' has no layers of its own to follow");
+                *idx = s;
+                edge(s, i);
+            }
+        }
+        if (c.engine == EngineType::Canon) {
+            int s = find(c.canon.sourceId);
+            if (s < 0) return fail("canon voice " + c.id + ": unknown source '" + c.canon.sourceId + "'");
+            if (s == i) return fail("canon voice " + c.id + " cannot imitate itself");
+            c.canon.sourceIndex = s;
+            const EngineType se = scene_.voices[static_cast<std::size_t>(s)].engine;
+            if (c.canon.mode == CanonConfig::Mode::Pattern) {
+                if (se == EngineType::Tintinnabuli || se == EngineType::Canon || se == EngineType::Pendulum)
+                    return fail("canon voice " + c.id + ": pattern mode needs a source with a stored pattern (use events mode)");
+                edge(s, i);
+            } else if (c.canon.delay == 0) {
+                edge(s, i);                  // simultaneous imitation: evaluated after its source
+            }                                // delayed imitation: no ordering needed, cycles allowed
+        }
         if (c.engine != EngineType::Tintinnabuli) continue;
         int s = -1;
         for (int j = 0; j < nVoices_; ++j) if (scene_.voices[static_cast<std::size_t>(j)].id == c.tint.sourceId) s = j;
@@ -113,8 +156,21 @@ void Engine::start() {
         v.clock = VoiceClock{};
         v.clock.rateNum = v.cfg.rateNum; v.clock.rateDen = v.cfg.rateDen;
         seedVoiceStreams(v, scene_.seed);
+        if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Pattern) {
+            // the follower plays the source's step grid, scaled and delayed
+            const VoiceConfig& sc = scene_.voices[static_cast<std::size_t>(v.cfg.canon.sourceIndex)];
+            v.cfg.stepLen = sc.stepLen;
+            int64_t num = sc.rateNum * v.cfg.canon.scaleDen, den = sc.rateDen * v.cfg.canon.scaleNum;
+            int64_t g = std::gcd(num, den);
+            v.clock.rateNum = num / g; v.clock.rateDen = den / g;
+            v.cfg.rateNum = v.clock.rateNum; v.cfg.rateDen = v.clock.rateDen;
+            v.clock.anchorMaster = v.cfg.canon.delay;
+        }
         generatePattern(v, barLen_);
-        v.nextVoiceTime = v.cfg.engine == EngineType::Tintinnabuli ? kNever : 0;
+        if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Pattern) deriveCanonPattern(v);
+        v.nextVoiceTime = (v.cfg.engine == EngineType::Tintinnabuli ||
+                           (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events)) ? kNever : 0;
+        phasingInit(v);
     }
 }
 
@@ -156,6 +212,12 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             for (int i = 0; i < p.rhythm.length && i < static_cast<int>(e.size()); ++i)
                 if (!p.rhythm.isLocked(i)) p.rhythm.at(i).type = e[static_cast<std::size_t>(i)] ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest;
         }
+        if (c.engine == EngineType::Additive) {                 // each stage repeats, then develops
+            const auto& rep = c.add.repeats;
+            uint32_t need = rep.empty() ? 2u : std::max<uint32_t>(1, rep[v.addStage % rep.size()]);
+            if (++v.addRepeat >= need) { v.addRepeat = 0; additiveAdvance(v); }
+        }
+        if (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Pattern && c.canon.live) deriveCanonPattern(v);
     }
     bool due = false;
     switch (c.mutation.every) {
@@ -176,21 +238,26 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
     for (; v.pendingMutations > 0; --v.pendingMutations) mutateVoice(v);
 
     if (c.engine == EngineType::Turing && !c.turing.extended) turingClock(v);
+    if (c.engine == EngineType::Pendulum) pendulumClock(v);
 
     const Pattern& p = v.mem.current();
-    const RhythmStep rs = p.rhythm.at(v.rpos);
+    // Isorhythm may take its talea and/or color from another voice's current layers.
+    const bool isoFrom = c.engine == EngineType::Isorhythm;
+    const Pattern& rp = isoFrom && c.iso.taleaFromIndex >= 0 ? (*voices_)[static_cast<std::size_t>(c.iso.taleaFromIndex)].mem.current() : p;
+    const Pattern& pp = isoFrom && c.iso.colorFromIndex >= 0 ? (*voices_)[static_cast<std::size_t>(c.iso.colorFromIndex)].mem.current() : p;
+    const RhythmStep rs = rp.rhythm.at(v.rpos % rp.rhythm.length);
     bool hold = c.engine == EngineType::Drone && rs.duration == 0;
     int dur = std::max<int>(1, rs.duration);
 
     if (rs.type == RhythmStep::Type::Trigger) {
-        const PitchStep& ps = p.pitch.at(v.ppos % p.pitch.length);
+        const PitchStep& ps = pp.pitch.at(v.ppos % pp.pitch.length);
         const VelocityStep& vs = p.velocity.at(v.vpos % p.velocity.length);
         const ArticStep& as = p.artic.at(v.apos % p.artic.length);
         const ProbStep& prs = p.prob.at(v.prpos % p.prob.length);
         bool pass = v.rProb.chance(prs.threshold);                // always one draw per trigger
         int total = dur;
-        for (int j = 1; j < p.rhythm.length; ++j) {
-            const RhythmStep& n = p.rhythm.at((v.rpos + j) % p.rhythm.length);
+        for (int j = 1; j < rp.rhythm.length; ++j) {
+            const RhythmStep& n = rp.rhythm.at((v.rpos + j) % rp.rhythm.length);
             if (n.type != RhythmStep::Type::Tie) break;
             total += std::max<int>(1, n.duration);
         }
@@ -207,13 +274,13 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             MusicalTime perfOff = hold ? kNever : v.clock.masterTimeOf(onV + durV) + c.microOffset;
             RealizeArgs ra{c.registerBase, c.remap, v.prevPitch, v.prevDir};
             bool first = true;
-            const int pidx = v.ppos % p.pitch.length;
+            const int pidx = v.ppos % pp.pitch.length;
             const bool phraseStart = (c.engine == EngineType::TintMelody && !c.explicitLayers.hasPitch)
                                          ? v.phraseStart.test(static_cast<std::size_t>(pidx)) : pidx == 0;
             const uint8_t evFlags = phraseStart ? kEvPhraseStart : 0;
             if (hold) { v.droneHeld.clear(); v.droneTokens.clear(); }
             for (const PitchRef& ref : ps.notes) {
-                int m = realize(ref, p.authored, v.ctx, ra);   // the rule's pitch: drives all state below
+                int m = realize(ref, pp.authored, v.ctx, ra);  // the rule's pitch: drives all state below
                 if (m < 0) continue;
                 int sm = m;                                    // what sounds (a deliberate exception may differ)
                 int vel = clampv(static_cast<int>(vs.value), 1, 127);
@@ -239,17 +306,17 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             if (sounds) for (auto tgt : mutateTargets_[static_cast<std::size_t>(v.index)]) mutReqs_.push_back(tgt);
         }
         if (!sounds) bus_.push_back({t, t, t, -1, 0, static_cast<int8_t>(v.index), 0, kEvRest});
-        if (p.pitch.advance == AdvanceMode::PerTrigger) v.ppos = (v.ppos + 1) % p.pitch.length;
+        if (pp.pitch.advance == AdvanceMode::PerTrigger) v.ppos = (v.ppos + 1) % pp.pitch.length;
         if (p.velocity.advance == AdvanceMode::PerTrigger) v.vpos = (v.vpos + 1) % p.velocity.length;
         if (p.artic.advance == AdvanceMode::PerTrigger) v.apos = (v.apos + 1) % p.artic.length;
         if (p.prob.advance == AdvanceMode::PerTrigger) v.prpos = (v.prpos + 1) % p.prob.length;
     }
     else if (rs.type == RhythmStep::Type::Rest) bus_.push_back({t, t, t, -1, 0, static_cast<int8_t>(v.index), 0, kEvRest});
-    if (p.pitch.advance == AdvanceMode::PerStep) v.ppos = (v.ppos + 1) % p.pitch.length;
+    if (pp.pitch.advance == AdvanceMode::PerStep) v.ppos = (v.ppos + 1) % pp.pitch.length;
     if (p.velocity.advance == AdvanceMode::PerStep) v.vpos = (v.vpos + 1) % p.velocity.length;
     if (p.artic.advance == AdvanceMode::PerStep) v.apos = (v.apos + 1) % p.artic.length;
     if (p.prob.advance == AdvanceMode::PerStep) v.prpos = (v.prpos + 1) % p.prob.length;
-    v.rpos = (v.rpos + 1) % p.rhythm.length;
+    v.rpos = (v.rpos + 1) % rp.rhythm.length;
     if (v.rpos == 0) { v.cycleWrapped = true; ++v.cycles; }
     ++v.stepIndex;
     v.lastStepMaster = t;
@@ -360,23 +427,204 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
         MusicalTime tn = kNever;
         for (int i = 0; i < nVoices_; ++i) {
             const Voice& v = (*voices_)[static_cast<std::size_t>(i)];
-            if (v.cfg.engine != EngineType::Tintinnabuli) tn = std::min(tn, v.nextMasterTime());
+            tn = std::min({tn, voiceNext(v), v.phaseNext});
         }
         if (harmonyPending_) tn = std::min(tn, harmonyTime_);
         if (tn >= t1) break;
         if (harmonyPending_ && harmonyTime_ <= tn) { harmonyPending_ = false; applyHarmony(harmonyNext_, tn); }
         bus_.clear();
         mutReqs_.clear();
+        for (int i = 0; i < nVoices_; ++i) {                    // phasing acts before the voice steps
+            Voice& v = (*voices_)[static_cast<std::size_t>(i)];
+            if (v.phaseNext == tn) phasingBoundary(v, tn);
+        }
         for (int k = 0; k < nVoices_; ++k) {
             Voice& v = (*voices_)[static_cast<std::size_t>(topo_[static_cast<std::size_t>(k)])];
-            if (v.cfg.engine == EngineType::Tintinnabuli) runTransformer(v);
-            else if (v.nextMasterTime() == tn) stepVoice(v, tn);
+            if (v.cfg.engine == EngineType::Tintinnabuli) { runTransformer(v); continue; }
+            if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events) {
+                canonEmitDue(v, tn);
+                if (v.cfg.canon.delay == 0) canonInput(v);      // immediate: in dependency order
+                continue;
+            }
+            if (v.nextMasterTime() == tn) stepVoice(v, tn);
+        }
+        // Delayed canons read everything this instant produced; their notes lie in the future,
+        // so they may form cycles (bounded by the lineage limit).
+        for (int k = 0; k < nVoices_; ++k) {
+            Voice& v = (*voices_)[static_cast<std::size_t>(topo_[static_cast<std::size_t>(k)])];
+            if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events && v.cfg.canon.delay > 0) canonInput(v);
         }
         for (auto r : mutReqs_) ++(*voices_)[static_cast<std::size_t>(r)].pendingMutations;   // delayed: next step
     }
     while (!heap_.empty() && heap_.top().time < t1) owners_.process(heap_.pop(), out);
     if (t1 > now_) now_ = t1;
 }
+
+MusicalTime Engine::voiceNext(const Voice& v) const {
+    if (v.cfg.engine == EngineType::Tintinnabuli) return kNever;
+    if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events)
+        return v.canonPending.empty() ? kNever : v.canonPending[0].on;
+    return v.nextMasterTime();
+}
+
+// --- Canon -----------------------------------------------------------------
+void Engine::canonEmit(Voice& v, const VoiceEventLite& e) {
+    bus_.push_back({e.time, e.on, e.off, e.pitch, e.velocity, static_cast<int8_t>(v.index), e.lineage, 0});
+    if (!v.cfg.muted) schedule(v, e.pitch, e.velocity, e.on, e.off);
+    v.prevPitch = e.pitch;
+}
+
+void Engine::canonEmitDue(Voice& v, MusicalTime t) {
+    std::size_t n = 0;
+    while (n < v.canonPending.size() && v.canonPending[n].on <= t) canonEmit(v, v.canonPending[n++]);
+    if (!n) return;
+    FixedVector<VoiceEventLite, 256> rest;
+    for (std::size_t i = n; i < v.canonPending.size(); ++i) rest.push_back(v.canonPending[i]);
+    v.canonPending = rest;
+}
+
+void Engine::canonInput(Voice& v) {
+    const CanonConfig& cc = v.cfg.canon;
+    const std::size_t n = bus_.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        const VoiceEvent e = bus_[i];
+        if (e.voice != cc.sourceIndex || e.lineage >= kMaxLineage || (e.flags & kEvRest)) continue;
+        int pitch = e.pitch;
+        if (cc.eventOffset > 0) {                                   // imitate the pitch of an earlier event
+            v.canonHistory.push(static_cast<int16_t>(pitch));
+            if (v.canonHistory.size() <= static_cast<std::size_t>(cc.eventOffset)) continue;
+            pitch = v.canonHistory[v.canonHistory.size() - 1 - static_cast<std::size_t>(cc.eventOffset)];
+        }
+        const uint32_t k = v.canonCount++;
+        const bool pass = v.rProb.chance(probFromPermille(cc.probPermille));   // always one draw per event
+        if (!cc.partial.empty() && !cc.partial[k % cc.partial.size()]) continue;
+        if (!pass) continue;
+        int tp = canonPitch(pitch, cc, v.ctx, v.cfg.registerBase);
+        const int lo = v.cfg.constraints.low, hi = v.cfg.constraints.high;
+        if (tp < lo || tp > hi) {
+            if (cc.range == CanonConfig::Range::Rest) continue;
+            if (cc.range == CanonConfig::Range::Fold && hi - lo >= 11) { while (tp > hi) tp -= 12; while (tp < lo) tp += 12; }
+        }
+        int vel = e.velocity;
+        if (const NoteException* ex = findException(v.cfg, ++v.eventCount, e.time + cc.delay)) {
+            if (ex->rest) continue;
+            if (ex->pitch >= 0) tp = ex->pitch;
+            if (ex->velocity >= 0) vel = ex->velocity;
+        }
+        if (tp < 0 || tp > 127) continue;
+        const MusicalTime on = (cc.followPerformed ? e.perfTime : e.time) + cc.delay;
+        const MusicalTime len = e.offTime == kNever ? v.cfg.stepLen * v.cfg.gatePermille / 1000 : e.offTime - e.perfTime;
+        const VoiceEventLite ev{e.time + cc.delay, on, on + std::max<MusicalTime>(kTick, len), static_cast<int16_t>(tp),
+                                static_cast<uint8_t>(clampv(vel, 1, 127)), static_cast<uint8_t>(e.lineage + 1)};
+        if (cc.delay == 0) { canonEmit(v, ev); continue; }
+        if (v.canonPending.full()) continue;                        // bounded: the newest note is dropped
+        std::size_t at = v.canonPending.size();
+        v.canonPending.push_back(ev);
+        while (at > 0 && v.canonPending[at - 1].on > ev.on) { v.canonPending[at] = v.canonPending[at - 1]; --at; }
+        v.canonPending[at] = ev;
+    }
+}
+
+// Pattern mode: one full period of the source (until its pitch and rhythm cycles realign,
+// within 128 steps) is realised, transformed and written into this voice's layers.
+void Engine::deriveCanonPattern(Voice& v) {
+    const CanonConfig& cc = v.cfg.canon;
+    const Voice& src = (*voices_)[static_cast<std::size_t>(cc.sourceIndex)];
+    const Pattern& sp = src.mem.current();
+    struct El { bool note; uint16_t dur; PitchStep ps; uint8_t vel; };
+    static thread_local FixedVector<El, kMaxSteps> els;
+    els.clear();
+    const RealizeArgs ra{src.cfg.registerBase, src.cfg.remap, -1, 0};
+    int q = 0, stepCount = 0;
+    for (int cycle = 0; cycle < kMaxSteps; ++cycle) {
+        for (int i = 0; i < sp.rhythm.length; ++i, ++stepCount) {
+            const RhythmStep& r = sp.rhythm.at(i);
+            const uint16_t d = static_cast<uint16_t>(std::max<int>(1, r.duration));
+            if (r.type == RhythmStep::Type::Tie) { if (!els.empty()) els.back().dur = static_cast<uint16_t>(els.back().dur + d); continue; }
+            if (els.full()) break;
+            if (r.type == RhythmStep::Type::Rest) { els.push_back({false, d, PitchStep{}, 0}); continue; }
+            const PitchStep& ps = sp.pitch.at(q % sp.pitch.length);
+            PitchStep out;
+            for (const PitchRef& ref : ps.notes) {
+                int m = realize(ref, sp.authored, src.ctx, ra);
+                if (m < 0) continue;
+                int tp = canonPitch(m, cc, v.ctx, v.cfg.registerBase);
+                const int lo = v.cfg.constraints.low, hi = v.cfg.constraints.high;
+                if ((tp < lo || tp > hi) && cc.range == CanonConfig::Range::Rest) continue;
+                if ((tp < lo || tp > hi) && cc.range == CanonConfig::Range::Fold && hi - lo >= 11) { while (tp > hi) tp -= 12; while (tp < lo) tp += 12; }
+                if (tp < 0 || tp > 127 || out.notes.full()) continue;
+                PitchRef a; a.kind = PitchRef::Kind::Absolute; a.degree = static_cast<int16_t>(tp);
+                out.notes.push_back(a);
+            }
+            const int vi = (sp.velocity.advance == AdvanceMode::PerTrigger ? q : stepCount) % sp.velocity.length;
+            els.push_back({!out.notes.empty(), d, out, sp.velocity.at(vi).value});
+            ++q;
+        }
+        if (q % sp.pitch.length == 0 || els.full() || static_cast<int>(els.size()) + sp.rhythm.length > kMaxSteps) break;
+    }
+    if (cc.retrograde) std::reverse(els.begin(), els.end());
+    Pattern& fp = v.mem.currentMutable();
+    int r = 0, n = 0;
+    for (const El& e : els) {
+        fp.rhythm.steps[static_cast<std::size_t>(r++)] = {e.note ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest, e.dur};
+        if (e.note) { fp.pitch.steps[static_cast<std::size_t>(n)] = e.ps; fp.velocity.steps[static_cast<std::size_t>(n)] = {e.vel, false}; ++n; }
+    }
+    if (r == 0) { fp.rhythm.steps[0] = {RhythmStep::Type::Rest, 1}; r = 1; }
+    if (n == 0) { fp.pitch.steps[0] = PitchStep{}; fp.velocity.steps[0] = {64, false}; n = 1; }
+    fp.rhythm.length = static_cast<uint16_t>(r);
+    fp.pitch.length = fp.velocity.length = static_cast<uint16_t>(n);
+    fp.pitch.advance = fp.velocity.advance = AdvanceMode::PerTrigger;
+    v.rpos = v.ppos = v.vpos = 0;
+}
+
+// --- Phasing ---------------------------------------------------------------
+void Engine::phasingInit(Voice& v) {
+    const PhasingConfig& pc = v.cfg.phasing;
+    v.phaseNext = kNever;
+    if (pc.mode == PhasingConfig::Mode::None) return;
+    for (int i = 0; i < pc.offsetSteps; ++i) skipStepSilently(v);
+    for (int i = 0; i < -pc.offsetSteps; ++i) rewindStep(v);
+    v.phaseDir = static_cast<int8_t>(pc.direction >= 0 ? 1 : -1);
+    v.phaseDone = 0;
+    v.phaseStage = 0;
+    v.phaseNext = pc.start;
+}
+
+void Engine::phasingBoundary(Voice& v, MusicalTime t) {
+    const PhasingConfig& pc = v.cfg.phasing;
+    const MusicalTime s = pc.shift > 0 ? pc.shift : v.cfg.stepLen;
+    const int64_t rn = v.cfg.rateNum, rd = v.cfg.rateDen;
+    for (int guard = 0; guard < 4; ++guard) {
+        if (v.phaseStage == 1) {                                  // a continuous transition ends
+            v.clock.setRate(t, rn, rd);
+            v.phaseStage = 0;
+            ++v.phaseDone;
+        } else if (pc.mode == PhasingConfig::Mode::Discrete) {    // an instant displacement
+            const int64_t steps = std::max<int64_t>(1, s / v.cfg.stepLen);
+            for (int64_t i = 0; i < steps; ++i) { if (v.phaseDir > 0) skipStepSilently(v); else rewindStep(v); }
+            ++v.phaseDone;
+        } else {                                                  // a continuous transition begins
+            const MusicalTime D = std::max<MusicalTime>(kTick, pc.transition);
+            v.clock.setRate(t, D * rn + v.phaseDir * s * rd, D * rd);
+            v.phaseStage = 1;
+            v.phaseNext = t + D;
+            return;
+        }
+        // a transition has completed: what next?
+        if (pc.after != PhasingConfig::After::Continue && v.phaseDone >= std::max(1, pc.transitions)) {
+            const bool outward = v.phaseDir == (pc.direction >= 0 ? 1 : -1);
+            if (pc.after == PhasingConfig::After::Stabilize || (pc.after == PhasingConfig::After::Return && !outward)) {
+                v.phaseNext = kNever;
+                return;
+            }
+            v.phaseDir = static_cast<int8_t>(-v.phaseDir);           // Return (outward) or Cycle
+            v.phaseDone = 0;
+        }
+        if (pc.hold > 0) { v.phaseNext = t + pc.hold; return; }
+    }
+    v.phaseNext = t;   // with no hold, the next transition begins at once (picked up next pass)
+}
+
 
 void Engine::flushVoice(Voice& v, OutBuffer& out) {
     FixedVector<uint32_t, 2048> dropped;

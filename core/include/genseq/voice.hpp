@@ -18,7 +18,8 @@ constexpr int kMaxVoices = 16;
 constexpr int kMaxPorts = 8;
 using VoiceUuid = uint64_t;
 
-enum class EngineType : uint8_t { Steps, Turing, Euclidean, Drone, TintMelody, Tintinnabuli };
+enum class EngineType : uint8_t { Steps, Turing, Euclidean, Drone, TintMelody, Tintinnabuli,
+                                  Isorhythm, Pendulum, Additive, Canon };
 const char* toString(EngineType t);
 bool parseEngineType(std::string_view s, EngineType& out);
 
@@ -113,6 +114,92 @@ struct TintMelodyConfig {
     } phrasing;
 };
 
+// --- Phase 2 -----------------------------------------------------------------
+
+// Isorhythm: a talea (rhythm cycle) and a color (pitch cycle) of independent lengths.
+// Either may come from another voice's layer, e.g. a Turing color over a Euclidean talea.
+struct IsorhythmConfig {
+    FixedVector<PitchStep, kMaxSteps> color;        // explicit color (degrees, notes, chords)
+    int colorGenerate = 0;                          // > 0: generate a color of this length
+    FixedVector<RhythmStep, kMaxSteps> talea;       // explicit talea: durations in steps, rests
+    int euclidPulses = -1, euclidSteps = 0, euclidRotation = 0;   // talea from E(k, n)
+    int colorRotation = 0, taleaRotation = 0;
+    FixedVector<uint8_t, kMaxSteps> accents;        // independent accent cycle (1 = accent)
+    std::string colorFrom, taleaFrom;               // follow another voice's pitch / rhythm layer
+    int colorFromIndex = -1, taleaFromIndex = -1;   // resolved at prepare
+};
+
+// Pendulum: movement through the scale around a centre, with an amplitude envelope.
+struct PendulumConfig {
+    enum class Side : uint8_t { Both, Above, Below } side = Side::Both;
+    enum class Envelope : uint8_t { Constant, Expand, Contract, Breathe, Damped } envelope = Envelope::Constant;
+    int center = 0;                 // scale degree
+    int amplitude = 3;              // initial amplitude, scale degrees
+    int minAmp = 1, maxAmp = 7;
+    int startDir = 1;               // +1 first moves up, −1 down
+    int stride = 1;                 // degrees per step (2 skips a degree)
+    int growth = 1;                 // degrees per swing (Expand / Contract / Breathe)
+    int dampPermille = 800;         // Damped: amplitude × this per swing
+    bool restart = true;            // on reaching its limit the envelope starts again
+    int repeatExtremes = 0;         // extra repetitions of each turning note
+    int holdCenter = 0;             // extra repetitions of the centre
+    int centerEvery = 0;            // swings between centre changes (0 = fixed centre)
+    int centerStep = 0;             // centre change per move, if no path
+    FixedVector<int16_t, 16> centerPath;   // centres visited in turn
+    bool physicalTiming = false;    // notes lengthen toward the turning points
+    int slowest = 3;                // longest note (steps) with physicalTiming
+};
+
+// Additive and subtractive processes on a phrase of elements (notes or rests).
+struct AdditiveConfig {
+    enum class Mode : uint8_t { Expand, Reveal, Extend, Fill } mode = Mode::Expand;
+    enum class Order : uint8_t { Start, End, Center, List, Random, Probability } order = Order::Start;
+    enum class Process : uint8_t { Add, Subtract, AddSubtract, SubtractAdd } process = Process::Add;
+    bool loop = false;
+    FixedVector<PitchStep, kMaxSteps> phrase;       // an element with no notes is a rest
+    FixedVector<uint16_t, kMaxSteps> durations;     // steps per element (cycled; default 1)
+    FixedVector<uint8_t, kMaxSteps> listOrder;      // for Order::List (element indices)
+    FixedVector<uint16_t, 32> repeats;              // cycles per stage, cycled (default 2)
+    int perStage = 1;
+    int probPermille = 500;                         // Order::Probability
+    int minimum = 1;                                // fewest elements present (Expand / Reveal)
+    int maxRepeat = 3;                              // Extend: most repetitions of one element
+    int fillOffset = 1;                             // Fill: copy the element this many places earlier
+    bool subtractReverse = true;                    // remove in the reverse of the adding order
+};
+
+// Canon: imitation of a source voice.
+struct CanonConfig {
+    enum class Mode : uint8_t { Events, Pattern } mode = Mode::Events;
+    enum class Inversion : uint8_t { None, Chromatic, Diatonic } inversion = Inversion::None;
+    enum class Range : uint8_t { Keep, Fold, Rest } range = Range::Keep;
+    std::string sourceId; int sourceIndex = -1;
+    MusicalTime delay = 0;           // time offset (logical)
+    int eventOffset = 0;             // Events: pitch of the source event this many events earlier
+    int transpose = 0;               // semitones
+    int interval = 0;                // scale steps (interval canon), applied before transpose
+    int axis = 60;                   // inversion axis (MIDI note)
+    bool retrograde = false;         // Pattern mode
+    int64_t scaleNum = 1, scaleDen = 1;   // Pattern mode: rhythmic scaling (2/1 = augmentation)
+    int probPermille = 1000;         // imitation probability (Events)
+    FixedVector<uint8_t, 64> partial; // which source events are imitated (cycled; empty = all)
+    bool followPerformed = false;    // Events: follow performed time instead of logical
+    bool live = true;                // Pattern: refresh from the source at every cycle
+};
+
+// Phasing: a process on a voice's clock or play position.
+struct PhasingConfig {
+    enum class Mode : uint8_t { None, Continuous, Discrete } mode = Mode::None;
+    enum class After : uint8_t { Stabilize, Continue, Return, Cycle } after = After::Stabilize;
+    int offsetSteps = 0;             // initial displacement (play positions)
+    MusicalTime shift = 0;           // displacement per transition (voice time; 0 = one step)
+    int direction = 1;               // +1 ahead, −1 behind
+    MusicalTime transition = 0;      // Continuous: master time over which one shift accrues
+    MusicalTime hold = 0;            // master time between transitions
+    MusicalTime start = 0;           // master time of the first transition
+    int transitions = 1;             // transitions per excursion (Continue ignores it)
+};
+
 enum class RegisterPolicy : uint8_t { KeepPosition, Rest, ReflectPosition, OctaveFold };
 enum class TintDuration : uint8_t { Source, OwnGate, UntilNext };
 // Positions: a fixed position, or a cycling sequence of positions (Hillier's constant and
@@ -173,6 +260,12 @@ struct VoiceConfig {
     DroneConfig drone;
     TintMelodyConfig melody;
     TintConfig tint;
+    IsorhythmConfig iso;
+    PendulumConfig pend;
+    AdditiveConfig add;
+    CanonConfig canon;
+    PhasingConfig phasing;
+    std::string streamId;                           // random-stream identity (copies share it)
     FixedVector<NoteException, 32> exceptions;
 };
 
@@ -180,6 +273,14 @@ struct VoiceConfig {
 constexpr int kNoTPitch = -100000;
 
 struct TuringFlip { int64_t step; int bit; };
+
+// A scheduled note of a delayed canon (logical onset, performed on/off, pitch, velocity, lineage).
+struct VoiceEventLite {
+    MusicalTime time = 0, on = 0, off = 0;
+    int16_t pitch = 0;
+    uint8_t velocity = 0, lineage = 0;
+    bool operator==(const VoiceEventLite&) const = default;
+};
 
 // Runtime state of one voice. Everything needed for exact continuation.
 struct Voice {
@@ -216,7 +317,30 @@ struct Voice {
     // Tintinnabuli transformer
     uint32_t tintCount = 0, tintPosIdx = 0;
     int tintPrev = kNoTPitch;
-    uint32_t eventCount = 0;               // note events produced (for note-specific exceptions)         // Step process: previous logical T-pitch (before shift / register)
+    uint32_t eventCount = 0;               // note events produced (for note-specific exceptions)
+
+    // Pendulum
+    int pendPos = 0, pendDir = 1, pendHold = 0, pendCenter = 0, pendCenterIdx = 0, pendBreathe = 1;
+    int32_t pendAmpPermille = 0;
+    uint32_t pendSwings = 0;
+    bool pendStarted = false;
+
+    // Additive
+    FixedVector<uint8_t, kMaxSteps> addCount;      // per element: 0 absent, 1 present, >1 repeated
+    FixedVector<uint8_t, kMaxSteps> addOrder;      // derived at prepare
+    uint32_t addStage = 0, addRepeat = 0;
+    uint8_t addPhase = 0;                          // 0 first direction, 1 second direction, 2 finished
+
+    // Canon (Events mode)
+    FixedVector<VoiceEventLite, 256> canonPending; // sorted by onset
+    RingBuffer<int16_t, 64> canonHistory;          // recent source pitches (event offset)
+    uint32_t canonCount = 0;
+
+    // Phasing
+    MusicalTime phaseNext = kNever;                // master time of the next phasing boundary
+    int32_t phaseDone = 0;                         // transitions completed in this excursion
+    uint8_t phaseStage = 0;                        // 0 holding, 1 in transition
+    int8_t phaseDir = 1;                           // current direction (+1 / −1)         // Step process: previous logical T-pitch (before shift / register)
     int heldPitch = -1;                    // UntilNext / Drone single held note bookkeeping
     uint32_t heldToken = 0;
 
@@ -270,5 +394,14 @@ void turingInvert(Voice& v);                               // invert every bit
 bool mutateVoice(Voice& v);                                // one mutation event; true if changed
 bool undoVoice(Voice& v);
 void restoreVoiceOriginal(Voice& v);
+// Phase 2
+void pendulumClock(Voice& v);                              // next pendulum note → layers
+void additiveRebuild(Voice& v);                            // stage counts → layers
+void additiveAdvance(Voice& v);                            // next stage
+bool skipStepSilently(Voice& v);                           // advance play positions by one rhythm step
+bool rewindStep(Voice& v);                                 // move play positions back one rhythm step
+int diatonicShift(int midi, int steps, const HarmonicContext& ctx, int registerBase);
+int diatonicMirror(int midi, int axis, const HarmonicContext& ctx, int registerBase);
+int canonPitch(int midi, const CanonConfig& c, const HarmonicContext& ctx, int registerBase);
 
 } // namespace genseq

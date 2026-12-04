@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "name": "Glass Canon",
+  // A repeating arpeggiated figure and three followers: a diatonic third above,
+  // two beats behind; the whole figure augmented to half speed an octave below;
+  // and a partial echo an octave above, a bar behind.
+  "seed": 47,
+  "tempo": 144,
+  "tonic": "A",
+  "scale": "aeolian",
+  "voices": [
+    {
+      "id": "figure", "name": "Figure", "engine": "steps",
+      "port": 0, "channel": 1, "step": "1/8", "register": "A4", "range": ["E4", "E5"],
+      "velocity": [70, 90], "gate": 0.8,
+      "pattern": { "pitch": [0, 2, 4, 2, 0, 2, 4, 7, 5, 3, 5, 7], "rhythm": "xxxxxxxxxxxx",
+                   "velocity": [90, 72, 78, 72] }
+    },
+    {
+      "id": "third", "name": "Canon at the third", "engine": "canon",
+      "port": 0, "channel": 2, "range": ["E4", "A5"],
+      "canon": { "source": "figure", "delay": "2 beats", "interval": 2 }
+    },
+    {
+      "id": "augmented", "name": "Augmentation", "engine": "canon",
+      "port": 0, "channel": 3, "range": ["A2", "A4"],
+      "canon": { "source": "figure", "mode": "pattern", "scale": [2, 1], "octave": -1, "delay": "1 bars" }
+    },
+    {
+      "id": "echo", "name": "Partial echo", "engine": "canon",
+      "port": 0, "channel": 4, "range": ["A5", "A6"],
+      "canon": { "source": "figure", "delay": "1 bars", "octave": 1, "partial": "x.x..x.x.x.." }
+    }
+  ]
+}

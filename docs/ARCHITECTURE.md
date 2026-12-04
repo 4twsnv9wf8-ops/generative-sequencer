@@ -1,6 +1,6 @@
 # Generative MIDI Composition Instrument — Architecture
 
-Version 0.2 · December 2026 · Status: approved; Phase 1 implemented (see README.md)
+Version 0.2 · December 2026 · Status: approved; Phases 1 and 2 implemented (see README.md and docs/PHASE2.md)
 
 This document describes how the instrument's engine will be built. It covers every item in Part One §8 of the specification. Wherever an engineering decision changes what you will hear or how the instrument will behave, the reason is given in plain language. Section 18 lists contradictions and gaps in the specification. Section 20 lists decisions that need your answer.
 

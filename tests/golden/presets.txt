@@ -1,5 +1,12 @@
+additive_motion 8c39715b3b02af25
+autonomous_chamber_ensemble 11539307f12b5810
+euclidean_counterpoint 2cea810374ed4c72
 frahm_ostinato 8b86ad93416ee1d2
+glass_canon 24c1c5da4d746708
+isorhythmic_study 3f62fe49c2b928b0
+modal_pendulum 84a33afd7a44184f
 nocturnal_bass e748c63588f9de80
+reich_phase 39040b2b87952e5a
 tintinnabuli_duet 3c169bbccc168fe7
 tintinnabuli_modes 7f718673cfc1b0c6
 tintinnabuli_paired ae0217bcaed59bcc

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "Isorhythmic Study",
+  // A seven-note color against an eleven-event talea (two of them rests) and a
+  // five-event accent cycle: the three only realign after 385 notes.
+  // The lower voice borrows the upper voice's color, sets it to its own
+  // Euclidean talea, and moves at half speed.
+  "seed": 31,
+  "tempo": 96,
+  "tonic": "G",
+  "scale": "mixolydian",
+  "voices": [
+    {
+      "id": "upper", "name": "Upper", "engine": "isorhythm",
+      "port": 0, "channel": 1, "step": "1/16", "register": "G4", "range": ["D4", "D6"],
+      "velocity": [58, 100], "gate": 0.8,
+      "isorhythm": { "color": [0, 2, 4, 3, 1, 5, 4],
+                     "talea": [2, 1, 1, "r1", 3, 1, 2, "r2", 1, 1, 2],
+                     "accents": "x..x." }
+    },
+    {
+      "id": "lower", "name": "Lower", "engine": "isorhythm",
+      "port": 0, "channel": 2, "step": "1/16", "register": "G2", "range": ["D2", "D4"],
+      "velocity": [64, 88], "gate": 0.9,
+      "isorhythm": { "color": { "from": "upper" }, "talea": { "euclid": [5, 13] }, "colorRotation": 3,
+                     "accents": "x..", "scale": [2, 1] }
+    }
+  ]
+}

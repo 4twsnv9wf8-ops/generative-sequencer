@@ -13,11 +13,15 @@ const char* toString(EngineType t) {
         case EngineType::Drone: return "drone";
         case EngineType::TintMelody: return "tintinnabuli-melody";
         case EngineType::Tintinnabuli: return "tintinnabuli";
+        case EngineType::Isorhythm: return "isorhythm";
+        case EngineType::Pendulum: return "pendulum";
+        case EngineType::Additive: return "additive";
+        case EngineType::Canon: return "canon";
     }
     return "steps";
 }
 bool parseEngineType(std::string_view s, EngineType& out) {
-    for (int i = 0; i <= static_cast<int>(EngineType::Tintinnabuli); ++i) {
+    for (int i = 0; i <= static_cast<int>(EngineType::Canon); ++i) {
         auto t = static_cast<EngineType>(i);
         if (s == toString(t)) { out = t; return true; }
     }
@@ -254,6 +258,44 @@ Prob turingFlipProb(int knob) {
     return probFromPermille(permille);
 }
 
+
+template <class L> void rotateLayer(L& layer, int r) {
+    const int n = layer.length;
+    if (n <= 1 || floorMod(r, n) == 0) return;
+    auto copy = layer.steps;
+    for (int i = 0; i < n; ++i) layer.steps[static_cast<std::size_t>(i)] = copy[static_cast<std::size_t>(floorMod(i + r, n))];
+}
+
+// --- Additive -------------------------------------------------------------
+} // namespace
+void additiveRebuildInto(Voice& v, Pattern& p);
+namespace {
+int presentCount(const Voice& v) { int k = 0; for (auto c : v.addCount) k += c > 0; return k; }
+bool isRestElement(const PitchStep& s) { return s.notes.empty(); }
+
+// Initial counts for the configured process.
+void additiveInit(Voice& v) {
+    const auto& ac = v.cfg.add;
+    using M = AdditiveConfig::Mode;
+    using P = AdditiveConfig::Process;
+    const std::size_t n = v.addCount.size();
+    const bool startFull = ac.process == P::Subtract || ac.process == P::SubtractAdd;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (ac.mode == M::Extend) v.addCount[i] = 1;
+        else if (ac.mode == M::Fill) v.addCount[i] = 0;                     // 0 = rest stays a rest
+        else v.addCount[i] = startFull ? 1 : 0;
+    }
+    if (ac.mode == M::Extend && startFull)
+        for (auto& c : v.addCount) c = static_cast<uint8_t>(std::max(1, ac.maxRepeat));
+    if (ac.mode == M::Fill && startFull)
+        for (std::size_t i = 0; i < n; ++i) v.addCount[i] = isRestElement(ac.phrase[i]) ? 1 : 0;
+    if ((ac.mode == M::Expand || ac.mode == M::Reveal) && !startFull) {
+        int need = std::max(0, std::min(ac.minimum, static_cast<int>(n)));
+        for (std::size_t k = 0; k < v.addOrder.size() && need > 0; ++k, --need) v.addCount[v.addOrder[k]] = 1;
+    }
+    v.addStage = 0; v.addRepeat = 0; v.addPhase = 0;
+}
+
 void writeTuringStep(Pattern& p, int idx, const TuringOut& o) {
     p.pitch.at(idx) = PitchStep::single(o.degree);
     p.rhythm.at(idx).type = o.trigger ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest;
@@ -416,6 +458,81 @@ void generatePattern(Voice& v, MusicalTime barLen) {
             }
             break;
         }
+        case EngineType::Isorhythm: {
+            const auto& ic = c.iso;
+            // color
+            if (!ic.color.empty()) {
+                p.pitch.length = static_cast<uint16_t>(ic.color.size());
+                for (std::size_t i = 0; i < ic.color.size(); ++i) p.pitch.steps[i] = ic.color[i];
+            } else {
+                generatePitchSeq(p, v, ic.colorGenerate > 0 ? ic.colorGenerate : 7, v.rGen);
+            }
+            // talea
+            if (ic.euclidPulses >= 0) {
+                FixedVector<uint8_t, kMaxSteps> e;
+                euclidPattern(ic.euclidPulses, ic.euclidSteps, ic.euclidRotation, e);
+                p.rhythm.length = static_cast<uint16_t>(e.size());
+                for (std::size_t i = 0; i < e.size(); ++i) p.rhythm.steps[i] = {e[i] ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest, 1};
+            } else if (!ic.talea.empty()) {
+                p.rhythm.length = static_cast<uint16_t>(ic.talea.size());
+                for (std::size_t i = 0; i < ic.talea.size(); ++i) p.rhythm.steps[i] = ic.talea[i];
+            }
+            rotateLayer(p.pitch, ic.colorRotation);
+            rotateLayer(p.rhythm, ic.taleaRotation);
+            // independent accent cycle, advancing with the notes
+            p.velocity.advance = p.artic.advance = AdvanceMode::PerTrigger;
+            if (!ic.accents.empty()) {
+                p.velocity.length = static_cast<uint16_t>(ic.accents.size());
+                for (std::size_t i = 0; i < ic.accents.size(); ++i)
+                    p.velocity.steps[i] = {static_cast<uint8_t>(ic.accents[i] ? c.velHigh : c.velLow), ic.accents[i] != 0};
+            }
+            break;
+        }
+        case EngineType::Pendulum:
+            p.pitch.length = 1; p.pitch.at(0) = PitchStep::single(static_cast<int16_t>(c.pend.center));
+            p.rhythm.length = 1; p.rhythm.at(0) = {RhythmStep::Type::Trigger, 1};
+            v.pendCenter = c.pend.center;
+            v.pendAmpPermille = std::max(0, c.pend.amplitude) * 1000;
+            v.pendDir = c.pend.startDir >= 0 ? 1 : -1;
+            if (c.pend.side == PendulumConfig::Side::Above) v.pendDir = 1;
+            if (c.pend.side == PendulumConfig::Side::Below) v.pendDir = -1;
+            break;
+        case EngineType::Additive: {
+            const auto& ac = c.add;
+            const int n = static_cast<int>(ac.phrase.size());
+            v.addOrder.clear();
+            using O = AdditiveConfig::Order;
+            switch (ac.order) {
+                case O::Start: case O::Probability: for (int i = 0; i < n; ++i) v.addOrder.push_back(static_cast<uint8_t>(i)); break;
+                case O::End: for (int i = n - 1; i >= 0; --i) v.addOrder.push_back(static_cast<uint8_t>(i)); break;
+                case O::Center: {
+                    int mid = (n - 1) / 2;
+                    v.addOrder.push_back(static_cast<uint8_t>(mid));
+                    for (int d = 1; d < n; ++d) {
+                        if (mid - d >= 0) v.addOrder.push_back(static_cast<uint8_t>(mid - d));
+                        if (mid + d < n) v.addOrder.push_back(static_cast<uint8_t>(mid + d));
+                    }
+                    break;
+                }
+                case O::List:
+                    for (auto i : ac.listOrder) if (i < n) v.addOrder.push_back(i);
+                    for (int i = 0; i < n; ++i)          // any element not listed comes last, in order
+                        if (std::find(v.addOrder.begin(), v.addOrder.end(), static_cast<uint8_t>(i)) == v.addOrder.end()) v.addOrder.push_back(static_cast<uint8_t>(i));
+                    break;
+                case O::Random:
+                    for (int i = 0; i < n; ++i) v.addOrder.push_back(static_cast<uint8_t>(i));
+                    for (int i = n - 1; i > 0; --i) std::swap(v.addOrder[static_cast<std::size_t>(i)], v.addOrder[static_cast<std::size_t>(v.rGen.below(static_cast<uint64_t>(i + 1)))]);
+                    break;
+            }
+            v.addCount.clear();
+            for (int i = 0; i < n; ++i) v.addCount.push_back(0);
+            additiveInit(v);
+            additiveRebuildInto(v, p);
+            break;
+        }
+        case EngineType::Canon:
+            // Events mode has no pattern of its own; Pattern mode is derived in Engine::start.
+            break;
         case EngineType::Tintinnabuli:
             break;   // a transformer: no own pattern beyond defaults
     }
@@ -530,7 +647,8 @@ bool mutateVelocity(Voice& v) {
 
 bool mutateVoice(Voice& v) {
     const VoiceConfig& c = v.cfg;
-    if (c.engine == EngineType::Drone || c.engine == EngineType::Tintinnabuli) return false;
+    if (c.engine == EngineType::Drone || c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Pendulum ||
+        c.engine == EngineType::Additive || c.engine == EngineType::Canon) return false;   // their layers are written by the process
     if (c.engine == EngineType::Turing && !c.turing.extended) {
         int len = clampv(c.turing.length, 2, 64);
         int bit = static_cast<int>(v.rMutWhat.below(static_cast<uint64_t>(len)));
@@ -581,6 +699,258 @@ void restoreVoiceOriginal(Voice& v) {
         return;
     }
     v.mem.restoreOriginal();
+}
+
+
+// ---------------------------------------------------------------------------
+// Pendulum: one note per step; the state is plain integers (saved with the voice).
+void pendulumClock(Voice& v) {
+    const PendulumConfig& pc = v.cfg.pend;
+    using S = PendulumConfig::Side;
+    using E = PendulumConfig::Envelope;
+    const int amp = v.pendAmpPermille / 1000;
+    const int lo = pc.side == S::Above ? 0 : -amp;
+    const int hi = pc.side == S::Below ? 0 : amp;
+    auto swingDone = [&] {                       // one excursion from the centre and back
+        ++v.pendSwings;
+        const int initial = std::max(0, pc.amplitude) * 1000;
+        const int minP = std::max(0, pc.minAmp) * 1000, maxP = std::max(pc.minAmp, pc.maxAmp) * 1000;
+        int a = v.pendAmpPermille;
+        switch (pc.envelope) {
+            case E::Constant: break;
+            case E::Expand: a += pc.growth * 1000; if (a > maxP) a = pc.restart ? initial : maxP; break;
+            case E::Contract: a -= pc.growth * 1000; if (a < minP) a = pc.restart ? initial : minP; break;
+            case E::Breathe:
+                a += v.pendBreathe * pc.growth * 1000;
+                if (a >= maxP) { a = maxP; v.pendBreathe = -1; }
+                if (a <= minP) { a = minP; v.pendBreathe = 1; }
+                break;
+            case E::Damped:
+                a = static_cast<int>(static_cast<int64_t>(a) * pc.dampPermille / 1000);
+                if (a < minP) a = pc.restart ? initial : minP;
+                break;
+        }
+        v.pendAmpPermille = a;
+        if (pc.centerEvery > 0 && v.pendSwings % static_cast<uint32_t>(pc.centerEvery) == 0) {
+            if (!pc.centerPath.empty()) v.pendCenter = pc.centerPath[static_cast<std::size_t>(++v.pendCenterIdx) % pc.centerPath.size()];
+            else v.pendCenter += pc.centerStep;
+        }
+    };
+    if (!v.pendStarted) {
+        v.pendStarted = true;
+        v.pendPos = 0;
+        if (!pc.centerPath.empty()) v.pendCenter = pc.centerPath[0];
+        v.pendHold = pc.holdCenter;
+    } else if (v.pendHold > 0) {
+        --v.pendHold;
+    } else if (amp == 0) {
+        swingDone();                             // at rest: the envelope still evolves
+    } else {
+        const int prev = v.pendPos;
+        int next = prev + v.pendDir * std::max(1, pc.stride);
+        bool turn = false;
+        if (next >= hi && v.pendDir > 0) { next = hi; turn = true; }
+        if (next <= lo && v.pendDir < 0) { next = lo; turn = true; }
+        v.pendPos = next;
+        const bool atCentre = next == 0;
+        const bool crossed = (prev < 0 && next > 0) || (prev > 0 && next < 0);
+        if (turn) { v.pendDir = -v.pendDir; if (!atCentre) v.pendHold = pc.repeatExtremes; }
+        if (atCentre || crossed) {
+            if (atCentre) v.pendHold = pc.holdCenter;
+            if (prev != 0) swingDone();
+        }
+    }
+    Pattern& p = v.mem.currentMutable();
+    p.pitch.at(0) = PitchStep::single(static_cast<int16_t>(v.pendCenter + v.pendPos));
+    int dur = 1;
+    const int a = v.pendAmpPermille / 1000;
+    if (pc.physicalTiming && a > 0) dur = 1 + (std::max(1, pc.slowest) - 1) * v.pendPos * v.pendPos / (a * a);
+    p.rhythm.at(0) = {RhythmStep::Type::Trigger, static_cast<uint16_t>(dur)};
+}
+
+// ---------------------------------------------------------------------------
+// Additive: rebuild the pitch and rhythm layers from the element counts.
+void additiveRebuild(Voice& v) { additiveRebuildInto(v, v.mem.currentMutable()); }
+
+void additiveRebuildInto(Voice& v, Pattern& p) {
+    const auto& ac = v.cfg.add;
+    using M = AdditiveConfig::Mode;
+    const std::size_t n = ac.phrase.size();
+    int r = 0, q = 0;
+    auto durOf = [&](std::size_t i) { return ac.durations.empty() ? uint16_t{1} : std::max<uint16_t>(1, ac.durations[i % ac.durations.size()]); };
+    auto put = [&](const PitchStep& ps, uint16_t d) {
+        if (r >= kMaxSteps) return;
+        if (isRestElement(ps)) { p.rhythm.steps[static_cast<std::size_t>(r++)] = {RhythmStep::Type::Rest, d}; return; }
+        if (q >= kMaxSteps) return;
+        p.rhythm.steps[static_cast<std::size_t>(r++)] = {RhythmStep::Type::Trigger, d};
+        p.pitch.steps[static_cast<std::size_t>(q++)] = ps;
+    };
+    const PitchStep rest{};
+    for (std::size_t i = 0; i < n; ++i) {
+        const PitchStep& e = ac.phrase[i];
+        const uint16_t d = durOf(i);
+        switch (ac.mode) {
+            case M::Expand: case M::Extend:
+                for (int k = 0; k < v.addCount[i]; ++k) put(e, d);
+                break;
+            case M::Reveal:
+                put(v.addCount[i] ? e : rest, d);
+                break;
+            case M::Fill: {
+                if (!isRestElement(e) || !v.addCount[i]) { put(e, d); break; }
+                // copy the nearest sounding element at least fillOffset places earlier
+                const PitchStep* src = nullptr;
+                for (std::size_t k = 0; k < n && !src; ++k) {
+                    const PitchStep& c2 = ac.phrase[static_cast<std::size_t>(floorMod(static_cast<int>(i) - std::max(1, ac.fillOffset) - static_cast<int>(k), static_cast<int>(n)))];
+                    if (!isRestElement(c2)) src = &c2;
+                }
+                put(src ? *src : rest, d);
+                break;
+            }
+        }
+    }
+    if (r == 0) { p.rhythm.steps[0] = {RhythmStep::Type::Rest, 1}; r = 1; }
+    if (q == 0) { p.pitch.steps[0] = PitchStep{}; q = 1; }
+    p.rhythm.length = static_cast<uint16_t>(r);
+    p.pitch.length = static_cast<uint16_t>(q);
+    v.rpos = 0; v.ppos = 0;
+}
+
+// Move to the next stage. Returns silently when the process has finished.
+void additiveAdvance(Voice& v) {
+    const auto& ac = v.cfg.add;
+    using M = AdditiveConfig::Mode;
+    using P = AdditiveConfig::Process;
+    using O = AdditiveConfig::Order;
+    if (v.addPhase == 3) { additiveInit(v); additiveRebuild(v); return; }   // looping: the full phrase has sounded
+    if (v.addPhase >= 2) return;
+    const bool firstAdds = ac.process == P::Add || ac.process == P::AddSubtract;
+    const bool adding = (v.addPhase == 0) == firstAdds;
+    const int n = static_cast<int>(v.addCount.size());
+    if (n == 0) { v.addPhase = 2; return; }
+    // the elements this mode works on, and their target counts
+    auto eligible = [&](int i) { return ac.mode != M::Fill || isRestElement(ac.phrase[static_cast<std::size_t>(i)]); };
+    const int full = ac.mode == M::Extend ? std::max(1, ac.maxRepeat) : 1;
+    const int empty = ac.mode == M::Extend ? 1 : 0;
+    const int minPresent = (ac.mode == M::Expand || ac.mode == M::Reveal) ? std::max(0, ac.minimum) : 0;
+    auto canAdd = [&](int i) { return eligible(i) && v.addCount[static_cast<std::size_t>(i)] < full; };
+    auto canRemove = [&](int i) {
+        if (!eligible(i) || v.addCount[static_cast<std::size_t>(i)] <= empty) return false;
+        if (ac.mode == M::Expand || ac.mode == M::Reveal) return presentCount(v) > minPresent;
+        return true;
+    };
+    int changed = 0;
+    const int per = std::max(1, ac.perStage);
+    auto orderAt = [&](int k) -> int {
+        bool rev = !adding && ac.subtractReverse;
+        return v.addOrder[static_cast<std::size_t>(rev ? n - 1 - k : k)];
+    };
+    if (adding && ac.order == O::Probability) {
+        for (int k = 0; k < n; ++k) {
+            int i = orderAt(k);
+            bool draw = v.rMutWhat.chance(probFromPermille(ac.probPermille));   // one draw per element, always
+            if (canAdd(i) && draw) { ++v.addCount[static_cast<std::size_t>(i)]; ++changed; }
+        }
+    } else {
+        // Extend raises counts round by round: every element once before any twice.
+        for (int round = 0; round < full && changed < per; ++round)
+            for (int k = 0; k < n && changed < per; ++k) {
+                int i = orderAt(k);
+                const int c = v.addCount[static_cast<std::size_t>(i)];
+                if (adding) {
+                    if (canAdd(i) && (ac.mode != M::Extend || c == empty + round)) { ++v.addCount[static_cast<std::size_t>(i)]; ++changed; }
+                } else {
+                    if (canRemove(i) && (ac.mode != M::Extend || c == full - round)) { --v.addCount[static_cast<std::size_t>(i)]; ++changed; }
+                }
+            }
+    }
+    ++v.addStage;
+    // has this direction finished?
+    bool more = false;
+    for (int i = 0; i < n && !more; ++i) more = adding ? canAdd(i) : canRemove(i);
+    if (!more) {
+        const bool twoWay = ac.process == P::AddSubtract || ac.process == P::SubtractAdd;
+        if (twoWay && v.addPhase == 0) v.addPhase = 1;
+        else if (ac.loop) v.addPhase = twoWay ? 0 : 3;
+        else v.addPhase = 2;
+    }
+    additiveRebuild(v);
+}
+
+// ---------------------------------------------------------------------------
+// Silent position moves, for discrete phasing. A rhythm step's own duration is not
+// replayed: positions move exactly as if the step had been played, without sound.
+bool skipStepSilently(Voice& v) {
+    const Pattern& p = v.mem.current();
+    const RhythmStep rs = p.rhythm.at(v.rpos);
+    if (rs.type == RhythmStep::Type::Trigger) {
+        if (p.pitch.advance == AdvanceMode::PerTrigger) v.ppos = (v.ppos + 1) % p.pitch.length;
+        if (p.velocity.advance == AdvanceMode::PerTrigger) v.vpos = (v.vpos + 1) % p.velocity.length;
+        if (p.artic.advance == AdvanceMode::PerTrigger) v.apos = (v.apos + 1) % p.artic.length;
+        if (p.prob.advance == AdvanceMode::PerTrigger) v.prpos = (v.prpos + 1) % p.prob.length;
+    }
+    if (p.pitch.advance == AdvanceMode::PerStep) v.ppos = (v.ppos + 1) % p.pitch.length;
+    if (p.velocity.advance == AdvanceMode::PerStep) v.vpos = (v.vpos + 1) % p.velocity.length;
+    if (p.artic.advance == AdvanceMode::PerStep) v.apos = (v.apos + 1) % p.artic.length;
+    if (p.prob.advance == AdvanceMode::PerStep) v.prpos = (v.prpos + 1) % p.prob.length;
+    v.rpos = (v.rpos + 1) % p.rhythm.length;
+    return true;
+}
+bool rewindStep(Voice& v) {
+    const Pattern& p = v.mem.current();
+    v.rpos = floorMod(v.rpos - 1, p.rhythm.length);
+    const RhythmStep rs = p.rhythm.at(v.rpos);
+    auto back = [](int& pos, int len) { pos = floorMod(pos - 1, len); };
+    if (rs.type == RhythmStep::Type::Trigger) {
+        if (p.pitch.advance == AdvanceMode::PerTrigger) back(v.ppos, p.pitch.length);
+        if (p.velocity.advance == AdvanceMode::PerTrigger) back(v.vpos, p.velocity.length);
+        if (p.artic.advance == AdvanceMode::PerTrigger) back(v.apos, p.artic.length);
+        if (p.prob.advance == AdvanceMode::PerTrigger) back(v.prpos, p.prob.length);
+    }
+    if (p.pitch.advance == AdvanceMode::PerStep) back(v.ppos, p.pitch.length);
+    if (p.velocity.advance == AdvanceMode::PerStep) back(v.vpos, p.velocity.length);
+    if (p.artic.advance == AdvanceMode::PerStep) back(v.apos, p.artic.length);
+    if (p.prob.advance == AdvanceMode::PerStep) back(v.prpos, p.prob.length);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Canon pitch transformations.
+namespace {
+// Scale degree at or below midi, and the chromatic remainder above it.
+void degreeWithRemainder(int midi, const HarmonicContext& ctx, int registerBase, int& degree, int& rem) {
+    for (int k = 0; k < 12; ++k) {
+        int d = degreeOfPitch(midi - k, ctx, registerBase);
+        if (d != INT16_MIN) { degree = d; rem = k; return; }
+    }
+    degree = 0; rem = 0;
+}
+int pitchOfDegree(int degree, const HarmonicContext& ctx, int registerBase) {
+    return tonicMidi(registerBase, ctx.tonic) + ctx.scale.offset(degree);    // unclamped
+}
+} // namespace
+
+int diatonicShift(int midi, int steps, const HarmonicContext& ctx, int registerBase) {
+    if (ctx.scale.n == 0) return midi;
+    int d, rem; degreeWithRemainder(midi, ctx, registerBase, d, rem);
+    return pitchOfDegree(d + steps, ctx, registerBase) + rem;
+}
+int diatonicMirror(int midi, int axis, const HarmonicContext& ctx, int registerBase) {
+    if (ctx.scale.n == 0) return 2 * axis - midi;
+    int d, rem, a, arem;
+    degreeWithRemainder(midi, ctx, registerBase, d, rem);
+    degreeWithRemainder(axis, ctx, registerBase, a, arem);
+    return pitchOfDegree(2 * a - d, ctx, registerBase) - rem;   // a raised note mirrors to a lowered one
+}
+int canonPitch(int midi, const CanonConfig& c, const HarmonicContext& ctx, int registerBase) {
+    int p = midi;
+    switch (c.inversion) {
+        case CanonConfig::Inversion::None: break;
+        case CanonConfig::Inversion::Chromatic: p = 2 * c.axis - p; break;
+        case CanonConfig::Inversion::Diatonic: p = diatonicMirror(p, c.axis, ctx, registerBase); break;
+    }
+    if (c.interval) p = diatonicShift(p, c.interval, ctx, registerBase);
+    return p + c.transpose;
 }
 
 } // namespace genseq

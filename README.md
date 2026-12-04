@@ -2,7 +2,7 @@
 
 This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
-## Status: Phase 1 (foundation)
+## Status: Phase 2 (process engines) complete; Phase 1 tagged `v0.1.0-phase1`
 
 | Area | State |
 |---|---|
@@ -18,6 +18,11 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Note ownership (retrigger, merge, steal), panic, voice flush, harmonic changes quantised to the bar | done |
 | Scene files, runtime save and exact resume, Standard MIDI File export | done |
 | Command queue for the future interface | done |
+| Isorhythm: independent color, talea and accent cycles; rotation; Euclidean taleas; borrowed layers; augmentation | done |
+| Pendulum: sides, stride, holds, five amplitude envelopes, moving centre, pendulum timing | done |
+| Additive and subtractive processes: expand, reveal, extend, fill; six orders; four processes; per-stage repeats | done |
+| Canon: delayed imitation (transposition, diatonic interval, chromatic and diatonic inversion, event offset, partial, probability); pattern canons with retrograde and augmentation; bounded cycles | done |
+| Phasing: exact continuous and discrete displacement with stabilise, continue, return and cycle | done |
 | Humanisation, ratcheting, modulation, macros, CC generation | later phases (see the architecture plan) |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 
@@ -26,7 +31,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 63 test cases
+./build/genseq-tests              # 88 test cases
 ```
 
 The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.
@@ -58,7 +63,7 @@ core/src/              implementation
 tools/genseq-render/   offline renderer
 tests/unit/            test suite; tests/golden/ holds reference hashes of preset output
 presets/               factory scenes
-docs/                  ARCHITECTURE, SCENE_FORMAT, SCALES, TINTINNABULI
+docs/                  ARCHITECTURE, SCENE_FORMAT, SCALES, TINTINNABULI, PHASE2
 ```
 
 When an intentional change alters what a preset generates, run `GENSEQ_UPDATE_GOLDEN=1 ./build/genseq-tests golden` to accept the new reference output.

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "name": "Additive Motion",
+  // A seven-element phrase (with one silent beat) grows from its first note,
+  // each stage repeated four times, then shrinks back and begins again.
+  // Below it, a second line reveals the same phrase in a seeded random order
+  // inside a fixed frame, so the gaps fill in rather than the phrase lengthening.
+  "seed": 23,
+  "tempo": 112,
+  "tonic": "D",
+  "scale": "dorian",
+  "voices": [
+    {
+      "id": "grow", "name": "Additive", "engine": "additive",
+      "port": 0, "channel": 1, "step": "1/8", "register": "D5", "range": ["A4", "A5"],
+      "velocity": [70, 92], "gate": 0.6,
+      "additive": { "phrase": [0, 2, 4, 3, null, 5, 1], "mode": "expand", "process": "add-subtract",
+                    "repeats": 4, "loop": true }
+    },
+    {
+      "id": "reveal", "name": "Reveal", "engine": "additive",
+      "port": 0, "channel": 2, "step": "1/8", "register": "D3", "range": ["A2", "A3"],
+      "velocity": [64, 80], "gate": 0.9,
+      "additive": { "phrase": [0, 4, 2, 4, 0, 5, 4, 2], "durations": [2], "mode": "reveal", "order": "random",
+                    "process": "add-subtract", "repeats": [3, 5], "loop": true }
+    },
+    {
+      "id": "drone", "name": "Drone", "engine": "drone",
+      "port": 0, "channel": 3, "register": "D2", "velocity": [50, 50],
+      "drone": { "mode": "tonic-fifth", "retriggerBars": 16 }
+    }
+  ]
+}

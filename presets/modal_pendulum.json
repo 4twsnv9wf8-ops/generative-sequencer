@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "name": "Modal Pendulum",
+  // A line swinging around its centre in D dorian; its amplitude breathes between
+  // one and six degrees and it lingers at each extreme as a pendulum does.
+  // Every eight swings the centre moves along a path (D, F, G, D). A slower
+  // pendulum below swings only downward and gradually contracts.
+  "seed": 53,
+  "tempo": 88,
+  "tonic": "D",
+  "scale": "dorian",
+  "voices": [
+    {
+      "id": "swing", "name": "Pendulum", "engine": "pendulum",
+      "port": 0, "channel": 1, "step": "1/16", "register": "D4", "range": ["E3", "G5"],
+      "velocity": [62, 90], "gate": 0.85,
+      "pendulum": { "center": 0, "amplitude": 2, "envelope": "breathe", "min": 1, "max": 6,
+                    "holdCenter": 1, "timing": "pendulum", "slowest": 3,
+                    "centerMotion": { "every": 8, "path": [0, 2, 3, 0] } }
+    },
+    {
+      "id": "low", "name": "Low pendulum", "engine": "pendulum",
+      "port": 0, "channel": 2, "step": "1/4", "register": "D3", "range": ["D2", "D4"],
+      "velocity": [56, 70], "gate": 1.2,
+      "pendulum": { "center": 0, "side": "below", "amplitude": 5, "envelope": "contract", "min": 2, "repeatExtremes": 1 }
+    }
+  ]
+}

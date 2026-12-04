@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "Reich Phase",
+  // Two identical twelve-note figures (an original figure, not a quotation).
+  // The second player drifts ahead by one sixteenth over eight bars, settles into
+  // the new alignment for four bars, and drifts again — twelve times, until the
+  // two parts are back in unison, where the phase stabilises.
+  "seed": 11,
+  "tempo": 132,
+  "tonic": "E",
+  "scale": "dorian",
+  "voices": [
+    {
+      "id": "one", "name": "Piano 1", "engine": "steps",
+      "port": 0, "channel": 1, "step": "1/16", "register": "E4", "range": ["C4", "C6"],
+      "velocity": [72, 96], "gate": 0.7,
+      "pattern": { "pitch": [0, 3, 4, 1, 5, 4, 0, 3, 6, 4, 1, 5], "rhythm": "xxxxxxxxxxxx",
+                   "velocity": [96, 72, 80, 76, 90, 74, 84, 72, 88, 76, 80, 74] }
+    },
+    {
+      "id": "two", "name": "Piano 2", "copyOf": "one", "channel": 2,
+      "phasing": { "mode": "continuous", "start": "4 bars", "transition": "8 bars", "hold": "4 bars",
+                   "transitions": 12, "after": "stabilize" }
+    }
+  ]
+}

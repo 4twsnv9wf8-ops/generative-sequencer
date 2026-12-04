@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "Euclidean Counterpoint",
+  // Three Euclidean rhythms of different lengths (5 in 8, 7 in 12, 4 in 9) on a
+  // shared tonal centre, each in its own register.
+  "seed": 61,
+  "tempo": 108,
+  "tonic": "C",
+  "scale": "aeolian",
+  "voices": [
+    {
+      "id": "high", "name": "High", "engine": "euclidean",
+      "port": 0, "channel": 1, "step": "1/16", "register": "C5", "range": ["G4", "G5"],
+      "weights": "pentatonic", "velocity": [60, 90], "gate": 0.5,
+      "euclid": { "steps": 8, "pulses": 5, "pitchLength": 7 }
+    },
+    {
+      "id": "mid", "name": "Middle", "engine": "euclidean",
+      "port": 0, "channel": 2, "step": "1/16", "register": "C4", "range": ["G3", "G4"],
+      "weights": "triadic", "velocity": [64, 86], "gate": 0.6,
+      "euclid": { "steps": 12, "pulses": 7, "rotation": 2, "pitchLength": 5 }
+    },
+    {
+      "id": "low", "name": "Low", "engine": "euclidean",
+      "port": 0, "channel": 3, "step": "1/16", "register": "C2", "range": ["C2", "G2"],
+      "weights": "root-fifth", "velocity": [80, 100], "gate": 0.8,
+      "euclid": { "steps": 9, "pulses": 4, "pitchLength": 3, "accents": 2, "accentBoost": 20 }
+    }
+  ]
+}
