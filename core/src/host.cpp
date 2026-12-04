@@ -1,5 +1,7 @@
 #include "genseq/host.hpp"
+#include <chrono>
 #include <cstring>
+#include <thread>
 #include "genseq/modulation.hpp"
 #include "genseq/pitch.hpp"
 #include "genseq/scene.hpp"
@@ -141,10 +143,46 @@ void EngineHost::emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx
         shown_.push_back({ns, e.voice, e.d1, kind == 0x90 && e.d2 > 0});
 }
 
+void EngineHost::answerPattern() {
+    const int w = patWant_.load(std::memory_order_acquire);
+    if (w < 0 || patDone_.load(std::memory_order_relaxed) == w || !eng_) return;
+    const int v = w & 31;
+    patChanged_ = false;
+    if (v < eng_->voiceCount()) {
+        const Voice& voice = eng_->voice(v);
+        patCopy_ = voice.mem.current();              // plain arrays: no allocation
+        patEngine_ = voice.cfg.engine;
+        patChanged_ = !(voice.mem.current() == voice.mem.original());
+    }
+    patDone_.store(w, std::memory_order_release);
+}
+
+bool EngineHost::voicePattern(int v, Pattern& out, EngineType& engine) {
+    if (v < 0 || v >= 32) return false;
+    const int w = (++patToken_ & 0xFFFF) << 5 | v;
+    patWant_.store(w, std::memory_order_release);
+    bool answered = false;
+    for (int k = 0; k < 100 && !answered; ++k) {
+        if (patDone_.load(std::memory_order_acquire) == w) { answered = true; break; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    if (!answered && !inProcess_.load(std::memory_order_acquire)) {   // no real-time thread: answer here
+        answerPattern();
+        answered = patDone_.load(std::memory_order_acquire) == w;
+    }
+    patWant_.store(-1, std::memory_order_release);
+    if (!answered || !patChanged_) return false;
+    out = patCopy_;
+    engine = patEngine_;
+    return true;
+}
+
 void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
+    struct Busy { std::atomic<bool>& b; explicit Busy(std::atomic<bool>& x) : b(x) { b.store(true, std::memory_order_release); } ~Busy() { b.store(false, std::memory_order_release); } } busy(inProcess_);
     const bool want = playReq_.load(std::memory_order_acquire);
     if (!playing_) adoptPending();
     if (!eng_) return;
+    answerPattern();
     buf_.clear();
     if (want && !playing_) {                             // play: from the start, a lookahead from now
         eng_->start();
@@ -443,4 +481,43 @@ int gs_host_command(gs_host* h, int type, int v, int32_t a, int32_t b, int32_t c
     return push(h, {static_cast<genseq::CommandType>(type), static_cast<int8_t>(v), a, b, c});
 }
 int gs_host_snapshot(gs_host* h, gs_snapshot* out) { return h->h.snapshot(*out) ? 1 : 0; }
+}
+
+char* gs_host_scene_with_live(gs_host* h, const char* json, const char* name, char* err, int err_len) {
+    auto fail = [&](const std::string& m) -> char* {
+        if (err && err_len > 0) { std::strncpy(err, m.c_str(), static_cast<std::size_t>(err_len - 1)); err[err_len - 1] = 0; }
+        return nullptr;
+    };
+    if (!h || !json || !name) return fail("nothing to save");
+    genseq::Json scene;
+    std::string why;
+    if (!genseq::Json::parse(json, scene, &why)) return fail(why);
+    gs_snapshot snap{};
+    h->h.snapshot(snap);
+    genseq::Json out = genseq::sceneWithLive(scene, snap, name);
+    // patterns that moved (mutated, recorded, made from a take): written out, by the voice's id
+    if (const genseq::Json* vs = out.get("voices"); vs && vs->isArray()) {
+        genseq::Json list = genseq::Json::array();
+        auto* pat = new genseq::Pattern;             // large: not on the stack
+        for (const auto& v : vs->items()) {
+            const genseq::Json* id = v.get("id");
+            int idx = -1;
+            for (int i = 0; id && id->isString() && i < h->h.voiceCount(); ++i) if (h->h.voiceId(i) == id->asString()) idx = i;
+            genseq::EngineType e{};
+            if (idx >= 0 && (v.get("engine") == nullptr || v.get("engine")->asString() == "steps" || v.get("engine")->asString() == "euclidean")
+                && h->h.voicePattern(idx, *pat, e)
+                && (e == genseq::EngineType::Steps || e == genseq::EngineType::Euclidean))
+                list.push(genseq::withPattern(v, *pat, e));
+            else list.push(v);
+        }
+        delete pat;
+        out.set("voices", list);
+    }
+    genseq::SceneConfig check;
+    if (!genseq::parseScene(out, check, &why)) return fail("the saved scene would not load: " + why);
+    const std::string text = out.dump(2);
+    char* r = static_cast<char*>(std::malloc(text.size() + 1));
+    if (!r) return fail("out of memory");
+    std::memcpy(r, text.c_str(), text.size() + 1);
+    return r;
 }

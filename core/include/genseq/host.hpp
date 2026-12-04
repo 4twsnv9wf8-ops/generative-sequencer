@@ -39,6 +39,10 @@ public:
     void setLookahead(double ms) { lookaheadNs_.store(static_cast<uint64_t>(std::clamp(ms, 2.0, 100.0) * 1e6), std::memory_order_release); }
     bool send(const Command& c);                 // false: the queue is full or no scene is loaded
 
+    // Interface thread: voice v's pattern as it stands, copied by the real-time thread on its next call
+    // (or here, if it is not running). False when it is as the scene made it, or there is no such voice.
+    bool voicePattern(int v, Pattern& out, EngineType& engine);
+
     // MIDI input thread.
     void midiIn(uint64_t hostNs, int port, const uint8_t* bytes, int len);
 
@@ -105,6 +109,15 @@ private:
     std::atomic<int> middle_{1};                 // bit 2: a fresh snapshot is in the middle
     int back_ = 0, front_ = 2;
     uint64_t serial_ = 0;
+
+    // a pattern asked for by the interface: (token << 5 | voice), answered with the same number
+    std::atomic<int> patWant_{-1}, patDone_{-1};
+    std::atomic<bool> inProcess_{false};
+    int patToken_ = 0;
+    Pattern patCopy_;
+    bool patChanged_ = false;
+    EngineType patEngine_ = EngineType::Steps;
+    void answerPattern();
 
     void emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx);
     void flush(gs_sink sink, void* ctx);

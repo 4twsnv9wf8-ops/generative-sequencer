@@ -358,13 +358,11 @@ public final class Sequencer: ObservableObject {
         return String(cString: p)
     }
 
-    /// The scene playing, with what was set live, as a scene file named `name`.
+    /// The scene playing, with what was set live (and patterns that have moved), as a scene file named `name`.
     public func sceneWithLive(name: String) -> Result<String, SceneError> {
         guard let src = sceneJSON else { return .failure(SceneError(message: "No scene is loaded")) }
-        var snap = gs_snapshot()
-        gs_host_snapshot(host, &snap)
         var err = [CChar](repeating: 0, count: 512)
-        guard let p = gs_scene_with_live(src, &snap, name, &err, Int32(err.count)) else {
+        guard let p = gs_host_scene_with_live(host, src, name, &err, Int32(err.count)) else {
             return .failure(SceneError(message: String(cString: err)))
         }
         defer { gs_free(p) }

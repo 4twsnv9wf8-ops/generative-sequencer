@@ -12,9 +12,11 @@ struct VoiceEditor: View {
     @State private var text: String
     @State private var page = Screenshot.wants("voice-pattern") ? 1 : 0
     @State private var error: String?
+    private let engineAtStart: String
 
     init(voiceID: String, definition: String) {
         self.voiceID = voiceID
+        engineAtStart = (Def.parse(definition)?["engine"] as? String) ?? "steps"
         _def = State(initialValue: (try? JSONSerialization.jsonObject(with: Data(definition.utf8))) as? [String: Any] ?? ["id": voiceID])
         _text = State(initialValue: definition)
     }
@@ -31,7 +33,7 @@ struct VoiceEditor: View {
                 if let e = error { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.bottom, 10) }
                 ScrollView {
                     switch page {
-                    case 0: SettingsPage(def: $def)
+                    case 0: SettingsPage(def: $def, engineAtStart: engineAtStart)
                     case 1: PatternPage(def: $def)
                     default:
                         TextEditor(text: $text).font(.system(size: 14, design: .monospaced)).foregroundStyle(c.ink)
@@ -96,6 +98,31 @@ enum Def {
     }
     static func name(_ m: Int) -> String { "\(pcNames[((m % 12) + 12) % 12])\(Int((Double(m) / 12).rounded(.down)) - 1)" }
 
+    /// Engines that need nothing but their name, and those that follow another voice.
+    static let standalone = ["steps", "turing", "euclidean", "markov", "cellular", "motif", "drone", "tintinnabuli-melody", "pendulum", "additive", "isorhythm", "chords"]
+    static let following = ["tintinnabuli", "canon", "echo", "counterpoint"]
+    /// Engine-specific blocks, by the member's name.
+    static let blocks: Set<String> = ["steps", "turing", "markov", "cellular", "euclid", "drone", "melody", "tintinnabuli", "isorhythm",
+                                      "pendulum", "additive", "canon", "chords", "counterpoint", "echo", "motif", "live"]
+    /// The voice on another engine: its basics kept, the old engine's block gone, the new one's defaults in.
+    static func switching(_ d: [String: Any], to engine: String, source: String?) -> [String: Any] {
+        var out = d.filter { !blocks.contains($0.key) }
+        out["engine"] = engine
+        if engine == "euclidean", var p = out["pattern"] as? [String: Any] { p["rhythm"] = nil; out["pattern"] = p.isEmpty ? nil : p }   // the rhythm is Euclid's
+        else if engine != "steps" { out["pattern"] = nil }
+        switch engine {
+        case "motif": out["motif"] = ["notes": [0, 2, 4, 2, 0]]
+        case "additive": out["additive"] = ["phrase": [0, 1, 2, 3, 4]]
+        case "isorhythm": out["isorhythm"] = ["color": [0, 2, 4, 5], "talea": [2, 1, 1]]
+        case "tintinnabuli": out["tintinnabuli"] = ["source": source ?? "", "positions": [-1]]
+        case "canon": out["canon"] = ["source": source ?? "", "delay": "2 beats"]
+        case "echo": out["echo"] = ["source": source ?? "", "time": "3/16"]
+        case "counterpoint": out["counterpoint"] = ["source": source ?? ""]
+        default: break
+        }
+        return out
+    }
+
     /// The members the settings page shows in its own way.
     static let basics: Set<String> = ["id", "name", "engine", "port", "channel", "step", "register", "range", "velocity", "gate", "pattern"]
 }
@@ -104,7 +131,9 @@ enum Def {
 
 private struct SettingsPage: View {
     @Environment(\.palette) private var c
+    @EnvironmentObject var seq: Sequencer
     @Binding var def: [String: Any]
+    let engineAtStart: String
 
     private static let steps = ["1/2", "1/4", "1/8", "1/12", "1/16", "1/24", "1/32"]
 
@@ -115,7 +144,26 @@ private struct SettingsPage: View {
                     TextField("Name", text: Binding(get: { def["name"] as? String ?? "" }, set: { def["name"] = $0 }))
                         .font(Typeface.text(16)).foregroundStyle(c.ink)
                 }
-                row("Engine") { Text(VoiceSheet.engineName(def["engine"] as? String ?? "steps")).font(Typeface.text(16)).foregroundStyle(c.quiet) }
+                row("Engine") {
+                    Text(VoiceSheet.engineName(def["engine"] as? String ?? "steps")).font(Typeface.text(16)).foregroundStyle(c.ink)
+                    Menu {
+                        Section("On its own") {
+                            ForEach(Def.standalone, id: \.self) { e in Button(VoiceSheet.engineName(e)) { def = Def.switching(def, to: e, source: nil) } }
+                        }
+                        let others = seq.voices.filter { $0.id != def["id"] as? String }
+                        if !others.isEmpty {
+                            ForEach(Def.following, id: \.self) { e in
+                                Menu(VoiceSheet.engineName(e) + ", following…") {
+                                    ForEach(others) { o in Button(o.name) { def = Def.switching(def, to: e, source: o.id) } }
+                                }
+                            }
+                        }
+                    } label: { Text("Change…").font(Typeface.text(15)).foregroundStyle(c.accent) }
+                }
+                if (def["engine"] as? String ?? "steps") != engineAtStart {
+                    Text("The new engine starts from its defaults. Its settings are under Everything else.")
+                        .font(Typeface.text(13)).foregroundStyle(c.quiet)
+                }
                 StepRow(name: "Channel", value: def["channel"] as? Int ?? 1, range: 1...16, text: "\(def["channel"] as? Int ?? 1)") { def["channel"] = $0 }
                 row("Step") {
                     let cur = def["step"] as? String ?? "1/16"
@@ -289,6 +337,7 @@ private struct PatternPage: View {
                 .font(Typeface.text(14)).foregroundStyle(c.quiet)
             rhythmEditor
             pitchEditor
+            velocityEditor
             if def["pattern"] != nil {
                 Button("Remove the pattern: the engine generates it") { def["pattern"] = nil }
                     .font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
@@ -385,6 +434,61 @@ private struct PatternPage: View {
             } else {
                 Text("Pitch").font(Typeface.text(17, .semibold)).foregroundStyle(c.ink)
                 Text("Written as note names or chords: edit it on the Settings page or as text.").font(Typeface.text(14)).foregroundStyle(c.quiet)
+            }
+        }
+    }
+
+    private var velocities: [Int]? {
+        guard let a = pattern["velocity"] as? [Any] else { return pattern["velocity"] == nil ? [] : nil }
+        let v = a.compactMap { Def.number($0).map { Int($0) } }
+        return v.count == a.count ? v : nil
+    }
+
+    private var velocityEditor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let v = velocities {
+                HStack {
+                    Text("Velocity").font(Typeface.text(17, .semibold)).foregroundStyle(c.ink)
+                    Text(v.isEmpty ? "generated" : "\(v.count) steps").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                    Spacer()
+                    lengthButtons(v.count) { n in
+                        var a = v
+                        if n < a.count { a = Array(a.prefix(n)) } else { a += Array(repeating: a.last ?? 90, count: n - a.count) }
+                        setPattern("velocity", a.isEmpty ? nil : a)
+                    }
+                }
+                if !v.isEmpty {
+                    Text("Drag a bar up or down.").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .bottom, spacing: 2) {
+                            ForEach(Array(v.enumerated()), id: \.offset) { i, x in
+                                VStack(spacing: 2) {
+                                    GeometryReader { g in
+                                        ZStack(alignment: .bottom) {
+                                            Rectangle().fill(c.faint)
+                                            Rectangle().fill(c.ink).frame(height: g.size.height * CGFloat(x) / 127)
+                                        }
+                                        .contentShape(Rectangle())
+                                        .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                                            var a = v
+                                            a[i] = max(1, min(127, Int((1 - d.location.y / g.size.height) * 127)))
+                                            setPattern("velocity", a)
+                                        })
+                                    }
+                                    .frame(width: 34, height: 96)
+                                    Text("\(x)").font(Typeface.number(10)).foregroundStyle(c.quiet)
+                                }
+                                .accessibilityElement().accessibilityLabel("Step \(i + 1) velocity").accessibilityValue("\(x)")
+                                .accessibilityAdjustableAction { dir in
+                                    var a = v
+                                    a[i] = max(1, min(127, x + (dir == .increment ? 4 : -4)))
+                                    setPattern("velocity", a)
+                                }
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
             }
         }
     }

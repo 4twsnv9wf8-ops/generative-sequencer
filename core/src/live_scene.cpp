@@ -199,6 +199,51 @@ Json fitTriad(const Json& v, const Json& scene) {
 }
 } // namespace
 
+Json withPattern(const Json& voice, const Pattern& p, EngineType engine) {
+    const Json* old = voice.get("pattern");
+    Json pat = old && old->isObject() ? *old : Json::object();
+    const int n = p.authored.scale.n > 0 ? p.authored.scale.n : 7;
+    auto ref = [&](const PitchRef& r) {
+        if (r.kind == PitchRef::Kind::Absolute) {
+            const int m = std::clamp(r.degree + 12 * r.octave + r.alteration, 0, 127);
+            return Json::string(std::string(kSharpNames[m % 12]) + std::to_string(m / 12 - 1));
+        }
+        return Json::integer(r.degree + n * r.octave);   // an alteration has no written form: the scale's own note
+    };
+    Json pitch = Json::array();
+    for (int i = 0; i < p.pitch.length; ++i) {
+        const auto& st = p.pitch.at(i);
+        if (st.notes.empty()) pitch.push(Json());
+        else if (st.notes.size() == 1) pitch.push(ref(st.notes[0]));
+        else { Json ch = Json::array(); for (const auto& r : st.notes) ch.push(ref(r)); pitch.push(ch); }
+    }
+    pat.set("pitch", pitch);
+    if (engine == EngineType::Steps) {
+        std::string rhythm;
+        bool plain = true;
+        for (int i = 0; i < p.rhythm.length && plain; ++i) {
+            const auto& r = p.rhythm.at(i);
+            if (r.duration != 1) plain = false;              // talea values: no written form here
+            else if (r.type == RhythmStep::Type::Rest) rhythm += '.';
+            else if (r.type == RhythmStep::Type::Tie) rhythm += '-';
+            else rhythm += r.ratchet > 1 ? static_cast<char>('0' + std::min<int>(r.ratchet, 8)) : 'x';
+        }
+        if (plain) pat.set("rhythm", Json::string(rhythm));
+        Json vel = Json::array(), gate = Json::array();
+        for (int i = 0; i < p.velocity.length; ++i) vel.push(Json::integer(std::clamp<int>(p.velocity.at(i).value, 1, 127)));
+        for (int i = 0; i < p.artic.length; ++i) gate.push(Json::number(p.artic.at(i).gatePermille / 1000.0));
+        pat.set("velocity", vel);
+        pat.set("gate", gate);
+    }
+    Json out = Json::object();
+    bool done = false;
+    for (const auto& [k, x] : voice.members()) {
+        if (k == "pattern") { out.set(k, pat); done = true; } else out.set(k, x);
+    }
+    if (!done) out.set("pattern", pat);
+    return out;
+}
+
 bool sceneAddVoice(const Json& scene, const Json& from, const std::string& id, Json& out, std::string* err) {
     const Json* fv = from.get("voices");
     if (!fv || !fv->isArray()) { if (err) *err = "that scene has no voices"; return false; }

@@ -563,3 +563,56 @@ TEST_CASE("scene files: a voice's definition read, one member set, all of it rep
     CHECK(j.get("voices")->items()[0].get("register") == nullptr);
     gs_free(v); gs_free(s1); gs_free(s2); gs_free(s3);
 }
+
+TEST_CASE("save as: a mutated pattern is written out and plays again as it was; an untouched one is left to the seed") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    const char* json = R"({ "seed": 11, "tempo": 120, "tonic": "D", "scale": "dorian", "voices": [
+        { "id": "a", "engine": "steps", "channel": 1, "step": "1/16", "steps": { "density": 0.7 } },
+        { "id": "b", "engine": "steps", "channel": 2, "step": "1/8" } ] })";
+    REQUIRE(gs_host_load_json(h, json, err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    auto run = [&](gs_host* x, double seconds) { for (uint64_t end = ns + static_cast<uint64_t>(seconds * 1e9); ns < end; ns += 2'000'000) gs_host_process(x, ns, nullptr, nullptr); };
+    gs_host_play(h); run(h, 0.5);
+    for (int k = 0; k < 4; ++k) { gs_host_voice_pattern(h, 0, 0); run(h, 0.1); }   // mutate a few times
+    char* saved = gs_host_scene_with_live(h, json, "Mutated", err, 256);
+    if (!saved) std::printf("  %s\n", err);
+    REQUIRE(saved != nullptr);
+    Json j; REQUIRE(Json::parse(saved, j));
+    const Json& a = j.get("voices")->items()[0];
+    const Json& b = j.get("voices")->items()[1];
+    REQUIRE(a.get("pattern") != nullptr);
+    CHECK(a.get("pattern")->get("pitch") != nullptr);
+    CHECK(a.get("pattern")->get("rhythm") != nullptr);
+    CHECK(b.get("pattern") == nullptr);
+    {   // what is written comes back exactly: the mutated pattern's pitch, rhythm, velocity and gate
+        SceneConfig sc; std::string why;
+        REQUIRE(parseScene(j, sc, &why));
+        auto* e = new genseq::Engine;
+        REQUIRE(e->prepare(sc, &why));
+        e->start();
+        const genseq::Pattern& p = e->voice(0).mem.current();
+        Json written = withPattern(a, p, genseq::EngineType::Steps);
+        CHECK(written.get("pattern")->dump() == a.get("pattern")->dump());
+        delete e;
+    }
+    // the saved scene's first pattern is the mutated one
+    gs_host* h2 = gs_host_create();
+    REQUIRE(gs_host_load_json(h2, saved, err, 256) == 1);
+    uint64_t ns2 = 1'000'000;
+    gs_host_play(h2);
+    for (; ns2 < 200'000'000; ns2 += 2'000'000) gs_host_process(h2, ns2, nullptr, nullptr);
+    char* again = gs_host_scene_with_live(h2, saved, "Again", err, 256);   // unchanged since it loaded: nothing new written
+    REQUIRE(again != nullptr);
+    Json j2; REQUIRE(Json::parse(again, j2));
+    CHECK(j2.get("voices")->items()[0].get("pattern")->dump() == a.get("pattern")->dump());
+    // undone back to the original: nothing written
+    for (int k = 0; k < 4; ++k) { gs_host_voice_pattern(h, 0, 1); run(h, 0.05); }
+    gs_host_voice_pattern(h, 0, 2); run(h, 0.1);
+    char* back = gs_host_scene_with_live(h, json, "Back", err, 256);
+    REQUIRE(back != nullptr);
+    REQUIRE(Json::parse(back, j));
+    CHECK(j.get("voices")->items()[0].get("pattern") == nullptr);
+    gs_free(saved); gs_free(again); gs_free(back);
+    gs_host_destroy(h); gs_host_destroy(h2);
+}

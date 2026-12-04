@@ -163,6 +163,9 @@ int gs_host_command(gs_host* h, int type, int voice, int32_t a, int32_t b, int32
  * voice's performance values, following and mute), named `name`; NULL on failure, `err` explains. */
 char* gs_scene_with_live(const char* json, const gs_snapshot* snapshot, const char* name, char* err, int err_len);
 /* A scene file as it loads: a variant merged over its base. */
+/* As gs_scene_with_live, from the host's own snapshot, and with each voice's pattern written out where it
+ * has moved since the scene loaded (steps and euclidean voices). */
+char* gs_host_scene_with_live(gs_host* h, const char* json, const char* name, char* err, int err_len);
 char* gs_scene_resolve_file(const char* path, char* err, int err_len);
 char* gs_scene_renamed(const char* json, const char* name);   /* the same scene under another name */
 /* The scene with one top-level member replaced (value JSON text; NULL removes it), checked: NULL with

@@ -36,6 +36,10 @@ Json sceneWithLive(const Json& scene, const gs_snapshot& s, const std::string& n
 bool sceneAddVoice(const Json& scene, const Json& from, const std::string& id, Json& out, std::string* err);
 bool sceneRemoveVoice(const Json& scene, const std::string& id, Json& out, std::string* err);
 
+// A voice's definition with its pattern written out as it now stands (pitch as degrees; for the steps
+// engine also rhythm, velocity and gate), so a saved scene plays it again.
+Json withPattern(const Json& voice, const Pattern& p, EngineType engine);
+
 // Runtime state (exact continuation). Restores onto an engine prepared from
 // the same configuration.
 Json saveRuntimeState(const Engine& e);
