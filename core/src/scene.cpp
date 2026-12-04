@@ -244,7 +244,9 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         else if (m == "tonic-fifth") dc.mode = DroneConfig::Mode::TonicFifth;
         else if (m == "triad") dc.mode = DroneConfig::Mode::Triad;
         else if (m == "pedal") dc.mode = DroneConfig::Mode::Pedal;
-        else return c.fail("drone.mode must be tonic|tonic-fifth|triad|pedal");
+        else if (m == "chord") dc.mode = DroneConfig::Mode::Chord;
+        else if (m == "bass") dc.mode = DroneConfig::Mode::Bass;
+        else return c.fail("drone.mode must be tonic|tonic-fifth|triad|pedal|chord|bass");
         if (auto* p = d->get("pedal")) for (const auto& x : p->items()) dc.pedal.push_back(static_cast<int16_t>(x.asInt()));
         dc.retriggerBars = std::max(0, geti(*d, "retriggerBars", 0));
         dc.followHarmony = getb(*d, "followHarmony", true);
@@ -322,6 +324,71 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
     }
     // --- Phase 2 engines ---------------------------------------------------
     const MusicalTime barLen = kQuarter * std::max(1, sc.beatsPerBar);
+    // --- Phase 3: following the harmony, chordal voice leading ---------------
+    if (auto* cf = j.get("chordFollow")) {
+        const std::string f = cf->isString() ? cf->asString() : "";
+        if (f == "auto") v.chordFollow = -1;
+        else if (f == "none") v.chordFollow = 0;
+        else if (f == "root") v.chordFollow = 1;
+        else if (f == "tones") v.chordFollow = 2;
+        else return c.fail("chordFollow must be auto|none|root|tones");
+    }
+    v.constraints.chordTonePermille = clampv(permille(getd(j, "chordToneWeight", 6.0)), 0, 100000);
+    if (auto* ch = j.get("chords")) {
+        auto& cc = v.chords;
+        auto& vs = cc.voicing;
+        vs.voices = geti(*ch, "voices", 4);
+        if (vs.voices < 1 || vs.voices > kMaxChord) return c.fail("chords.voices must be 1–8 (bass included)");
+        const std::string sp = gets(*ch, "spacing", "close");
+        if (sp == "close") vs.spacing = VoicingSpec::Spacing::Close;
+        else if (sp == "open") vs.spacing = VoicingSpec::Spacing::Open;
+        else if (sp == "spread") vs.spacing = VoicingSpec::Spacing::Spread;
+        else return c.fail("chords.spacing must be close|open|spread");
+        const std::string ba = gets(*ch, "bass", "root");
+        if (ba == "root") vs.bass = VoicingSpec::Bass::Root;
+        else if (ba == "pedal") vs.bass = VoicingSpec::Bass::Pedal;
+        else if (ba == "free") vs.bass = VoicingSpec::Bass::Free;
+        else if (ba == "none") vs.bass = VoicingSpec::Bass::None;
+        else return c.fail("chords.bass must be root|pedal|free|none");
+        const std::string inv = gets(*ch, "inversion", "any");
+        if (inv == "any") vs.inversion = -1;
+        else if (inv == "root") vs.inversion = 0;
+        else if (inv == "first") vs.inversion = 1;
+        else if (inv == "second") vs.inversion = 2;
+        else if (inv == "third") vs.inversion = 3;
+        else return c.fail("chords.inversion must be any|root|first|second|third");
+        vs.maxMove = clampv(geti(*ch, "maxMove", 7), 0, 24);
+        vs.commonTonePermille = clampv(permille(getd(*ch, "commonTones", 0.8)), 0, 1000);
+        vs.allowCrossing = getb(*ch, "crossing", false);
+        vs.parallelPermille = clampv(permille(getd(*ch, "parallels", 0.6)), 0, 1000);
+        if (auto* cd = ch->get("chord")) {
+            if (cd->isString()) {
+                if (cd->asString() != "harmony") {
+                    if (!parseChordShape(cd->asString(), cc.shape)) return c.fail("chords.chord must be \"harmony\", a chord shape (triad, seventh, ninth, sus2, sus4, add9, six, power, quartal, quartal4) or a list of semitones above the root");
+                    cc.ownShape = true;
+                }
+            } else if (cd->isArray()) {
+                for (const auto& x : cd->items()) cc.custom.mask |= static_cast<uint16_t>(1u << floorMod(static_cast<int>(x.asInt()), 12));
+                cc.custom.mask |= 1u;   // the root
+            } else return c.fail("bad chords.chord");
+        }
+        cc.tensionPermille = clampv(permille(getd(*ch, "tension", 0.0)), 0, 1000);
+        cc.retriggerBars = clampv(geti(*ch, "retriggerBars", 0), 0, 1000);
+        if (auto* br = ch->get("bassRange")) {
+            if (!br->isArray() || br->size() != 2 || !readNote((*br)[0], vs.bassLow) || !readNote((*br)[1], vs.bassHigh) || vs.bassLow > vs.bassHigh)
+                return c.fail("chords.bassRange must be [low, high]");
+            cc.bassRangeGiven = true;
+        }
+        if (auto* ps = ch->get("parts")) {
+            if (!ps->isArray() || ps->size() > static_cast<std::size_t>(kMaxVoicing)) return c.fail("chords.parts: up to 8 rhythm strings, bottom voice first");
+            for (const auto& x : ps->items()) {
+                if (!x.isString() || x.asString().empty() || x.asString().size() > 64 || x.asString().find_first_not_of("x.-") != std::string::npos)
+                    return c.fail("chords.parts: each part is a rhythm string of x . - (up to 64 steps)");
+                auto& part = cc.parts[static_cast<std::size_t>(cc.nParts++)];
+                for (char ch2 : x.asString()) part.push_back(ch2);
+            }
+        }
+    }
     auto spanOf = [&](const Json& o, const char* key, MusicalTime& out) {
         auto* x = o.get(key);
         if (!x) return true;
@@ -531,6 +598,58 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         cc.live = gets(*cn, "follow", "live") != "snapshot";
     } else if (v.engine == EngineType::Canon) return c.fail("engine 'canon' requires a \"canon\" block");
 
+    if (auto* cp = j.get("counterpoint")) {
+        auto& cc = v.cp;
+        cc.nSources = 0;
+        auto addSource = [&](const Json& x) {
+            if (!x.isString() || x.asString().empty()) return false;
+            if (cc.nSources >= kMaxCpSources) return false;
+            cc.sourceIds[static_cast<std::size_t>(cc.nSources++)] = x.asString();
+            return true;
+        };
+        if (auto* s1 = cp->get("source")) { if (!addSource(*s1)) return c.fail("counterpoint.source must be a voice id"); }
+        if (auto* ss = cp->get("sources")) {
+            if (!ss->isArray()) return c.fail("counterpoint.sources must be a list of voice ids");
+            for (const auto& x : ss->items()) if (!addSource(x)) return c.fail("counterpoint.sources: up to 4 voice ids");
+        }
+        if (cc.nSources == 0) return c.fail("counterpoint needs a \"source\" (or \"sources\")");
+        std::string rh = gets(*cp, "rhythm", "against");
+        if (rh == "against") cc.rhythm = CounterpointConfig::Rhythm::Against;
+        else if (rh == "own") cc.rhythm = CounterpointConfig::Rhythm::Own;
+        else return c.fail("counterpoint.rhythm must be against|own");
+        cc.ratio = geti(*cp, "ratio", 1);
+        if (cc.ratio < 1 || cc.ratio > 4) return c.fail("counterpoint.ratio must be 1 … 4 notes per source note");
+        std::string st = gets(*cp, "strictness", "moderate");
+        if (!parseStrictness(st.c_str(), cc.rules.strictness)) return c.fail("counterpoint.strictness must be strict|moderate|loose|free");
+        if (auto* po = cp->get("position")) {
+            std::string ps = po->isString() ? po->asString() : "";
+            if (ps == "above") cc.rules.position = 1;
+            else if (ps == "below") cc.rules.position = -1;
+            else if (ps == "either") cc.rules.position = 0;
+            else if (ps != "auto") return c.fail("counterpoint.position must be auto|above|below|either");
+            cc.positionGiven = ps != "auto";
+        }
+        cc.rules.maxLeap = geti(*cp, "maxLeap", 12);
+        if (cc.rules.maxLeap < 1 || cc.rules.maxLeap > 24) return c.fail("counterpoint.maxLeap must be 1 … 24 semitones");
+        cc.rules.maxSpacing = clampv(geti(*cp, "spacing", 19), 1, 48);
+        if (auto* ct = cp->get("chordTones")) {
+            if (!ct->isNumber() || ct->asDouble() < 0) return c.fail("counterpoint.chordTones: a weight ≥ 0 (1 = no preference)");
+            cc.rules.chordTonePermille = clampv(permille(ct->asDouble()), 0, 100000);
+            cc.chordTonesGiven = true;
+        }
+        const double ch = getd(*cp, "choice", 0.7);
+        if (ch < 0 || ch > 1) return c.fail("counterpoint.choice must be 0 (always the best note) … 1 (weighted choice)");
+        cc.rules.choicePermille = permille(ch);
+        std::string du = gets(*cp, "duration", "source");
+        if (du != "source" && du != "gate") return c.fail("counterpoint.duration must be source|gate");
+        cc.durationSource = du == "source";
+        std::string ti = gets(*cp, "timing", "performed");
+        if (ti != "performed" && ti != "logical") return c.fail("counterpoint.timing must be performed|logical");
+        cc.followPerformed = ti == "performed";
+        cc.phraseStart = getb(*cp, "phraseStart", true);
+        cc.velocityPermille = clampv(permille(getd(*cp, "velocity", 1.0)), 0, 4000);
+    } else if (v.engine == EngineType::Counterpoint) return c.fail("engine 'counterpoint' requires a \"counterpoint\" block");
+
     if (auto* ph = j.get("phasing")) {
         auto& pc = v.phasing;
         std::string mode = gets(*ph, "mode", "continuous");
@@ -638,6 +757,7 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
                 else if (q == "augmented") tc.triad = PitchClassSet::of({0, 4, 8});
                 else if (q == "sus2") tc.triad = PitchClassSet::of({0, 2, 7});
                 else if (q == "sus4") tc.triad = PitchClassSet::of({0, 5, 7});
+                else if (q == "chord") tc.followChord = true;   // the harmony's current chord
                 else return c.fail("unknown triad '" + q + "'");
             } else if (tr->isArray()) {
                 if (!tc.extended) return c.fail("custom pitch collections need \"extended\": true");
@@ -657,6 +777,10 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         std::string tm = gets(*t, "timing", "performed");
         if (tm != "performed" && tm != "logical") return c.fail("tintinnabuli.timing must be performed|logical");
         tc.followPerformed = tm == "performed";
+        std::string ord = gets(*t, "order", "cycle");
+        if (ord != "cycle" && ord != "random") return c.fail("tintinnabuli.order must be cycle|random");
+        if (ord == "random" && !tc.extended) return c.fail("order \"random\" requires \"extended\": true");
+        tc.randomOrder = ord == "random";
     } else if (v.engine == EngineType::Tintinnabuli) {
         return c.fail("engine 'tintinnabuli' requires a \"tintinnabuli\" block");
     }
@@ -672,6 +796,7 @@ bool migrate(Json& /*j*/, int from, std::string* err) {
 
 } // namespace
 
+bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err);
 bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     if (!jin.isObject()) { if (err) *err = "scene must be a JSON object"; return false; }
     Json j = jin;
@@ -691,6 +816,7 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
         for (std::size_t i = 0; i < ports->size() && i < kMaxPortsMidi; ++i)
             if (!parseOverlapPolicy(gets((*ports)[i], "overlap", "retrigger"), sc.overlap[i])) { if (err) *err = "overlap must be retrigger|merge|steal"; return false; }
     }
+    if (auto* h = j.get("harmony")) { if (!parseHarmony(*h, sc, err)) return false; }
     auto* vs = j.get("voices");
     if (!vs || !vs->isArray() || vs->size() == 0) { if (err) *err = "scene needs a non-empty \"voices\" array"; return false; }
     for (const auto& x : vs->items()) {
@@ -719,6 +845,100 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     return true;
 }
 
+// The harmonic timeline (spec §8).
+bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err) {
+    auto fail = [&](const std::string& m) { if (err) *err = "harmony: " + m; return false; };
+    if (!h.isObject()) return fail("must be an object");
+    HarmonyConfig& hc = sc.harmony;
+    const MusicalTime barLen = kQuarter * std::max(1, sc.beatsPerBar);
+    const auto& lib = ScaleLibrary::builtin();
+    auto span = [&](const Json& x, MusicalTime& out) {
+        if (x.isNumber()) { out = barLen * x.asInt(); return out > 0; }
+        return x.isString() && parseSpan(x.asString(), barLen, out) && out > 0;
+    };
+    auto degreeOf = [&](const Json& x, int8_t& out) {    // a pedal: "I" … "VII" or a 1-based degree
+        ChordSymbol cs;
+        if (x.isNumber()) { if (x.asInt() < 1 || x.asInt() > 12) return false; out = static_cast<int8_t>(x.asInt() - 1); return true; }
+        if (!x.isString() || !parseChordSymbol(x.asString(), cs) || cs.accidental != 0) return false;
+        out = cs.degree;
+        return true;
+    };
+    const auto* prog = h.get("progression");
+    std::string mode = gets(h, "mode", prog ? "progression" : "static");
+    using M = HarmonyConfig::Mode;
+    if (mode == "static") hc.mode = M::Static;
+    else if (mode == "progression") hc.mode = M::Progression;
+    else if (mode == "weighted") hc.mode = M::Weighted;
+    else if (mode == "fifths") hc.mode = M::Fifths;
+    else if (mode == "relative") hc.mode = M::Relative;
+    else if (mode == "modal-drift") hc.mode = M::ModalDrift;
+    else if (mode == "common-tone") hc.mode = M::CommonTone;
+    else return fail("mode must be static|progression|weighted|fifths|relative|modal-drift|common-tone");
+    if (auto* r = h.get("rhythm")) {
+        MusicalTime d;
+        if (r->isArray()) { for (const auto& x : r->items()) { if (!span(x, d)) return fail("rhythm: durations such as \"2 bars\" or \"3 beats\""); hc.rhythm.push_back(d); } }
+        else if (span(*r, d)) hc.rhythm.push_back(d);
+        else return fail("rhythm: a duration such as \"2 bars\", or a list of them");
+    }
+    if (auto* c = h.get("chord")) { if (!c->isString() || !parseChordShape(c->asString(), hc.shape)) return fail("chord must be a shape: triad, seventh, ninth, sus2, sus4, add9, six, power, quartal, quartal4"); }
+    hc.tensionPermille = clampv(permille(getd(h, "tension", 0.0)), 0, 1000);
+    if (auto* st = h.get("start")) { int8_t d; if (!degreeOf(*st, d)) return fail("start must be a roman numeral or a degree"); hc.startDegree = d; }
+    if (auto* pd = h.get("pedal")) { if (!degreeOf(*pd, hc.pedal)) return fail("pedal must be a roman numeral such as \"I\" or \"V\", or a degree"); }
+    hc.loop = getb(h, "loop", true);
+    hc.weights = functionalWeights();
+    if (auto* w = h.get("weights")) {
+        if (w->isString()) {
+            if (w->asString() == "uniform") for (int a = 0; a < 7; ++a) for (int b = 0; b < 7; ++b) hc.weights[static_cast<std::size_t>(a)][static_cast<std::size_t>(b)] = a == b ? 0 : 10;
+            else if (w->asString() != "functional") return fail("weights must be \"functional\", \"uniform\" or a 7 × 7 table");
+        } else if (w->isArray() && w->size() == 7) {
+            for (std::size_t a = 0; a < 7; ++a) {
+                if (!(*w)[a].isArray() || (*w)[a].size() != 7) return fail("weights: 7 rows of 7 numbers (from I…vii to I…vii)");
+                for (std::size_t b = 0; b < 7; ++b) hc.weights[a][b] = static_cast<uint16_t>(clampv(static_cast<int>((*w)[a][b].asInt()), 0, 10000));
+            }
+        } else return fail("weights must be \"functional\", \"uniform\" or a 7 × 7 table");
+    }
+    hc.commonTonePermille = clampv(permille(getd(h, "commonTones", 0.5)), 0, 10000);
+    const std::string dir = gets(h, "direction", "down");
+    if (dir != "down" && dir != "up") return fail("direction must be down|up");
+    hc.fifthsUp = dir == "up";
+    const std::string mv = gets(h, "move", "chord");
+    if (mv != "chord" && mv != "key") return fail("move must be chord|key");
+    hc.fifthsKeys = mv == "key";
+    hc.stayPermille = clampv(permille(getd(h, "stay", 0.5)), 0, 1000);
+    if (hc.mode == M::ModalDrift) {
+        if (auto* ms = h.get("modes")) {
+            for (const auto& x : ms->items()) {
+                int i = x.isString() ? lib.indexOf(x.asString()) : -1;
+                if (i < 0) return fail("modes: unknown scale");
+                hc.modes.push_back(static_cast<int16_t>(i));
+            }
+        } else for (const char* k : {"lydian", "ionian", "mixolydian", "dorian", "aeolian", "phrygian"}) hc.modes.push_back(static_cast<int16_t>(lib.indexOf(k)));
+        if (hc.modes.empty()) return fail("modes must not be empty");
+    }
+    if (hc.mode == M::Progression) {
+        if (!prog || !prog->isArray() || prog->size() == 0) return fail("progression must be a non-empty list");
+        for (const auto& x : prog->items()) {
+            HarmonyItem it;
+            const Json* chord = x.isString() ? &x : x.get("chord");
+            if (chord) {
+                if (!chord->isString() || !parseChordSymbol(chord->asString(), it.chord))
+                    return fail("cannot read chord '" + (chord->isString() ? chord->asString() : std::string("?")) + "' (roman numerals such as I, ii7, V, bVII, IVsus4, viiø7)");
+            } else it.hasChord = false;
+            if (x.isObject()) {
+                if (auto* k = x.get("key")) { int pc; if (!k->isString() || !parsePitchClass(k->asString(), pc)) return fail("bad key"); it.tonic = pc; }
+                if (auto* s = x.get("scale")) { int i = s->isString() ? lib.indexOf(s->asString()) : -1; if (i < 0) return fail("unknown scale"); it.scaleIndex = i; }
+                if (auto* t = x.get("type")) { if (!t->isString() || !parseChordShape(t->asString(), it.shape)) return fail("bad chord type"); it.shapeGiven = true; }
+                if (auto* pd = x.get("pedal")) { if (!degreeOf(*pd, it.pedal)) return fail("bad pedal"); }
+                if (auto* d = x.get("duration")) { if (!span(*d, it.dur)) return fail("duration: \"2 bars\", \"3 beats\" or a number of bars"); }
+                else if (auto* b = x.get("bars")) { if (!span(*b, it.dur)) return fail("bars must be positive"); }
+                if (!it.hasChord && it.tonic < 0 && it.scaleIndex < 0 && it.pedal == kNoPedal) return fail("each progression entry needs a chord, a key, a scale or a pedal");
+            } else if (!x.isString()) return fail("progression entries are chord symbols or objects");
+            hc.items.push_back(it);
+        }
+    }
+    return true;
+}
+
 bool loadSceneFile(const std::string& path, SceneConfig& out, Json* raw, std::string* err) {
     std::string text;
     if (!readFile(path, text)) { if (err) *err = "cannot read " + path; return false; }
@@ -740,17 +960,32 @@ struct EngineAccess {
 
 namespace {
 
+Json ints(std::initializer_list<int64_t> l) { Json a = Json::array(); for (auto q : l) a.push(Json::integer(q)); return a; }
+
 Json ctxJson(const HarmonicContext& h) {
     Json o = Json::object();
     o.set("tonic", Json::integer(h.tonic));
     o.set("scale", Json::string(ScaleLibrary::builtin().at(h.scaleIndex).key));
     o.set("chordRoot", Json::integer(h.chordRootDegree));
+    Json degs = Json::array();
+    for (int i = 0; i < h.chordSize && i < 7; ++i) degs.push(Json::integer(h.chordDegs[static_cast<std::size_t>(i)]));
+    o.set("chordDegrees", degs);
+    if (h.chordPcs) { o.set("chordPcs", Json::integer(h.chordPcs)); o.set("chordRootPc", Json::integer(h.chordRootPc)); }
+    if (h.pedalDegree != kNoPedal) o.set("pedal", Json::integer(h.pedalDegree));
     o.set("epoch", Json::integer(h.epoch));
     return o;
 }
 HarmonicContext ctxFrom(const Json& o) {
     HarmonicContext h = makeContext(geti(o, "tonic", 0), gets(o, "scale", "major"));
     h.chordRootDegree = static_cast<int8_t>(geti(o, "chordRoot", 0));
+    if (auto* d = o.get("chordDegrees")) {
+        h.chordDegs = {};
+        h.chordSize = static_cast<uint8_t>(std::min<std::size_t>(d->size(), 7));
+        for (std::size_t i = 0; i < h.chordSize; ++i) h.chordDegs[i] = static_cast<int8_t>((*d)[i].asInt());
+    }
+    h.chordPcs = static_cast<uint16_t>(geti(o, "chordPcs", 0));
+    h.chordRootPc = static_cast<int8_t>(geti(o, "chordRootPc", -1));
+    h.pedalDegree = static_cast<int8_t>(geti(o, "pedal", kNoPedal));
     h.epoch = geti(o, "epoch", 0);
     return h;
 }
@@ -885,6 +1120,11 @@ Json EngineAccess::save(const Engine& e) {
     o.set("nextToken", Json::integer(e.nextToken_));
     o.set("seq", Json::integer(e.seq_));
     o.set("harmony", ctxJson(e.global_));
+    if (e.scene_.harmony.active()) {
+        const HarmonyState& h = e.hstate_;
+        o.set("timeline", ints({h.index, h.rhythmIndex, h.root, h.drift, h.relative ? 1 : 0, h.seventh ? 1 : 0, h.tonic, h.scaleIndex,
+                                h.baseTonic, h.baseScaleIndex, h.next, static_cast<int64_t>(e.hrng_.counter())}));
+    }
     if (e.harmonyPending_) {
         Json h = ctxJson(e.harmonyNext_);
         h.set("time", Json::integer(e.harmonyTime_));
@@ -941,7 +1181,6 @@ Json EngineAccess::save(const Engine& e) {
         x.set("droneEpoch", Json::integer(v.droneEpoch));
         {   // Phase 2 state
             Json p2 = Json::object();
-            auto ints = [](std::initializer_list<int64_t> l) { Json a = Json::array(); for (auto q : l) a.push(Json::integer(q)); return a; };
             p2.set("pendulum", ints({v.pendPos, v.pendDir, v.pendHold, v.pendCenter, v.pendCenterIdx, v.pendBreathe,
                                      v.pendAmpPermille, static_cast<int64_t>(v.pendSwings), v.pendStarted ? 1 : 0}));
             Json ac = Json::array(); for (auto q : v.addCount) ac.push(Json::integer(q));
@@ -953,6 +1192,12 @@ Json EngineAccess::save(const Engine& e) {
             Json hist = Json::array(); for (std::size_t k = 0; k < v.canonHistory.size(); ++k) hist.push(Json::integer(v.canonHistory[k]));
             p2.set("canonHistory", hist);
             p2.set("canonCount", Json::integer(static_cast<int64_t>(v.canonCount)));
+            Json cp = Json::array();
+            for (int m : v.chordPrev) cp.push(Json::integer(m));
+            p2.set("chordPrev", cp);
+            p2.set("chordStep", Json::integer(static_cast<int64_t>(v.chordStep)));
+            p2.set("counterpoint", ints({v.cp.prev, v.cp.lastInterval, v.cp.prevSource, v.cp.prevDissonant ? 1 : 0, v.cp.parallelRun,
+                                         v.cpSrc[0], v.cpSrc[1], v.cpSrc[2], v.cpSrc[3], static_cast<int64_t>(v.rChoice.counter())}));
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
             x.set("p2", p2);
         }
@@ -1000,6 +1245,14 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
     e.nextToken_ = static_cast<uint32_t>(geti(o, "nextToken", 1));
     e.seq_ = static_cast<uint32_t>(o.get("seq") ? o.get("seq")->asInt() : 0);
     if (auto* h = o.get("harmony")) e.global_ = ctxFrom(*h);
+    if (auto* t = o.get("timeline"); t && t->size() == 12) {
+        HarmonyState& h = e.hstate_;
+        auto at = [&](std::size_t k) { return (*t)[k].asInt(); };
+        h.index = static_cast<int>(at(0)); h.rhythmIndex = static_cast<int>(at(1)); h.root = static_cast<int>(at(2)); h.drift = static_cast<int>(at(3));
+        h.relative = at(4) != 0; h.seventh = at(5) != 0; h.tonic = static_cast<int>(at(6)); h.scaleIndex = static_cast<int>(at(7));
+        h.baseTonic = static_cast<int>(at(8)); h.baseScaleIndex = static_cast<int>(at(9)); h.next = at(10);
+        e.hrng_.setCounter(static_cast<uint64_t>(at(11)));
+    }
     e.harmonyPending_ = false;
     if (auto* h = o.get("harmonyPending")) { e.harmonyNext_ = ctxFrom(*h); e.harmonyTime_ = h->get("time")->asInt(); e.harmonyPending_ = true; }
     for (std::size_t i = 0; i < vs->size(); ++i) {
@@ -1072,6 +1325,16 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
             v.canonHistory.clear();
             if (auto* a = p2->get("canonHistory")) for (const auto& q : a->items()) v.canonHistory.push(static_cast<int16_t>(q.asInt()));
             if (auto* a = p2->get("canonCount")) v.canonCount = static_cast<uint32_t>(a->asInt());
+            v.chordPrev.clear();
+            if (auto* a = p2->get("chordPrev")) for (const auto& q : a->items()) v.chordPrev.push_back(static_cast<int>(q.asInt()));
+            if (auto* a = p2->get("chordStep")) v.chordStep = static_cast<uint32_t>(a->asInt());
+            if (auto* a = p2->get("counterpoint"); a && a->size() >= 10) {
+                auto at = [&](std::size_t k) { return a->items()[k].asInt(); };
+                v.cp.prev = static_cast<int>(at(0)); v.cp.lastInterval = static_cast<int>(at(1)); v.cp.prevSource = static_cast<int>(at(2));
+                v.cp.prevDissonant = at(3) != 0; v.cp.parallelRun = static_cast<int>(at(4));
+                for (std::size_t k = 0; k < 4; ++k) v.cpSrc[k] = static_cast<int16_t>(at(5 + k));
+                v.rChoice.setCounter(static_cast<uint64_t>(at(9)));
+            }
             if (auto* a = p2->get("phasing"); a && a->size() >= 4) {
                 v.phaseNext = (*a)[0].asInt(); v.phaseDone = static_cast<int32_t>((*a)[1].asInt());
                 v.phaseStage = static_cast<uint8_t>((*a)[2].asInt()); v.phaseDir = static_cast<int8_t>((*a)[3].asInt());

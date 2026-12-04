@@ -7,6 +7,8 @@
 #include <bitset>
 #include <cstdint>
 #include <string>
+#include "genseq/harmony.hpp"
+#include "genseq/counterpoint.hpp"
 #include "genseq/pattern.hpp"
 #include "genseq/pitch.hpp"
 #include "genseq/random.hpp"
@@ -19,7 +21,7 @@ constexpr int kMaxPorts = 8;
 using VoiceUuid = uint64_t;
 
 enum class EngineType : uint8_t { Steps, Turing, Euclidean, Drone, TintMelody, Tintinnabuli,
-                                  Isorhythm, Pendulum, Additive, Canon };
+                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint };
 const char* toString(EngineType t);
 bool parseEngineType(std::string_view s, EngineType& out);
 
@@ -82,7 +84,8 @@ struct EuclidConfig {
 };
 
 struct DroneConfig {
-    enum class Mode : uint8_t { Tonic, TonicFifth, Triad, Pedal } mode = Mode::TonicFifth;
+    // Chord: every tone of the current chord, voice-led; Bass: the harmony's pedal, or else its chord root.
+    enum class Mode : uint8_t { Tonic, TonicFifth, Triad, Pedal, Chord, Bass } mode = Mode::TonicFifth;
     FixedVector<int16_t, kMaxChord> pedal;   // degrees for Pedal mode
     int retriggerBars = 0;                    // 0 = hold
     bool followHarmony = true;
@@ -190,6 +193,35 @@ struct CanonConfig {
 };
 
 // Phasing: a process on a voice's clock or play position.
+// Chordal voice leading (spec §21).
+struct ChordsConfig {
+    VoicingSpec voicing;                            // ranges are filled in from the voice at load
+    bool bassRangeGiven = false;
+    bool ownShape = false;                          // a chord shape of its own on the harmony's root
+    ChordShape shape = ChordShape::Triad;
+    PitchClassSet custom;                           // a custom collection above the chord root (mask ≠ 0)
+    int tensionPermille = 0;                        // chance of adding a seventh to a triad at each chord
+    int retriggerBars = 0;                          // with a held chord: strike it again every n bars
+    int nParts = 0;                                 // parts: each chord voice plays its own rhythm
+    std::array<FixedVector<char, 64>, kMaxVoicing> parts;
+};
+
+// Rule-weighted counterpoint (spec §20) against one or more source voices.
+struct CounterpointConfig {
+    enum class Rhythm : uint8_t { Against, Own } rhythm = Rhythm::Against;
+    std::array<std::string, kMaxCpSources> sourceIds;
+    std::array<int8_t, kMaxCpSources> sourceIndex{-1, -1, -1, -1};
+    int nSources = 0;
+    int ratio = 1;                   // Against: notes per source note (2: second species, passing tones)
+    CpRules rules;                   // range filled in from the voice at load
+    bool positionGiven = false;      // otherwise above or below by register
+    bool chordTonesGiven = false;
+    bool durationSource = true;      // Against, ratio 1: last as long as the source note (else own gate)
+    bool followPerformed = true;     // Against: follow the source's played timing
+    bool phraseStart = true;         // open each source phrase on a perfect consonance
+    int velocityPermille = 1000;     // Against: relative to the source's velocity
+};
+
 struct PhasingConfig {
     enum class Mode : uint8_t { None, Continuous, Discrete } mode = Mode::None;
     enum class After : uint8_t { Stabilize, Continue, Return, Cycle } after = After::Stabilize;
@@ -234,6 +266,8 @@ struct TintConfig {
     TintDuration duration = TintDuration::Source;
     int velocityPermille = 800;
     bool followPerformed = true;                    // sound together with the source
+    bool followChord = false;                       // extended: the T-collection is the current chord of the harmony
+    bool randomOrder = false;                       // extended: each T-note takes a position at random from the list
 };
 
 struct VoiceConfig {
@@ -268,6 +302,9 @@ struct VoiceConfig {
     AdditiveConfig add;
     CanonConfig canon;
     PhasingConfig phasing;
+    ChordsConfig chords;
+    CounterpointConfig cp;
+    int8_t chordFollow = -1;                        // −1 auto, 0 none, 1 chord root, 2 chord root and chord tones
     std::string streamId;                           // random-stream identity (copies share it)
     FixedVector<NoteException, 32> exceptions;
 };
@@ -338,6 +375,15 @@ struct Voice {
     FixedVector<VoiceEventLite, 256> canonPending; // sorted by onset
     RingBuffer<int16_t, 64> canonHistory;          // recent source pitches (event offset)
     uint32_t canonCount = 0;
+
+    // Chords / chord drones
+    FixedVector<int, kMaxVoicing> chordPrev;       // the current voicing, bottom to top
+    uint32_t chordStep = 0;                        // parts: step counter
+
+    // Counterpoint
+    CpState cp;
+    std::array<int16_t, kMaxCpSources> cpSrc{-1, -1, -1, -1};   // the sources' current pitches (−1 silent)
+    Rng rChoice;
 
     // Phasing
     MusicalTime phaseNext = kNever;                // master time of the next phasing boundary

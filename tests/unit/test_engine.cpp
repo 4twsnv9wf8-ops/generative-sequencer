@@ -8,7 +8,8 @@
 using namespace genseq;
 
 static const char* kPresets[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes", "tintinnabuli_paired",
-    "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble"};
+    "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble",
+    "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony"};
 
 static PitchClassSet kAmTriad() { return PitchClassSet::of({0, 3, 7}).transposed(9); }
 

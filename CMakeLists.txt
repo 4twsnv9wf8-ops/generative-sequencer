@@ -17,6 +17,8 @@ endif()
 add_library(genseq
   core/src/time.cpp
   core/src/pitch.cpp
+  core/src/harmony.cpp
+  core/src/counterpoint.cpp
   core/src/pattern.cpp
   core/src/engines.cpp
   core/src/midi.cpp

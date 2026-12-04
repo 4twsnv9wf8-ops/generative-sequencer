@@ -1,6 +1,6 @@
 # Generative MIDI Composition Instrument — Architecture
 
-Version 0.2 · December 2026 · Status: approved; Phases 1 and 2 implemented (see README.md and docs/PHASE2.md)
+Version 0.2 · December 2026 · Status: approved; Phases 1–3 implemented (see README.md, docs/PHASE2.md and docs/PHASE3.md)
 
 This document describes how the instrument's engine will be built. It covers every item in Part One §8 of the specification. Wherever an engineering decision changes what you will hear or how the instrument will behave, the reason is given in plain language. Section 18 lists contradictions and gaps in the specification. Section 20 lists decisions that need your answer.
 
@@ -347,6 +347,8 @@ All biases are fixed-point integers.
 ### 5.7 Harmonic progression (Phase 3, interface reserved in Phase 1)
 
 `Progression` is a list of `{chord or modal change, durationInBars}` items, or a `ChordTransitionModel`: a weighted graph of chord-to-chord moves with options for common-tone preference, cycle of fifths, relative major/minor and modal drift. It produces `HarmonicContext` changes at harmonic-rhythm boundaries. `VoiceLeader` (Phase 3) assigns chord voices by minimum total movement, subject to the maximum movement per voice and to common-tone preservation. It solves this exactly by searching every assignment, since there are at most 6 voices (6! = 720 combinations).
+
+*Phase 3 implementation:* `core/src/harmony.cpp`. The timeline is a `HarmonyConfig` (scene data) and a `HarmonyState` (a few integers plus one random stream, saved and resumed). Voice leading searches every combination of the nearest candidates per voice (about five each, up to 8 voices) depth-first with branch-and-bound (a partial assignment already costlier than the best complete one is abandoned), and stops after 4,000 nodes with the best found so far, which bounds a chord change at well under a millisecond. Candidates are tried nearest first; over 8,000 random chord changes of 4–8 voices, all but one matched the unbounded search. Counterpoint (§20) is in `core/src/counterpoint.cpp`: a scored choice over the candidate pitches, with no allocation. Its limits are listed in `docs/PHASE3.md`.
 
 ---
 

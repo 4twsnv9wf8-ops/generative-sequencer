@@ -255,11 +255,19 @@ static bool inScale(int midi, const HarmonicContext& ctx) {
     for (int i = 0; i < ctx.scale.n; ++i) if (ctx.scale.offs[i] == pc) return true;
     return false;
 }
-static bool isChordTone(int midi, const HarmonicContext& ctx) {
-    int pc = floorMod(midi - ctx.tonic, 12);
-    for (int k : {0, 2, 4}) if (floorMod(ctx.scale.offset(ctx.chordRootDegree + k), 12) == pc) return true;
-    return false;
+PitchClassSet chordPitchClasses(const HarmonicContext& h) {
+    if (h.chordPcs) return {h.chordPcs};
+    PitchClassSet s;
+    if (h.scale.n == 0) return s;
+    for (int i = 0; i < h.chordSize && i < 7; ++i)
+        s.mask |= static_cast<uint16_t>(1u << floorMod(h.tonic + h.scale.offset(h.chordRootDegree + h.chordDegs[static_cast<std::size_t>(i)]), 12));
+    return s;
 }
+int chordRootPitchClass(const HarmonicContext& h) {
+    if (h.chordPcs) return floorMod(h.chordRootPc, 12);
+    return h.scale.n ? floorMod(h.tonic + h.scale.offset(h.chordRootDegree), 12) : h.tonic;
+}
+static bool isChordTone(int midi, const HarmonicContext& ctx) { return chordPitchClasses(ctx).has(midi); }
 
 int nearestScalePitch(int m, const HarmonicContext& ctx, int prevDirection) {
     if (inScale(m, ctx)) return m;
@@ -303,8 +311,12 @@ int realize(const PitchRef& r, const HarmonicContext& authored, const HarmonicCo
             return realizeIn(x, current, a.registerBase);
         }
         case RemapPolicy::ChordRelative: {
+            // move with the chord root by the smaller way round (V from I is down a fourth, not up a fifth)
+            const int n = std::max<int>(1, current.scale.n);
+            int delta = floorMod(current.chordRootDegree - authored.chordRootDegree, n);
+            if (delta > n / 2) delta -= n;
             PitchRef x = r;
-            x.degree = static_cast<int16_t>(r.degree - authored.chordRootDegree + current.chordRootDegree);
+            x.degree = static_cast<int16_t>(r.degree + delta);
             return realizeIn(x, current, a.registerBase);
         }
         case RemapPolicy::AbsolutePreserve: {
@@ -343,7 +355,9 @@ PitchRef choosePitch(const HarmonicContext& ctx, int registerBase, const DegreeW
     for (int p = std::max(c.low, 0); p <= std::min(c.high, 127); ++p) {
         int d = degreeOfPitch(p, ctx, registerBase);
         if (d == INT16_MIN) continue;
-        uint64_t x = static_cast<uint64_t>(w[static_cast<std::size_t>(floorMod(d, ctx.scale.n))]);
+        const int wi = c.chordFollow ? d - ctx.chordRootDegree : d;            // weights by function in the chord
+        uint64_t x = static_cast<uint64_t>(w[static_cast<std::size_t>(floorMod(wi, ctx.scale.n))]);
+        if (c.chordFollow >= 2 && isChordTone(p, ctx)) x = scaleBy(x, c.chordTonePermille);
         if (prevPitch >= 0) {
             int iv = p - prevPitch, a = iv < 0 ? -iv : iv;
             if (a > c.maxInterval) continue;

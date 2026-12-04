@@ -18,6 +18,36 @@ See `presets/` for complete examples.
 | `ports` | | `[{ "overlap": "retrigger" \| "merge" \| "steal" }, …]`: what happens when two notes of the same pitch overlap on one port |
 | `voices` | (required) | Up to 16 voices |
 | `connections` | | `[{ "from": id, "to": id, "kind": "mutate" }]`: every note of `from` triggers one mutation in `to` at that voice's next step |
+| `harmony` | | A harmonic timeline (Phase 3; see below). Without it the key stays fixed and the "chord" is the tonic triad. |
+
+## Harmony (spec §8)
+
+The `harmony` block changes the chord, and optionally the key or mode, at harmonic-rhythm boundaries. Changes fall on bar lines of the master clock.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `mode` | `progression` if `progression` is given, else `static` | `progression` \| `weighted` \| `fifths` \| `relative` \| `modal-drift` \| `common-tone` \| `static` |
+| `rhythm` | "2 bars" | Harmonic rhythm: a span (`"1 bars"`, `"3 beats"`), or a list of spans used in turn |
+| `progression` | | A list of chord symbols, or objects `{ "chord", "bars" or "duration", "key", "scale", "type", "pedal" }`. A key or scale change lasts until the next one (or the loop back to the start). |
+| `loop` | true | Progression: start again after the last chord; otherwise stay on it |
+| `chord` | "triad" | Shape of generated chords: `triad`, `seventh`, `ninth`, `sus2`, `sus4`, `add9`, `six`, `power`, `quartal`, `quartal4` |
+| `tension` | 0 | Chance (0–1) that a generated chord carries its seventh |
+| `start` | "I" | First chord of a generated progression (numeral or degree) |
+| `pedal` | none | A scale degree (`"I"`, `"V"` or a number) held under every chord: drones in `bass` mode and chords with `"bass": "pedal"` sound it |
+| `weights` | "functional" | `weighted`: `functional` (strong pulls toward IV, V and I, few retrogressions), `uniform`, or a 7 × 7 table of from-degree × to-degree weights |
+| `commonTones` | 0.5 | `weighted`: extra weight per pitch shared with the current chord |
+| `direction` | "down" | `fifths`: `down` (I IV vii° iii vi ii V, the cycle of descending fifths) or `up` |
+| `move` | "chord" | `fifths`: move the chord root within the key (`chord`) or the key itself (`key`) |
+| `modes` | lydian … phrygian | `modal-drift`: the modes in order, brightest first; the tonic stays and the mode moves one step at a time |
+| `stay` | 0.5 | `modal-drift`: chance of staying at each boundary |
+
+`relative` alternates between the key and its relative major or minor. `common-tone` moves to a different diatonic chord that shares at least one tone with the current one, chosen at random.
+
+**Chord symbols.** Roman numerals take their quality from the scale: in C major `ii` is D minor, `V7` the dominant seventh, `viiø7` half-diminished. If the numeral's case or mark contradicts the scale, the chord is built as written: `iv` in a major key is the borrowed minor subdominant, `V` in a minor key the major dominant. An accidental (`bVII`, `#iv°`) does the same. Suffixes: `7`, `maj7`, `9`, `sus2`, `sus4`, `add9`, `6`, `°`, `ø`, `+`. Bare numbers (`"5"`) are diatonic degrees counted from 1.
+
+**Following the harmony.** Every voice with its own pattern follows the chord by default when the scene has a harmony (`"chordFollow": "auto"`). Its pattern moves with the chord root by the nearer way, so V from I is down a fourth, not up a fifth, and stays inside the voice's range by octaves. Voice fields:
+- `chordFollow`: `auto` \| `none` (only the key) \| `root` \| `tones` (as `root`, and chord tones are weighted up when pitches are chosen);
+- `chordToneWeight` (default 6): the multiplier for chord tones under `tones`.
 
 ## Voice: common fields
 
@@ -25,7 +55,7 @@ See `presets/` for complete examples.
 |---|---|---|
 | `id` | (required) | Stable identifier. It also identifies the voice's random streams, so renaming a voice changes its random choices. |
 | `name` | id | |
-| `engine` | "steps" | `steps`, `turing`, `euclidean`, `drone`, `tintinnabuli-melody`, `tintinnabuli`, `isorhythm`, `pendulum`, `additive` or `canon` |
+| `engine` | "steps" | `steps`, `turing`, `euclidean`, `drone`, `tintinnabuli-melody`, `tintinnabuli`, `isorhythm`, `pendulum`, `additive`, `canon`, `chords` or `counterpoint` |
 | `copyOf` | | The id of another voice to duplicate. Keys given here override the original's. The copy shares the original's random streams, so it generates identical material; `"streams": "own"` gives it its own. `phasing` is never copied. |
 | `port`, `channel` | 0, 1 | MIDI destination; channel is 1–16 |
 | `step` | "1/16" | Length of one step |
@@ -53,7 +83,7 @@ See `presets/` for complete examples.
 
 **`euclid`**: `steps`, `pulses`, `rotation`, `accents`, `accentRotation`, `accentBoost`, `controlOnly` (sends no notes; only drives `mutate` connections), `pitchLength` (1 = a single `degree`).
 
-**`drone`**: `mode`: `tonic` \| `tonic-fifth` \| `triad` \| `pedal` (with a `pedal` list of degrees). `retriggerBars` (0 = hold). `followHarmony` (common tones keep sounding through harmonic changes).
+**`drone`**: `mode`: `tonic` \| `tonic-fifth` \| `triad` \| `pedal` (with a `pedal` list of degrees) \| `chord` (the harmony's current chord, voiced in the voice's range) \| `bass` (the harmony's pedal if there is one, else the chord root, as the nearest note within the range). `retriggerBars` (0 = hold). `followHarmony` (common tones keep sounding through harmonic changes).
 
 **`melody`** (for `tintinnabuli-melody`):
 - `mode`: `ascend-away` | `descend-away` | `descend-toward` | `ascend-toward` (Hillier's four modes; a phrase of length n has n + 1 notes, centre included), or the engine's own `expand` | `toward` | `ascend` | `descend` | `sequence`. An array of modes assigns one mode per phrase, cycling.
@@ -78,6 +108,7 @@ See `presets/` for complete examples.
 - `unison`: `exclude` (default). `allow` requires `extended`.
 - `register`: `keep`, `rest` or `reflect`; `fold` requires `extended`.
 - `followEvery`.
+- Extensions (`extended`: true; not part of Pärt's practice): `"triad": "chord"` takes the T-pitches from the current chord of the scene's `harmony`; `"order": "random"` chooses each T-note's position at random from `positions` instead of cycling through them.
 - `duration`: `source`, `gate` or `until-next`.
 - `velocity`: a fraction of the M-note's velocity.
 - `timing`: `performed` or `logical`.
@@ -135,6 +166,25 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - `follow`: `live` (default; a pattern-mode canon re-derives when the source changes) or `snapshot`.
 - A delayed canon may imitate a voice that imitates it, so cycles are possible. Every event carries a lineage count, and imitation stops after 8 generations. An immediate (`"0"`) cycle is refused.
 
+**`chords`** (spec §21): voice-led chords on the harmony's current chord. The chord sounds as long as it lasts, unless a rhythm is given.
+- `voices` (1–8, default 4), including the bass. The upper voices use the voice's `range`.
+- `bass`: `root` (default) \| `pedal` (the harmony's pedal when there is one) \| `free` (any chord tone) \| `none` (all voices in the upper range). `bassRange`: [low, high], default a tenth below the range.
+- `spacing`: `close` (upper voices within an octave) \| `open` \| `spread`. `inversion`: `any` \| `root` \| `first` \| `second` \| `third`.
+- `maxMove` (semitones, default 7): the largest step of one upper voice between chords. `commonTones` (0–1, default 0.8): how strongly a shared tone stays in its voice. `parallels` (0–1, default 0.6): how strongly parallel fifths and octaves are avoided. `crossing` (default false).
+- `chord`: `harmony` (default: the harmony's chord), a shape (`seventh`, `add9`, `quartal` … built on the harmony's root), or a list of semitones above the root. `tension` (0–1): chance of adding the seventh to each triad.
+- `retriggerBars`: strike a held chord again every n bars. `parts`: one rhythm string per chord voice, bottom to top, on the voice's `step` (`x` strike, `.` rest, `-` hold), so each chord tone has its own ostinato.
+- Voice leading searches the combinations of the nearest candidate pitches, scoring movement, completeness, doubling, spacing, common tones, parallels and crossing, and takes the best. It is deterministic, and its search is bounded so a chord change has a fixed worst-case cost.
+
+**`counterpoint`** (spec §20): a line written note by note against one or more sounding voices, by weighted rules. In the spirit of species counterpoint, not a complete historical rule system: no suspensions (fourth species), no cambiata, no cadence formulas, no planning ahead. See `docs/PHASE3.md`.
+- `source` (the primary voice), and/or `sources` (up to 4 in all; the first listed is primary). The line is consonant against all of them; motion rules apply against the primary.
+- `rhythm`: `against` (default; notes start with the primary source's notes) or `own` (the voice's own rhythm: `pattern.rhythm`, or a generated one; each note is chosen against what the sources are sounding).
+- `ratio` (1–4, `against` only): notes per source note, on the voice's `step`. 1 is first species, 2 second, 4 third.
+- `strictness`: `strict` \| `moderate` (default) \| `loose` \| `free`. Strict forbids dissonance except passing tones between notes against the same source note, parallel and consecutive fifths and octaves, hidden fifths and octaves, unisons (except at the opening), crossing, tritone and seventh leaps and leaps beyond an octave. Moderate allows rare accented passing tones and the risk of a passing tone just before the next source note. Loose and free turn the prohibitions into ever lighter preferences.
+- `position`: `auto` (above or below the primary source by register) \| `above` \| `below` \| `either`. `spacing` (semitones, default 19): wider distance from the sources is discouraged. `maxLeap` (default 12).
+- `chordTones` (default 2 with a harmony, 1 without): weight of the current chord's tones.
+- `choice` (0–1, default 0.7): 0 always takes the best-scoring note (the same line under any seed); 1 chooses in proportion to the scores.
+- `duration` (`source` \| `gate`), `timing` (`performed` \| `logical`), `velocity` (relative to the source), `phraseStart` (default true: open each source cycle on a perfect consonance).
+
 **`phasing`** (spec §11): available on any clocked voice.
 - `mode`:
   - `continuous`: the voice's clock runs fast or slow for `transition` until it has gained or lost exactly `shift`, then returns to the original rate;
@@ -158,6 +208,7 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - random-stream counters;
 - clocks and play positions;
 - Turing registers;
+- the harmonic timeline (position, key, generated chord and its random stream), chord voicings and counterpoint memory;
 - held notes and scheduled notes.
 
 `loadRuntimeState` restores it onto an engine prepared from the same scene, and playback then continues exactly where it stopped. This is how "resume" works; "recall from the beginning" is a plain `prepare`.

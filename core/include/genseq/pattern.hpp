@@ -9,7 +9,7 @@
 namespace genseq {
 
 constexpr int kMaxSteps = 128;
-constexpr int kMaxChord = 4;
+constexpr int kMaxChord = 8;
 constexpr int kHistory = 256;
 constexpr int kSnapshots = 32;
 

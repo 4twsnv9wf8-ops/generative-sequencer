@@ -27,6 +27,7 @@ struct SceneConfig {
     std::array<OverlapPolicy, kMaxPortsMidi> overlap{};    // default Retrigger
     std::vector<VoiceConfig> voices;
     std::vector<ConnectionConfig> connections;
+    HarmonyConfig harmony;                                   // the harmonic timeline (Phase 3)
 };
 
 // What a dependent voice sees from its source (§9).
@@ -102,6 +103,7 @@ public:
     const Voice& voice(int i) const { return (*voices_)[static_cast<std::size_t>(i)]; }
     int voiceIndex(std::string_view id) const;
     const HarmonicContext& harmony() const { return global_; }
+    const HarmonyState& harmonyState() const { return hstate_; }
     const SceneConfig& scene() const { return scene_; }
     const NoteOwnership& ownership() const { return owners_; }
     std::size_t pendingCount() const { return heap_.size(); }
@@ -111,6 +113,7 @@ private:
     friend struct EngineAccess;
     void stepVoice(Voice& v, MusicalTime t);
     void runTransformer(Voice& v);
+    void counterpointInput(Voice& v);
     uint32_t schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalTime off);
     void flushVoice(Voice& v, OutBuffer& out);
     void applyHarmony(const HarmonicContext& h, MusicalTime t);
@@ -125,6 +128,8 @@ private:
     void phasingInit(Voice& v);
     void phasingBoundary(Voice& v, MusicalTime t);
     MusicalTime smoothSegment(Voice& v, int k);
+    // Phase 3
+    void refreshHarmonyPattern(Voice& v);                  // chords / chord drones: voice the current chord
 
     SceneConfig scene_;
     std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;
@@ -135,6 +140,8 @@ private:
     bool harmonyPending_ = false;
     MusicalTime harmonyTime_ = 0;
     HarmonicContext harmonyNext_;
+    HarmonyState hstate_;
+    Rng hrng_;
     MusicalTime now_ = 0;
     MusicalTime barLen_ = 0;
     PendingQueue heap_;

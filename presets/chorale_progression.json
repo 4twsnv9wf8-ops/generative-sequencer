@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "name": "Chorale Progression",
+  // A written progression, voice-led in four parts: common tones are held, the other voices
+  // move by the shortest way. A borrowed iv, a dominant seventh, a turn to the relative minor
+  // over a dominant pedal, and back. The bass follows the chord root (or the pedal) in its own
+  // register; a slow Turing line above favours the tones of each chord.
+  "seed": 311,
+  "tempo": 66,
+  "tonic": "F",
+  "scale": "major",
+  "harmony": {
+    "progression": [
+      "I", "vi", "IV", "ii7", "V7", "I",
+      "iv", "I", { "chord": "V", "bars": 2, "pedal": "V" },
+      { "chord": "i", "key": "D", "scale": "aeolian" }, "iv", "V7", "i",
+      { "chord": "bVI", "key": "F", "scale": "major" }, "IV", "V7", { "chord": "I", "bars": 2 }
+    ],
+    "rhythm": "1 bars"
+  },
+  "voices": [
+    {
+      "id": "choir", "name": "Chorale", "engine": "chords",
+      "port": 0, "channel": 1, "register": "C4", "range": ["F3", "G5"], "velocity": [60, 72],
+      "chords": { "voices": 4, "spacing": "close", "bassRange": ["F2", "C4"] }
+    },
+    {
+      "id": "bass", "name": "Bass", "engine": "drone",
+      "port": 0, "channel": 2, "register": "F1", "range": ["C1", "B1"], "velocity": [70, 70],
+      "drone": { "mode": "bass" }
+    },
+    {
+      "id": "line", "name": "Descant", "engine": "turing",
+      "port": 0, "channel": 3, "step": "1/4", "register": "C5", "range": ["F4", "F5"],
+      "velocity": [52, 74], "gate": 0.9, "weights": "stepwise", "chordFollow": "tones",
+      "turing": { "length": 12, "knob": 0.85, "density": 5 }
+    }
+  ]
+}

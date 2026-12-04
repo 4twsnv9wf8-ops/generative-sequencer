@@ -18,8 +18,13 @@ void* operator new(std::size_t n) {
     if (void* p = std::malloc(n ? n : 1)) return p;
     std::abort();
 }
+void* operator new(std::size_t n, const std::nothrow_t&) noexcept {   // used by std::stable_sort's buffer
+    if (gCount.load(std::memory_order_relaxed)) gAllocs.fetch_add(1);
+    return std::malloc(n ? n : 1);
+}
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
 
 static SceneConfig preset(const char* name) {
     SceneConfig sc; std::string err;
@@ -112,7 +117,8 @@ TEST_CASE("long run: 60 simulated minutes stay bounded and release every note") 
 
 TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to accept changes)") {
     const char* names[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes", "tintinnabuli_paired",
-    "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble"};
+    "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble",
+    "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }

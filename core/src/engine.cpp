@@ -21,6 +21,9 @@ HarmonicContext Engine::voiceContext(const VoiceConfig& c) const {
             ? [&] { HarmonicContext x = global_; x.tonic = static_cast<int8_t>(tonic); return x; }()
             : makeContext(tonic, c.scaleOverride);
         h.epoch = global_.epoch;
+        // the chord and pedal of the harmony carry over to a voice with its own key or scale
+        h.chordRootDegree = global_.chordRootDegree; h.chordSize = global_.chordSize; h.chordDegs = global_.chordDegs;
+        h.chordPcs = global_.chordPcs; h.chordRootPc = global_.chordRootPc; h.pedalDegree = global_.pedalDegree;
     }
     return h;
 }
@@ -52,6 +55,17 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
         if (c.stepLen <= 0 || c.rateNum <= 0 || c.rateDen <= 0) return fail("invalid step/rate in voice " + c.id);
         for (NoteException& x : c.exceptions)
             if (x.note <= 0) x.at = barLen_ * (x.bar - 1) + x.beatOffset;
+        // Following the harmony: "auto" follows the chord root whenever the scene has a harmonic timeline.
+        int follow = c.chordFollow >= 0 ? c.chordFollow : (scene_.harmony.active() ? 1 : 0);
+        if (c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Canon || c.engine == EngineType::Chords ||
+            c.engine == EngineType::Counterpoint) follow = 0;
+        c.constraints.chordFollow = static_cast<uint8_t>(follow);
+        if (follow > 0 && c.remap == RemapPolicy::Auto) c.remap = RemapPolicy::ChordRelative;
+        if (c.engine == EngineType::Chords) {
+            VoicingSpec& vs = c.chords.voicing;
+            vs.low = c.constraints.low; vs.high = c.constraints.high;
+            if (!c.chords.bassRangeGiven) { vs.bassLow = std::max(0, c.constraints.low - 15); vs.bassHigh = c.constraints.low + 4; }
+        }
     }
     // Tintinnabuli sources (immediate edges) and mutation connections (delayed).
     std::array<FixedVector<int8_t, kMaxVoices>, kMaxVoices> succ{};
@@ -67,7 +81,8 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     for (int i = 0; i < nVoices_; ++i) {
         VoiceConfig& c = scene_.voices[static_cast<std::size_t>(i)];
         if (c.phasing.mode != PhasingConfig::Mode::None) {
-            if (c.engine == EngineType::Tintinnabuli || (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Events))
+            if (c.engine == EngineType::Tintinnabuli || (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Events) ||
+                (c.engine == EngineType::Counterpoint && c.cp.rhythm == CounterpointConfig::Rhythm::Against))
                 return fail("voice " + c.id + ": phasing needs a voice with its own pattern");
             if (c.phasing.mode == PhasingConfig::Mode::Discrete && c.phasing.hold <= 0) return fail("voice " + c.id + ": discrete phasing needs a hold time between shifts");
             if (c.phasing.mode == PhasingConfig::Mode::Discrete && c.phasing.shift % c.stepLen != 0) return fail("voice " + c.id + ": a discrete shift must be a whole number of steps");
@@ -103,6 +118,24 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
             } else if (c.canon.delay == 0) {
                 edge(s, i);                  // simultaneous imitation: evaluated after its source
             }                                // delayed imitation: no ordering needed, cycles allowed
+        }
+        if (c.engine == EngineType::Counterpoint) {
+            CounterpointConfig& cc = c.cp;
+            if (cc.nSources == 0) return fail("counterpoint voice " + c.id + " needs a source");
+            for (int k = 0; k < cc.nSources; ++k) {
+                const int s = find(cc.sourceIds[static_cast<std::size_t>(k)]);
+                if (s < 0) return fail("counterpoint voice " + c.id + ": unknown source '" + cc.sourceIds[static_cast<std::size_t>(k)] + "'");
+                if (s == i) return fail("counterpoint voice " + c.id + " cannot follow itself");
+                cc.sourceIndex[static_cast<std::size_t>(k)] = static_cast<int8_t>(s);
+                edge(s, i);                  // the sources sound first at each instant
+            }
+            cc.rules.low = c.constraints.low; cc.rules.high = c.constraints.high;
+            if (!cc.positionGiven) {         // above or below the primary source, by register
+                const VoiceConfig& sc = scene_.voices[static_cast<std::size_t>(cc.sourceIndex[0])];
+                cc.rules.position = c.registerBase >= sc.registerBase ? 1 : -1;
+            }
+            if (!cc.chordTonesGiven && !scene_.harmony.active()) cc.rules.chordTonePermille = 1000;
+            continue;
         }
         if (c.engine != EngineType::Tintinnabuli) continue;
         int s = -1;
@@ -143,6 +176,13 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
 
 void Engine::start() {
     global_ = makeContext(scene_.tonic, scene_.scale);
+    hstate_ = HarmonyState{};
+    if (scene_.harmony.active()) {
+        hrng_ = Rng(scene_.seed, fnv1a64("harmony/timeline"));
+        harmonyStart(scene_.harmony, hstate_, scene_.tonic, global_.scaleIndex, hrng_);
+        global_ = harmonyContext(scene_.harmony, hstate_);
+        hstate_.next = harmonyTakeDuration(scene_.harmony, hstate_, barLen_);
+    }
     harmonyPending_ = false;
     now_ = 0;
     heap_.clear();
@@ -171,9 +211,11 @@ void Engine::start() {
             v.clock.anchorMaster = v.cfg.canon.delay;
         }
         generatePattern(v, barLen_);
+        refreshHarmonyPattern(v);
         if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Pattern) deriveCanonPattern(v);
         v.nextVoiceTime = (v.cfg.engine == EngineType::Tintinnabuli ||
-                           (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events)) ? kNever : 0;
+                           (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events) ||
+                           (v.cfg.engine == EngineType::Counterpoint && v.cfg.cp.rhythm == CounterpointConfig::Rhythm::Against)) ? kNever : 0;
         phasingInit(v);
     }
 }
@@ -250,7 +292,8 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
     const Pattern& rp = isoFrom && c.iso.taleaFromIndex >= 0 ? (*voices_)[static_cast<std::size_t>(c.iso.taleaFromIndex)].mem.current() : p;
     const Pattern& pp = isoFrom && c.iso.colorFromIndex >= 0 ? (*voices_)[static_cast<std::size_t>(c.iso.colorFromIndex)].mem.current() : p;
     const RhythmStep rs = rp.rhythm.at(v.rpos % rp.rhythm.length);
-    bool hold = c.engine == EngineType::Drone && rs.duration == 0;
+    bool hold = (c.engine == EngineType::Drone || c.engine == EngineType::Chords) && rs.duration == 0;
+    const bool parts = c.engine == EngineType::Chords && c.chords.nParts > 0;
     int dur = std::max<int>(1, rs.duration);
 
     if (rs.type == RhythmStep::Type::Trigger) {
@@ -283,9 +326,31 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                                          ? v.phraseStart.test(static_cast<std::size_t>(pidx)) : pidx == 0;
             const uint8_t evFlags = phraseStart ? kEvPhraseStart : 0;
             if (hold) { v.droneHeld.clear(); v.droneTokens.clear(); }
+            int noteIndex = -1;
             for (const PitchRef& ref : ps.notes) {
+                ++noteIndex;
                 int m = realize(ref, pp.authored, v.ctx, ra);  // the rule's pitch: drives all state below
+                if (c.constraints.chordFollow && m >= 0) {      // following the chord root: stay in the voice's range
+                    while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
+                    while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
+                }
+                if (c.engine == EngineType::Counterpoint) {    // own rhythm: the pitch is chosen against the sources now
+                    int src[kMaxCpSources];
+                    for (int k = 0; k < c.cp.nSources; ++k) src[k] = v.cpSrc[static_cast<std::size_t>(k)];
+                    m = counterpointChoose(c.cp.rules, v.cp, v.ctx, src, c.cp.nSources, CpBeat::Strong, false, v.rChoice);
+                }
                 if (m < 0) continue;
+                MusicalTime noteOff = perfOff;
+                if (parts) {                                   // each chord voice follows its own rhythm
+                    if (noteIndex >= c.chords.nParts) continue;
+                    const auto& pr = c.chords.parts[static_cast<std::size_t>(noteIndex)];
+                    if (pr.empty()) continue;
+                    const std::size_t at = v.chordStep % pr.size();
+                    if (pr[at] != 'x') continue;
+                    int len = 1;
+                    while (len < static_cast<int>(pr.size()) && pr[(at + static_cast<std::size_t>(len)) % pr.size()] == '-') ++len;
+                    noteOff = v.clock.masterTimeOf(onV + std::max<MusicalTime>(kTick, c.stepLen * len * as.gatePermille / 1000)) + c.microOffset;
+                }
                 int sm = m;                                    // what sounds (a deliberate exception may differ)
                 int vel = clampv(static_cast<int>(vs.value), 1, 127);
                 if (ex && first) {
@@ -293,9 +358,9 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                     if (ex->velocity >= 0) vel = clampv(static_cast<int>(ex->velocity), 1, 127);
                 }
                 if (sounds) {
-                    bus_.push_back({t, perfOn, perfOff, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
+                    bus_.push_back({t, perfOn, noteOff, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
                     if (!c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly)) {
-                        uint32_t tok = schedule(v, sm, vel, perfOn, perfOff);
+                        uint32_t tok = schedule(v, sm, vel, perfOn, noteOff);
                         if (hold) { v.droneHeld.push_back(static_cast<int8_t>(sm)); v.droneTokens.push_back(tok); }
                     }
                 }
@@ -307,6 +372,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                 }
             }
             if (hold) v.droneEpoch = v.ctx.epoch;
+            if (parts) ++v.chordStep;
             if (sounds) for (auto tgt : mutateTargets_[static_cast<std::size_t>(v.index)]) mutReqs_.push_back(tgt);
         }
         if (!sounds) bus_.push_back({t, t, t, -1, 0, static_cast<int8_t>(v.index), 0, kEvRest});
@@ -347,11 +413,12 @@ void Engine::runTransformer(Voice& v) {
         if (tc.followEvery > 1 && (k % static_cast<uint32_t>(tc.followEvery)) != 0) { forwardRest(); continue; }
         // The position advances with every accepted M-note, before the register policy:
         // a rest caused by the policy does not shift the alternation.
-        int pos = tc.positions[v.tintPosIdx % tc.positions.size()];
+        int pos = tc.randomOrder ? tc.positions[static_cast<std::size_t>(v.rChoice.below(tc.positions.size()))]
+                                 : tc.positions[v.tintPosIdx % tc.positions.size()];
         ++v.tintPosIdx;
         int tonic = tc.triadTonic >= 0 ? tc.triadTonic : global_.tonic;
         TintRule rule;
-        rule.triad = tc.triad.transposed(tonic);
+        rule.triad = tc.followChord ? chordPitchClasses(global_) : tc.triad.transposed(tonic);
         rule.position = pos;
         rule.allowUnison = tc.allowUnison;
         rule.octaveShift = tc.octaveShift;
@@ -390,6 +457,57 @@ void Engine::runTransformer(Voice& v) {
     }
 }
 
+// Counterpoint: track what the sources sound at this instant; against them (rhythm "against"),
+// answer each note of the primary source with `ratio` notes of the line.
+void Engine::counterpointInput(Voice& v) {
+    const CounterpointConfig& cc = v.cfg.cp;
+    const std::size_t n = bus_.size();
+    auto sourceSlot = [&](int voice) {
+        for (int k = 0; k < cc.nSources; ++k) if (cc.sourceIndex[static_cast<std::size_t>(k)] == voice) return k;
+        return -1;
+    };
+    for (std::size_t i = 0; i < n; ++i) {            // secondary sources first: the primary note is answered against them
+        const VoiceEvent& e = bus_[i];
+        const int k = sourceSlot(e.voice);
+        if (k <= 0) continue;
+        v.cpSrc[static_cast<std::size_t>(k)] = static_cast<int16_t>((e.flags & kEvRest) ? -1 : e.pitch);
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        const VoiceEvent e = bus_[i];
+        if (sourceSlot(e.voice) != 0) continue;
+        v.cpSrc[0] = static_cast<int16_t>((e.flags & kEvRest) ? -1 : e.pitch);
+        if (cc.rhythm != CounterpointConfig::Rhythm::Against || e.lineage >= kMaxLineage) continue;
+        if (e.flags & kEvRest) {
+            bus_.push_back({e.time, e.perfTime, e.perfTime, -1, 0, static_cast<int8_t>(v.index), static_cast<uint8_t>(e.lineage + 1), kEvRest});
+            continue;
+        }
+        int src[kMaxCpSources];
+        for (int k = 0; k < cc.nSources; ++k) src[k] = v.cpSrc[static_cast<std::size_t>(k)];
+        const MusicalTime on0 = cc.followPerformed ? e.perfTime : e.time;
+        const MusicalTime vt0 = v.clock.voiceTime(on0);
+        const int ratio = clampv(cc.ratio, 1, 8);
+        for (int r = 0; r < ratio; ++r) {
+            const bool phrase = r == 0 && cc.phraseStart && (e.flags & kEvPhraseStart);
+            int tp = counterpointChoose(cc.rules, v.cp, v.ctx, src, cc.nSources, r == 0 ? CpBeat::Strong : (r + 1 < ratio ? CpBeat::Inner : CpBeat::Last), phrase, v.rChoice);
+            int vel = clampv(static_cast<int>(e.velocity) * cc.velocityPermille / 1000, 1, 127);
+            if (const NoteException* ex = findException(v.cfg, ++v.eventCount, e.time)) {
+                if (ex->rest) tp = -1;
+                else if (ex->pitch >= 0) tp = ex->pitch;
+                if (ex->velocity >= 0) vel = clampv(static_cast<int>(ex->velocity), 1, 127);
+            }
+            if (tp < 0) continue;
+            const MusicalTime on = r == 0 ? on0 : v.clock.masterTimeOf(vt0 + v.cfg.stepLen * r);
+            MusicalTime off;
+            if (ratio == 1 && cc.durationSource && e.offTime != kNever) off = on + (e.offTime - e.perfTime);
+            else off = v.clock.masterTimeOf(vt0 + v.cfg.stepLen * r + std::max<MusicalTime>(kTick, v.cfg.stepLen * v.cfg.gatePermille / 1000));
+            bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
+                            static_cast<uint8_t>(e.lineage + 1), r == 0 ? e.flags : static_cast<uint8_t>(0)});
+            if (!v.cfg.muted) schedule(v, tp, vel, on, off);
+            v.prevPitch = tp;
+        }
+    }
+}
+
 void Engine::updateDrone(Voice& v, MusicalTime t) {
     if (v.droneHeld.empty() || !v.cfg.drone.followHarmony || v.cfg.muted) return;
     const Pattern& p = v.mem.current();
@@ -422,8 +540,60 @@ void Engine::applyHarmony(const HarmonicContext& h, MusicalTime t) {
     for (int i = 0; i < nVoices_; ++i) {
         Voice& v = (*voices_)[static_cast<std::size_t>(i)];
         v.ctx = voiceContext(v.cfg);
-        if (v.cfg.engine == EngineType::Drone) updateDrone(v, t);
+        refreshHarmonyPattern(v);
+        if (v.cfg.engine == EngineType::Drone || v.cfg.engine == EngineType::Chords) updateDrone(v, t);
     }
+}
+
+// Chords and chord drones: voice the current chord into the (single-step) pitch layer.
+void Engine::refreshHarmonyPattern(Voice& v) {
+    const VoiceConfig& c = v.cfg;
+    const bool droneChord = c.engine == EngineType::Drone && (c.drone.mode == DroneConfig::Mode::Chord || c.drone.mode == DroneConfig::Mode::Bass);
+    if (!droneChord && c.engine != EngineType::Chords) return;
+    HarmonicContext h = v.ctx;
+    if (c.engine == EngineType::Chords) {
+        const bool draw = v.rGen.chance(probFromPermille(c.chords.tensionPermille));   // one draw per chord, always
+        if (c.chords.custom.mask) setChromaticChord(h, chordRootPitchClass(h), c.chords.custom);
+        else if (c.chords.ownShape && !h.chordPcs) setDiatonicChord(h, h.chordRootDegree, c.chords.shape);
+        if (draw && !h.chordPcs && h.chordSize == 3 && h.chordDegs[1] == 2) setDiatonicChord(h, h.chordRootDegree, ChordShape::Seventh);
+    }
+    const PitchClassSet pcs = chordPitchClasses(h);
+    const int root = chordRootPitchClass(h);
+    const int pedal = h.pedalDegree != kNoPedal && h.scale.n ? floorMod(h.tonic + h.scale.offset(h.pedalDegree), 12) : -1;
+    std::array<int, kMaxVoicing> out{};
+    std::array<int, kMaxVoicing> prev{};
+    for (std::size_t i = 0; i < v.chordPrev.size(); ++i) prev[i] = v.chordPrev[i];
+    int n = 0;
+    if (c.engine == EngineType::Drone && c.drone.mode == DroneConfig::Mode::Bass) {
+        const int pc = pedal >= 0 ? pedal : root;
+        const int target = v.chordPrev.empty() ? c.registerBase : v.chordPrev[0];
+        int best = -1;
+        for (int widen = 0; widen <= 12 && best < 0; widen += 12)   // inside the range (widened only if it holds no such note)
+            for (int m = std::max(0, c.constraints.low - widen); m <= std::min(127, c.constraints.high + widen); ++m)
+                if (floorMod(m - pc, 12) == 0 && (best < 0 || std::abs(m - target) < std::abs(best - target))) best = m;
+        if (best >= 0) out[static_cast<std::size_t>(n++)] = best;
+    } else {
+        VoicingSpec spec;
+        if (c.engine == EngineType::Chords) spec = c.chords.voicing;
+        else {
+            spec.voices = std::min(kMaxChord, pcs.count());
+            spec.bass = VoicingSpec::Bass::None;
+            spec.low = c.constraints.low; spec.high = c.constraints.high;
+            spec.maxMove = 12;
+        }
+        spec.voices = std::min(spec.voices, kMaxChord);
+        n = voiceLead(pcs, root, pedal, prev.data(), static_cast<int>(v.chordPrev.size()), spec, out.data());
+    }
+    Pattern& p = v.mem.currentMutable();
+    PitchStep ps;
+    v.chordPrev.clear();
+    for (int i = 0; i < n; ++i) {
+        PitchRef r; r.kind = PitchRef::Kind::Absolute; r.degree = static_cast<int16_t>(out[static_cast<std::size_t>(i)]);
+        ps.notes.push_back(r);
+        v.chordPrev.push_back(out[static_cast<std::size_t>(i)]);
+    }
+    p.pitch.length = 1;
+    p.pitch.at(0) = ps;
 }
 
 void Engine::render(MusicalTime t1, OutBuffer& out) {
@@ -434,8 +604,23 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
             tn = std::min({tn, voiceNext(v), v.phaseNext});
         }
         if (harmonyPending_) tn = std::min(tn, harmonyTime_);
+        tn = std::min(tn, hstate_.next);
         if (tn >= t1) break;
-        if (harmonyPending_ && harmonyTime_ <= tn) { harmonyPending_ = false; applyHarmony(harmonyNext_, tn); }
+        const bool timeline = scene_.harmony.active();
+        if (harmonyPending_ && harmonyTime_ <= tn) {          // a key change from the interface
+            harmonyPending_ = false;
+            if (timeline) {
+                hstate_.tonic = hstate_.baseTonic = harmonyNext_.tonic;
+                hstate_.scaleIndex = hstate_.baseScaleIndex = harmonyNext_.scaleIndex;
+                if (hstate_.next != tn) applyHarmony(harmonyContext(scene_.harmony, hstate_), tn);
+            } else applyHarmony(harmonyNext_, tn);
+        }
+        if (timeline && hstate_.next == tn) {                   // the next chord of the timeline
+            if (harmonyAdvance(scene_.harmony, hstate_, hrng_)) {
+                applyHarmony(harmonyContext(scene_.harmony, hstate_), tn);
+                hstate_.next = tn + harmonyTakeDuration(scene_.harmony, hstate_, barLen_);
+            } else hstate_.next = kNever;
+        }
         bus_.clear();
         mutReqs_.clear();
         for (int i = 0; i < nVoices_; ++i) {                    // phasing acts before the voice steps
@@ -445,6 +630,11 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
         for (int k = 0; k < nVoices_; ++k) {
             Voice& v = (*voices_)[static_cast<std::size_t>(topo_[static_cast<std::size_t>(k)])];
             if (v.cfg.engine == EngineType::Tintinnabuli) { runTransformer(v); continue; }
+            if (v.cfg.engine == EngineType::Counterpoint) {
+                counterpointInput(v);
+                if (v.cfg.cp.rhythm == CounterpointConfig::Rhythm::Own && v.nextMasterTime() == tn) stepVoice(v, tn);
+                continue;
+            }
             if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events) {
                 canonEmitDue(v, tn);
                 if (v.cfg.canon.delay == 0) canonInput(v);      // immediate: in dependency order
@@ -466,6 +656,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
 
 MusicalTime Engine::voiceNext(const Voice& v) const {
     if (v.cfg.engine == EngineType::Tintinnabuli) return kNever;
+    if (v.cfg.engine == EngineType::Counterpoint && v.cfg.cp.rhythm == CounterpointConfig::Rhythm::Against) return kNever;
     if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events)
         return v.canonPending.empty() ? kNever : v.canonPending[0].on;
     return v.nextMasterTime();

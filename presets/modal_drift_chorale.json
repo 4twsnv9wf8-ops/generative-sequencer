@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "Modal Drift Chorale",
+  // The tonic stays on G while the mode drifts slowly by single steps along the line from
+  // lydian to phrygian, each step changing one note. Wide spread chords hold underneath, and a
+  // counterpoint line with a rhythm of its own moves freely against an isorhythmic tenor.
+  "seed": 8080,
+  "tempo": 60,
+  "tonic": "G",
+  "scale": "dorian",
+  "harmony": { "mode": "modal-drift", "rhythm": "4 bars", "stay": 0.4 },
+  "voices": [
+    {
+      "id": "pad", "name": "Spread chords", "engine": "chords",
+      "port": 0, "channel": 1, "register": "G3", "range": ["D3", "D5"], "velocity": [46, 54],
+      "chords": { "voices": 5, "spacing": "spread", "chord": "add9", "bassRange": ["G1", "D3"] }
+    },
+    {
+      "id": "tenor", "name": "Isorhythmic tenor", "engine": "isorhythm",
+      "port": 0, "channel": 2, "step": "1/8", "register": "G3", "range": ["D3", "D4"], "velocity": [58, 70], "gate": 0.9, "chordFollow": "none",
+      "isorhythm": { "color": [0, 1, 2, 4, 3, 1, 2], "talea": ["1/2.", "1/4", "1/2", "1/2", "1/4"] }
+    },
+    {
+      "id": "line", "name": "Free counterpoint", "engine": "counterpoint",
+      "port": 0, "channel": 3, "step": "1/8", "register": "D5", "range": ["G4", "G5"], "velocity": [50, 72], "gate": 0.75,
+      "pattern": { "rhythm": "x..x.x..x...x.x." },
+      "counterpoint": { "source": "tenor", "rhythm": "own", "strictness": "loose", "choice": 0.8 }
+    }
+  ]
+}

@@ -17,11 +17,13 @@ const char* toString(EngineType t) {
         case EngineType::Pendulum: return "pendulum";
         case EngineType::Additive: return "additive";
         case EngineType::Canon: return "canon";
+        case EngineType::Chords: return "chords";
+        case EngineType::Counterpoint: return "counterpoint";
     }
     return "steps";
 }
 bool parseEngineType(std::string_view s, EngineType& out) {
-    for (int i = 0; i <= static_cast<int>(EngineType::Canon); ++i) {
+    for (int i = 0; i <= static_cast<int>(EngineType::Counterpoint); ++i) {
         auto t = static_cast<EngineType>(i);
         if (s == toString(t)) { out = t; return true; }
     }
@@ -151,6 +153,7 @@ void seedVoiceStreams(Voice& v, uint64_t seed) {
     v.rMutWhat = Rng(seed, streamId(u, "mutation/what"));
     v.rProb = Rng(seed, streamId(u, "probability"));
     v.rTuring = Rng(seed, streamId(u, "turing/feedback"));
+    v.rChoice = Rng(seed, streamId(u, "choice/live"));
 }
 
 namespace {
@@ -209,7 +212,9 @@ void generatePitchSeq(Pattern& p, const Voice& v, int len, Rng& r) {
 
 // Shift-register → (pitch, gate) mapping.
 struct TuringOut { int16_t degree; bool trigger; };
-TuringOut turingMap(const Voice& v, uint64_t reg) {
+// `frame` is the context the pattern's degrees are written in (its authored context): a voice that
+// follows the chord weights degrees from that chord's root and, with chordFollow tones, favours its tones.
+TuringOut turingMap(const Voice& v, const HarmonicContext& frame, uint64_t reg) {
     const auto& t = v.cfg.turing;
     int len = clampv(t.length, 2, 64);
     auto bit = [&](int i) -> uint64_t { return (reg >> (i % len)) & 1ull; };
@@ -219,10 +224,13 @@ TuringOut turingMap(const Voice& v, uint64_t reg) {
     FixedVector<int16_t, 128> degs;
     FixedVector<uint32_t, 128> ws;
     for (int p = std::max(0, v.cfg.constraints.low); p <= std::min(127, v.cfg.constraints.high); ++p) {
-        int d = degreeOfPitch(p, v.ctx, v.cfg.registerBase);
+        int d = degreeOfPitch(p, frame, v.cfg.registerBase);
         if (d == INT16_MIN) continue;
+        const auto& mc = v.cfg.constraints;
+        uint32_t w = v.cfg.weights[static_cast<std::size_t>(floorMod(mc.chordFollow ? d - frame.chordRootDegree : d, frame.scale.n))];
+        if (mc.chordFollow >= 2 && chordPitchClasses(frame).has(p)) w = static_cast<uint32_t>(std::min<uint64_t>(0xFFFFFFFFu, uint64_t(w) * static_cast<uint64_t>(mc.chordTonePermille) / 1000));
         degs.push_back(static_cast<int16_t>(d));
-        ws.push_back(v.cfg.weights[static_cast<std::size_t>(floorMod(d, v.ctx.scale.n))]);
+        ws.push_back(w);
     }
     TuringOut o{0, true};
     if (!degs.empty()) {
@@ -337,7 +345,7 @@ void generatePattern(Voice& v, MusicalTime barLen) {
             uint64_t r = v.reg;
             for (int i = 0; i < len; ++i) {
                 r = turingShift(r, len, invert);
-                writeTuringStep(p, i, turingMap(v, r));
+                writeTuringStep(p, i, turingMap(v, p.authored, r));
             }
             generateGates(p, c, 1, v.rGen);
             break;
@@ -370,6 +378,7 @@ void generatePattern(Voice& v, MusicalTime barLen) {
                 case DroneConfig::Mode::TonicFifth: add(0); add(f.fifth >= 0 ? f.fifth : 0); break;
                 case DroneConfig::Mode::Triad: add(0); add(2); add(4); break;
                 case DroneConfig::Mode::Pedal: for (auto d : c.drone.pedal) add(d); if (s.notes.empty()) add(0); break;
+                case DroneConfig::Mode::Chord: case DroneConfig::Mode::Bass: break;   // written by the engine from the harmony
             }
             p.pitch.length = 1; p.pitch.at(0) = s;
             p.rhythm.length = 1;
@@ -535,6 +544,36 @@ void generatePattern(Voice& v, MusicalTime barLen) {
         case EngineType::Canon:
             // Events mode has no pattern of its own; Pattern mode is derived in Engine::start.
             break;
+        case EngineType::Chords: {
+            // the pitch layer holds the current voicing (written by the engine at every harmony change)
+            p.pitch.length = 1; p.pitch.at(0) = PitchStep{};
+            p.rhythm.length = 1;
+            if (c.chords.nParts > 0) {
+                p.rhythm.at(0) = {RhythmStep::Type::Trigger, 1};
+            } else {
+                int stepsPerBar = static_cast<int>(std::max<MusicalTime>(1, barLen / c.stepLen));
+                p.rhythm.at(0) = {RhythmStep::Type::Trigger, static_cast<uint16_t>(c.chords.retriggerBars > 0 ? clampv(c.chords.retriggerBars * stepsPerBar, 1, 65535) : 0)};
+                p.artic.at(0).gatePermille = 1000;
+            }
+            break;
+        }
+        case EngineType::Counterpoint: {
+            // The pitches are chosen as the line is played; the pattern holds the rhythm (own rhythm)
+            // and a placeholder pitch.
+            p.pitch.length = 1;
+            p.pitch.at(0) = PitchStep::single(0);
+            if (c.cp.rhythm == CounterpointConfig::Rhythm::Own) {
+                p.rhythm.length = static_cast<uint16_t>(clampv(c.steps.rhythmLen, 1, kMaxSteps));
+                Prob dens = probFromPermille(c.steps.densityPermille);
+                for (int i = 0; i < p.rhythm.length; ++i) {
+                    bool trig = v.rGen.chance(dens) || (i == 0 && c.steps.anchorFirst);
+                    p.rhythm.at(i) = {trig ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest, 1};
+                }
+                generateVelocityWalk(p, c, c.steps.velLen, v.rGen);
+                generateGates(p, c, c.steps.articLen, v.rGen);
+            }
+            break;
+        }
         case EngineType::Tintinnabuli:
             break;   // a transformer: no own pattern beyond defaults
     }
@@ -554,7 +593,7 @@ void turingClock(Voice& v) {
     v.reg = turingShift(v.reg, len, flip);
     // Step lock (pattern level): a locked step keeps its note / gate while the register evolves.
     Pattern& p = v.mem.currentMutable();
-    TuringOut o = turingMap(v, v.reg);
+    TuringOut o = turingMap(v, p.authored, v.reg);
     if (!p.pitch.isLocked(idx)) p.pitch.at(idx) = PitchStep::single(o.degree);
     if (!p.rhythm.isLocked(idx)) { p.rhythm.at(idx).type = o.trigger ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest; p.rhythm.at(idx).duration = 1; }
 }
@@ -639,7 +678,8 @@ bool mutateVelocity(Voice& v) {
     int i = pickUnlocked(p, LayerKind::Velocity, false, false, v.rMutWhat);
     if (i < 0) return false;
     StepValue sv = readStep(p, LayerKind::Velocity, i);
-    int delta = v.rMutWhat.range(4, 16) * (v.rMutWhat.below(2) ? 1 : -1);
+    const int size = v.rMutWhat.range(4, 16);          // sequenced: operand order is unspecified in C++
+    int delta = size * (v.rMutWhat.below(2) ? 1 : -1);
     sv.v.value = static_cast<uint8_t>(clampv(static_cast<int>(sv.v.value) + delta, v.cfg.velLow, v.cfg.velHigh));
     v.mem.change(LayerKind::Velocity, i, sv);
     return true;
@@ -650,7 +690,8 @@ bool mutateVelocity(Voice& v) {
 bool mutateVoice(Voice& v) {
     const VoiceConfig& c = v.cfg;
     if (c.engine == EngineType::Drone || c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Pendulum ||
-        c.engine == EngineType::Additive || c.engine == EngineType::Canon) return false;   // their layers are written by the process
+        c.engine == EngineType::Additive || c.engine == EngineType::Canon || c.engine == EngineType::Chords ||
+        c.engine == EngineType::Counterpoint) return false;   // their layers are written by the process
     if (c.engine == EngineType::Turing && !c.turing.extended) {
         int len = clampv(c.turing.length, 2, 64);
         int bit = static_cast<int>(v.rMutWhat.below(static_cast<uint64_t>(len)));

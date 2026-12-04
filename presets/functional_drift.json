@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "name": "Functional Drift",
+  // Harmony chosen bar by bar from a functional table (pulls toward IV, V and I, with
+  // shared tones weighted up) and sometimes coloured with a seventh. The chords are played
+  // as an ostinato in the manner of a felted piano: each chord tone has a rhythm of its own.
+  // A Turing line follows the chord tones; the bass keeps the root.
+  "seed": 1204,
+  "tempo": 76,
+  "tonic": "E",
+  "scale": "aeolian",
+  "harmony": { "mode": "weighted", "rhythm": ["2 bars", "1 bars", "1 bars"], "tension": 0.35, "commonTones": 0.6 },
+  "voices": [
+    {
+      "id": "piano", "name": "Ostinato chords", "engine": "chords",
+      "port": 0, "channel": 1, "step": "1/8", "register": "B3", "range": ["E3", "E5"], "velocity": [48, 66], "gate": 0.7,
+      "chords": { "voices": 4, "bass": "none", "spacing": "open",
+                  "parts": ["x.......x.......", "..x...x...x...x.", ".x.x.x.x.x.x.x.x", "....x.......x..."] }
+    },
+    {
+      "id": "bass", "name": "Root", "engine": "drone",
+      "port": 0, "channel": 2, "register": "E2", "range": ["C2", "B2"], "velocity": [62, 62],
+      "drone": { "mode": "bass" }
+    },
+    {
+      "id": "tm", "name": "Turing melody", "engine": "turing",
+      "port": 0, "channel": 3, "step": "1/8", "register": "E5", "range": ["B4", "B5"], "velocity": [50, 80], "gate": 0.6,
+      "weights": "equal", "chordFollow": "tones",
+      "turing": { "length": 16, "knob": 0.7, "density": 3 }
+    }
+  ]
+}

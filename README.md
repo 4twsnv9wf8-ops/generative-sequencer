@@ -2,7 +2,7 @@
 
 This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
-## Status: Phase 2 (process engines) complete; Phase 1 tagged `v0.1.0-phase1`
+## Status: Phase 3 (harmony, voice leading, counterpoint) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`
 
 | Area | State |
 |---|---|
@@ -23,6 +23,11 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Additive and subtractive processes: expand, reveal, extend, fill; six orders; four processes; per-stage repeats | done |
 | Canon: delayed imitation (transposition, diatonic interval, chromatic and diatonic inversion, event offset, partial, probability); pattern canons with retrograde and augmentation; bounded cycles | done |
 | Phasing: exact continuous and discrete displacement with stabilise, continue, return and cycle | done |
+| Harmonic timeline: written progressions (borrowed and chromatic chords, key changes, pedals), weighted functional transitions, cycle of fifths, relative major/minor, modal drift, common-tone motion | done |
+| Voices following the harmony (chord root, chord tones), chord and bass drones | done |
+| Chords engine: exact voice leading in up to 8 parts, inversions, spacing, held common tones, per-voice rhythms | done |
+| Counterpoint engine: rule-weighted lines against up to 4 voices, four strictness levels, first/second/third species ratios or own rhythm (not full historical species counterpoint; see `docs/PHASE3.md`) | done |
+| Extended tintinnabuli: chord-following T-voice, random positions | done |
 | Humanisation, ratcheting, modulation, macros, CC generation | later phases (see the architecture plan) |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 

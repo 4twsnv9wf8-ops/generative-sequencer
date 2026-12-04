@@ -88,14 +88,29 @@ const char* toString(WeightPreset p);
 bool parseWeightPreset(std::string_view s, WeightPreset& out);
 
 // ---------------------------------------------------------------------------
+constexpr int8_t kNoPedal = -128;
 struct HarmonicContext {
     int8_t tonic = 0;                 // pitch class
     int16_t scaleIndex = 0;           // into ScaleLibrary
     ScaleShape scale;
-    int8_t chordRootDegree = 0;       // for chord-relative mapping
+    // The current chord. Diatonic: stacked scale degrees above chordRootDegree (default a triad).
+    // Chromatic (chordPcs ≠ 0): absolute pitch classes, rooted at chordRootPc; chordRootDegree is
+    // the nearest scale degree, used for chord-relative remapping.
+    int8_t chordRootDegree = 0;
+    uint8_t chordSize = 3;
+    std::array<int8_t, 7> chordDegs{0, 2, 4};
+    uint16_t chordPcs = 0;
+    int8_t chordRootPc = -1;
+    int8_t pedalDegree = kNoPedal;    // a pedal tone (scale degree), if the harmony has one
     int32_t epoch = 0;                // increments on every harmonic change
-    bool sameHarmony(const HarmonicContext& o) const { return tonic == o.tonic && scale == o.scale && chordRootDegree == o.chordRootDegree; }
+    bool sameHarmony(const HarmonicContext& o) const {
+        return tonic == o.tonic && scale == o.scale && chordRootDegree == o.chordRootDegree && chordSize == o.chordSize &&
+               chordDegs == o.chordDegs && chordPcs == o.chordPcs && chordRootPc == o.chordRootPc && pedalDegree == o.pedalDegree;
+    }
 };
+// Absolute pitch classes of the current chord, and its root.
+PitchClassSet chordPitchClasses(const HarmonicContext& h);
+int chordRootPitchClass(const HarmonicContext& h);
 HarmonicContext makeContext(int tonic, std::string_view scaleKey);
 
 // MIDI note of the tonic nearest to a voice's register base (within −6…+5).
@@ -134,6 +149,8 @@ int degreeOfPitch(int midi, const HarmonicContext& ctx, int registerBase);
 struct MelodicConstraints {
     int low = 36, high = 60;           // MIDI range
     int maxInterval = 12;              // semitones
+    uint8_t chordFollow = 0;           // 0 scale only; 1 weights follow the chord root; 2 and favour chord tones
+    int chordTonePermille = 1000;      // chord-tone weight multiplier (chordFollow 2)
     int repeatPermille = 1000;         // multiplier ×1000 for repeated notes
     int stepPermille = 1000;           // multiplier for stepwise motion (1–2 semitones, adjacent degree)
     int leapPermille = 1000;           // multiplier for intervals > step

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "Tintinnabuli Harmony (extended)",
+  // An extension of tintinnabuli, not Pärt's practice: the T-voice takes its pitches from the
+  // current chord of a slow common-tone progression instead of a fixed tonic triad, and chooses
+  // each position at random among first and second, superior and inferior. The M-voice keeps
+  // its stepwise pendulum around the chord root; a pedal holds the tonic throughout.
+  "seed": 2603,
+  "tempo": 54,
+  "tonic": "A",
+  "scale": "aeolian",
+  "harmony": { "mode": "common-tone", "rhythm": "3 bars", "pedal": "I" },
+  "voices": [
+    {
+      "id": "m", "name": "M-voice", "engine": "pendulum",
+      "port": 0, "channel": 1, "step": "1/4", "register": "A4", "range": ["E4", "E5"], "velocity": [60, 74], "gate": 0.95,
+      "pendulum": { "amplitude": 4 }
+    },
+    {
+      "id": "t", "name": "T-voice", "engine": "tintinnabuli",
+      "port": 0, "channel": 2, "range": ["A3", "A5"],
+      "tintinnabuli": { "source": "m", "extended": true, "triad": "chord", "positions": [1, -1, 2, -2], "order": "random", "velocity": 0.75 }
+    },
+    {
+      "id": "pedal", "name": "Pedal", "engine": "drone",
+      "port": 0, "channel": 3, "register": "A1", "range": ["E1", "D2"], "velocity": [58, 58],
+      "drone": { "mode": "bass" }
+    }
+  ]
+}

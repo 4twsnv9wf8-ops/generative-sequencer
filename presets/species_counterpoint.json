@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "name": "Species Counterpoint",
+  // A cantus firmus in D dorian, in half notes, answered by two rule-weighted lines: a strict
+  // first-species line above (note against note: consonances, contrary motion favoured, no
+  // parallel fifths or octaves) and a moderate third-species line below (four notes to each
+  // cantus note, dissonances only as passing tones). In the spirit of species writing; it is
+  // not a complete historical rule system (no suspensions, cambiata or cadence formulas).
+  "seed": 1725,
+  "tempo": 72,
+  "tonic": "D",
+  "scale": "dorian",
+  "voices": [
+    {
+      "id": "cf", "name": "Cantus firmus", "engine": "steps",
+      "port": 0, "channel": 1, "step": "1/2", "register": "D4", "range": ["A3", "D5"], "velocity": [70, 70], "gate": 0.97,
+      "pattern": { "pitch": [0, 2, 1, 0, 3, 2, 4, 3, 1, 2, 1, 0, -1, 0], "rhythm": "x" },
+      "mutation": { "every": "bars", "bars": 14, "probability": 0.5, "magnitude": 1 }
+    },
+    {
+      "id": "upper", "name": "First species", "engine": "counterpoint",
+      "port": 0, "channel": 2, "step": "1/2", "register": "A4", "range": ["D4", "G5"], "velocity": [60, 60],
+      "counterpoint": { "source": "cf", "strictness": "strict", "position": "above", "choice": 0.5, "velocity": 0.85 }
+    },
+    {
+      "id": "lower", "name": "Third species", "engine": "counterpoint",
+      "port": 0, "channel": 3, "step": "1/8", "register": "D3", "range": ["G2", "D4"], "velocity": [60, 60], "gate": 0.85,
+      "counterpoint": { "source": "cf", "sources": ["upper"], "ratio": 4, "position": "below", "strictness": "moderate", "velocity": 0.8 }
+    }
+  ]
+}
