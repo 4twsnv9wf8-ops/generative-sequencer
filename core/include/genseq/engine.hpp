@@ -381,6 +381,7 @@ public:
     bool transitionReady() const { return next_ && txPhase_.load(std::memory_order_acquire) == 0; }
     // 0 none, 1 waiting to begin, 2 fading out / interpolating, 3 switched, fading in.
     int transitionPhase() const { return txPhase_.load(std::memory_order_relaxed); }
+    uint32_t adoptions() const { return adoptions_; }   // scenes a transition has switched to (real-time thread)
     MusicalTime transitionStart() const { return txT0_; }
     MusicalTime transitionSwitch() const { return txTs_; }
     MusicalTime transitionEnd() const { return txT1_; }
@@ -586,6 +587,7 @@ private:
     VoiceTable incoming_;                                  // the target's voices, by its index, in free pool slots
     TransitionConfig tx_;
     std::atomic<int> txPhase_{0};
+    uint32_t adoptions_ = 0;
     MusicalTime txT0_ = 0, txTs_ = 0, txT1_ = 0;
     std::array<int, kMacroCount> txMacroA_{}, txMacroB_{};
     std::array<int8_t, kMaxVoices> txOld_{};                 // after the switch: each voice's index before it (−1 arrived)

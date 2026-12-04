@@ -69,6 +69,8 @@ enum SelfTest {
             check(app.edit { Sequencer.scene($0, addingVoice: tm.voiceID, from: tm.sceneJSON) }, "add \(tm.name) from \(tm.sceneTitle)")
             await until { seq.voices.count == before + 1 }
             check(seq.voices.count == before + 1, "one more voice (\(seq.voices.count))")
+            await wait(0.1)
+            check(seq.state.voices.count == seq.voices.count, "the voice list is the engine's (\(seq.voices.count), \(seq.state.voices.count))")
         } else { check(false, "a Turing voice in the catalog") }
 
         // 6. edit its definition: a new name, then a new engine

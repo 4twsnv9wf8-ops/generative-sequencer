@@ -713,12 +713,18 @@ TEST_CASE("host: an edited scene takes over at the bar line without stopping; un
     run(5.0);                                          // bar 3: in section B
     gs_snapshot s{}; gs_host_snapshot(h, &s);
     CHECK_EQ(s.form_section, 1);
+    const uint32_t gen = s.scene_generation;
     REQUIRE(gs_host_change_json(h, edited, -1, err, 256) == 1);
+    run(0.01); gs_host_snapshot(h, &s);
+    CHECK_EQ(s.scene_generation, gen);                // not yet: at the bar line
+    CHECK_EQ(s.voice_count, 2);
     CHECK_EQ(gs_host_voice_count(h), 3);
     CHECK(gs_host_change_json(h, edited, -1, err, 256) == 0);   // one at a time
     run(4.0);
     gs_host_snapshot(h, &s);
     CHECK(s.playing != 0);
+    CHECK_EQ(s.scene_generation, gen + 1);            // taken
+    CHECK_EQ(s.voice_count, 3);
     CHECK_EQ(s.form_section, 1);                      // still B, now six bars long
     CHECK(s.voices[1].octave == 1);
     run(2.5);                                          // past bar 7, where B would have ended

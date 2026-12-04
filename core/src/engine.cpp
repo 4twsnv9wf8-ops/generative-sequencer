@@ -1896,6 +1896,7 @@ void Engine::txBegin(MusicalTime t) {
 // The target scene takes over at t. With sideEffects off (restoring a saved state) nothing is
 // scheduled: the saved state already holds what this did.
 void Engine::txAdopt(MusicalTime t, bool sideEffects) {
+    ++adoptions_;
     Engine& n = *next_;
     const int nNew = n.nVoices_;
     std::array<int8_t, kMaxVoices> oldOf{}, newOf{};

@@ -94,6 +94,7 @@ void EngineHost::adoptPending() {
     stickyMask_ = 0;
     voiceMask_.fill(0);
     txBegun_ = false; changing_.store(false, std::memory_order_release);
+    ++generation_; adoptSeen_ = e->adoptions();
     for (auto& s : sounding_) s = {};
     shown_.clear();
 }
@@ -270,6 +271,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     }
     for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
     flush(sink, ctx);
+    if (eng_->adoptions() != adoptSeen_) { adoptSeen_ = eng_->adoptions(); ++generation_; }
     if (txBegun_ && eng_->transitionPhase() == 0) { txBegun_ = false; changing_.store(false, std::memory_order_release); }   // its events are out: the next change may come
     if (nowNs - lastSnapNs_ >= 16'000'000 || !playing_) publish(nowNs);
 }
@@ -327,6 +329,7 @@ void EngineHost::publish(uint64_t nowNs) {
     s.scene_scale = std::max(0, ScaleLibrary::builtin().indexOf(e.scene().scale));
     s.harmony_hold = e.harmonyState().hold ? 1 : 0;
     s.harmony_moves = e.scene().harmony.active() ? 1 : 0;
+    s.scene_generation = generation_;
     std::memcpy(s.note_log, log_.data(), sizeof(s.note_log));
     const auto f = e.formPosition();
     s.form_section = f.section; s.form_bar = f.bar; s.form_passes = f.passes; s.form_ended = f.ended;

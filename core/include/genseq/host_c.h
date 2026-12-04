@@ -89,6 +89,7 @@ typedef struct {
     int scene_tonic, scene_scale;              /* the key the scene is written in */
     uint8_t harmony_hold;                      /* the chord is held until resumed */
     uint8_t harmony_moves;                     /* the scene has a harmonic timeline (chords change by themselves) */
+    uint32_t scene_generation;                 /* moves on when a scene loaded or changed is the one playing */
 } gs_snapshot;
 
 gs_host* gs_host_create(void);

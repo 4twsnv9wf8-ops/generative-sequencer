@@ -95,6 +95,8 @@ public struct EngineState: Sendable {
     public var sceneTonic = 0, sceneScale = 0
     public var harmonyHold = false
     public var harmonyMoves = false
+    /// Moves on when a scene loaded or changed is the one playing.
+    public var sceneGeneration: UInt32 = 0
 
     /// A macro's modulator. `beats`: period in quarter notes; depth −1 … 1 (±1 swings the macro ±0.5).
     public struct MacroLFO: Sendable, Equatable {
@@ -194,6 +196,7 @@ public struct EngineState: Sendable {
         sceneTonic = Int(s.scene_tonic); sceneScale = Int(s.scene_scale)
         harmonyHold = s.harmony_hold != 0
         harmonyMoves = s.harmony_moves != 0
+        sceneGeneration = s.scene_generation
     }
 }
 
@@ -329,17 +332,32 @@ public final class Sequencer: ObservableObject {
             return String(cString: err).contains("still arriving") ? .busy : .refused
         }
         sceneJSON = json
-        describe()
         lastError = nil
-        let old = history                                           // what each voice played, under its new index
-        if !old.isEmpty {
-            var h = Array(repeating: [NoteSpan](), count: old.count)
-            for (i, v) in voices.enumerated() where i < h.count {
-                if let j = before.firstIndex(of: v.id), j < old.count { h[i] = old[j] }
-            }
-            history = h
-        }
+        arriving = (state.sceneGeneration, before)                  // the voice list changes when the sound does
         return .applied
+    }
+
+    /// A change sent and not yet playing: the scene generation it waits to pass, and the voice ids before it.
+    private var arriving: (generation: UInt32, before: [String])?
+
+    private func arrived(_ st: EngineState) {
+        guard let a = arriving else { return }
+        if st.sceneGeneration != a.generation {
+            arriving = nil
+            describe()
+            let old = history                                       // what each voice played, under its new index
+            if !old.isEmpty {
+                var h = Array(repeating: [NoteSpan](), count: old.count)
+                for (i, v) in voices.enumerated() where i < h.count {
+                    if let j = a.before.firstIndex(of: v.id), j < old.count { h[i] = old[j] }
+                }
+                history = h
+            }
+        } else if !st.playing, let json = sceneJSON {               // stopped before it came in: load it
+            arriving = nil
+            pendingChange = nil
+            _ = load(json: json)
+        }
     }
 
     /// Whether a scene file parses and checks.
@@ -537,6 +555,7 @@ public final class Sequencer: ObservableObject {
         var s = gs_snapshot()
         guard gs_host_snapshot(host, &s) == 1 else { return }
         let next = EngineState(s)
+        arrived(next)
         readLog(&s, next)
         state = next
         if let p = pendingChange {

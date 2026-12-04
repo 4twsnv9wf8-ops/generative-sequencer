@@ -72,7 +72,8 @@ private:
     std::atomic<Engine*> retired_{nullptr};
     std::atomic<Engine*> live_{nullptr};
     std::atomic<bool> changing_{false};          // a change sent and not yet finished (cleared by the real-time thread)
-    bool txBegun_ = false;                       // real-time thread: it has taken the change         // eng_, as the interface may read it (prepareTransition)
+    bool txBegun_ = false;
+    uint32_t generation_ = 0, adoptSeen_ = 0;    // real-time thread: scenes taken; the engine's adoptions counted                       // real-time thread: it has taken the change         // eng_, as the interface may read it (prepareTransition)
     void describe(const SceneConfig& scene);     // names, ids, sections, key: the interface's copy
     std::string name_;
     int sceneTonic_ = 0, sceneScale_ = 0;
