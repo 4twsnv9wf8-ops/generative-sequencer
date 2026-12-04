@@ -206,12 +206,12 @@ public final class Sequencer: ObservableObject {
     @Published public private(set) var history: [[NoteSpan]] = []
     public var historyBeats = 24.0
     private var logSeen: UInt32 = 0
-    public static func scaleName(_ i: Int) -> String { String(cString: gs_scale_name(Int32(i))) }
+    nonisolated public static func scaleName(_ i: Int) -> String { String(cString: gs_scale_name(Int32(i))) }
     /// The scales for a picker (aliases left out), by family: (index, name, family 0 … 7).
     /// The scale's steps in semitones above the tonic.
-    public static func scaleSteps(_ i: Int) -> [Int] { let m = gs_scale_pcs(Int32(i)); return (0..<12).filter { (m >> $0) & 1 == 1 } }
-    public static func canonicalScale(_ i: Int) -> Int { Int(gs_scale_canonical(Int32(i))) }
-    public static let scales: [(index: Int, name: String, family: Int)] = (0..<Int(gs_scale_count())).compactMap { i in
+    nonisolated public static func scaleSteps(_ i: Int) -> [Int] { let m = gs_scale_pcs(Int32(i)); return (0..<12).filter { (m >> $0) & 1 == 1 } }
+    nonisolated public static func canonicalScale(_ i: Int) -> Int { Int(gs_scale_canonical(Int32(i))) }
+    nonisolated public static let scales: [(index: Int, name: String, family: Int)] = (0..<Int(gs_scale_count())).compactMap { i in
         let f = Int(gs_scale_category(Int32(i)))
         return f < 0 ? nil : (i, scaleName(i), f)
     }
