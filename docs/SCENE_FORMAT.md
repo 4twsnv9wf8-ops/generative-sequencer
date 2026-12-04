@@ -20,6 +20,7 @@ See `presets/` for complete examples.
 | `connections` | | `[{ "from": id, "to": id, "kind": "mutate" }]`: every note of `from` triggers one mutation in `to` at that voice's next step |
 | `harmony` | | A harmonic timeline (Phase 3; see below). Without it the key stays fixed and the "chord" is the tonic triad. |
 | `chordFollow` | "root" | How voices follow the harmony unless they say otherwise: `root`, `tones`, `key` or `fixed` (see below) |
+| `input` | | Live MIDI input: harmony from the keyboard, controller bindings, pads (Phase 5b; see below) |
 
 ## Harmony (spec §8)
 
@@ -229,6 +230,28 @@ Real repeated notes of another voice, on this voice's own port and channel. Echo
 | `acceptEchoes` | false | Also echo the source's own echoes (bounded by the lineage limit) |
 | `timing` | "performed" | `performed` echoes the humanised timing; `logical` echoes the grid |
 
+### `live` (a played voice, Phase 5b)
+
+Engine `live`: the notes come from a MIDI input instead of a generator. They sound on the voice's own port and channel (unless `thru` is off) and go into the voice graph like any source's notes, so a tintinnabuli voice, a counterpoint line, a canon or an echo can follow a player.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `channel` | "any" | Input channel 1–16, or `"any"` |
+| `port` | "any" | Input port, or `"any"` |
+| `range` | full | Only notes in `[low, high]`: a keyboard split, e.g. `["C4", "C7"]` for the right hand |
+| `thru` | true | Sound the played notes. Off: the voice only feeds the voices that follow it. |
+| `quantize` | "none" | `scale` pulls each note to the nearest note of the voice's scale (ties go down); `chord` to the nearest chord tone |
+| `velocity` | "played" | Or a fixed 1–127. The `velocity` modulation parameter (Tension) is added. |
+| `transpose` | 0 | Semitones (−48 … 48) |
+
+What the followers do with a held note:
+- **Tintinnabuli** with `"duration": "source"` holds its answer as long as the played note is held, and lets go with it. A new note replaces the answer; the late release of an earlier note does not end the new answer.
+- **Counterpoint** treats a released source as silent.
+- **Canon** and **echo** copies of a played note have this voice's own length (`step` × `gate`), because a played note's length is not known when it starts. Give an echo voice a `step` such as `"3/8"` for longer echoes.
+- A live voice's notes trigger `connections` (mutations) and envelopes like any voice's.
+
+Not allowed: a live voice as the source of a pattern-mode canon or of an isorhythm (it has no stored pattern).
+
 ## Scene: modulation, macros and delay (Phase 4)
 
 ### `modulation`
@@ -341,6 +364,76 @@ The predicted echoes, and the notes echo voices have scheduled, go into an occup
 - `ccRate` (10–1000, default 500) limits each port to that many controller messages a second, which leaves room for notes on a 5-pin DIN cable. Lanes that share a port take turns, so none is starved.
 - At the same instant, controllers are sent before notes, so a filter is set before the note it shapes.
 
+## Scene: live MIDI input (Phase 5b)
+
+```json
+"input": {
+  "harmony": { "mode": "chord", "range": ["C2", "B3"], "quantize": "bar" },
+  "cc": [ { "cc": 1, "to": "space" }, { "cc": 64, "to": "hold" }, { "cc": 21, "channel": 2, "to": "turingKnob", "voice": "bass", "range": [-0.5, 1] } ],
+  "notes": [ { "note": "C1", "do": "hold" }, { "note": 37, "channel": 10, "do": "mutate", "voice": "lead" } ]
+}
+```
+
+### `input.harmony`: chords and keys from the keyboard
+
+| Field | Default | Meaning |
+|---|---|---|
+| `mode` | "chord" | `chord`: the chord you hold becomes the harmony. `key`: it sets the key (its root becomes the tonic). |
+| `channel`, `port` | "any" | |
+| `range` | full | Only notes in `[low, high]` count, e.g. the left hand below middle C |
+| `quantize` | "bar" | When the change takes effect: `now`, `beat`, `bar`, `chord`, `phrase` (as for live harmony commands) |
+| `gather` | 40 | Milliseconds: notes this close together are one chord. With `now`, the chord is read this long after its first note. |
+| `holdTimeline` | true | Chord mode: after a played chord the harmonic timeline waits (as if held) until it is resumed — by a pad, a pedal or the interface. Off: the timeline continues from its own next change. |
+| `detectScale` | true | Key mode: a major third gives `major`, a minor third `natural-minor`; a chord with no third keeps the scale |
+
+- Chords are recognised from what is held when each note arrives: triads (major, minor, diminished, augmented), sus2/sus4, power chords, sixths, add9, sevenths (dominant, major, minor, minor-major, half-diminished, diminished) and ninths. The lowest note is preferred as the root, so C/E reads as C. A missing fifth is allowed.
+- The chord is named in the current key: D F A C in C major is ii7, B♭ D F is ♭VII, A♭ C E♭ in C minor is VI. A chord on a scale degree is the scale's own chord unless what you play differs (a C7 in C major sounds as C7, not Cmaj7).
+- A single note is the scale's own triad on it (a major triad if it lies outside the scale).
+- A newer reading replaces one still waiting for its quantise point. A note that arrives within `gather` after a chord took effect corrects that chord at once, so a chord played a little late across the bar line still lands on the bar.
+- A played chord does not use up the progression's next chord: when the timeline resumes, the progression continues where it was.
+
+### `input.cc`: controllers
+
+| Field | Default | Meaning |
+|---|---|---|
+| `cc` | (required) | 0–119 |
+| `channel`, `port` | "any" | |
+| `to` | (required) | A macro name (`memory`, `density`, `complexity`, `evolution`, `tension`, `space`, `motion`), `harmonyTension`, `harmonyRate`, `turingKnob` (with `voice`) or `hold` |
+| `voice` | | For `turingKnob`: a Turing voice |
+| `range` | [0, 1] | The part of the target the controller sweeps; `turingKnob` −1 … 1. `harmonyRate`: 0 is a quarter as often, 0.5 as written, 1 four times as often. |
+| `pickup` | true | Soft takeover: the controller does nothing until it reaches (or passes) the target's current value, so the music does not jump when a knob and the scene disagree |
+
+`hold` is a sustain pedal: down (≥ 64) holds the current chord, up lets the timeline go on.
+
+Controllers can also be **learned** from the interface: `cmdLearnCc(target, macro or voice)` binds the next controller that moves, replacing any binding of that target and any binding of that controller. `cmdClearCc` removes a target's bindings; `cmdLearnCancel` stops waiting. Learned bindings are part of the runtime state.
+
+### `input.notes`: pads and footswitches
+
+| Field | Default | Meaning |
+|---|---|---|
+| `note` | (required) | A note name or number |
+| `channel`, `port` | "any" | |
+| `do` | (required) | `advance` (next chord), `hold` (a toggle: hold / resume), `sustain` (hold while pressed), `resolve` (a cadence), `mutate`, `undo`, `capture` (these three with `voice`) |
+| `voice` | | For `mutate`, `undo`, `capture` |
+| `quantize` | "bar" | For harmonic actions |
+
+A pad's note does nothing else: it is not played by a live voice and does not count towards a chord.
+
+### Input in performance files
+
+A performance (`genseq-render … --performance file.json`) can play input as well as commands, which is how a live scene is heard without a keyboard:
+
+```json
+{ "bar": 2, "beat": 4.6, "do": "play", "note": ["F2", "A2", "C3"], "length": "3/2", "velocity": 64, "spread": 12 },
+{ "bar": 9, "beat": 1, "do": "cc", "cc": 1, "value": 40 }
+```
+
+`play`: one note or a list (`spread`: milliseconds between a chord's notes), `length` a note value, `velocity`, `channel` (1–16), `port`. `cc`: `cc`, `value` (0–127), `channel`, `port`.
+
+### For the platform layer
+
+The interface pushes each incoming message into `Engine::input()` (a lock-free queue, safe from the MIDI thread) as `InputEvent { time, port, status, d1, d2 }`, with `time` the master (musical) time it arrived. `render` reads them in time order; a message stamped in the past takes effect at once. Played notes are passed through after `outputLatency()`, like everything else the engine sends.
+
 ## Runtime state
 
 `genseq-render --state state.json` writes the engine's complete runtime state:
@@ -351,6 +444,7 @@ The predicted echoes, and the notes echo voices have scheduled, go into an occup
 - the harmonic timeline (position, key, generated chord and its random stream), chord voicings and counterpoint memory;
 - controller lanes (last value sent, next time, port budget),
 - macro values, envelope triggers, values held until their next boundary (octave, strictness, pulses), the humanisation walk, waiting echoes and the occupancy map;
-- held notes and scheduled notes.
+- held notes and scheduled notes;
+- live input: notes held on the input (and what they sound as), input waiting for its time, the keyboard harmony's held notes and its waiting chord, controller bindings (including learned ones, and whether each has been picked up).
 
 `loadRuntimeState` restores it onto an engine prepared from the same scene, and playback then continues exactly where it stopped. This is how "resume" works; "recall from the beginning" is a plain `prepare`.

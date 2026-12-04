@@ -55,6 +55,22 @@ The modulation matrix is powerful but is not a performance surface. The proposal
 - **Modulation page** (advanced, one screen): a list of sources with a live value meter each, and a list of routes (`source → parameter · voice · depth`). Editing a macro's mapping happens here too. Nothing on this page is needed to play.
 - On hardware, the macros are a row of seven encoders.
 
+## Playing in (Phase 5b)
+
+A MIDI keyboard, pad controller or knob box can drive the engine directly. Everything is set in the scene's `input` block and in `live` voices (`docs/SCENE_FORMAT.md`):
+- **A live voice** sounds what you play and feeds it to the voices that follow it: a T-voice answers each note and lets go with it; counterpoint answers it; canons and echoes repeat it.
+- **Keyboard harmony**: chords played in a range of the keyboard (typically the left hand) become the harmony at the next bar line, named in the key (ii7, ♭VII …). In key mode they set the key instead. The timeline waits after a played chord until it is resumed.
+- **Controllers** move macros, harmonic tension and rate, a Turing knob, or hold the chord (a sustain pedal). Soft takeover keeps a knob from making the music jump.
+- **Pads and footswitches**: next chord, hold (toggle or while pressed), resolve, and mutate / undo / capture a voice.
+
+### Learning a controller (interface)
+
+`cmdLearnCc(InputTarget::Macro, int(Macro::Space))` waits for the next controller that moves and binds it to Space; `cmdLearnCc(InputTarget::TuringKnob, voiceIndex)` to a voice's knob. `Engine::learning()` says whether it is waiting, and `Engine::ccBindings()` lists the bindings for display. Proposal for the GUI: long-press a macro knob → "Move a controller…" → the binding appears as a small "CC 21" tag on the knob; long-press again to clear it (`cmdClearCc`).
+
+### Platform note
+
+The iPad layer forwards CoreMIDI input to `Engine::input()` with the musical time of arrival. Played notes come out after the output latency like everything else (zero unless voices humanise timing), so a player hears the engine's answers in time with their own notes.
+
 ## Scripted performances
 
-`genseq-render scene.json --performance commands.json` sends commands at given times, as a performer would. It is useful for hearing and testing live control before the interface exists. The format is in `core/include/genseq/scene.hpp` (`parsePerformance`). An example using every control is `presets/performances/functional_drift_live.json`, rendered to `renders/functional_drift_live.mid`.
+`genseq-render scene.json --performance commands.json` sends commands at given times, as a performer would. It is useful for hearing and testing live control before the interface exists. The format is in `core/include/genseq/scene.hpp` (`parsePerformance`). An example using every control is `presets/performances/functional_drift_live.json`, rendered to `renders/functional_drift_live.mid`. Performances can also play input (`"do": "play"`, `"do": "cc"`), standing in for a player: `presets/performances/live_tintinnabuli_player.json` plays a melody and left-hand chords into `presets/live_tintinnabuli.json` (rendered to `renders/live_tintinnabuli_player.mid`).

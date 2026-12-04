@@ -43,6 +43,56 @@ struct CcLaneConfig {
     int rateHz = 30;                 // at most this many values per second
 };
 
+// Live MIDI input (Phase 5b) ---------------------------------------------------
+// One message from a MIDI input, at the master time it arrived (the platform converts its timestamp).
+struct InputEvent {
+    MusicalTime time = 0;
+    uint8_t port = 0, status = 0, d1 = 0, d2 = 0;
+};
+// What an incoming controller (or a learned one) moves.
+enum class InputTarget : uint8_t {
+    Macro,            // a macro, 0 … 1000
+    HarmonyTension,   // live tension, 0 … 1000
+    HarmonyRate,      // speed of harmonic change: ¼ … 4 (500 = as written)
+    TuringKnob,       // a Turing voice's knob, −1000 … 1000
+    Hold              // ≥ 64 holds the current chord, < 64 lets the timeline go on (a sustain pedal)
+};
+struct CcBindingConfig {
+    int cc = 1;
+    int8_t channel = -1, port = -1;  // −1 any
+    InputTarget target = InputTarget::Macro;
+    int8_t macro = 0;                // Macro
+    std::string voiceId; int voice = -1;   // TuringKnob
+    int lo = 0, hi = 1000;           // the target range the controller sweeps (in the target's units)
+    bool pickup = true;              // soft takeover: nothing moves until the controller meets the current value
+};
+// A note on a pad or footswitch that performs an action.
+enum class InputAction : uint8_t { Advance, Hold, Sustain, Resolve, Mutate, Undo, Capture };
+struct NoteTriggerConfig {
+    int note = 36;
+    int8_t channel = -1, port = -1;
+    InputAction action = InputAction::Advance;
+    std::string voiceId; int voice = -1;   // Mutate, Undo, Capture
+    int32_t quantize = 1;            // HarmonyQuantize, for harmonic actions (default the bar)
+};
+// Harmony from what is played: chords (detected and chosen at the next quantise point) or the key.
+struct InputHarmonyConfig {
+    bool active = false;
+    enum class Mode : uint8_t { Chord, Key } mode = Mode::Chord;
+    int8_t channel = -1, port = -1;
+    int low = 0, high = 127;         // only notes in this range (a keyboard split)
+    int32_t quantize = 1;            // HarmonyQuantize (default the bar)
+    int gatherMs = 40;               // a chord's notes arriving this close together count as one chord
+    bool holdTimeline = true;        // chord mode: the harmony timeline waits after a played chord
+    bool detectScale = true;         // key mode: major or minor from the chord's third
+    MusicalTime gather = 0;          // resolved at prepare
+};
+struct InputConfig {
+    InputHarmonyConfig harmony;
+    std::vector<CcBindingConfig> cc;
+    std::vector<NoteTriggerConfig> notes;
+};
+
 struct SceneConfig {
     int schemaVersion = 1;
     std::string name;
@@ -60,6 +110,7 @@ struct SceneConfig {
     DelayConfig delay;                                       // the delay unit after the sequencer (Phase 4)
     std::vector<CcLaneConfig> cc;                            // controller output (Phase 5)
     int ccPortRate = 500;                                    // at most this many controller messages per second per port
+    InputConfig input;                                       // live MIDI input (Phase 5b)
 };
 
 // What a dependent voice sees from its source (§9).
@@ -76,6 +127,7 @@ struct VoiceEvent {
 constexpr uint8_t kEvPhraseStart = 1;   // first note of an M-phrase (or of the source's pitch cycle)
 constexpr uint8_t kEvRest = 2;          // a rhythmic event that did not sound (pitch −1)
 constexpr uint8_t kEvEcho = 4;          // a MIDI echo: other transformers ignore it
+constexpr uint8_t kEvRelease = 8;       // a live note ended (pitch as published); transformers holding an answer release it
 
 enum class CommandType : uint8_t {
     MutateNow, Undo, RestoreOriginal, Capture, Recall, SetMute, SetLayerLock, SetStepLock,
@@ -83,7 +135,9 @@ enum class CommandType : uint8_t {
     // live harmony (Phase 3.1): see the helpers below
     HarmonyAdvance, HarmonySelect, HarmonyHold, HarmonyResume, HarmonyResolve, HarmonyTension, HarmonyRate,
     SetChordFollow,
-    SetMacro          // a = macro (Macro), b = value 0 … 1000
+    SetMacro,         // a = macro (Macro), b = value 0 … 1000
+    LearnCc,          // a = InputTarget, b = macro or voice, c = 1 cancels: the next incoming controller is bound to it
+    ClearCc           // a = InputTarget, b = macro or voice: remove its bindings
 };
 // When a harmonic command takes effect.
 enum class HarmonyQuantize : int32_t {
@@ -120,6 +174,10 @@ inline Command cmdHarmonyRate(double r) { return {CommandType::HarmonyRate, -1, 
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
 // A macro, 0 … 1 (0.5 = the scene as written).
 inline Command cmdSetMacro(Macro m, double value) { return {CommandType::SetMacro, -1, static_cast<int32_t>(m), static_cast<int32_t>(value * 1000 + 0.5), 0}; }
+// Bind the next controller that moves to a target (voice: the Turing voice for TuringKnob).
+inline Command cmdLearnCc(InputTarget t, int macroOrVoice = 0) { return {CommandType::LearnCc, -1, static_cast<int32_t>(t), macroOrVoice, 0}; }
+inline Command cmdLearnCancel() { return {CommandType::LearnCc, -1, 0, 0, 1}; }
+inline Command cmdClearCc(InputTarget t, int macroOrVoice = 0) { return {CommandType::ClearCc, -1, static_cast<int32_t>(t), macroOrVoice, 0}; }
 // A chord symbol such as "IV", "ii7", "bVII", "V7"; false if it cannot be read.
 bool cmdHarmonySelect(std::string_view symbol, HarmonyQuantize q, Command& out);
 
@@ -128,6 +186,7 @@ struct HarmonyAction {
     MusicalTime at = 0;
     CommandType kind = CommandType::HarmonyAdvance;
     int32_t a = 0, b = 0;
+    bool fromInput = false;          // made by the input harmony: a newer played chord replaces it
     bool operator==(const HarmonyAction&) const = default;
 };
 
@@ -172,6 +231,15 @@ public:
     // Apply a command at the current time (call from the render thread).
     void apply(const Command& c, OutBuffer& out);
     SpscQueue<Command, 1024>& commands() { return queue_; }
+    // Live MIDI input: the platform pushes messages here (from its MIDI thread); render reads them.
+    SpscQueue<InputEvent, 1024>& input() { return inputQ_; }
+    // Controller bindings as they stand (written in the scene, then learned), and whether learning.
+    struct CcBinding {
+        uint8_t cc; int8_t channel, port; InputTarget target; int8_t arg; int lo, hi; bool pickup, caught; int last;
+        bool operator==(const CcBinding&) const = default;
+    };
+    const FixedVector<CcBinding, 32>& ccBindings() const { return binds_; }
+    bool learning() const { return learn_.active; }
     void drainCommands(OutBuffer& out);
 
     MusicalTime now() const { return now_; }
@@ -238,6 +306,14 @@ private:
     void predictEchoes(const Voice& v, int pitch, int vel, MusicalTime on);
     void runCc(MusicalTime t);
     MusicalTime ccNext() const;
+    // Phase 5b
+    void processInput(MusicalTime t, OutBuffer& out);
+    void liveNote(Voice& v, const InputEvent& e, bool on, MusicalTime t);
+    void inputHarmony(const InputEvent& e, bool on, MusicalTime t);
+    void inputCc(const InputEvent& e);
+    void inputTrigger(const NoteTriggerConfig& n, bool on, OutBuffer& out);
+    int targetValue(InputTarget t, int arg) const;
+    void setTarget(InputTarget t, int arg, int value);
 
     SceneConfig scene_;
     std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;
@@ -278,6 +354,12 @@ private:
     FixedVector<VoiceEvent, 512> bus_;
     FixedVector<int8_t, 256> mutReqs_;
     SpscQueue<Command, 1024> queue_;
+    SpscQueue<InputEvent, 1024> inputQ_;
+    FixedVector<InputEvent, 256> inbox_;                   // input read from the queue, waiting for its time
+    FixedVector<CcBinding, 32> binds_;
+    struct Learn { bool active = false; InputTarget target = InputTarget::Macro; int8_t arg = 0; } learn_;
+    std::array<uint64_t, 2> inHeld_{};                     // input harmony: the notes held in its range
+    MusicalTime inLastChord_ = -1;                         // when the input harmony last changed the chord
 };
 
 } // namespace genseq

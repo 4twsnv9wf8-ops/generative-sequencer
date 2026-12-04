@@ -21,7 +21,7 @@ constexpr int kMaxPorts = 8;
 using VoiceUuid = uint64_t;
 
 enum class EngineType : uint8_t { Steps, Turing, Euclidean, Drone, TintMelody, Tintinnabuli,
-                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint, Echo };
+                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint, Echo, Live };
 const char* toString(EngineType t);
 bool parseEngineType(std::string_view s, EngineType& out);
 
@@ -297,6 +297,18 @@ struct EchoConfig {
     bool acceptEchoes = false;       // also echo the source's own echoes
     bool followPerformed = true;
 };
+// A live voice (Phase 5b): notes played on a MIDI input, published to the voice graph like any
+// source's (so tintinnabuli, counterpoint, canons and echoes can answer a player), and optionally
+// passed through to the voice's own port and channel.
+struct LiveConfig {
+    int8_t channel = -1;             // input channel 0–15, −1 any
+    int8_t port = -1;                // input port, −1 any
+    int low = 0, high = 127;         // only notes in this range (a keyboard split)
+    bool thru = true;                // sound the played notes on the voice's own output
+    enum class Quantize : uint8_t { None, Scale, Chord } quantize = Quantize::None;   // pull each note to the harmony
+    int velocity = -1;               // −1 as played, else fixed
+    int transpose = 0;               // semitones
+};
 // Delay awareness: how a voice listens to the echoes predicted for an external delay.
 struct DelayAwareConfig {
     int densityPermille = 0;         // fewer notes where predicted echo energy is high (0 … 1000)
@@ -347,6 +359,7 @@ struct VoiceConfig {
     ChordsConfig chords;
     CounterpointConfig cp;
     EchoConfig echo;
+    LiveConfig live;
     DelayAwareConfig aware;
     HumanizeConfig human;
     RatchetConfig ratchet;
@@ -364,7 +377,7 @@ struct VoiceConfig {
 
 // A voice that only derives notes from other voices' events (no rhythm of its own).
 inline bool isTransformer(const VoiceConfig& c) {
-    return c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Echo ||
+    return c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Echo || c.engine == EngineType::Live ||
            (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Events) ||
            (c.engine == EngineType::Counterpoint && c.cp.rhythm == CounterpointConfig::Rhythm::Against);
 }
@@ -424,6 +437,7 @@ struct Voice {
     // Tintinnabuli transformer
     uint32_t tintCount = 0, tintPosIdx = 0;
     int tintPrev = kNoTPitch;
+    int heldSrc = -1;                      // the source pitch the held note answers (live sources release it)
     uint32_t eventCount = 0;               // note events produced (for note-specific exceptions)
 
     // Pendulum
@@ -460,6 +474,10 @@ struct Voice {
     ModBase mb;
     uint32_t modMask = 0;                          // parameters with at least one route (bit per ParamId)
     int64_t modBar = INT64_MIN;                    // the bar last evaluated (Bar parameters)
+
+    // Live input (Phase 5b): notes held from the input, with what they sound as
+    struct LiveNote { uint8_t in, out; uint32_t token; bool operator==(const LiveNote&) const = default; };
+    FixedVector<LiveNote, 32> liveHeld;
 
     // Phasing
     MusicalTime phaseNext = kNever;                // master time of the next phasing boundary

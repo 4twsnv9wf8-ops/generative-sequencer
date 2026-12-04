@@ -134,8 +134,8 @@ void applyChordSymbol(HarmonicContext& h, const ChordSymbol& c) {
         const bool noThird = c.shape == ChordShape::Sus2 || c.shape == ChordShape::Sus4 || c.shape == ChordShape::Power || c.shape == ChordShape::Quartal || c.shape == ChordShape::Quartal4;
         const bool noFifth = c.shape == ChordShape::Quartal || c.shape == ChordShape::Quartal4;
         if ((!noThird && iv(2) != wantThird) || (!noFifth && iv(4) != wantFifth)) diatonic = false;
-        if (diatonic && c.shape == ChordShape::Seventh && (c.maj7 || c.mark == 1)) {   // the written seventh must match too
-            const int want7 = c.maj7 ? 11 : 9;
+        if (diatonic && (c.shape == ChordShape::Seventh || (c.exact7 && c.shape == ChordShape::Ninth)) && (c.maj7 || c.mark == 1 || c.exact7)) {   // the written seventh must match too
+            const int want7 = c.maj7 ? 11 : c.mark == 1 ? 9 : 10;
             if (iv(6) != want7) diatonic = false;
         }
     }
@@ -158,6 +158,100 @@ void applyChordSymbol(HarmonicContext& h, const ChordSymbol& c) {
     }
     setChromaticChord(h, h.tonic + rootOffset, s);
     h.chordRootDegree = static_cast<int8_t>(d);
+}
+
+namespace {
+struct ChordTemplate { uint16_t mask; int8_t third; uint8_t mark; ChordShape shape; bool maj7; };
+constexpr uint16_t pcsMask(std::initializer_list<int> l) { uint16_t m = 0; for (int x : l) m = static_cast<uint16_t>(m | (1u << x)); return m; }
+// In order of preference when two fit equally well.
+constexpr ChordTemplate kTemplates[] = {
+    {pcsMask({0, 4, 7}), 4, 0, ChordShape::Triad, false},
+    {pcsMask({0, 3, 7}), 3, 0, ChordShape::Triad, false},
+    {pcsMask({0, 4, 7, 10}), 4, 0, ChordShape::Seventh, false},
+    {pcsMask({0, 3, 7, 10}), 3, 0, ChordShape::Seventh, false},
+    {pcsMask({0, 4, 7, 11}), 4, 0, ChordShape::Seventh, true},
+    {pcsMask({0, 3, 6}), 3, 1, ChordShape::Triad, false},
+    {pcsMask({0, 3, 6, 10}), 3, 3, ChordShape::Seventh, false},
+    {pcsMask({0, 3, 6, 9}), 3, 1, ChordShape::Seventh, false},
+    {pcsMask({0, 4, 8}), 4, 2, ChordShape::Triad, false},
+    {pcsMask({0, 5, 7}), 0, 0, ChordShape::Sus4, false},
+    {pcsMask({0, 2, 7}), 0, 0, ChordShape::Sus2, false},
+    {pcsMask({0, 7}), 0, 0, ChordShape::Power, false},
+    {pcsMask({0, 4, 7, 9}), 4, 0, ChordShape::Six, false},
+    {pcsMask({0, 3, 7, 9}), 3, 0, ChordShape::Six, false},
+    {pcsMask({0, 2, 4, 7}), 4, 0, ChordShape::Add9, false},
+    {pcsMask({0, 2, 3, 7}), 3, 0, ChordShape::Add9, false},
+    {pcsMask({0, 2, 4, 7, 10}), 4, 0, ChordShape::Ninth, false},
+    {pcsMask({0, 2, 3, 7, 10}), 3, 0, ChordShape::Ninth, false},
+    {pcsMask({0, 2, 4, 7, 11}), 4, 0, ChordShape::Ninth, true},
+    {pcsMask({0, 3, 7, 11}), 3, 0, ChordShape::Seventh, true},
+};
+} // namespace
+
+DetectedChord detectChord(PitchClassSet played, int bassPc, const HarmonicContext& key) {
+    DetectedChord d;
+    if (!played.mask || key.scale.n == 0) return d;
+    const int n = key.scale.n;
+    auto inScale = [&](int pc) {
+        for (int k = 0; k < n; ++k) if (floorMod(key.tonic + key.scale.offset(k) - pc, 12) == 0) return k;
+        return -1;
+    };
+    // the root and the template
+    const ChordTemplate* best = nullptr;
+    int bestScore = INT32_MIN;
+    if (played.count() == 1) {
+        for (int pc = 0; pc < 12; ++pc) if (played.has(pc)) d.root = pc;
+    } else {
+        for (int r = 0; r < 12; ++r) {
+            if (!played.has(r)) continue;
+            const uint16_t rel = played.transposed(-r).mask;
+            for (const ChordTemplate& t : kTemplates) {
+                const int matched = __builtin_popcount(rel & t.mask);
+                const uint16_t missing = static_cast<uint16_t>(t.mask & ~rel);
+                const int extra = __builtin_popcount(rel & ~t.mask & 0xFFF);
+                int score = matched * 10 - extra * 8 - __builtin_popcount(missing & ~(1u << 7)) * 12 - ((missing >> 7) & 1) * 2;
+                if (r == floorMod(bassPc, 12) && bassPc >= 0) score += 3;
+                if (score > bestScore) { bestScore = score; best = &t; d.root = r; }
+            }
+        }
+    }
+    // its name in the key
+    const int offset = floorMod(d.root - key.tonic, 12);
+    ChordSymbol& c = d.symbol;
+    const int deg = inScale(d.root);
+    if (deg >= 0) { c.degree = static_cast<int8_t>(deg); c.accidental = 0; }
+    else if (n == 7) {                                       // accidentals are measured from the major scale
+        static constexpr int kMajor[7] = {0, 2, 4, 5, 7, 9, 11};
+        bool found = false;
+        for (int acc : {-1, 1, -2, 2}) {
+            for (int k = 0; k < 7 && !found; ++k)
+                if (floorMod(kMajor[k] + acc, 12) == offset) { c.degree = static_cast<int8_t>(k); c.accidental = static_cast<int8_t>(acc); found = true; }
+            if (found) break;
+        }
+    } else {                                                 // the degree below, raised
+        int k = 0;
+        for (int j = 0; j < n; ++j) if (floorMod(key.scale.offset(j), 12) <= offset) k = j;
+        c.degree = static_cast<int8_t>(k);
+        c.accidental = static_cast<int8_t>(offset - floorMod(key.scale.offset(k), 12));
+    }
+    if (!best) {                                             // one note: the scale's own chord on it, or a major triad
+        c.caseGiven = deg < 0;
+        c.upper = true;
+        c.shape = ChordShape::Triad;
+        HarmonicContext h = key;
+        applyChordSymbol(h, c);
+        const PitchClassSet pcs = chordPitchClasses(h);
+        d.third = pcs.has(d.root + 4) ? 4 : pcs.has(d.root + 3) ? 3 : 0;
+        return d;
+    }
+    c.caseGiven = true;
+    c.upper = best->third != 3;
+    c.mark = best->mark;
+    c.shape = best->shape;
+    c.maj7 = best->maj7;
+    c.exact7 = c.shape == ChordShape::Seventh || c.shape == ChordShape::Ninth;   // as played, not the scale's
+    d.third = best->third;
+    return d;
 }
 
 int commonTones(const HarmonicContext& h, int a, int b, ChordShape shape) {
@@ -217,7 +311,7 @@ void enterItem(const HarmonyConfig& cfg, HarmonyState& st) {
 
 int32_t packChordSymbol(const ChordSymbol& c) {
     return static_cast<int32_t>((c.degree & 7) | ((c.accidental + 2) & 7) << 3 | (c.caseGiven ? 1 : 0) << 6 | (c.upper ? 1 : 0) << 7 |
-                                (c.mark & 3) << 8 | (c.maj7 ? 1 : 0) << 10 | (static_cast<int>(c.shape) & 15) << 11);
+                                (c.mark & 3) << 8 | (c.maj7 ? 1 : 0) << 10 | (static_cast<int>(c.shape) & 15) << 11 | (c.exact7 ? 1 : 0) << 15);
 }
 ChordSymbol unpackChordSymbol(int32_t v) {
     ChordSymbol c;
@@ -227,6 +321,7 @@ ChordSymbol unpackChordSymbol(int32_t v) {
     c.upper = (v >> 7) & 1;
     c.mark = static_cast<uint8_t>((v >> 8) & 3);
     c.maj7 = (v >> 10) & 1;
+    c.exact7 = (v >> 15) & 1;
     c.shape = static_cast<ChordShape>(clampv((v >> 11) & 15, 0, static_cast<int>(ChordShape::Quartal4)));
     return c;
 }

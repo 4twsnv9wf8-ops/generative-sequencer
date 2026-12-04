@@ -73,6 +73,41 @@ bool readNote(const Json& j, int& midi) {
     if (j.isString()) return parseNoteName(j.asString(), midi);
     return false;
 }
+// An input channel (1 … 16) or port, or "any" (−1). Absent: any.
+bool readInputChannel(const Json& j, const char* key, int8_t& out) {
+    out = -1;
+    const Json* x = j.get(key);
+    if (!x) return true;
+    if (x->isString() && x->asString() == "any") return true;
+    if (!x->isInt() || x->asInt() < 1 || x->asInt() > 16) return false;
+    out = static_cast<int8_t>(x->asInt() - 1);
+    return true;
+}
+bool readInputPort(const Json& j, int8_t& out) {
+    out = -1;
+    const Json* x = j.get("port");
+    if (!x) return true;
+    if (x->isString() && x->asString() == "any") return true;
+    if (!x->isInt() || x->asInt() < 0 || x->asInt() >= kMaxPortsMidi) return false;
+    out = static_cast<int8_t>(x->asInt());
+    return true;
+}
+bool readQuantize(const std::string& q, int32_t& out) {
+    HarmonyQuantize h;
+    if (q == "now") h = HarmonyQuantize::Now;
+    else if (q == "beat") h = HarmonyQuantize::Beat;
+    else if (q == "bar") h = HarmonyQuantize::Bar;
+    else if (q == "chord") h = HarmonyQuantize::Chord;
+    else if (q == "phrase") h = HarmonyQuantize::Phrase;
+    else return false;
+    out = static_cast<int32_t>(h);
+    return true;
+}
+bool readNoteRange(const Json& j, int& lo, int& hi) {
+    const Json* r = j.get("range");
+    if (!r) return true;
+    return r->isArray() && r->size() == 2 && readNote((*r)[0], lo) && readNote((*r)[1], hi) && lo <= hi;
+}
 bool readU64(const Json& j, uint64_t& out) {
     if (j.isInt()) { out = static_cast<uint64_t>(j.asInt()); return true; }
     if (j.isString()) {
@@ -213,6 +248,25 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         if (t != "performed" && t != "logical") return c.fail("echo.timing must be performed|logical");
         e.followPerformed = t == "performed";
     } else if (v.engine == EngineType::Echo) return c.fail("engine 'echo' requires an \"echo\" block");
+    if (auto* lv = j.get("live")) {                          // notes from a MIDI input (Phase 5b)
+        if (!lv->isObject()) return c.fail("live must be an object");
+        LiveConfig& l = v.live;
+        if (!readInputChannel(*lv, "channel", l.channel)) return c.fail("live.channel: 1 … 16 or \"any\"");
+        if (!readInputPort(*lv, l.port)) return c.fail("live.port: a port number or \"any\"");
+        if (!readNoteRange(*lv, l.low, l.high)) return c.fail("live.range is [low, high] (note names or numbers)");
+        l.thru = getb(*lv, "thru", true);
+        const std::string q = gets(*lv, "quantize", "none");
+        if (q == "none") l.quantize = LiveConfig::Quantize::None;
+        else if (q == "scale") l.quantize = LiveConfig::Quantize::Scale;
+        else if (q == "chord") l.quantize = LiveConfig::Quantize::Chord;
+        else return c.fail("live.quantize must be none|scale|chord");
+        if (auto* ve = lv->get("velocity")) {
+            if (ve->isString() && ve->asString() == "played") l.velocity = -1;
+            else if (ve->isInt() && ve->asInt() >= 1 && ve->asInt() <= 127) l.velocity = static_cast<int>(ve->asInt());
+            else return c.fail("live.velocity: \"played\" or 1 … 127");
+        }
+        l.transpose = clampv(geti(*lv, "transpose", 0), -48, 48);
+    }
     v.densityPermille = clampv(permille(getd(j, "density", 1.0)), 0, 2000);
     v.octave = clampv(geti(j, "octave", 0), -3, 3);
     if (auto* r = j.get("ratchet")) {
@@ -936,6 +990,78 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
         }
         sc.ccPortRate = clampv(geti(j, "ccRate", 500), 10, 1000);
     }
+    if (auto* in = j.get("input")) {                         // live MIDI input (Phase 5b)
+        auto fail = [&](const std::string& m) { if (err) *err = "input: " + m; return false; };
+        if (!in->isObject()) return fail("must be an object");
+        InputConfig& ic = sc.input;
+        if (auto* h = in->get("harmony")) {
+            if (!h->isObject()) return fail("harmony must be an object");
+            InputHarmonyConfig& ih = ic.harmony;
+            ih.active = getb(*h, "active", true);
+            const std::string m = gets(*h, "mode", "chord");
+            if (m == "chord") ih.mode = InputHarmonyConfig::Mode::Chord;
+            else if (m == "key") ih.mode = InputHarmonyConfig::Mode::Key;
+            else return fail("harmony.mode must be chord|key");
+            if (!readInputChannel(*h, "channel", ih.channel)) return fail("harmony.channel: 1 … 16 or \"any\"");
+            if (!readInputPort(*h, ih.port)) return fail("harmony.port: a port number or \"any\"");
+            if (!readNoteRange(*h, ih.low, ih.high)) return fail("harmony.range is [low, high]");
+            if (!readQuantize(gets(*h, "quantize", "bar"), ih.quantize)) return fail("harmony.quantize must be now|beat|bar|chord|phrase");
+            ih.gatherMs = clampv(geti(*h, "gather", 40), 0, 500);
+            ih.holdTimeline = getb(*h, "holdTimeline", true);
+            ih.detectScale = getb(*h, "detectScale", true);
+        }
+        if (auto* cl = in->get("cc")) {
+            if (!cl->isArray()) return fail("cc is a list of bindings");
+            for (const auto& x : cl->items()) {
+                CcBindingConfig b;
+                b.cc = geti(x, "cc", -1);
+                if (b.cc < 0 || b.cc > 119) return fail("cc: controller numbers are 0 … 119");
+                if (!readInputChannel(x, "channel", b.channel)) return fail("cc.channel: 1 … 16 or \"any\"");
+                if (!readInputPort(x, b.port)) return fail("cc.port: a port number or \"any\"");
+                const std::string to = gets(x, "to", "");
+                double lo = 0, hi = 1;
+                if (int mk = macroIndex(to); mk >= 0) { b.target = InputTarget::Macro; b.macro = static_cast<int8_t>(mk); }
+                else if (to == "harmonyTension") b.target = InputTarget::HarmonyTension;
+                else if (to == "harmonyRate") b.target = InputTarget::HarmonyRate;
+                else if (to == "turingKnob") { b.target = InputTarget::TuringKnob; b.voiceId = gets(x, "voice", ""); lo = -1; }
+                else if (to == "hold") b.target = InputTarget::Hold;
+                else return fail("cc.to: a macro name, harmonyTension, harmonyRate, turingKnob or hold");
+                if (auto* r = x.get("range")) {
+                    if (!r->isArray() || r->size() != 2 || !(*r)[0].isNumber() || !(*r)[1].isNumber()) return fail("cc.range is [low, high]");
+                    lo = (*r)[0].asDouble(); hi = (*r)[1].asDouble();
+                }
+                const double floor = b.target == InputTarget::TuringKnob ? -1 : 0;
+                if (lo < floor || hi < floor || lo > 1 || hi > 1) return fail(b.target == InputTarget::TuringKnob ? "cc.range: −1 … 1" : "cc.range: 0 … 1");
+                b.lo = static_cast<int>(lo * 1000 + (lo < 0 ? -0.5 : 0.5)); b.hi = static_cast<int>(hi * 1000 + (hi < 0 ? -0.5 : 0.5));
+                b.pickup = getb(x, "pickup", true);
+                ic.cc.push_back(b);
+            }
+        }
+        if (auto* nl = in->get("notes")) {
+            if (!nl->isArray()) return fail("notes is a list of pads");
+            for (const auto& x : nl->items()) {
+                NoteTriggerConfig n;
+                const Json* nt = x.get("note");
+                if (!nt || !readNote(*nt, n.note)) return fail("notes: each pad needs a note (a name or 0 … 127)");
+                if (!readInputChannel(x, "channel", n.channel)) return fail("notes.channel: 1 … 16 or \"any\"");
+                if (!readInputPort(x, n.port)) return fail("notes.port: a port number or \"any\"");
+                const std::string d = gets(x, "do", "");
+                if (d == "advance") n.action = InputAction::Advance;
+                else if (d == "hold") n.action = InputAction::Hold;
+                else if (d == "sustain") n.action = InputAction::Sustain;
+                else if (d == "resolve") n.action = InputAction::Resolve;
+                else if (d == "mutate") n.action = InputAction::Mutate;
+                else if (d == "undo") n.action = InputAction::Undo;
+                else if (d == "capture") n.action = InputAction::Capture;
+                else return fail("notes.do must be advance|hold|sustain|resolve|mutate|undo|capture");
+                n.voiceId = gets(x, "voice", "");
+                if ((n.action == InputAction::Mutate || n.action == InputAction::Undo || n.action == InputAction::Capture) && n.voiceId.empty())
+                    return fail("notes: \"" + d + "\" needs a voice");
+                if (!readQuantize(gets(x, "quantize", "bar"), n.quantize)) return fail("notes.quantize must be now|beat|bar|chord|phrase");
+                ic.notes.push_back(n);
+            }
+        }
+    }
     if (auto* d = j.get("delay")) {                          // the delay unit the music is played through
         auto fail = [&](const char* m) { if (err) *err = m; return false; };
         if (!d->isObject()) return fail("delay must be an object");
@@ -1379,7 +1505,7 @@ Json EngineAccess::save(const Engine& e) {
                                 h.hold ? 1 : 0, h.tensionPermille, h.ratePermille, h.manual ? 1 : 0, h.manualChord, h.resolveNext ? 1 : 0,
                                 h.chordStart, h.chordDur}));
         Json acts = Json::array();
-        for (const auto& a : e.hactions_) acts.push(ints({a.at, static_cast<int64_t>(a.kind), a.a, a.b}));
+        for (const auto& a : e.hactions_) acts.push(ints({a.at, static_cast<int64_t>(a.kind), a.a, a.b, a.fromInput ? 1 : 0}));
         o.set("harmonyActions", acts);
     }
     {   // modulation: macro values and envelope triggers (the sources themselves are functions of time)
@@ -1404,6 +1530,21 @@ Json EngineAccess::save(const Engine& e) {
         Json pf = Json::array(); for (auto t : e.ccPortFree_) pf.push(Json::integer(t));
         o.set("ccPortFree", pf);
         o.set("ccTurn", Json::integer(e.ccTurn_));
+    }
+    {   // live input: what waits, what is held, the bindings as learned
+        Json in = Json::object();
+        Json ib = Json::array();
+        for (const auto& x : e.inbox_) ib.push(ints({x.time, x.port, x.status, x.d1, x.d2}));
+        in.set("inbox", ib);
+        Json held = Json::array(); for (auto w : e.inHeld_) held.push(Json::string(hex64(w)));
+        in.set("held", held);
+        in.set("lastChord", Json::integer(e.inLastChord_));
+        in.set("learn", ints({e.learn_.active ? 1 : 0, static_cast<int64_t>(e.learn_.target), e.learn_.arg}));
+        Json bs = Json::array();
+        for (const auto& b : e.binds_)
+            bs.push(ints({b.cc, b.channel, b.port, static_cast<int64_t>(b.target), b.arg, b.lo, b.hi, b.pickup ? 1 : 0, b.caught ? 1 : 0, b.last}));
+        in.set("bindings", bs);
+        o.set("input", in);
     }
     Json vs = Json::array();
     for (int i = 0; i < e.nVoices_; ++i) {
@@ -1448,11 +1589,16 @@ Json EngineAccess::save(const Engine& e) {
         x.set("flips", fl);
         x.set("pendingPulses", Json::integer(v.pendingPulses));
         Json tint = Json::array();
-        for (int64_t val : {static_cast<int64_t>(v.tintCount), static_cast<int64_t>(v.tintPosIdx), static_cast<int64_t>(v.heldPitch), static_cast<int64_t>(v.heldToken), static_cast<int64_t>(v.tintPrev)}) tint.push(Json::integer(val));
+        for (int64_t val : {static_cast<int64_t>(v.tintCount), static_cast<int64_t>(v.tintPosIdx), static_cast<int64_t>(v.heldPitch), static_cast<int64_t>(v.heldToken), static_cast<int64_t>(v.tintPrev), static_cast<int64_t>(v.heldSrc)}) tint.push(Json::integer(val));
         x.set("tint", tint);
         Json dh = Json::array();
         for (std::size_t k = 0; k < v.droneHeld.size(); ++k) { Json d = Json::array(); d.push(Json::integer(v.droneHeld[k])); d.push(Json::integer(v.droneTokens[k])); dh.push(d); }
         x.set("droneHeld", dh);
+        if (!v.liveHeld.empty()) {
+            Json lh = Json::array();
+            for (const auto& n : v.liveHeld) lh.push(ints({n.in, n.out, n.token}));
+            x.set("liveHeld", lh);
+        }
         x.set("droneEpoch", Json::integer(v.droneEpoch));
         {   // Phase 2 state
             Json p2 = Json::object();
@@ -1561,8 +1707,30 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         for (const auto& a : acts->items()) {
             if (a.size() < 4 || e.hactions_.size() >= e.hactions_.capacity()) continue;
             e.hactions_.push_back({a.items()[0].asInt(), static_cast<CommandType>(a.items()[1].asInt()),
-                                   static_cast<int32_t>(a.items()[2].asInt()), static_cast<int32_t>(a.items()[3].asInt())});
+                                   static_cast<int32_t>(a.items()[2].asInt()), static_cast<int32_t>(a.items()[3].asInt()),
+                                   a.size() > 4 && a.items()[4].asInt() != 0});
         }
+    if (auto* in = o.get("input")) {
+        e.inbox_.clear();
+        if (auto* ib = in->get("inbox"))
+            for (const auto& x : ib->items())
+                if (x.size() == 5 && !e.inbox_.full())
+                    e.inbox_.push_back({x[0].asInt(), static_cast<uint8_t>(x[1].asInt()), static_cast<uint8_t>(x[2].asInt()), static_cast<uint8_t>(x[3].asInt()), static_cast<uint8_t>(x[4].asInt())});
+        if (auto* hd = in->get("held"))
+            for (std::size_t k = 0; k < hd->size() && k < e.inHeld_.size(); ++k) readU64((*hd)[k], e.inHeld_[k]);
+        if (auto* lc = in->get("lastChord")) e.inLastChord_ = lc->asInt();
+        if (auto* l = in->get("learn"); l && l->size() == 3)
+            e.learn_ = {(*l)[0].asInt() != 0, static_cast<InputTarget>((*l)[1].asInt()), static_cast<int8_t>((*l)[2].asInt())};
+        if (auto* bs = in->get("bindings")) {
+            e.binds_.clear();
+            for (const auto& b : bs->items()) {
+                if (b.size() != 10 || e.binds_.full()) continue;
+                e.binds_.push_back({static_cast<uint8_t>(b[0].asInt()), static_cast<int8_t>(b[1].asInt()), static_cast<int8_t>(b[2].asInt()),
+                                    static_cast<InputTarget>(b[3].asInt()), static_cast<int8_t>(b[4].asInt()), static_cast<int>(b[5].asInt()),
+                                    static_cast<int>(b[6].asInt()), b[7].asInt() != 0, b[8].asInt() != 0, static_cast<int>(b[9].asInt())});
+            }
+        }
+    }
     if (auto* h = o.get("harmonyPending")) {          // an older saved state: a key change waiting for its bar
         const HarmonicContext k = ctxFrom(*h);
         e.hactions_.push_back({h->get("time")->asInt(), CommandType::SetHarmony, k.tonic, k.scaleIndex});
@@ -1614,6 +1782,7 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
             v.tintCount = static_cast<uint32_t>((*t)[0].asInt()); v.tintPosIdx = static_cast<uint32_t>((*t)[1].asInt());
             v.heldPitch = static_cast<int>((*t)[2].asInt()); v.heldToken = static_cast<uint32_t>((*t)[3].asInt());
             if (t->size() > 4) v.tintPrev = static_cast<int>((*t)[4].asInt());
+            if (t->size() > 5) v.heldSrc = static_cast<int>((*t)[5].asInt());
         }
         if (auto* p2 = x.get("p2")) {
             if (auto* a = p2->get("pendulum"); a && a->size() == 9) {
@@ -1668,6 +1837,10 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         }
         v.droneHeld.clear(); v.droneTokens.clear();
         if (auto* d = x.get("droneHeld")) for (const auto& a : d->items()) { v.droneHeld.push_back(static_cast<int8_t>(a[0].asInt())); v.droneTokens.push_back(static_cast<uint32_t>(a[1].asInt())); }
+        v.liveHeld.clear();
+        if (auto* lh = x.get("liveHeld"))
+            for (const auto& a : lh->items())
+                if (a.size() == 3 && !v.liveHeld.full()) v.liveHeld.push_back({static_cast<uint8_t>(a[0].asInt()), static_cast<uint8_t>(a[1].asInt()), static_cast<uint32_t>(a[2].asInt())});
         v.droneEpoch = geti(x, "droneEpoch", 0);
         if (auto* m = x.get("memory")) {
             Pattern orig = patternFrom(*m->get("original"));
@@ -1747,9 +1920,32 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
             const Json* m = x.get("mode");
             if (!m || !parseFollow(*m, f, false)) return fail("follow mode must be root|tones|key|fixed");
             tc.cmd = cmdChordFollow(v, static_cast<ChordFollow>(f));
+        } else if (d == "play") {                       // notes on an input: a live voice, the keyboard harmony, a pad
+            std::vector<int> notes;
+            const Json* n = x.get("note");
+            if (!n) return fail("play needs a note (or a list of notes)");
+            if (n->isArray()) { for (const auto& y : n->items()) { int m; if (!readNote(y, m)) return fail("bad note"); notes.push_back(m); } }
+            else { int m; if (!readNote(*n, m)) return fail("bad note"); notes.push_back(m); }
+            MusicalTime len = kQuarter;
+            if (auto* l = x.get("length")) { if (!l->isString() || !parseSpan(l->asString(), e.barLength(), len) || len <= 0) return fail("play.length: a note value such as \"1/4\""); }
+            const int vel = geti(x, "velocity", 96), ch = geti(x, "channel", 1), port = geti(x, "port", 0);
+            if (vel < 1 || vel > 127 || ch < 1 || ch > 16 || port < 0 || port >= kMaxPortsMidi) return fail("play: velocity 1 … 127, channel 1 … 16");
+            const MusicalTime spread = static_cast<MusicalTime>(getd(x, "spread", 0.0) * static_cast<double>(kQuarter) * e.scene().bpm / 60000.0);   // ms between a chord's notes
+            for (std::size_t k = 0; k < notes.size(); ++k) {
+                const MusicalTime on = tc.at + spread * static_cast<MusicalTime>(k);
+                out.push_back({on, {}, true, {on, static_cast<uint8_t>(port), static_cast<uint8_t>(0x90 | (ch - 1)), static_cast<uint8_t>(notes[k]), static_cast<uint8_t>(vel)}});
+                out.push_back({tc.at + len, {}, true, {tc.at + len, static_cast<uint8_t>(port), static_cast<uint8_t>(0x80 | (ch - 1)), static_cast<uint8_t>(notes[k]), 0}});
+            }
+            continue;
+        } else if (d == "cc") {
+            const int n = geti(x, "cc", -1), v = geti(x, "value", -1), ch = geti(x, "channel", 1), port = geti(x, "port", 0);
+            if (n < 0 || n > 119 || v < 0 || v > 127 || ch < 1 || ch > 16 || port < 0 || port >= kMaxPortsMidi) return fail("cc: cc 0 … 119, value 0 … 127, channel 1 … 16");
+            out.push_back({tc.at, {}, true, {tc.at, static_cast<uint8_t>(port), static_cast<uint8_t>(0xB0 | (ch - 1)), static_cast<uint8_t>(n), static_cast<uint8_t>(v)}});
+            continue;
         } else return fail("unknown command '" + d + "'");
         out.push_back(tc);
     }
+    std::stable_sort(out.begin(), out.end(), [](const TimedCommand& a, const TimedCommand& b) { return a.at < b.at; });
     std::stable_sort(out.begin(), out.end(), [](const TimedCommand& a, const TimedCommand& b) { return a.at < b.at; });
     return true;
 }

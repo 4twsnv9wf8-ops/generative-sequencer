@@ -9,6 +9,7 @@ frahm_ostinato 8b86ad93416ee1d2
 functional_drift 88d19f5896b2cb5e
 glass_canon 24c1c5da4d746708
 isorhythmic_study 3f62fe49c2b928b0
+live_tintinnabuli c3e59fc614f1ed45
 modal_drift_chorale d87dba68b9b7f4a8
 modal_pendulum ff95210beb2cfbdd
 nocturnal_bass e748c63588f9de80

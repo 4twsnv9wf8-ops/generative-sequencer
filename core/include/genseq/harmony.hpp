@@ -32,6 +32,7 @@ struct ChordSymbol {
     uint8_t mark = 0;             // 0 none, 1 diminished (°), 2 augmented (+), 3 half-diminished (ø)
     ChordShape shape = ChordShape::Triad;
     bool maj7 = false;            // "maj7": a major seventh on a chromatic chord
+    bool exact7 = false;          // the seventh is as given (minor; major with maj7; diminished with °), even on a scale degree
 };
 bool parseChordSymbol(std::string_view s, ChordSymbol& out);
 // A chord symbol as one integer (for commands and saved state), and back.
@@ -39,6 +40,17 @@ int32_t packChordSymbol(const ChordSymbol& c);
 ChordSymbol unpackChordSymbol(int32_t v);
 // Writes the chord into h; h's tonic and scale must already be set.
 void applyChordSymbol(HarmonicContext& h, const ChordSymbol& c);
+
+// Chord recognition (Phase 5b): the chord a set of played pitch classes most likely is.
+// The bass (the lowest note played, −1 unknown) is preferred as the root; a missing fifth is allowed.
+struct DetectedChord {
+    int root = -1;                // pitch class, −1 if nothing was played
+    int third = 0;                // 3 minor, 4 major, 0 none (sus, power)
+    ChordSymbol symbol;           // in the key it was read against
+};
+// key: the key and scale the chord is named in (its chord fields are ignored). A single note is
+// the diatonic triad on it (a major triad if it is outside the scale).
+DetectedChord detectChord(PitchClassSet played, int bassPc, const HarmonicContext& key);
 // Number of pitch classes shared by the diatonic triads (or shapes) on two roots.
 int commonTones(const HarmonicContext& h, int rootA, int rootB, ChordShape shape);
 

@@ -2,7 +2,7 @@
 
 This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
-## Status: Phase 5a (controller output) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`
+## Status: Phase 5b (live MIDI input) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`, `v0.5.0-phase5a`
 
 | Area | State |
 |---|---|
@@ -35,7 +35,8 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Seven macros (Memory, Density, Complexity, Evolution, Tension, Space, Motion), live | done |
 | Delay model and occupancy map; delay-aware density and pitch; MIDI echo voices (decay, scale transposition, probability, marked echoes). See `docs/PHASE4.md` | done |
 | Controller output: CC, 14-bit CC, pitch bend and channel pressure from any modulation source or macro, with per-lane and per-port rate limits. See `docs/SCENE_FORMAT.md` | done |
-| CC learn, live MIDI input, scene transitions, Markov, cellular automata | later phases (see the architecture plan) |
+| Live MIDI input: live voices followed by tintinnabuli, counterpoint, canon and echo voices; chords and keys from the keyboard; controller bindings with soft takeover; CC learn; pads and pedal. See `docs/PHASE5.md` | done |
+| Scene transitions, recording into pattern memory, Markov, cellular automata | later phases (see the architecture plan) |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 
 ## Build and test
@@ -62,6 +63,7 @@ Options:
 | `--seed S` | Override the scene's seed |
 | `--state file.json` | Write the runtime state at the end |
 | `--ppq 6720` | Export at the engine's exact resolution (default 960) |
+| `--performance file.json` | Send commands, and play input notes and controllers, at given times (see `docs/LIVE_CONTROL.md`). A played scene such as `live_tintinnabuli` is silent without one. |
 
 The `.mid` file has one track per voice, each on its configured channel. Open it in any DAW and assign instruments. The `.txt` log lists every event by bar and beat.
 

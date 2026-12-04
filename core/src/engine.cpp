@@ -256,7 +256,7 @@ void Engine::modTriggers() {
         const ModSource& s = src[k];
         if (s.triggerVoice < 0) continue;
         for (const VoiceEvent& e : bus_)
-            if (e.voice == s.triggerVoice && !(e.flags & kEvRest) && (s.trigger == EnvTrigger::Notes || (e.flags & kEvPhraseStart)))
+            if (e.voice == s.triggerVoice && !(e.flags & (kEvRest | kEvRelease)) && (s.trigger == EnvTrigger::Notes || (e.flags & kEvPhraseStart)))
                 envTrig_[k] = e.time;
     }
 }
@@ -314,13 +314,16 @@ void Engine::runHarmonyAction(const HarmonyAction& a, MusicalTime t) {
     const HarmonyConfig& hc = scene_.harmony;
     switch (a.kind) {
         case CommandType::SetHarmony:                   // key or scale: the numerals continue in the new key
+            if (a.fromInput) inLastChord_ = t;
             hstate_.tonic = hstate_.baseTonic = floorMod(a.a, 12);
             hstate_.scaleIndex = hstate_.baseScaleIndex = a.b;
             if (!(hc.active() && !hstate_.hold && hstate_.next == t)) applyHarmony(harmonyContext(hc, hstate_), t);
             break;
         case CommandType::HarmonyAdvance: harmonyChange(t, true); break;
         case CommandType::HarmonySelect:
-            harmonySelect(hc, hstate_, unpackChordSymbol(a.a));
+            if (a.fromInput) inLastChord_ = t;
+            harmonySelect(hc, hstate_, unpackChordSymbol(a.a), !a.fromInput);   // a played chord does not use up the progression's next
+            if (a.b & 1) { hstate_.hold = true; hstate_.next = kNever; }        // and the timeline waits for the next one
             harmonyChange(t, false);
             break;
         case CommandType::HarmonyHold: hstate_.hold = true; hstate_.next = kNever; break;
@@ -408,7 +411,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
                 if (s < 0) return fail("isorhythm voice " + c.id + ": unknown voice '" + *id + "'");
                 if (s == i) return fail("isorhythm voice " + c.id + " cannot follow itself");
                 const EngineType se = scene_.voices[static_cast<std::size_t>(s)].engine;
-                if (se == EngineType::Tintinnabuli || se == EngineType::Canon) return fail("isorhythm voice " + c.id + ": '" + *id + "' has no layers of its own to follow");
+                if (se == EngineType::Tintinnabuli || se == EngineType::Canon || se == EngineType::Live || se == EngineType::Echo) return fail("isorhythm voice " + c.id + ": '" + *id + "' has no layers of its own to follow");
                 *idx = s;
                 edge(s, i);
             }
@@ -420,7 +423,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
             c.canon.sourceIndex = s;
             const EngineType se = scene_.voices[static_cast<std::size_t>(s)].engine;
             if (c.canon.mode == CanonConfig::Mode::Pattern) {
-                if (se == EngineType::Tintinnabuli || se == EngineType::Canon || se == EngineType::Pendulum)
+                if (se == EngineType::Tintinnabuli || se == EngineType::Canon || se == EngineType::Pendulum || se == EngineType::Live || se == EngineType::Echo)
                     return fail("canon voice " + c.id + ": pattern mode needs a source with a stored pattern (use events mode)");
                 edge(s, i);
             } else if (c.canon.delay == 0) {
@@ -483,6 +486,23 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
             l.port = vc.port; l.channel = vc.channel;
         }
     }
+    {   // live input: the voices its bindings and pads act on
+        InputConfig& in = scene_.input;
+        if (in.cc.size() > 32) return fail("too many controller bindings (max 32)");
+        for (auto& b : in.cc) {
+            b.voice = -1;
+            if (b.target != InputTarget::TuringKnob) continue;
+            if ((b.voice = find(b.voiceId)) < 0) return fail("input controller: unknown voice '" + b.voiceId + "'");
+            if (scene_.voices[static_cast<std::size_t>(b.voice)].engine != EngineType::Turing) return fail("input controller: voice '" + b.voiceId + "' has no Turing knob");
+        }
+        in.harmony.gather = static_cast<MusicalTime>(static_cast<double>(kQuarter) * scene_.bpm / 60.0 * in.harmony.gatherMs / 1000.0);
+        for (auto& n : in.notes) {
+            n.voice = -1;
+            const bool needsVoice = n.action == InputAction::Mutate || n.action == InputAction::Undo || n.action == InputAction::Capture;
+            if (!needsVoice) continue;
+            if ((n.voice = find(n.voiceId)) < 0) return fail("input note: unknown voice '" + n.voiceId + "'");
+        }
+    }
     occOn_ = scene_.delay.active;
     for (const auto& c : scene_.voices) occOn_ |= c.engine == EngineType::Echo;
     for (auto& m : mutateTargets_) m.clear();
@@ -542,6 +562,16 @@ void Engine::start() {
         ccPortFree_.fill(0);
         ccTurn_ = 0;
         ccPortGap_ = static_cast<MusicalTime>(ticksPerSecond / std::max(1, scene_.ccPortRate));
+    }
+    {   // live input: the written bindings; nothing held, nothing learning
+        binds_.clear();
+        for (const auto& b : scene_.input.cc)
+            binds_.push_back({static_cast<uint8_t>(b.cc), b.channel, b.port, b.target,
+                              static_cast<int8_t>(b.target == InputTarget::TuringKnob ? b.voice : b.macro), b.lo, b.hi, b.pickup, !b.pickup, INT32_MIN});
+        learn_ = Learn{};
+        inHeld_ = {};
+        inLastChord_ = -1;
+        inbox_.clear();
     }
     latency_ = 0;
     for (int k = 0; k < nVoices_; ++k) {
@@ -894,6 +924,16 @@ void Engine::runTransformer(Voice& v) {
             bus_.push_back({e.time, e.perfTime, e.perfTime, -1, 0, static_cast<int8_t>(v.index),
                             static_cast<uint8_t>(e.lineage + 1), kEvRest});
         };
+        if (e.flags & kEvRelease) {                          // a live source let go: so does the answer it holds
+            if (v.heldToken && v.heldSrc == e.pitch) {
+                release(v, v.heldPitch, v.heldToken, e.perfTime);
+                bus_.push_back({e.time, e.perfTime, e.perfTime, static_cast<int16_t>(v.heldPitch), 0, static_cast<int8_t>(v.index),
+                                static_cast<uint8_t>(e.lineage + 1), kEvRelease});
+                v.heldToken = 0;
+                v.heldSrc = -1;
+            }
+            continue;
+        }
         if (e.flags & kEvRest) {
             if (tc.advance == AltAdvance::Events) ++v.tintPosIdx;   // rests advance the alternation too
             forwardRest();
@@ -945,7 +985,7 @@ void Engine::runTransformer(Voice& v) {
         if (v.cfg.muted) continue;
         if (untilNext && v.heldToken) { release(v, v.heldPitch, v.heldToken, on); v.heldToken = 0; }
         uint32_t tok = schedule(v, tp, vel, on, off);
-        if (untilNext) { v.heldToken = tok; v.heldPitch = tp; }
+        if (untilNext) { v.heldToken = tok; v.heldPitch = tp; v.heldSrc = e.pitch; }
         v.prevPitch = tp;
     }
 }
@@ -963,11 +1003,16 @@ void Engine::counterpointInput(Voice& v) {
         const VoiceEvent& e = bus_[i];
         const int k = sourceSlot(e.voice);
         if (k <= 0 || (e.flags & kEvEcho)) continue;
+        if (e.flags & kEvRelease) {                      // a live source fell silent (unless already replaced)
+            if (v.cpSrc[static_cast<std::size_t>(k)] == e.pitch) v.cpSrc[static_cast<std::size_t>(k)] = -1;
+            continue;
+        }
         v.cpSrc[static_cast<std::size_t>(k)] = static_cast<int16_t>((e.flags & kEvRest) ? -1 : e.pitch);
     }
     for (std::size_t i = 0; i < n; ++i) {
         const VoiceEvent e = bus_[i];
         if (sourceSlot(e.voice) != 0 || (e.flags & kEvEcho)) continue;
+        if (e.flags & kEvRelease) { if (v.cpSrc[0] == e.pitch) v.cpSrc[0] = -1; continue; }
         v.cpSrc[0] = static_cast<int16_t>((e.flags & kEvRest) ? -1 : e.pitch);
         if (cc.rhythm != CounterpointConfig::Rhythm::Against || e.lineage >= kMaxLineage) continue;
         if (e.flags & kEvRest) {
@@ -1093,8 +1138,19 @@ void Engine::refreshHarmonyPattern(Voice& v) {
 }
 
 void Engine::render(MusicalTime t1, OutBuffer& out) {
+    {   // live input: read what arrived, in order and never in the past
+        InputEvent ie;
+        while (!inbox_.full() && inputQ_.pop(ie)) {   // in time order (stable), never in the past
+            ie.time = std::max(ie.time, now_);
+            std::size_t at = inbox_.size();
+            inbox_.push_back(ie);
+            while (at > 0 && inbox_[at - 1].time > ie.time) { inbox_[at] = inbox_[at - 1]; --at; }
+            inbox_[at] = ie;
+        }
+    }
     for (;;) {
         MusicalTime tn = kNever;
+        if (!inbox_.empty()) tn = inbox_[0].time;
         for (int i = 0; i < nVoices_; ++i) {
             const Voice& v = (*voices_)[static_cast<std::size_t>(i)];
             tn = std::min({tn, voiceNext(v), v.phaseNext});
@@ -1103,6 +1159,9 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
         tn = std::min(tn, hstate_.next);
         if (!cc_.empty()) tn = std::min(tn, ccNext());
         if (tn >= t1) break;
+        bus_.clear();
+        mutReqs_.clear();
+        if (!inbox_.empty() && inbox_[0].time <= tn) processInput(tn, out);   // before anything else at this instant
         if (!hactions_.empty()) {                               // commands from the interface whose time has come
             FixedVector<HarmonyAction, 16> later;
             FixedVector<HarmonyAction, 16> due;
@@ -1112,14 +1171,13 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
         }
         if (!hstate_.hold && hstate_.next == tn) harmonyChange(tn, true);   // the next chord of the timeline
         if (occOn_) occAdvance(tn);
-        bus_.clear();
-        mutReqs_.clear();
         for (int i = 0; i < nVoices_; ++i) {                    // phasing acts before the voice steps
             Voice& v = (*voices_)[static_cast<std::size_t>(i)];
             if (v.phaseNext == tn) phasingBoundary(v, tn);
         }
         for (int k = 0; k < nVoices_; ++k) {
             Voice& v = (*voices_)[static_cast<std::size_t>(topo_[static_cast<std::size_t>(k)])];
+            if (v.cfg.engine == EngineType::Live) continue;      // its notes came with the input
             if (v.cfg.engine == EngineType::Tintinnabuli) { runTransformer(v); continue; }
             if (v.cfg.engine == EngineType::Echo) { canonEmitDue(v, tn); continue; }
             if (v.cfg.engine == EngineType::Counterpoint) {
@@ -1151,7 +1209,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
 
 MusicalTime Engine::voiceNext(const Voice& v) const {
     if (v.cfg.engine == EngineType::Echo) return v.canonPending.empty() ? kNever : v.canonPending[0].on;
-    if (v.cfg.engine == EngineType::Tintinnabuli) return kNever;
+    if (v.cfg.engine == EngineType::Tintinnabuli || v.cfg.engine == EngineType::Live) return kNever;
     if (v.cfg.engine == EngineType::Counterpoint && v.cfg.cp.rhythm == CounterpointConfig::Rhythm::Against) return kNever;
     if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events)
         return v.canonPending.empty() ? kNever : v.canonPending[0].on;
@@ -1187,7 +1245,7 @@ void Engine::echoInput(Voice& v) {
     const std::size_t n = bus_.size();
     for (std::size_t i = 0; i < n; ++i) {
         const VoiceEvent e = bus_[i];
-        if (e.voice != ec.sourceIndex || e.lineage >= kMaxLineage || (e.flags & kEvRest)) continue;
+        if (e.voice != ec.sourceIndex || e.lineage >= kMaxLineage || (e.flags & (kEvRest | kEvRelease))) continue;
         if ((e.flags & kEvEcho) && !ec.acceptEchoes) continue;
         modulate(v, e.time);
         const MusicalTime base = ec.followPerformed ? e.perfTime : e.time;
@@ -1253,7 +1311,7 @@ void Engine::canonInput(Voice& v) {
     const std::size_t n = bus_.size();
     for (std::size_t i = 0; i < n; ++i) {
         const VoiceEvent e = bus_[i];
-        if (e.voice != cc.sourceIndex || e.lineage >= kMaxLineage || (e.flags & (kEvRest | kEvEcho))) continue;
+        if (e.voice != cc.sourceIndex || e.lineage >= kMaxLineage || (e.flags & (kEvRest | kEvEcho | kEvRelease))) continue;
         int pitch = e.pitch;
         if (cc.eventOffset > 0) {                                   // imitate the pitch of an earlier event
             v.canonHistory.push(static_cast<int16_t>(pitch));
@@ -1427,6 +1485,225 @@ void Engine::phasingBoundary(Voice& v, MusicalTime t) {
 }
 
 
+// --- Live MIDI input (Phase 5b) ------------------------------------------------
+namespace {
+bool inputMatches(int8_t channel, int8_t port, const InputEvent& e) {
+    return (channel < 0 || channel == (e.status & 15)) && (port < 0 || port == e.port);
+}
+// The nearest pitch whose pitch class is in the set (ties: the lower).
+int snapTo(int p, uint16_t pcs) {
+    if (!pcs) return p;
+    for (int d = 0; d <= 6; ++d) {
+        if (p - d >= 0 && ((pcs >> floorMod(p - d, 12)) & 1)) return p - d;
+        if (p + d <= 127 && ((pcs >> floorMod(p + d, 12)) & 1)) return p + d;
+    }
+    return p;
+}
+// The live rate as a controller sweeps it: 0 → ¼, 500 → as written, 1000 → 4 (an octave every 250).
+int rateFromSweep(int u) {
+    const int e = clampv(u, 0, 1000) - 500;
+    const int oct = static_cast<int>(floorDiv(e, 250)), fr = e - 250 * oct;
+    int64_t r = 1000LL * (250 + fr) / 250;
+    r = oct >= 0 ? r << oct : r >> -oct;
+    return static_cast<int>(clampv<int64_t>(r, 125, 8000));
+}
+int sweepFromRate(int r) {
+    int e = 0;
+    r = clampv(r, 250, 4000);
+    while (r >= 2000 && e < 500) { r /= 2; e += 250; }
+    while (r < 1000 && e > -500) { r *= 2; e -= 250; }
+    return clampv(500 + e + (r - 1000) * 250 / 1000, 0, 1000);
+}
+} // namespace
+
+void Engine::processInput(MusicalTime t, OutBuffer& out) {
+    const MusicalTime saved = now_;
+    now_ = t;                                          // pads' commands are quantised from this instant
+    std::size_t n = 0;
+    while (n < inbox_.size() && inbox_[n].time <= t) {
+        const InputEvent e = inbox_[n++];
+        const uint8_t kind = e.status & 0xF0;
+        if (kind == 0xB0) { if (e.d1 < 128 && e.d2 < 128) inputCc(e); continue; }
+        const bool on = kind == 0x90 && e.d2 > 0;
+        if (!(on || kind == 0x80 || kind == 0x90) || e.d1 > 127) continue;
+        bool pad = false;                              // a pad's note does nothing else
+        for (const auto& nt : scene_.input.notes)
+            if (nt.note == e.d1 && inputMatches(nt.channel, nt.port, e)) { inputTrigger(nt, on, out); pad = true; }
+        if (pad) continue;
+        if (scene_.input.harmony.active) inputHarmony(e, on, t);
+        for (int i = 0; i < nVoices_; ++i) {
+            Voice& v = (*voices_)[static_cast<std::size_t>(i)];
+            if (v.cfg.engine == EngineType::Live) liveNote(v, e, on, t);
+        }
+    }
+    FixedVector<InputEvent, 256> rest;
+    for (std::size_t i = n; i < inbox_.size(); ++i) rest.push_back(inbox_[i]);
+    inbox_ = rest;
+    now_ = saved;
+}
+
+// A played note: published to the graph (a held note, off at kNever, until its release), and
+// sounded on the voice's output when it passes notes through.
+void Engine::liveNote(Voice& v, const InputEvent& e, bool on, MusicalTime t) {
+    const LiveConfig& lc = v.cfg.live;
+    if (!inputMatches(lc.channel, lc.port, e) || e.d1 < lc.low || e.d1 > lc.high) return;
+    for (std::size_t k = 0; k < v.liveHeld.size(); ++k) {   // its release (a repeated note-on also ends the one held)
+        const Voice::LiveNote h = v.liveHeld[k];
+        if (h.in != e.d1) continue;
+        if (h.token) release(v, h.out, h.token, t);
+        bus_.push_back({t, t, t, h.out, 0, static_cast<int8_t>(v.index), 0, kEvRelease});
+        for (std::size_t j = k + 1; j < v.liveHeld.size(); ++j) v.liveHeld[j - 1] = v.liveHeld[j];
+        v.liveHeld.pop_back();
+        break;
+    }
+    if (!on || v.liveHeld.full()) return;
+    modulate(v, t);
+    int p = e.d1;
+    if (lc.quantize == LiveConfig::Quantize::Scale) {
+        uint16_t m = 0;
+        for (int k = 0; k < v.ctx.scale.n; ++k) m = static_cast<uint16_t>(m | (1u << floorMod(v.ctx.tonic + v.ctx.scale.offset(k), 12)));
+        p = snapTo(p, m);
+    } else if (lc.quantize == LiveConfig::Quantize::Chord) {
+        p = snapTo(p, chordPitchClasses(v.ctx).mask);
+    }
+    p += lc.transpose;
+    if (p < 0 || p > 127) return;
+    const int vel = clampv((lc.velocity >= 0 ? lc.velocity : e.d2) + v.cfg.velOffset, 1, 127);
+    const uint8_t flags = v.liveHeld.empty() ? kEvPhraseStart : 0;   // a phrase begins after silence
+    bus_.push_back({t, t, kNever, static_cast<int16_t>(p), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, flags});
+    for (auto tgt : mutateTargets_[static_cast<std::size_t>(v.index)]) mutReqs_.push_back(tgt);
+    uint32_t tok = 0;
+    if (lc.thru && !v.cfg.muted) {
+        for (auto& h : v.liveHeld)                     // two keys quantised to one pitch: the newer takes it over
+            if (h.out == p && h.token) { release(v, p, h.token, t); h.token = 0; }
+        tok = schedule(v, p, vel, t, kNever);
+    }
+    v.liveHeld.push_back({e.d1, static_cast<uint8_t>(p), tok});
+    v.prevPitch = p;
+    ++v.eventCount;
+}
+
+// Harmony from the keyboard: each new note re-reads what is held. The result is chosen at the next
+// quantise point; notes arriving just after a played chord sounded correct it at once.
+void Engine::inputHarmony(const InputEvent& e, bool on, MusicalTime t) {
+    const InputHarmonyConfig& ih = scene_.input.harmony;
+    if (!inputMatches(ih.channel, ih.port, e) || e.d1 < ih.low || e.d1 > ih.high) return;
+    uint64_t& w = inHeld_[static_cast<std::size_t>(e.d1 >> 6)];
+    const uint64_t bit = 1ull << (e.d1 & 63);
+    if (!on) { w &= ~bit; return; }
+    w |= bit;
+    PitchClassSet pcs;
+    int bass = -1;
+    for (int m = 0; m < 128; ++m)
+        if ((inHeld_[static_cast<std::size_t>(m >> 6)] >> (m & 63)) & 1) { pcs.mask = static_cast<uint16_t>(pcs.mask | (1u << (m % 12))); if (bass < 0) bass = m % 12; }
+    const HarmonicContext key = harmonyContext(HarmonyConfig{}, hstate_);
+    const DetectedChord d = detectChord(pcs, bass, key);
+    if (d.root < 0) return;
+    MusicalTime at;
+    if (inLastChord_ >= 0 && t - inLastChord_ < ih.gather) at = t;   // a late note of the chord that just sounded
+    else if (ih.quantize == static_cast<int32_t>(HarmonyQuantize::Now)) at = t + ih.gather;
+    else at = quantizeTime(ih.quantize);
+    FixedVector<HarmonyAction, 16> keep;              // the newest reading replaces one still waiting
+    for (const auto& a : hactions_) if (!a.fromInput) keep.push_back(a);
+    hactions_ = keep;
+    if (hactions_.full()) return;
+    if (ih.mode == InputHarmonyConfig::Mode::Key) {
+        int scale = hstate_.scaleIndex;
+        if (ih.detectScale && d.third) {
+            const int s = ScaleLibrary::builtin().indexOf(d.third == 3 ? "natural-minor" : "major");
+            if (s >= 0) scale = s;
+        }
+        hactions_.push_back({at, CommandType::SetHarmony, d.root, scale, true});
+    } else {
+        hactions_.push_back({at, CommandType::HarmonySelect, packChordSymbol(d.symbol), ih.holdTimeline ? 1 : 0, true});
+    }
+}
+
+int Engine::targetValue(InputTarget t, int arg) const {
+    switch (t) {
+        case InputTarget::Macro: return macros_[static_cast<std::size_t>(arg)];
+        case InputTarget::HarmonyTension: return hstate_.tensionPermille < 0 ? scene_.harmony.tensionPermille : hstate_.tensionPermille;
+        case InputTarget::HarmonyRate: return sweepFromRate(hstate_.ratePermille);
+        case InputTarget::TuringKnob: return voice(arg).mb.knob;
+        case InputTarget::Hold: return 0;
+    }
+    return 0;
+}
+
+void Engine::setTarget(InputTarget t, int arg, int value) {
+    switch (t) {
+        case InputTarget::Macro: macros_[static_cast<std::size_t>(arg)] = clampv(value, 0, 1000); break;
+        case InputTarget::HarmonyTension: hstate_.tensionPermille = clampv(value, 0, 1000); break;
+        case InputTarget::HarmonyRate: hstate_.ratePermille = rateFromSweep(value); break;
+        case InputTarget::TuringKnob: {
+            Voice& v = (*voices_)[static_cast<std::size_t>(arg)];
+            v.cfg.turing.knob = v.mb.knob = clampv(value, -1000, 1000);
+            break;
+        }
+        case InputTarget::Hold: break;
+    }
+}
+
+void Engine::inputCc(const InputEvent& e) {
+    const int ch = e.status & 15;
+    if (learn_.active) {                               // bind this controller; it replaces what either had
+        FixedVector<CcBinding, 32> keep;
+        for (const auto& b : binds_)
+            if (!(b.target == learn_.target && b.arg == learn_.arg) && !(b.cc == e.d1 && (b.channel < 0 || b.channel == ch) && (b.port < 0 || b.port == e.port)))
+                keep.push_back(b);
+        binds_ = keep;
+        int lo = 0, hi = 1000;
+        if (learn_.target == InputTarget::TuringKnob) lo = -1000;
+        if (!binds_.full()) binds_.push_back({e.d1, static_cast<int8_t>(ch), static_cast<int8_t>(e.port), learn_.target, learn_.arg, lo, hi, true, false, INT32_MIN});
+        learn_.active = false;
+    }
+    for (auto& b : binds_) {
+        if (b.cc != e.d1 || (b.channel >= 0 && b.channel != ch) || (b.port >= 0 && b.port != e.port)) continue;
+        if (b.target == InputTarget::Hold) {           // a pedal: down holds the chord, up lets the timeline go on
+            const bool down = e.d2 >= 64, was = b.last != INT32_MIN && b.last >= 64;
+            if (down != was && !hactions_.full()) hactions_.push_back({now_, down ? CommandType::HarmonyHold : CommandType::HarmonyResume, 0, 0});
+            b.last = e.d2;
+            continue;
+        }
+        const int x = b.lo + (b.hi - b.lo) * e.d2 / 127;
+        if (!b.caught) {                               // soft takeover: wait until the controller meets the value
+            const int cur = targetValue(b.target, b.arg);
+            const int tol = std::max(1, std::abs(b.hi - b.lo) / 64);
+            const bool crossed = b.last != INT32_MIN && ((b.last < cur) != (x < cur));
+            b.last = x;
+            if (std::abs(x - cur) > tol && !crossed) continue;
+            b.caught = true;
+        }
+        b.last = x;
+        setTarget(b.target, b.arg, x);
+    }
+}
+
+void Engine::inputTrigger(const NoteTriggerConfig& n, bool on, OutBuffer& out) {
+    const int32_t q = n.quantize;
+    if (!on) {                                         // only a sustain pad acts on release
+        if (n.action == InputAction::Sustain) apply(cmdHarmonyResume(HarmonyQuantize::Now), out);
+        return;
+    }
+    switch (n.action) {
+        case InputAction::Advance: apply({CommandType::HarmonyAdvance, -1, 0, 0, q}, out); break;
+        case InputAction::Resolve: apply({CommandType::HarmonyResolve, -1, 0, 0, q}, out); break;
+        case InputAction::Sustain: apply(cmdHarmonyHold(HarmonyQuantize::Now), out); break;
+        case InputAction::Hold: {                      // a toggle: the state as it will be once what waits has run
+            bool held = hstate_.hold;
+            for (const auto& a : hactions_) {
+                if (a.kind == CommandType::HarmonyHold) held = true;
+                if (a.kind == CommandType::HarmonyResume) held = false;
+            }
+            apply({held ? CommandType::HarmonyResume : CommandType::HarmonyHold, -1, 0, 0, q}, out);
+            break;
+        }
+        case InputAction::Mutate: apply({CommandType::MutateNow, static_cast<int8_t>(n.voice), 0, 0, 0}, out); break;
+        case InputAction::Undo: apply({CommandType::Undo, static_cast<int8_t>(n.voice), 0, 0, 0}, out); break;
+        case InputAction::Capture: apply({CommandType::Capture, static_cast<int8_t>(n.voice), 0, 0, 0}, out); break;
+    }
+}
+
 void Engine::flushVoice(Voice& v, OutBuffer& out) {
     FixedVector<uint32_t, 2048> dropped;
     for (std::size_t i = 0; i < heap_.size(); ++i) {
@@ -1447,6 +1724,8 @@ void Engine::flushVoice(Voice& v, OutBuffer& out) {
         owners_.releaseNow(v.cfg.port, v.cfg.channel, static_cast<uint8_t>(v.heldPitch), v.heldToken, now_, static_cast<int8_t>(v.index), out);
         v.heldToken = 0;
     }
+    for (const auto& n : v.liveHeld) owners_.releaseNow(v.cfg.port, v.cfg.channel, n.out, n.token, now_, static_cast<int8_t>(v.index), out);
+    for (auto& n : v.liveHeld) n.token = 0;          // still held on the input: its note-off finds nothing to end
 }
 
 void Engine::stop(OutBuffer& out) {
@@ -1455,6 +1734,7 @@ void Engine::stop(OutBuffer& out) {
     for (int i = 0; i < nVoices_; ++i) {
         Voice& v = (*voices_)[static_cast<std::size_t>(i)];
         v.droneHeld.clear(); v.droneTokens.clear(); v.heldToken = 0;
+        for (auto& n : v.liveHeld) n.token = 0;
     }
 }
 
@@ -1486,6 +1766,23 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::SetMacro:
             if (c.a >= 0 && c.a < kMacroCount) macros_[static_cast<std::size_t>(c.a)] = clampv(c.b, 0, 1000);
             return;
+        case CommandType::LearnCc: {
+            const auto t = static_cast<InputTarget>(c.a);
+            if (c.c == 1) { learn_.active = false; return; }
+            if (c.a < 0 || c.a > static_cast<int>(InputTarget::Hold)) return;
+            if (t == InputTarget::Macro && (c.b < 0 || c.b >= kMacroCount)) return;
+            if (t == InputTarget::TuringKnob && (c.b < 0 || c.b >= nVoices_ || voice(c.b).cfg.engine != EngineType::Turing)) return;
+            learn_ = {true, t, static_cast<int8_t>(t == InputTarget::Macro || t == InputTarget::TuringKnob ? c.b : 0)};
+            return;
+        }
+        case CommandType::ClearCc: {
+            const auto t = static_cast<InputTarget>(c.a);
+            const int8_t arg = static_cast<int8_t>(t == InputTarget::Macro || t == InputTarget::TuringKnob ? c.b : 0);
+            FixedVector<CcBinding, 32> keep;
+            for (const auto& b : binds_) if (b.target != t || b.arg != arg) keep.push_back(b);
+            binds_ = keep;
+            return;
+        }
         default: break;
     }
     if (c.voice < 0 || c.voice >= nVoices_) return;

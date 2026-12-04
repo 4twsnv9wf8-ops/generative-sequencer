@@ -845,6 +845,8 @@ These events release every note an owner holds, on the **destination the note wa
 
 **Live tintinnabuli** (§37): a played note becomes an M-event at the next render pass. Latency is therefore one render quantum plus the lookahead (§13). The aim is under 10 ms in standalone mode.
 
+> **Implemented (v0.5.1):** input arrives in its own lock-free queue (`Engine::input()`), not the command queue, so the MIDI thread never competes with the interface. Done: live voices (with thru, scale/chord quantise and release events that held answers follow), keyboard tonal centre and chord detection into the harmony (quantised), external triggers (pads, footswitches, a sustain pedal), CC bindings with soft takeover, and CC learn. Not yet: recording into pattern memory and Markov material. See `docs/PHASE5.md`.
+
 ---
 
 ## 13. Scheduling, threads and platform integration
@@ -1014,6 +1016,8 @@ Each milestone ends with tests passing and `.mid` renders you can listen to.
 **Phase 6:** Apple platform layer (Core MIDI, Link, AUv3, SwiftUI), design-system work and concept approval (Part Three §11), timing measurement.
 
 **Status (v0.4.0):** Phases 1–3 are done. At the user's request Phase 4 was re-scoped to humanisation, ratcheting, modulation (matrix and macros, moved forward from Phase 5), the delay model and MIDI echo; these are done (`docs/PHASE4.md`). Markov, cellular automata, long-form development, CC learn and automation move to later phases.
+
+**Status (v0.5.1):** Phase 5 so far: controller output (5a) and live MIDI input with CC learn (5b), `docs/PHASE5.md`. Scene transitions are next; the Apple layer (Phase 6) needs a Mac.
 
 Phase 1 reserves the interfaces needed by Phases 2–5: `Transformer`, `Process`, `ParamDesc.applyAt`, the delay `OccupancyMap` hook and `InputEvent`. Later phases therefore only add modules and never restructure the engine.
 

@@ -20,7 +20,8 @@ Json saveRuntimeState(const Engine& e);
 // [{ "bar": 9, "beat": 1, "do": "advance" | "select" | "hold" | "resume" | "resolve" | "tension" |
 //    "rate" | "key" | "follow", "quantize": "now" | "beat" | "bar" | "chord" | "phrase",
 //    "chord": "IV", "value": 0.8, "tonic": "D", "scale": "dorian", "voice": "id", "mode": "fixed" }]
-struct TimedCommand { MusicalTime at; Command cmd; };
+// A performance step: a command, or (input) a MIDI message as if played on an input.
+struct TimedCommand { MusicalTime at; Command cmd; bool input = false; InputEvent ev{}; };
 bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>& out, std::string* error);
 bool loadRuntimeState(Engine& e, const Json& j, std::string* error);
 

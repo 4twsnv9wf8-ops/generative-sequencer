@@ -71,7 +71,11 @@ int main(int argc, char** argv) {
         MusicalTime t1 = std::min(end, t + window);
         if (nextCmd < perf.size()) t1 = std::min(t1, std::max(t, perf[nextCmd].at));
         buf.clear();
-        while (nextCmd < perf.size() && perf[nextCmd].at <= t) engine.apply(perf[nextCmd++].cmd, buf);
+        while (nextCmd < perf.size() && perf[nextCmd].at <= t) {
+            const TimedCommand& c = perf[nextCmd++];
+            if (c.input) engine.input().push(c.ev);
+            else engine.apply(c.cmd, buf);
+        }
         if (t1 == t) { all.insert(all.end(), buf.begin(), buf.end()); continue; }
         t = t1;
         engine.render(t, buf);

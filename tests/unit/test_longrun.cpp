@@ -119,7 +119,7 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
     const char* names[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes", "tintinnabuli_paired",
     "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble",
     "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony",
-    "delay_ostinato", "echo_cascade", "breathing_ensemble"};
+    "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }
@@ -175,6 +175,51 @@ TEST_CASE("realtime: Phase 4 performance, modulation and echoes do not allocate"
         e.render(t, out);
         for (const auto& x : out) notes += (x.status & 0xF0) == 0x90;
         if (t % (8 * e.barLength()) == 0) e.commands().push(cmdSetMacro(Macro::Density, (t / e.barLength()) % 16 == 0 ? 0.2 : 0.8));
+    }
+    gCount = false;
+    CHECK_EQ(gAllocs.load(), 0);
+    CHECK(notes > 500);
+}
+
+TEST_CASE("realtime: live input, bindings, learning and pads do not allocate") {
+    const char* text = R"({ "name": "p5b", "seed": 6, "tempo": 112, "tonic": "D", "scale": "dorian",
+      "harmony": { "progression": ["i", "IV", "i", "v"], "rhythm": "1 bars" },
+      "voices": [
+        { "id": "kb", "engine": "live", "live": { "range": ["C4", "C7"], "quantize": "scale" } },
+        { "id": "t", "engine": "tintinnabuli", "channel": 2, "register": "D3", "range": ["D2", "D4"],
+          "tintinnabuli": { "source": "kb", "positions": [-1, 2], "triad": "minor", "duration": "source" } },
+        { "id": "cp", "engine": "counterpoint", "channel": 3, "register": "D2", "range": ["D2", "D4"], "counterpoint": { "source": "kb", "rhythm": "against" } },
+        { "id": "e", "engine": "echo", "channel": 4, "echo": { "source": "kb", "time": "1/8", "repeats": 4 } },
+        { "id": "tm", "engine": "turing", "channel": 5, "pattern": { "rhythm": "x-xx" } } ],
+      "input": { "harmony": { "range": ["C2", "B3"], "quantize": "beat" },
+                 "cc": [ { "cc": 1, "to": "space" }, { "cc": 64, "to": "hold" }, { "cc": 2, "to": "turingKnob", "voice": "tm", "pickup": false } ],
+                 "notes": [ { "note": 24, "do": "advance" }, { "note": 25, "do": "mutate", "voice": "tm" } ] } })";
+    Json j; std::string err;
+    REQUIRE(Json::parse(text, j, &err));
+    SceneConfig sc; REQUIRE(parseScene(j, sc, &err));
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    static OutBuffer out;
+    long notes = 0;
+    gAllocs = 0; gCount = true;
+    int k = 0;
+    for (MusicalTime t = 0; t < 64 * e.barLength(); ++k) {
+        const MusicalTime t0 = t;
+        t += noteValue(1, 96);
+        if (k % 12 == 0) {                                            // a player: notes, a chord now and then, controllers, pads
+            const uint8_t p = static_cast<uint8_t>(62 + (k * 7) % 24);
+            e.input().push({t0, 0, 0x90, p, static_cast<uint8_t>(50 + k % 60)});
+            e.input().push({t0 + noteValue(1, 6), 0, 0x80, p, 0});
+            if (k % 96 == 36) for (uint8_t q : {38, 41, 45}) { e.input().push({t0, 0, 0x90, q, 70}); e.input().push({t0 + noteValue(1, 2), 0, 0x80, q, 0}); }
+            if (k % 48 == 0) e.input().push({t0, 0, 0xB0, 1, static_cast<uint8_t>((k * 3) % 128)});
+            if (k % 240 == 0) e.input().push({t0, 0, 0xB0, 64, static_cast<uint8_t>(k % 480 ? 0 : 127)});
+            if (k % 192 == 0) e.input().push({t0, 0, 0x90, static_cast<uint8_t>(24 + (k / 192) % 2), 100});
+            if (k % 300 == 0) e.commands().push(cmdLearnCc(InputTarget::Macro, static_cast<int>(Macro::Tension)));
+            if (k % 300 == 12) e.input().push({t0, 0, 0xB0, 20, static_cast<uint8_t>(k % 128)});
+        }
+        out.clear();
+        e.drainCommands(out);
+        e.render(t, out);
+        for (const auto& x : out) notes += (x.status & 0xF0) == 0x90;
     }
     gCount = false;
     CHECK_EQ(gAllocs.load(), 0);

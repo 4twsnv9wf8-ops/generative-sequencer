@@ -10,7 +10,7 @@ using namespace genseq;
 static const char* kPresets[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes", "tintinnabuli_paired",
     "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble",
     "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony",
-    "delay_ostinato", "echo_cascade", "breathing_ensemble"};
+    "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli"};
 
 static PitchClassSet kAmTriad() { return PitchClassSet::of({0, 3, 7}).transposed(9); }
 
@@ -140,7 +140,7 @@ TEST_CASE("engine: saving and resuming equals an unbroken performance") {
         auto tail2 = renderRange(resumed, end, noteValue(1, 96));
         if (!(tail == tail2)) std::printf("  continuation differs for %s\n", name.c_str());
         CHECK(tail == tail2);
-        CHECK(!tail.empty());
+        CHECK(!tail.empty() || name.rfind("live_", 0) == 0);   // a played scene is silent without a player
     }
 }
 
