@@ -1,5 +1,6 @@
 #include "genseq/scene.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -184,6 +185,17 @@ bool parsePitchItem(const Json& x, PitchStep& out, Ctx& c) {
     auto one = [&](const Json& y) {
         PitchRef r;
         if (y.isInt()) { r.degree = static_cast<int16_t>(y.asInt()); }
+        else if (y.isString() && !y.asString().empty() && (std::isdigit(static_cast<unsigned char>(y.asString()[0])) || y.asString()[0] == '-')) {
+            // a degree with an alteration: "3#" a semitone up, "6b" down ("bb", "##" two)
+            const std::string& t = y.asString();
+            char* e = nullptr;
+            const long d = std::strtol(t.c_str(), &e, 10);
+            if (e == t.c_str()) return c.fail("bad degree '" + t + "'");
+            int alt = 0;
+            for (; *e; ++e) { if (*e == '#') ++alt; else if (*e == 'b') --alt; else return c.fail("bad degree '" + t + "': a number, then # or b"); }
+            r.degree = static_cast<int16_t>(clampv(static_cast<int>(d), -128, 128));
+            r.alteration = static_cast<int8_t>(clampv(alt, -2, 2));
+        }
         else if (y.isString()) { int m; if (!parseNoteName(y.asString(), m)) return c.fail("bad note name '" + y.asString() + "'"); r.kind = PitchRef::Kind::Absolute; r.degree = static_cast<int16_t>(m); }
         else return c.fail("pitch entries must be degrees, note names, null or arrays");
         out.notes.push_back(r);
@@ -769,6 +781,31 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             m.learnFromId = f->asString();
         }
         if (auto* li = mk->get("listen")) m.listen = li->asBool(true);
+        if (auto* mo = mk->get("model")) {
+            // What a voice had learned, as Save writes it: { "pitch": [[context, [[state, count], …]], …],
+            // "rhythm": […], "learned": n }. Taken instead of the written phrases.
+            auto table = [&](const Json* t, MarkovTable& out) {
+                if (!t) return true;
+                if (!t->isArray()) return c.fail("markov.model: tables are lists of [context, [[state, count], …]]");
+                for (const auto& row : t->items()) {
+                    if (!row.isArray() || row.size() != 2 || !row[1].isArray()) return c.fail("markov.model: a row is [context, [[state, count], …]]");
+                    MarkovRow r;
+                    r.ctx = static_cast<uint16_t>(clampv(static_cast<int>(row[0].asInt()), 0, 0xFFFF));
+                    for (const auto& sc : row[1].items()) {
+                        if (!sc.isArray() || sc.size() != 2) return c.fail("markov.model: counts are [state, count]");
+                        const int st = static_cast<int>(sc[0].asInt()), n = clampv(static_cast<int>(sc[1].asInt()), 0, 0xFFFF);
+                        if (st < 0 || st >= kMarkovStates) return c.fail("markov.model: a state is 0–31");
+                        r.n[static_cast<std::size_t>(st)] = static_cast<uint16_t>(n);
+                        r.total += static_cast<uint32_t>(n);
+                    }
+                    if (!out.rows.push_back(r)) return c.fail("markov.model: at most 256 contexts a table");
+                }
+                return true;
+            };
+            if (!mo->isObject() || !table(mo->get("pitch"), m.model.pitch) || !table(mo->get("rhythm"), m.model.rhythm)) return c.fail("markov.model: { pitch, rhythm, learned }");
+            m.model.learned = static_cast<uint32_t>(std::max(0, geti(*mo, "learned", 0)));
+            m.hasModel = true;
+        }
         if (auto* le = mk->get("learn")) {
             // Phrases: { "notes": [degrees, null for a rest], "durations": [steps or note values] }, or MIDI-file
             // material as the loader writes it: { "midi": [pitches, null], "ticks": [lengths], "ppq": n }.

@@ -347,6 +347,8 @@ struct MarkovConfig {
     std::string learnFromId;               // another voice to learn from as it plays (a live voice: what is played)
     int8_t learnFrom = -1;
     bool listen = true;                    // with a source: learning from the start (live: markovListen)
+    bool hasModel = false;                 // a model as saved (what it had learned): taken as it is, instead of the corpus
+    MarkovModel model;
 };
 
 // Cellular automata (docs/CELLULAR.md). Elementary: a row of cells, one per step; a live cell plays,
@@ -547,6 +549,7 @@ struct Voice {
     int8_t mkShift = 0;                            // octaves added to what is heard, set by the first note, so it lands in this voice's register
     bool mkShiftSet = false;
     bool mkListening = false;
+    uint32_t mkTrained = 0;                        // what the model had learned when the scene's material was taught
 
     // Cellular automaton: the current generation (one bit per cell) and its recent history
     std::array<uint64_t, kMaxCellRows> caRows{};   // elementary: row 0; life: one row per pitch row

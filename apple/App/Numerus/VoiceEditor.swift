@@ -317,13 +317,30 @@ private struct PatternPage: View {
     private var pattern: [String: Any] { def["pattern"] as? [String: Any] ?? [:] }
     private var rhythm: [Character] { Array((pattern["rhythm"] as? String) ?? "") }
     /// Degrees, nil for a rest; nil overall when the pitches are written some other way (names, chords).
-    private var degrees: [Int?]? {
+    private var degrees: [Int?]? { parsed?.map { $0?.degree } }
+    /// Each step: a degree and its alteration as written ("#", "b", ""), or nil for a rest.
+    private var parsed: [(degree: Int, alt: String)?]? {
         guard let a = pattern["pitch"] as? [Any] else { return pattern["pitch"] == nil ? [] : nil }
-        var out: [Int?] = []
+        var out: [(degree: Int, alt: String)?] = []
         for x in a {
-            if x is NSNull { out.append(nil) } else if let n = Def.number(x), n == n.rounded() { out.append(Int(n)) } else { return nil }
+            if x is NSNull { out.append(nil) }
+            else if let n = Def.number(x), n == n.rounded() { out.append((Int(n), "")) }
+            else if let t = x as? String, t.range(of: #"^-?\d+[#b]*$"#, options: .regularExpression) != nil {
+                let digits = t.prefix { $0 == "-" || $0.isNumber }
+                guard let d = Int(digits) else { return nil }
+                out.append((d, String(t.dropFirst(digits.count))))
+            } else { return nil }
         }
         return out
+    }
+    /// The pitch layer for these degrees: a step left on its degree keeps its alteration.
+    private func pitchValue(_ a: [Int?]) -> [Any] {
+        let old = parsed ?? []
+        return a.enumerated().map { i, d -> Any in
+            guard let d else { return NSNull() }
+            if i < old.count, let o = old[i], o.degree == d, !o.alt.isEmpty { return "\(d)\(o.alt)" }
+            return NSNumber(value: d)
+        }
     }
 
     private func setPattern(_ key: String, _ v: Any?) {
@@ -394,7 +411,7 @@ private struct PatternPage: View {
                     lengthButtons(d.count) { n in
                         var a = d
                         if n < a.count { a = Array(a.prefix(n)) } else { a += Array(repeating: Optional(0), count: n - a.count) }
-                        setPattern("pitch", a.isEmpty ? nil : a.map { $0.map { NSNumber(value: $0) as Any } ?? NSNull() })
+                        setPattern("pitch", a.isEmpty ? nil : pitchValue(a))
                     }
                 }
                 Text("Tap a cell to put the note on that degree; tap it again for a rest.").font(Typeface.text(13)).foregroundStyle(c.quiet)
@@ -411,11 +428,13 @@ private struct PatternPage: View {
                                         Button {
                                             var a = d
                                             a[i] = on ? nil : deg
-                                            setPattern("pitch", a.map { $0.map { NSNumber(value: $0) as Any } ?? NSNull() })
+                                            setPattern("pitch", pitchValue(a))
                                         } label: {
+                                            let alt = on ? (parsed?[i]?.alt ?? "") : ""
                                             Rectangle().fill(on ? c.accent : (deg % 7 == 0 ? c.faint : Color.clear))
                                                 .frame(width: 34, height: 20)
                                                 .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 0.5))
+                                                .overlay { if !alt.isEmpty { Text(alt.replacingOccurrences(of: "#", with: "♯").replacingOccurrences(of: "b", with: "♭")).font(Typeface.text(11, .semibold)).foregroundStyle(c.ground) } }
                                         }
                                         .buttonStyle(.plain)
                                     }

@@ -10,6 +10,7 @@
 #include <vector>
 #include "genseq/engine.hpp"
 #include "genseq/host_c.h"
+#include "genseq/scene.hpp"
 
 namespace genseq {
 
@@ -42,6 +43,8 @@ public:
     // Interface thread: voice v's pattern as it stands, copied by the real-time thread on its next call
     // (or here, if it is not running). False when it is as the scene made it, or there is no such voice.
     bool voicePattern(int v, Pattern& out, EngineType& engine);
+    // and with it (from the same answer), what a Turing, cellular or Markov voice has become
+    const VoiceLiveState& lastLiveState() const { return patLive_; }
 
     // MIDI input thread.
     void midiIn(uint64_t hostNs, int port, const uint8_t* bytes, int len);
@@ -117,6 +120,7 @@ private:
     Pattern patCopy_;
     bool patChanged_ = false;
     EngineType patEngine_ = EngineType::Steps;
+    VoiceLiveState patLive_;
     void answerPattern();
 
     void emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx);

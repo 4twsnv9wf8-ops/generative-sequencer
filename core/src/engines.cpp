@@ -1342,10 +1342,12 @@ void markovTrain(Voice& v) {
         for (const auto& e : v.cfg.markov.corpus) if (e.midi && !e.rest) { sum += e.pitch; ++n; }
         if (n) shift = 12 * octavesToward(v, static_cast<int>(sum / n));
     }
-    for (const auto& e : v.cfg.markov.corpus) {
+    if (v.cfg.markov.hasModel) v.mk = v.cfg.markov.model;      // a saved model: as it was
+    else for (const auto& e : v.cfg.markov.corpus) {
         if (e.start) h.reset();
         v.mk.learn(h, e.rest, e.midi ? degreeOfMidi(v, e.pitch + shift) : e.pitch, e.steps);
     }
+    v.mkTrained = v.mk.learned;
     v.mkShift = 0; v.mkShiftSet = false;
     v.mkSeen = -1;
     v.mkPend = TakeNote{}; v.mkPend.len = -2;

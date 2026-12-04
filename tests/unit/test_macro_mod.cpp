@@ -1,6 +1,7 @@
 // Macro modulation: an LFO or random modulator on each macro, on top of where it is set.
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include "genseq/engine.hpp"
 #include "genseq/host.hpp"
 #include "genseq/scene.hpp"
@@ -615,4 +616,76 @@ TEST_CASE("save as: a mutated pattern is written out and plays again as it was; 
     CHECK(j.get("voices")->items()[0].get("pattern") == nullptr);
     gs_free(saved); gs_free(again); gs_free(back);
     gs_host_destroy(h); gs_host_destroy(h2);
+}
+
+TEST_CASE("save as: a Turing register, a cellular generation and what a Markov chain learned are written, and start again there") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    const char* json = R"({ "seed": 5, "tempo": 160, "tonic": "C", "scale": "major", "voices": [
+        { "id": "src", "engine": "steps", "channel": 1, "step": "1/8", "steps": { "density": 0.9 } },
+        { "id": "tm", "engine": "turing", "channel": 2, "step": "1/16", "turing": { "knob": 0.2 } },
+        { "id": "ca", "engine": "cellular", "channel": 3, "step": "1/16", "cellular": { "rule": 30, "width": 16, "start": "centre" } },
+        { "id": "mk", "engine": "markov", "channel": 4, "step": "1/8", "markov": { "from": "src", "order": 1 } },
+        { "id": "still", "engine": "turing", "channel": 5, "turing": { "knob": 1 } } ] })";
+    REQUIRE(gs_host_load_json(h, json, err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    gs_host_play(h);
+    for (uint64_t end = ns + 6'000'000'000ull; ns < end; ns += 2'000'000) gs_host_process(h, ns, nullptr, nullptr);
+    char* saved = gs_host_scene_with_live(h, json, "Grown", err, 256);
+    if (!saved) std::printf("  %s\n", err);
+    REQUIRE(saved != nullptr);
+    Json j; REQUIRE(Json::parse(saved, j));
+    const auto& vs = j.get("voices")->items();
+    REQUIRE(vs[1].get("turing")->get("initial") != nullptr);
+    REQUIRE(vs[2].get("cellular")->get("start") != nullptr);
+    CHECK(vs[2].get("cellular")->get("start")->asString().size() == 16u);
+    REQUIRE(vs[3].get("markov")->get("model") != nullptr);
+    CHECK(vs[3].get("markov")->get("model")->get("learned")->asInt() > 0);
+    CHECK(vs[4].get("turing")->get("initial") == nullptr);     // locked: as the seed made it
+    // loaded again, each starts where it was
+    SceneConfig sc; std::string why;
+    REQUIRE(parseScene(j, sc, &why));
+    auto* e = new Engine;
+    REQUIRE(e->prepare(sc, &why));
+    e->start();
+    const uint64_t reg = std::strtoull(vs[1].get("turing")->get("initial")->asString().c_str(), nullptr, 16);
+    CHECK(e->voice(1).reg == reg);
+    std::string row;
+    for (int i = 0; i < 16; ++i) row += (e->voice(2).caRows[0] >> i) & 1ull ? 'x' : '.';
+    CHECK(row == vs[2].get("cellular")->get("start")->asString());
+    CHECK_EQ(static_cast<int64_t>(e->voice(3).mk.learned), vs[3].get("markov")->get("model")->get("learned")->asInt());
+    {   // the tables, row for row
+        const Json& pt = *vs[3].get("markov")->get("model")->get("pitch");
+        REQUIRE(e->voice(3).mk.pitch.rows.size() == pt.size());
+        for (std::size_t r = 0; r < pt.size(); ++r) {
+            const auto& row = e->voice(3).mk.pitch.rows[r];
+            CHECK_EQ(static_cast<int64_t>(row.ctx), pt[r][0].asInt());
+            uint32_t total = 0;
+            for (const auto& c : pt[r][1].items()) { CHECK_EQ(static_cast<int64_t>(row.n[static_cast<std::size_t>(c[0].asInt())]), c[1].asInt()); total += static_cast<uint32_t>(c[1].asInt()); }
+            CHECK_EQ(row.total, total);
+        }
+    }
+    delete e;
+    gs_free(saved);
+    gs_host_destroy(h);
+}
+
+TEST_CASE("scene files: a degree moved off the scale is written \"3#\" and read back with its alteration") {
+    const char* json = R"({ "tonic": "C", "scale": "major", "voices": [
+        { "id": "a", "engine": "steps", "channel": 1, "pattern": { "pitch": [0, "3#", "6b", "-1bb", 2], "rhythm": "xxxxx" } } ] })";
+    Json j; REQUIRE(Json::parse(json, j));
+    SceneConfig sc; std::string why;
+    REQUIRE(parseScene(j, sc, &why));
+    auto* e = new Engine;
+    REQUIRE(e->prepare(sc, &why));
+    e->start();
+    const Pattern& p = e->voice(0).mem.current();
+    CHECK_EQ(p.pitch.at(1).notes[0].degree, 3); CHECK_EQ(p.pitch.at(1).notes[0].alteration, 1);
+    CHECK_EQ(p.pitch.at(2).notes[0].alteration, -1);
+    CHECK_EQ(p.pitch.at(3).notes[0].degree, -1); CHECK_EQ(p.pitch.at(3).notes[0].alteration, -2);
+    const Json w = withPattern(j.get("voices")->items()[0], p, EngineType::Steps);
+    CHECK(w.get("pattern")->get("pitch")->dump() == j.get("voices")->items()[0].get("pattern")->get("pitch")->dump());
+    delete e;
+    Json bad; REQUIRE(Json::parse(R"({ "voices": [ { "id": "a", "pattern": { "pitch": ["3x"] } } ] })", bad));
+    CHECK(!parseScene(bad, sc, &why));
 }

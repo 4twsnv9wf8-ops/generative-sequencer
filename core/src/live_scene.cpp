@@ -199,6 +199,59 @@ Json fitTriad(const Json& v, const Json& scene) {
 }
 } // namespace
 
+namespace {
+// voice[block][key] = value, the block created if it is not there, each kept in its place
+Json setIn(const Json& voice, const std::string& block, const std::string& key, const Json& value) {
+    const Json* old = voice.get(block);
+    Json b = Json::object();
+    bool done = false;
+    if (old && old->isObject()) for (const auto& [k, x] : old->members()) { if (k == key) { b.set(k, value); done = true; } else b.set(k, x); }
+    if (!done) b.set(key, value);
+    Json out = Json::object();
+    bool placed = false;
+    for (const auto& [k, x] : voice.members()) { if (k == block) { out.set(k, b); placed = true; } else out.set(k, x); }
+    if (!placed) out.set(block, b);
+    return out;
+}
+Json tableJson(const MarkovTable& t) {
+    Json rows = Json::array();
+    for (const auto& r : t.rows) {
+        Json counts = Json::array();
+        for (int k = 0; k < kMarkovStates; ++k)
+            if (const int n = r.n[static_cast<std::size_t>(k)]) { Json c = Json::array(); c.push(Json::integer(k)); c.push(Json::integer(n)); counts.push(c); }
+        Json row = Json::array(); row.push(Json::integer(r.ctx)); row.push(counts);
+        rows.push(row);
+    }
+    return rows;
+}
+} // namespace
+
+Json withLiveState(const Json& voice, const VoiceLiveState& st) {
+    Json v = voice;
+    if (st.regMoved) {
+        char hex[24];
+        std::snprintf(hex, sizeof hex, "0x%llx", static_cast<unsigned long long>(st.reg));
+        v = setIn(v, "turing", "initial", Json::string(hex));
+    }
+    if (st.caMoved) {
+        Json rows = Json::array();
+        for (int r = 0; r < st.caRows; ++r) {
+            std::string row;
+            for (int i = 0; i < st.caWidth; ++i) row += (st.ca[static_cast<std::size_t>(r)] >> i) & 1ull ? 'x' : '.';
+            rows.push(Json::string(row));
+        }
+        v = setIn(v, "cellular", "start", st.caRows == 1 ? rows[0] : rows);
+    }
+    if (st.mkMoved) {
+        Json m = Json::object();
+        m.set("pitch", tableJson(st.mk.pitch));
+        m.set("rhythm", tableJson(st.mk.rhythm));
+        m.set("learned", Json::integer(static_cast<int64_t>(st.mk.learned)));
+        v = setIn(v, "markov", "model", m);
+    }
+    return v;
+}
+
 Json withPattern(const Json& voice, const Pattern& p, EngineType engine) {
     const Json* old = voice.get("pattern");
     Json pat = old && old->isObject() ? *old : Json::object();
@@ -208,7 +261,9 @@ Json withPattern(const Json& voice, const Pattern& p, EngineType engine) {
             const int m = std::clamp(r.degree + 12 * r.octave + r.alteration, 0, 127);
             return Json::string(std::string(kSharpNames[m % 12]) + std::to_string(m / 12 - 1));
         }
-        return Json::integer(r.degree + n * r.octave);   // an alteration has no written form: the scale's own note
+        const int d = r.degree + n * r.octave;
+        if (r.alteration == 0) return Json::integer(d);
+        return Json::string(std::to_string(d) + std::string(static_cast<std::size_t>(std::abs(r.alteration)), r.alteration > 0 ? '#' : 'b'));
     };
     Json pitch = Json::array();
     for (int i = 0; i < p.pitch.length; ++i) {

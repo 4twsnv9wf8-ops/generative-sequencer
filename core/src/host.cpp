@@ -153,6 +153,16 @@ void EngineHost::answerPattern() {
         patCopy_ = voice.mem.current();              // plain arrays: no allocation
         patEngine_ = voice.cfg.engine;
         patChanged_ = !(voice.mem.current() == voice.mem.original());
+        VoiceLiveState& st = patLive_;
+        st.regMoved = voice.cfg.engine == EngineType::Turing && voice.reg != voice.regInitial && voice.reg != 0;
+        st.reg = voice.reg;
+        const CellularConfig& cc = voice.cfg.cell;
+        st.caMoved = voice.cfg.engine == EngineType::Cellular && voice.caGen > 0;
+        st.caRows = cc.kind == CellularConfig::Kind::Life ? std::clamp(cc.rows, 1, kMaxCellRows) : 1;
+        st.caWidth = std::clamp(cc.width, 1, std::min(64, kMaxSteps));
+        st.ca = voice.caRows;
+        st.mkMoved = voice.cfg.engine == EngineType::Markov && voice.mk.learned != voice.mkTrained;
+        if (st.mkMoved) st.mk = voice.mk;            // fixed-size tables: no allocation
     }
     patDone_.store(w, std::memory_order_release);
 }
@@ -171,9 +181,10 @@ bool EngineHost::voicePattern(int v, Pattern& out, EngineType& engine) {
         answered = patDone_.load(std::memory_order_acquire) == w;
     }
     patWant_.store(-1, std::memory_order_release);
-    if (!answered || !patChanged_) return false;
-    out = patCopy_;
+    if (!answered) { patLive_ = VoiceLiveState{}; return false; }
     engine = patEngine_;
+    if (!patChanged_) return false;
+    out = patCopy_;
     return true;
 }
 
@@ -504,11 +515,10 @@ char* gs_host_scene_with_live(gs_host* h, const char* json, const char* name, ch
             int idx = -1;
             for (int i = 0; id && id->isString() && i < h->h.voiceCount(); ++i) if (h->h.voiceId(i) == id->asString()) idx = i;
             genseq::EngineType e{};
-            if (idx >= 0 && (v.get("engine") == nullptr || v.get("engine")->asString() == "steps" || v.get("engine")->asString() == "euclidean")
-                && h->h.voicePattern(idx, *pat, e)
-                && (e == genseq::EngineType::Steps || e == genseq::EngineType::Euclidean))
-                list.push(genseq::withPattern(v, *pat, e));
-            else list.push(v);
+            if (idx < 0) { list.push(v); continue; }
+            const bool moved = h->h.voicePattern(idx, *pat, e);
+            genseq::Json nv = moved && (e == genseq::EngineType::Steps || e == genseq::EngineType::Euclidean) ? genseq::withPattern(v, *pat, e) : v;
+            list.push(genseq::withLiveState(nv, h->h.lastLiveState()));
         }
         delete pat;
         out.set("voices", list);

@@ -84,7 +84,7 @@ Voices whose pitches come from elsewhere (tintinnabuli T-voices, canons, chords,
 | `muted` | false | A muted voice keeps running, so other voices that follow it still hear it |
 | `mutation` | never | `every`: `never` \| `step` \| `cycle` \| `bars` \| `external`. `bars`: N. `probability`, `maxPerCycle`, `count`, `magnitude` (largest pitch move in scale degrees). `weights`: `{pitch, octave, rhythm, velocity}`. |
 | `exceptions` | | Deliberate note-specific changes: `[{ "note": n }` or `{ "bar": b, "beat": x }`, then `"pitch"`, `"velocity"` or `"rest": true }]`. What sounds changes; the rules underneath continue unchanged. Up to 32 per voice. |
-| `pattern` | | Hand-written layers that replace the generated ones: `pitch` (degrees, note names, `null` for a rest, `[…]` for a chord), `rhythm` (a string: `x` = note, `.` = rest, `-` = tie, `2`–`8` = a note ratcheted that many times), `velocity` [ints], `gate` [fractions]. Layers may have different lengths. |
+| `pattern` | | Hand-written layers that replace the generated ones: `pitch` (degrees, a degree moved off the scale as `"3#"` or `"6b"`, note names, `null` for a rest, `[…]` for a chord), `rhythm` (a string: `x` = note, `.` = rest, `-` = tie, `2`–`8` = a note ratcheted that many times), `velocity` [ints], `gate` [fractions]. Layers may have different lengths. |
 | `humanize` | | Performance deviations, on their own random stream, so they never change which notes are chosen. `timing`: the largest deviation in ms, early or late (0–100). `drift`: 0 = each note independent, 1 = a slow random walk (the voice rushes and drags). `velocity`: ± velocity. `gate`: ± fraction of the note length. Followers by ear hear the humanised timing. |
 | `ratchet` | | Generated ratchets: `probability` per trigger, `min`/`max` repeats (2–8), `ramp` (velocity of the last repeat relative to the first, −1 … 1), `spacing`: `even`, `accelerando` or `ritardando`. `ramp` and `spacing` also apply to ratchets written in the rhythm. Followers hear the first repeat only. Drones and chord parts are never ratcheted. |
 | `density` | 1 | Scales every trigger's probability (0–1). Above 1 (up to 2), rests are filled with quiet repetitions of the coming pitch, without advancing the pattern. Usually set by the Density macro rather than here. |
@@ -258,6 +258,10 @@ Notes are kept in the voice's range by octave. Modulation targets: `development`
 ### `markov` (Markov chains)
 
 Learns pitch (scale degrees, order 1 or 2) and rhythm (note and rest lengths) from `learn` phrases, a `learnFile` (MIDI) and/or a voice it listens to (`from`). It then generates with the same tendencies. The keys are `order`, `rhythmOrder`, `change`, `novelty`, `length`, `learn`, `learnFile`, `from` and `listen`; see `docs/MARKOV.md`.
+
+`model` is what a chain had learned, as Save writes it: `{ "pitch": [[context, [[state, count], …]], …], "rhythm": […], "learned": n }`. With it the voice starts knowing exactly that, and `learn` and `learnFile` are not taught again (Forget returns to the model).
+
+**Save and what a voice has become.** Saving a scene from the app writes a voice's state where it has moved since the scene loaded: a step pattern's layers (`pattern`), a Turing register (`turing.initial`), a cellular generation (`cellular.start`) and a Markov model (`markov.model`). Untouched voices are left to the seed.
 
 ### `cellular` (cellular automata)
 

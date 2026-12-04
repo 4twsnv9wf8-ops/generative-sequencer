@@ -36,6 +36,15 @@ Json sceneWithLive(const Json& scene, const gs_snapshot& s, const std::string& n
 bool sceneAddVoice(const Json& scene, const Json& from, const std::string& id, Json& out, std::string* err);
 bool sceneRemoveVoice(const Json& scene, const std::string& id, Json& out, std::string* err);
 
+// What a Turing, cellular or Markov voice has become as it played, for Save to write.
+struct VoiceLiveState {
+    bool regMoved = false; uint64_t reg = 0;                 // the Turing register now (turing.initial)
+    bool caMoved = false; int caRows = 0, caWidth = 0;       // the cellular generation now (cellular.start)
+    std::array<uint64_t, kMaxCellRows> ca{};
+    bool mkMoved = false; MarkovModel mk;                    // what the Markov chain has learned (markov.model)
+};
+Json withLiveState(const Json& voice, const VoiceLiveState& st);
+
 // A voice's definition with its pattern written out as it now stands (pitch as degrees; for the steps
 // engine also rhythm, velocity and gate), so a saved scene plays it again.
 Json withPattern(const Json& voice, const Pattern& p, EngineType engine);
