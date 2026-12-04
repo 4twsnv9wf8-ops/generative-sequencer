@@ -561,12 +561,14 @@ public final class Sequencer: ObservableObject {
         state = next
         if let p = pendingChange {
             if !next.playing { pendingChange = nil; _ = load(json: p.json) }
-            else switch change(p.json, p.section) {
-            case .applied: pendingChange = nil
-            case .busy: break
-            case .refused:                                          // another meter: stop and start again
-                pendingChange = nil
-                if load(json: p.json) { play(); if let sec = p.section { goToSection(sec) } }
+            else {
+                switch change(p.json, p.section) {
+                case .applied: pendingChange = nil
+                case .busy: break
+                case .refused:                                      // another meter: stop and start again
+                    pendingChange = nil
+                    if load(json: p.json) { play(); if let sec = p.section { goToSection(sec) } }
+                }
             }
         }
     }
