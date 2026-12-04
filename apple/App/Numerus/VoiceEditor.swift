@@ -315,7 +315,8 @@ private struct PatternPage: View {
     @Binding var def: [String: Any]
 
     private var pattern: [String: Any] { def["pattern"] as? [String: Any] ?? [:] }
-    private var rhythm: [Character] { Array((pattern["rhythm"] as? String) ?? "") }
+    /// The rhythm's steps: what each is (x . - or a ratchet count) and how many steps it lasts ("x*3").
+    private var rhythm: [(ch: Character, len: Int)] { RhythmText.steps((pattern["rhythm"] as? String) ?? "") }
     /// Degrees, nil for a rest; nil overall when the pitches are written some other way (names, chords).
     private var degrees: [Int?]? { parsed?.map { $0?.degree } }
     /// Each step: a degree and its alteration as written ("#", "b", ""), or nil for a rest.
@@ -375,27 +376,34 @@ private struct PatternPage: View {
                 Spacer()
                 lengthButtons(r.count) { n in
                     var a = r
-                    if n < a.count { a = Array(a.prefix(n)) } else { a += Array(repeating: ".", count: n - a.count) }
-                    setPattern("rhythm", a.isEmpty ? nil : String(a))
+                    if n < a.count { a = Array(a.prefix(n)) } else { a += Array(repeating: (Character("."), 1), count: n - a.count) }
+                    setPattern("rhythm", a.isEmpty ? nil : RhythmText.text(a))
                 }
             }
             Text("Tap a step: note, rest, tie, then two to four repeats.").font(Typeface.text(13)).foregroundStyle(c.quiet)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 16), spacing: 4) {
-                ForEach(Array(r.enumerated()), id: \.offset) { i, ch in
+                ForEach(Array(r.enumerated()), id: \.offset) { i, step in
+                    let ch = step.ch
                     Button {
                         var a = r
                         let k = Self.cycle.firstIndex(of: ch) ?? 0
-                        a[i] = Self.cycle[(k + 1) % Self.cycle.count]
-                        setPattern("rhythm", String(a))
+                        a[i].ch = Self.cycle[(k + 1) % Self.cycle.count]
+                        setPattern("rhythm", RhythmText.text(a))
                     } label: {
                         Text(ch == "x" ? "" : ch == "." ? "" : ch == "-" ? "—" : String(ch))
                             .font(Typeface.number(14)).foregroundStyle(ch == "x" || ch.isNumber ? c.ground : c.ink)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(ch == "x" || ch.isNumber ? c.ink : ch == "-" ? c.faint : Color.clear)
                             .overlay(Rectangle().strokeBorder(i % 4 == 0 ? c.quiet : c.rule, lineWidth: 1))
+                            .overlay(alignment: .bottomTrailing) {
+                                if step.len > 1 {
+                                    Text("×\(step.len)").font(Typeface.number(10))
+                                        .foregroundStyle(ch == "x" || ch.isNumber ? c.ground : c.quiet).padding(3)
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Step \(i + 1): \(ch == "x" ? "note" : ch == "." ? "rest" : ch == "-" ? "tie" : "\(ch) repeats")")
+                    .accessibilityLabel("Step \(i + 1): \(ch == "x" ? "note" : ch == "." ? "rest" : ch == "-" ? "tie" : "\(ch) repeats")\(step.len > 1 ? ", \(step.len) steps long" : "")")
                 }
             }
         }
@@ -524,5 +532,35 @@ private struct PatternPage: View {
             }
         }
         .foregroundStyle(c.ink)
+    }
+}
+
+/// A pattern's rhythm as written: steps of x . - or a ratchet count, each optionally "*n" steps long.
+enum RhythmText {
+    static func steps(_ text: String) -> [(ch: Character, len: Int)] {
+        var out: [(ch: Character, len: Int)] = []
+        let a = Array(text)
+        var i = 0
+        while i < a.count {
+            let ch = a[i]; i += 1
+            if ch == " " || ch == "|" { continue }
+            var len = 1
+            if i < a.count, a[i] == "*" {
+                var j = i + 1, n = 0
+                while j < a.count, let d = a[j].wholeNumberValue { n = n * 10 + d; j += 1 }
+                if n > 0 { len = n }
+                i = j
+            }
+            out.append((ch, len))
+        }
+        return out
+    }
+    static func text(_ steps: [(ch: Character, len: Int)]) -> String {
+        var out = ""
+        for s in steps {
+            if s.ch.isNumber, out.last?.isNumber == true { out += " " }   // "-*2 3", not "-*23"
+            out += s.len > 1 ? "\(s.ch)*\(s.len)" : String(s.ch)
+        }
+        return out
     }
 }

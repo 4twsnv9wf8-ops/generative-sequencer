@@ -383,9 +383,11 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             for (const auto& it : x->items()) { PitchStep s; if (!parsePitchItem(it, s, c)) return false; e.pitch.push_back(s); }
         }
         if (auto* x = p->get("rhythm")) {
-            if (!x->isString()) return c.fail("pattern.rhythm must be a string of x . - (or 2-8 for a ratchet)");
+            if (!x->isString()) return c.fail("pattern.rhythm must be a string of x . - (or 2-8 for a ratchet), each optionally *n steps long");
             e.hasRhythm = true;
-            for (char ch : x->asString()) {
+            const std::string& str = x->asString();
+            for (std::size_t i = 0; i < str.size(); ++i) {
+                const char ch = str[i];
                 if (ch == ' ' || ch == '|') continue;
                 RhythmStep r;
                 if (ch == 'x' || ch == 'X') r.type = RhythmStep::Type::Trigger;
@@ -393,6 +395,13 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
                 else if (ch == '.') r.type = RhythmStep::Type::Rest;
                 else if (ch == '-') r.type = RhythmStep::Type::Tie;
                 else return c.fail(std::string("bad rhythm character '") + ch + "'");
+                if (i + 1 < str.size() && str[i + 1] == '*') {      // "x*3": three steps long
+                    std::size_t k = i + 2; int n = 0;
+                    while (k < str.size() && std::isdigit(static_cast<unsigned char>(str[k])) && n <= kMaxSteps) n = n * 10 + (str[k++] - '0');
+                    if (k == i + 2 || n < 1 || n > kMaxSteps) return c.fail("pattern.rhythm: a length after * is 1.." + std::to_string(kMaxSteps) + " steps");
+                    r.duration = static_cast<uint16_t>(n);
+                    i = k - 1;
+                }
                 e.rhythm.push_back(r);
             }
         }

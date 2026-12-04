@@ -690,6 +690,33 @@ TEST_CASE("scene files: a degree moved off the scale is written \"3#\" and read 
     CHECK(!parseScene(bad, sc, &why));
 }
 
+TEST_CASE("scene files: a rhythm step can be several steps long (\"x*3\"), plays so and is written back so") {
+    const char* json = R"({ "tempo": 120, "tonic": "C", "scale": "major", "voices": [
+        { "id": "a", "engine": "steps", "channel": 1, "step": "1/16", "steps": { "density": 1 }, "humanize": { "timing": 0 },
+          "pattern": { "pitch": [0, 2], "rhythm": "x*3.x*2-*2 3" } } ] })";
+    Json j; REQUIRE(Json::parse(json, j));
+    SceneConfig sc; std::string why;
+    REQUIRE(parseScene(j, sc, &why));
+    auto* e = new Engine;
+    REQUIRE(e->prepare(sc, &why));
+    e->start();
+    const Pattern& p = e->voice(0).mem.current();
+    REQUIRE(p.rhythm.length == 5);
+    CHECK_EQ(p.rhythm.at(0).duration, 3);
+    CHECK_EQ(p.rhythm.at(1).duration, 1);
+    CHECK_EQ(p.rhythm.at(3).duration, 2);
+    const MusicalTime st = noteValue(1, 16);
+    std::vector<MusicalTime> ons;
+    for (const auto& ev : renderTo(*e, 8 * st)) if ((ev.status & 0xF0) == 0x90 && ev.d2 > 0) ons.push_back(ev.time);
+    REQUIRE(ons.size() >= 2);
+    CHECK_EQ(ons[1] - ons[0], 4 * st);                  // three steps of note, one of rest
+    const Json w = withPattern(j.get("voices")->items()[0], p, EngineType::Steps);
+    CHECK(w.get("pattern")->get("rhythm")->asString() == "x*3.x*2-*2 3");
+    delete e;
+    Json bad; REQUIRE(Json::parse(R"({ "voices": [ { "id": "a", "pattern": { "rhythm": "x*0" } } ] })", bad));
+    CHECK(!parseScene(bad, sc, &why));
+}
+
 TEST_CASE("host: an edited scene takes over at the bar line without stopping; untouched voices play on note for note") {
     const char* base = R"({ "seed": 9, "tempo": 120, "tonic": "D", "scale": "dorian",
         "form": { "sections": [ { "name": "A", "bars": 2 }, { "name": "B", "bars": 4 }, { "name": "C", "bars": 2 } ] },

@@ -122,6 +122,10 @@ enum SelfTest {
             }
         } else { check(false, "a tintinnabuli voice in the catalog") }
 
+        // 11. a rhythm with longer steps reads and writes back as written
+        let rt = RhythmText.steps("x*3.x-*2 3")
+        check(rt.count == 5 && rt[0].len == 3 && rt[3].len == 2 && RhythmText.text(rt) == "x*3.x-*2 3", "rhythm steps with lengths (\(RhythmText.text(rt)))")
+
         seq.stop()
         print("SELFTEST DONE \(failures) failures")
     }

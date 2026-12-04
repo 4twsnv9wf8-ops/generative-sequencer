@@ -1,5 +1,6 @@
 // A scene file rewritten with what the musician set live (Save as): key, tempo, macros and their
 // modulators, the scene-wide controls, and each voice's performance values, following and mute.
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -275,13 +276,15 @@ Json withPattern(const Json& voice, const Pattern& p, EngineType engine) {
     pat.set("pitch", pitch);
     if (engine == EngineType::Steps) {
         std::string rhythm;
-        bool plain = true;
+        bool plain = true;                                   // 0 (held until released): no written form
         for (int i = 0; i < p.rhythm.length && plain; ++i) {
             const auto& r = p.rhythm.at(i);
-            if (r.duration != 1) plain = false;              // talea values: no written form here
-            else if (r.type == RhythmStep::Type::Rest) rhythm += '.';
+            if (r.duration == 0) { plain = false; break; }
+            if (r.type == RhythmStep::Type::Trigger && r.ratchet > 1 && !rhythm.empty() && std::isdigit(static_cast<unsigned char>(rhythm.back()))) rhythm += ' ';   // "-*2 3", not "-*23"
+            if (r.type == RhythmStep::Type::Rest) rhythm += '.';
             else if (r.type == RhythmStep::Type::Tie) rhythm += '-';
             else rhythm += r.ratchet > 1 ? static_cast<char>('0' + std::min<int>(r.ratchet, 8)) : 'x';
+            if (plain && r.duration > 1) rhythm += "*" + std::to_string(r.duration);
         }
         if (plain) pat.set("rhythm", Json::string(rhythm));
         Json vel = Json::array(), gate = Json::array();
