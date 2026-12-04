@@ -77,6 +77,9 @@ typedef struct {
     double position_beats;                     /* now, in quarter notes from the start */
     uint32_t note_log_end;                     /* events logged so far: the last is note_log[(end − 1) % GS_NOTE_LOG] */
     gs_note_event note_log[GS_NOTE_LOG];
+    int scene_tonic, scene_scale;              /* the key the scene is written in */
+    uint8_t harmony_hold;                      /* the chord is held until resumed */
+    uint8_t harmony_moves;                     /* the scene has a harmonic timeline (chords change by themselves) */
 } gs_snapshot;
 
 gs_host* gs_host_create(void);
@@ -91,6 +94,10 @@ const char* gs_host_voice_name(const gs_host* h, int voice);
 const char* gs_host_voice_id(const gs_host* h, int voice);
 const char* gs_macro_name(int macro);
 const char* gs_scale_name(int scale);                       /* the display name of a scale index ("" if none) */
+int gs_scale_count(void);
+uint16_t gs_scale_pcs(int scale);   /* its pitch classes above the tonic (bit n: n semitones) */
+int gs_scale_canonical(int scale);  /* an alias's scale (aeolian → natural minor), else the scale itself */
+int gs_scale_category(int scale);   /* 0 traditional, 1 diatonic modes, 2 melodic minor, 3 harmonic minor, 4 pentatonic, 5 symmetric, 6 Messiaen, 7 custom; −1: an alias, not for a picker */
 int gs_host_form_section_count(const gs_host* h);             /* 0: the scene has no form */
 const char* gs_host_form_section_name(const gs_host* h, int section);
 int gs_host_form_section_bars(const gs_host* h, int section);
@@ -118,6 +125,11 @@ int gs_host_set_chromaticism(gs_host* h, double value);
 int gs_host_set_harmony_tension(gs_host* h, double value);
 int gs_host_set_harmony_rate(gs_host* h, double rate);
 int gs_host_set_tension_budget(gs_host* h, double value);
+/* Harmony (quantize: 0 now, 1 next bar, 2 next beat, 3 when the chord would change, 4 next phrase).
+ * The key stays when play starts again; −1, −1 returns to the scene's key. */
+int gs_host_set_key(gs_host* h, int tonic, int scale, int quantize);
+int gs_host_harmony(gs_host* h, int op, int quantize);      /* 0 next chord, 1 hold, 2 resume, 3 resolve (a cadence) */
+int gs_host_harmony_select(gs_host* h, const char* symbol, int quantize);   /* "IV", "ii7", "bVII"…; 0 if unreadable */
 int gs_host_auto_record(gs_host* h, int macro, int bars);   /* macro −1: every macro */
 int gs_host_auto_lane(gs_host* h, int macro, int op);       /* 0 stop, 1 play, 2 clear */
 int gs_host_form_goto(gs_host* h, int section);             /* −1: the next */

@@ -26,6 +26,8 @@ public:
     int voiceCount() const { return static_cast<int>(ids_.size()); }
     const std::string& voiceName(int i) const { return names_[static_cast<std::size_t>(i)]; }
     const std::string& voiceId(int i) const { return ids_[static_cast<std::size_t>(i)]; }
+    int sceneTonic() const { return sceneTonic_; }
+    int sceneScale() const { return sceneScale_; }
     int sectionCount() const { return static_cast<int>(sections_.size()); }
     const std::string& sectionName(int i) const { return sections_[static_cast<std::size_t>(i)]; }
     int sectionBars(int i) const { return sectionBars_[static_cast<std::size_t>(i)]; }
@@ -58,6 +60,7 @@ private:
     std::atomic<Engine*> pending_{nullptr};
     std::atomic<Engine*> retired_{nullptr};
     std::string name_;
+    int sceneTonic_ = 0, sceneScale_ = 0;
     std::vector<std::string> names_, ids_, sections_;
     std::vector<int> sectionBars_;
 
@@ -87,6 +90,9 @@ private:
     std::array<int, kMacroCount> handMacro_{};
     std::array<Command, kMacroCount> handLfo_{};
     uint16_t handMask_ = 0, lfoMask_ = 0;
+    // and the scene-wide settings: key, gravity, chromaticism, tension budget, harmony tension and rate
+    std::array<Command, 6> sticky_{};
+    uint8_t stickyMask_ = 0;
     void remember(const Command& c);
 
     // snapshots: a triple buffer (the writer fills back_, then swaps it with the middle)

@@ -216,3 +216,58 @@ TEST_CASE("engine: a recorded lane reports its range; the form reports where it 
     e.apply(cmdSetMacro(Macro::Density, 0.3), o);    // the hand takes it from the form
     CHECK_EQ(e.formTarget(Macro::Density), -1);
 }
+
+TEST_CASE("host: key and harmony from the interface; the key and live controls stay when play starts again") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    REQUIRE(gs_host_load_file(h, (std::string(GENSEQ_SOURCE_DIR) + "/presets/form_arc.json").c_str(), err, 256) == 1);
+    auto sink = [](void*, const gs_midi*, int) {};
+    uint64_t ns = 1'000'000;
+    auto run = [&](double seconds) { for (uint64_t end = ns + static_cast<uint64_t>(seconds * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, sink, nullptr); };
+    auto snap = [&] { gs_snapshot s{}; run(0.05); gs_host_snapshot(h, &s); return s; };
+    const int lydian = [] { for (int i = 0; i < gs_scale_count(); ++i) if (std::string(gs_scale_name(i)) == "Lydian") return i; return -1; }();
+    REQUIRE(lydian >= 0);
+    CHECK(gs_scale_category(lydian) >= 0);
+    for (int i = 0; i < gs_scale_count(); ++i)
+        if (std::string(gs_scale_name(i)) == "Aeolian") { CHECK_EQ(gs_scale_category(i), -1); CHECK(std::string(gs_scale_name(gs_scale_canonical(i))) == "Natural minor"); }
+    gs_host_play(h); run(1.0);
+    gs_snapshot s = snap();
+    const int tonic = s.scene_tonic, scale = s.scene_scale;
+    CHECK_EQ(s.tonic, tonic);
+    CHECK_EQ(s.scale, scale);
+    REQUIRE(gs_host_set_key(h, 7, lydian, 0) == 1);  // G lydian, now
+    gs_host_set_gravity(h, 0.3);
+    s = snap();
+    CHECK_EQ(s.tonic, 7);
+    CHECK_EQ(s.scale, lydian);
+    CHECK_EQ(s.scene_tonic, tonic);
+    CHECK(gs_host_set_key(h, 0, gs_scale_count(), 0) == 0);
+    CHECK(gs_host_harmony_select(h, "nonsense", 0) == 0);
+    CHECK(gs_host_harmony_select(h, "IV", 0) == 1);
+    REQUIRE(gs_host_harmony(h, 1, 0) == 1);          // hold
+    s = snap();
+    CHECK_EQ(s.harmony_hold, 1);
+    gs_host_harmony(h, 2, 0);                        // resume
+    s = snap();
+    CHECK_EQ(s.harmony_hold, 0);
+    gs_host_stop(h); run(0.1);
+    gs_host_play(h); run(0.5);
+    s = snap();
+    CHECK_EQ(s.tonic, 7);                            // kept
+    CHECK_EQ(s.scale, lydian);
+    CHECK_EQ(s.gravity, 300);
+    gs_host_set_key(h, -1, -1, 0);                   // back to the scene's
+    s = snap();
+    CHECK_EQ(s.tonic, tonic);
+    CHECK_EQ(s.scale, scale);
+    gs_host_stop(h); run(0.1);
+    REQUIRE(gs_host_load_file(h, (std::string(GENSEQ_SOURCE_DIR) + "/presets/form_arc.json").c_str(), err, 256) == 1);
+    gs_host_set_key(h, 2, lydian, 0);
+    gs_host_stop(h); run(0.1);
+    REQUIRE(gs_host_load_file(h, (std::string(GENSEQ_SOURCE_DIR) + "/presets/form_arc.json").c_str(), err, 256) == 1);
+    gs_host_play(h); run(0.5);
+    s = snap();
+    CHECK_EQ(s.tonic, tonic);                        // a new load forgets it
+    gs_host_stop(h); run(0.1);
+    gs_host_destroy(h);
+}

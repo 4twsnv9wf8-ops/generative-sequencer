@@ -13,6 +13,7 @@ struct PerformanceView: View {
                 Header()
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 if !seq.sections.isEmpty { FormTimeline().padding(.top, 26) }
+                HarmonyStrip().padding(.top, 22)
                 VoiceRolls().padding(.top, 26)
                 PerformancePanel().padding(.top, 30)
             }
@@ -161,9 +162,9 @@ private struct FormTimeline: View {
                             Rectangle().fill(c.rule).frame(width: 1)
                             Text(sec.name).font(Typeface.text(14, current ? .medium : .regular))
                                 .foregroundStyle(current ? c.ink : c.quiet).lineLimit(1).padding(.leading, 8).padding(.top, 8)
-                            if current {
-                                Rectangle().fill(c.accent).frame(width: 2)
-                                    .offset(x: w * CGFloat(s.formBar) / CGFloat(max(1, sec.bars)))
+                            if current {                         // below the name, so it never crosses it
+                                Rectangle().fill(c.accent).frame(width: 2, height: 16)
+                                    .offset(x: w * CGFloat(s.formBar) / CGFloat(max(1, sec.bars)), y: 28)
                             }
                         }
                         .frame(width: w)

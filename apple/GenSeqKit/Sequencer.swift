@@ -92,6 +92,9 @@ public struct EngineState: Sendable {
     public var tensionBudget: Double?
     /// Now, in quarter notes from the start.
     public var positionBeats = 0.0
+    public var sceneTonic = 0, sceneScale = 0
+    public var harmonyHold = false
+    public var harmonyMoves = false
 
     /// A macro's modulator. `beats`: period in quarter notes; depth −1 … 1 (±1 swings the macro ±0.5).
     public struct MacroLFO: Sendable, Equatable {
@@ -171,6 +174,9 @@ public struct EngineState: Sendable {
         harmonyRate = Double(s.harmony_rate) / 1000
         tensionBudget = s.tension_budget < 0 ? nil : Double(s.tension_budget) / 1000
         positionBeats = s.position_beats
+        sceneTonic = Int(s.scene_tonic); sceneScale = Int(s.scene_scale)
+        harmonyHold = s.harmony_hold != 0
+        harmonyMoves = s.harmony_moves != 0
     }
 }
 
@@ -201,6 +207,14 @@ public final class Sequencer: ObservableObject {
     public var historyBeats = 24.0
     private var logSeen: UInt32 = 0
     public static func scaleName(_ i: Int) -> String { String(cString: gs_scale_name(Int32(i))) }
+    /// The scales for a picker (aliases left out), by family: (index, name, family 0 … 7).
+    /// The scale's steps in semitones above the tonic.
+    public static func scaleSteps(_ i: Int) -> [Int] { let m = gs_scale_pcs(Int32(i)); return (0..<12).filter { (m >> $0) & 1 == 1 } }
+    public static func canonicalScale(_ i: Int) -> Int { Int(gs_scale_canonical(Int32(i))) }
+    public static let scales: [(index: Int, name: String, family: Int)] = (0..<Int(gs_scale_count())).compactMap { i in
+        let f = Int(gs_scale_category(Int32(i)))
+        return f < 0 ? nil : (i, scaleName(i), f)
+    }
 
     private let host: OpaquePointer
     public let midi: MidiIO
@@ -280,6 +294,15 @@ public final class Sequencer: ObservableObject {
     public func setHarmonyTension(_ v: Double?) { gs_host_set_harmony_tension(host, v ?? -1) }
     public func setHarmonyRate(_ r: Double) { gs_host_set_harmony_rate(host, r) }
     public func setTensionBudget(_ v: Double?) { gs_host_set_tension_budget(host, v ?? -2) }
+
+    /// When a harmonic change takes effect.
+    public enum Quantize: Int32, CaseIterable, Sendable { case now = 0, bar = 1, beat = 2, chord = 3, phrase = 4 }
+    public enum HarmonyOp: Int32 { case next = 0, hold = 1, resume = 2, resolve = 3 }
+    /// nil, nil: back to the scene's key.
+    public func setKey(tonic: Int?, scale: Int?, _ q: Quantize) { gs_host_set_key(host, Int32(tonic ?? -1), Int32(scale ?? -1), q.rawValue) }
+    public func harmony(_ op: HarmonyOp, _ q: Quantize) { gs_host_harmony(host, op.rawValue, q.rawValue) }
+    @discardableResult
+    public func selectChord(_ symbol: String, _ q: Quantize) -> Bool { gs_host_harmony_select(host, symbol, q.rawValue) == 1 }
 
     public enum AutomationOp: Int32 { case stop = 0, play = 1, clear = 2 }
 

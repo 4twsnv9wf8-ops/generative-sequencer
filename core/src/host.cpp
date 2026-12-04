@@ -20,6 +20,8 @@ bool EngineHost::load(const SceneConfig& scene, std::string* error) {
     if (!e->prepare(scene, error)) return false;
     delete retired_.exchange(nullptr);              // the engine the real-time thread let go of last time
     name_ = scene.name;
+    sceneTonic_ = scene.tonic;
+    sceneScale_ = std::max(0, ScaleLibrary::builtin().indexOf(scene.scale));
     names_.clear(); ids_.clear();
     for (const auto& v : scene.voices) { ids_.push_back(v.id); names_.push_back(v.name.empty() ? v.id : v.name); }
     sections_.clear(); sectionBars_.clear();
@@ -66,6 +68,7 @@ void EngineHost::adoptPending() {
     eng_ = e;
     bpm_ = e->scene().bpm;
     handMask_ = lfoMask_ = 0;
+    stickyMask_ = 0;
     for (auto& s : sounding_) s = {};
     shown_.clear();
 }
@@ -81,6 +84,22 @@ void EngineHost::remember(const Command& c) {
             handLfo_[static_cast<std::size_t>(k)] = one;
             lfoMask_ = static_cast<uint16_t>(lfoMask_ | (1u << k));
         }
+    } else {
+        int slot = -1;
+        switch (c.type) {
+            case CommandType::SetHarmony: slot = 0; break;
+            case CommandType::SetGravity: slot = 1; break;
+            case CommandType::SetChromaticism: slot = 2; break;
+            case CommandType::SetTensionBudget: slot = 3; break;
+            case CommandType::HarmonyTension: slot = 4; break;
+            case CommandType::HarmonyRate: slot = 5; break;
+            default: break;
+        }
+        if (slot < 0) return;
+        Command k = c;
+        if (slot == 0) k.c = static_cast<int32_t>(HarmonyQuantize::Now);   // on play: at once
+        sticky_[static_cast<std::size_t>(slot)] = k;
+        stickyMask_ = static_cast<uint8_t>(stickyMask_ | (1u << slot));
     }
 }
 
@@ -116,6 +135,8 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
             if (lfoMask_ & (1u << k)) eng_->apply(handLfo_[static_cast<std::size_t>(k)], buf_);
             if (handMask_ & (1u << k)) eng_->apply(cmdSetMacro(static_cast<Macro>(k), handMacro_[static_cast<std::size_t>(k)] / 1000.0), buf_);
         }
+        for (std::size_t k = 0; k < sticky_.size(); ++k)
+            if (stickyMask_ & (1u << k)) eng_->apply(sticky_[k], buf_);
         bpm_ = tempoReq_.load(std::memory_order_acquire);
         anchorNs_ = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         anchorT_ = rendered_ = 0;
@@ -209,6 +230,10 @@ void EngineHost::publish(uint64_t nowNs) {
     s.tension_budget = static_cast<int16_t>(e.tensionBudget());
     s.position_beats = static_cast<double>(t) / static_cast<double>(kQuarter);
     s.note_log_end = logEnd_;
+    s.scene_tonic = e.scene().tonic;
+    s.scene_scale = std::max(0, ScaleLibrary::builtin().indexOf(e.scene().scale));
+    s.harmony_hold = e.harmonyState().hold ? 1 : 0;
+    s.harmony_moves = e.scene().harmony.active() ? 1 : 0;
     std::memcpy(s.note_log, log_.data(), sizeof(s.note_log));
     const auto f = e.formPosition();
     s.form_section = f.section; s.form_bar = f.bar; s.form_passes = f.passes; s.form_ended = f.ended;
@@ -292,6 +317,44 @@ int gs_host_set_chromaticism(gs_host* h, double v) { return push(h, genseq::cmdC
 int gs_host_set_harmony_tension(gs_host* h, double v) { return push(h, genseq::cmdHarmonyTension(v)); }
 int gs_host_set_harmony_rate(gs_host* h, double r) { return push(h, genseq::cmdHarmonyRate(std::clamp(r, 0.125, 8.0))); }
 int gs_host_set_tension_budget(gs_host* h, double v) { return push(h, genseq::cmdTensionBudget(v)); }
+int gs_scale_count(void) { return genseq::ScaleLibrary::builtin().size(); }
+uint16_t gs_scale_pcs(int i) {
+    const auto& lib = genseq::ScaleLibrary::builtin();
+    return i >= 0 && i < lib.size() ? lib.at(i).pcs.mask : 0;
+}
+int gs_scale_canonical(int i) {
+    const auto& lib = genseq::ScaleLibrary::builtin();
+    if (i < 0 || i >= lib.size() || lib.at(i).aliasOf.empty()) return i;
+    const int j = lib.indexOf(lib.at(i).aliasOf);
+    return j < 0 ? i : j;
+}
+int gs_scale_category(int i) {
+    const auto& lib = genseq::ScaleLibrary::builtin();
+    if (i < 0 || i >= lib.size() || !lib.at(i).aliasOf.empty()) return -1;
+    return static_cast<int>(lib.at(i).category);
+}
+int gs_host_set_key(gs_host* h, int tonic, int scale, int q) {
+    if (q < 0 || q > 4) return 0;
+    if (tonic < 0 || scale < 0) { tonic = h->h.sceneTonic(); scale = h->h.sceneScale(); }   // the scene's own key
+    if (scale >= genseq::ScaleLibrary::builtin().size()) return 0;
+    return push(h, genseq::cmdSetKey(tonic, scale, static_cast<genseq::HarmonyQuantize>(q)));
+}
+int gs_host_harmony(gs_host* h, int op, int q) {
+    if (q < 0 || q > 4) return 0;
+    const auto hq = static_cast<genseq::HarmonyQuantize>(q);
+    switch (op) {
+        case 0: return push(h, genseq::cmdHarmonyAdvance(hq));
+        case 1: return push(h, genseq::cmdHarmonyHold(hq));
+        case 2: return push(h, genseq::cmdHarmonyResume(hq));
+        case 3: return push(h, genseq::cmdHarmonyResolve(hq));
+        default: return 0;
+    }
+}
+int gs_host_harmony_select(gs_host* h, const char* symbol, int q) {
+    genseq::Command c;
+    if (!symbol || q < 0 || q > 4 || !genseq::cmdHarmonySelect(symbol, static_cast<genseq::HarmonyQuantize>(q), c)) return 0;
+    return push(h, c);
+}
 int gs_host_auto_record(gs_host* h, int m, int bars) { return push(h, genseq::cmdAutoRecord(m, bars)); }
 int gs_host_auto_lane(gs_host* h, int m, int op) { return push(h, genseq::cmdAutoLane(m, static_cast<genseq::AutoOp>(op))); }
 int gs_host_form_goto(gs_host* h, int s) { return push(h, genseq::cmdFormGoto(s)); }
