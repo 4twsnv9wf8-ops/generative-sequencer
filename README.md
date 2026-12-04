@@ -1,0 +1,64 @@
+# genseq: generative MIDI composition engine
+
+This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
+
+## Status: Phase 1 (foundation)
+
+| Area | State |
+|---|---|
+| Exact musical time, per-voice clock ratios (continuous phasing), tempo map | done |
+| Reproducible randomness with a separate stream per voice and purpose | done |
+| 55 scales, including all 7 Messiaen modes (2/3/4/6/6/6/6 transpositions), custom scales | done |
+| Weighting presets by function, tension, resolution, melodic constraints | done |
+| Pattern references to scale degrees with five harmonic remapping policies | done |
+| Layered patterns with independent lengths; pattern memory with undo, restore and snapshots; step and layer locks | done |
+| Mutation scheduling (step, cycle, every N bars, or triggered by another voice) | done |
+| Engines: step patterns, Turing Machine (authentic and pattern-memory modes), Euclidean, drone, tintinnabuli melody and tintinnabuli voice | done |
+| Voice dependency graph: ordering, loop rejection, mutation connections | done |
+| Note ownership (retrigger, merge, steal), panic, voice flush, harmonic changes quantised to the bar | done |
+| Scene files, runtime save and exact resume, Standard MIDI File export | done |
+| Command queue for the future interface | done |
+| Humanisation, ratcheting, modulation, macros, CC generation | later phases (see the architecture plan) |
+| Tintinnabuli rules checked against the Pärt sources | **open**: see `docs/TINTINNABULI.md` |
+
+## Build and test
+
+```sh
+cmake -S . -B build -G Ninja      # or omit -G Ninja
+cmake --build build
+./build/genseq-tests              # 48 test cases
+```
+
+The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.
+
+## Listen to a scene
+
+```sh
+./build/genseq-render presets/frahm_ostinato.json --minutes 5 -o out.mid --log out.txt
+```
+
+Options:
+
+| Option | Effect |
+|---|---|
+| `--bars N` | Render N bars instead of a duration in minutes |
+| `--seed S` | Override the scene's seed |
+| `--state file.json` | Write the runtime state at the end |
+| `--ppq 6720` | Export at the engine's exact resolution (default 960) |
+
+The `.mid` file has one track per voice, each on its configured channel. Open it in any DAW and assign instruments. The `.txt` log lists every event by bar and beat.
+
+Pre-rendered five-minute examples are in `renders/`.
+
+## Layout
+
+```
+core/include/genseq/   public headers   (util, time, random, pitch, pattern, voice, midi, engine, json, scene)
+core/src/              implementation
+tools/genseq-render/   offline renderer
+tests/unit/            test suite; tests/golden/ holds reference hashes of preset output
+presets/               factory scenes
+docs/                  ARCHITECTURE, SCENE_FORMAT, SCALES, TINTINNABULI
+```
+
+When an intentional change alters what a preset generates, run `GENSEQ_UPDATE_GOLDEN=1 ./build/genseq-tests golden` to accept the new reference output.

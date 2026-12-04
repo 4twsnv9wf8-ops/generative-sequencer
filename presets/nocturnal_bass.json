@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "Nocturnal Bass",
+  // Sparse, root-anchored Dorian bass with repeated notes and occasional octave
+  // displacement. Pitch (5), rhythm (16), velocity (7) and gate (3) cycle
+  // independently; one small change at most every 8 bars.
+  "seed": "0x5eed0002",
+  "tempo": 84,
+  "tonic": "D",
+  "scale": "dorian",
+  "voices": [
+    {
+      "id": "bass",
+      "name": "Bass",
+      "engine": "steps",
+      "port": 0, "channel": 1,
+      "step": "1/8",
+      "register": "D2",
+      "range": ["A1", "D3"],
+      "weights": "root-anchored",
+      "melodic": { "maxInterval": 12, "repeat": 2.5, "step": 1.2, "leap": 0.4, "octave": 1.5 },
+      "velocity": [64, 96],
+      "gate": 0.7, "gateVariation": 0.15,
+      "steps": { "pitchLength": 5, "rhythmLength": 16, "velocityLength": 7, "gateLength": 3, "density": 0.35, "anchorFirst": true },
+      "mutation": { "every": "bars", "bars": 8, "probability": 0.5, "maxPerCycle": 1, "magnitude": 2,
+                    "weights": { "pitch": 3, "octave": 2, "rhythm": 3, "velocity": 1 } }
+    }
+  ]
+}

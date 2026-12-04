@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "name": "Frahm Ostinato",
+  // Monophonic Turing Machine, strongly anchored on root and fifth, narrow range,
+  // almost locked: a single bit changes roughly every 12 bars.
+  // (Dotted-eighth delay awareness and filter-cutoff modulation arrive in Phases 4-5.)
+  "seed": 7,
+  "tempo": 96,
+  "beatsPerBar": 4,
+  "tonic": "A",
+  "scale": "natural-minor",
+  "voices": [
+    {
+      "id": "ostinato",
+      "name": "Ostinato",
+      "engine": "turing",
+      "port": 0, "channel": 1,
+      "step": "1/16",
+      "register": "A2",
+      "range": ["E2", "A3"],
+      "weights": "root-fifth",
+      "velocity": [74, 100],
+      "gate": 0.45, "gateVariation": 0.1,
+      "turing": { "length": 16, "knob": 0.99, "pitchBits": 8, "mapping": "weighted", "density": 6 },
+      "pattern": { "velocity": [100, 78, 86, 80, 94, 76, 84, 80] }
+    }
+  ]
+}

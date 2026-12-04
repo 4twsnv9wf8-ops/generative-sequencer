@@ -1,0 +1,138 @@
+// Real-time safety, long-duration and golden-output tests.
+#include <atomic>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <new>
+#include "genseq/engine.hpp"
+#include "genseq/scene.hpp"
+#include "test.hpp"
+
+using namespace genseq;
+
+// ---- allocation counting (global operator new replacement for this test binary)
+static std::atomic<bool> gCount{false};
+static std::atomic<long> gAllocs{0};
+void* operator new(std::size_t n) {
+    if (gCount.load(std::memory_order_relaxed)) gAllocs.fetch_add(1);
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    std::abort();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
+static SceneConfig preset(const char* name) {
+    SceneConfig sc; std::string err;
+    if (!loadSceneFile(std::string(GENSEQ_SOURCE_DIR) + "/presets/" + name + ".json", sc, nullptr, &err)) std::printf("  %s\n", err.c_str());
+    return sc;
+}
+
+static const char* kEnsemble = R"({
+  "name": "ensemble", "seed": 77, "tempo": 92, "tonic": "D", "scale": "dorian",
+  "voices": [
+    { "id": "bass", "engine": "turing", "step": "1/16", "register": "D2", "range": ["A1","D3"], "weights": "root-fifth",
+      "turing": { "length": 16, "knob": 0.97, "density": 6 }, "swing": 0.56 },
+    { "id": "tb", "engine": "tintinnabuli", "channel": 2, "range": ["D3","D5"],
+      "tintinnabuli": { "source": "bass", "positions": [2], "triad": "minor", "duration": "gate" }, "gate": 0.3 },
+    { "id": "mel", "engine": "steps", "channel": 3, "step": "1/8", "rate": [97, 96], "register": "D4", "range": ["A3","D5"],
+      "weights": "stepwise", "melodic": { "maxInterval": 4, "step": 2.0 },
+      "steps": { "pitchLength": 7, "rhythmLength": 11, "density": 0.5 },
+      "mutation": { "every": "bars", "bars": 4, "probability": 0.5 } },
+    { "id": "pulse", "engine": "euclidean", "channel": 10, "step": "1/16", "register": "C3",
+      "euclid": { "steps": 16, "pulses": 5, "accents": 2, "controlOnly": true } },
+    { "id": "drone", "engine": "drone", "channel": 4, "register": "D1", "drone": { "mode": "tonic-fifth" } }
+  ],
+  "connections": [ { "from": "pulse", "to": "mel", "kind": "mutate" } ]
+})";
+
+TEST_CASE("realtime: render and commands do not allocate") {
+    Json j; std::string err;
+    REQUIRE(Json::parse(kEnsemble, j, &err));
+    SceneConfig sc; REQUIRE(parseScene(j, sc, &err));
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    static OutBuffer out;
+    e.commands().push({CommandType::MutateNow, 2, 0, 0, 0});    // warm-up path
+    gAllocs = 0; gCount = true;
+    { void* probe = ::operator new(16); ::operator delete(probe); }   // prove the counter works
+    CHECK_EQ(gAllocs.load(), 1);
+    gAllocs = 0;
+    for (MusicalTime t = 0; t < 32 * e.barLength();) {
+        t += noteValue(1, 96);
+        out.clear();
+        e.drainCommands(out);
+        e.render(t, out);
+        if (t % e.barLength() == 0) {
+            e.commands().push({CommandType::MutateNow, 0, 0, 0, 0});
+            e.commands().push({CommandType::Undo, 2, 0, 0, 0});
+            e.commands().push({CommandType::SetEuclidPulses, 3, 7, 0, 0});
+        }
+    }
+    out.clear();
+    e.apply({CommandType::SetMute, 4, 1, 0, 0}, out);
+    e.apply({CommandType::SetHarmony, -1, 7, ScaleLibrary::builtin().indexOf("mixolydian"), 1}, out);
+    e.render(40 * e.barLength(), out);
+    e.panic(out);
+    gCount = false;
+    CHECK_EQ(gAllocs.load(), 0);
+}
+
+TEST_CASE("long run: 60 simulated minutes stay bounded and release every note") {
+    Json j; std::string err;
+    REQUIRE(Json::parse(kEnsemble, j, &err));
+    SceneConfig sc; REQUIRE(parseScene(j, sc, &err));
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    TempoMap tm(sc.bpm);
+    MusicalTime end = tm.musicalAt(3600.0);
+    static OutBuffer out;
+    long notes = 0; std::size_t maxPending = 0;
+    std::map<int, int> balance;
+    MusicalTime last = 0; bool ordered = true;
+    for (MusicalTime t = 0; t < end;) {
+        t = std::min(end, t + noteValue(1, 16));
+        out.clear();
+        e.render(t, out);
+        for (const auto& x : out) {
+            ordered &= x.time >= last; last = x.time;
+            int k = (x.status & 15) * 128 + x.d1;
+            if ((x.status & 0xF0) == 0x90) { ++notes; ++balance[k]; }
+            if ((x.status & 0xF0) == 0x80) --balance[k];
+        }
+        maxPending = std::max(maxPending, e.pendingCount());
+    }
+    out.clear();
+    e.stop(out);
+    for (const auto& x : out) --balance[(x.status & 15) * 128 + x.d1];
+    CHECK(ordered);
+    CHECK(notes > 10000);
+    CHECK(maxPending < 64);
+    for (auto& [k, b] : balance) CHECK_EQ(b, 0);
+    CHECK_EQ(e.ownership().soundingCount(), 0);
+    std::printf("  60 min: %ld notes, max pending %zu\n", notes, maxPending);
+}
+
+TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to accept changes)") {
+    const char* names[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet"};
+    std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
+    std::map<std::string, std::string> stored;
+    { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }
+    bool update = std::getenv("GENSEQ_UPDATE_GOLDEN") != nullptr;
+    std::map<std::string, std::string> now;
+    for (auto name : names) {
+        SceneConfig sc = preset(name);
+        Engine e; std::string err; REQUIRE(e.prepare(sc, &err));
+        static OutBuffer out;
+        uint64_t h = 1469598103934665603ull;
+        auto mix = [&](uint64_t x) { for (int k = 0; k < 8; ++k) { h ^= (x >> (8 * k)) & 0xFF; h *= 1099511628211ull; } };
+        for (MusicalTime t = 0; t < 64 * e.barLength();) {
+            t += noteValue(1, 96); out.clear(); e.render(t, out);
+            for (const auto& x : out) { mix(static_cast<uint64_t>(x.time)); mix(x.port); mix(x.status); mix(x.d1); mix(x.d2); }
+        }
+        char buf[20]; std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(h));
+        now[name] = buf;
+        if (!update) {
+            if (!stored.count(name)) std::printf("  no golden hash for %s (run with GENSEQ_UPDATE_GOLDEN=1)\n", name);
+            CHECK(stored.count(name) && stored[name] == buf);
+        }
+    }
+    if (update) { std::ofstream f(path); for (auto& [n, h] : now) f << n << " " << h << "\n"; std::printf("  golden hashes written\n"); }
+}

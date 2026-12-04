@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "name": "Tintinnabuli Duet",
+  // Stepwise M-voice expanding around E (alternately below and above),
+  // with a T-voice in the first position below, on the A-minor triad.
+  // Strictly deterministic: no random pitch variation anywhere.
+  "seed": "0x5eed0003",
+  "tempo": 60,
+  "tonic": "A",
+  "scale": "aeolian",
+  "voices": [
+    {
+      "id": "m",
+      "name": "M-voice",
+      "engine": "tintinnabuli-melody",
+      "port": 0, "channel": 1,
+      "step": "1/4",
+      "register": "A3",
+      "range": ["C4", "A5"],
+      "velocity": [62, 72],
+      "gate": 0.95,
+      "melody": { "mode": "expand", "center": 4, "direction": -1, "alternate": true, "returnToCenter": true,
+                  "phrases": [1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2] },
+      "pattern": { "rhythm": "xx-x" }
+    },
+    {
+      "id": "t",
+      "name": "T-voice",
+      "engine": "tintinnabuli",
+      "port": 0, "channel": 2,
+      "register": "A3",
+      "range": ["A2", "A4"],
+      "tintinnabuli": { "source": "m", "positions": [-1], "triad": "minor", "triadTonic": "A",
+                        "unison": "exclude", "register": "keep", "duration": "source", "velocity": 0.85 }
+    }
+  ]
+}
