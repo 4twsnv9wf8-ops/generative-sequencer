@@ -152,6 +152,9 @@ public:
     const NoteOwnership& ownership() const { return owners_; }
     std::size_t pendingCount() const { return heap_.size(); }
     const std::array<int, kMaxVoices>& topoOrder() const { return topo_; }
+    // Every note is scheduled this much after its musical time, so humanised notes can also be early.
+    // Zero unless a voice humanises timing. The platform layer (and the render tool) subtract it.
+    MusicalTime outputLatency() const { return latency_; }
 
 private:
     friend struct EngineAccess;
@@ -159,6 +162,7 @@ private:
     void runTransformer(Voice& v);
     void counterpointInput(Voice& v);
     uint32_t schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalTime off);
+    void release(const Voice& v, int pitch, uint32_t token, MusicalTime t);
     void flushVoice(Voice& v, OutBuffer& out);
     void applyHarmony(const HarmonicContext& h, MusicalTime t);
     void updateDrone(Voice& v, MusicalTime t);
@@ -189,6 +193,7 @@ private:
     Rng hrng_;
     FixedVector<HarmonyAction, 16> hactions_;              // quantised harmonic commands, in arrival order
     MusicalTime now_ = 0;
+    MusicalTime latency_ = 0;                              // the largest humanised timing deviation
     MusicalTime barLen_ = 0;
     PendingQueue heap_;
     NoteOwnership owners_;

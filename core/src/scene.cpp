@@ -167,6 +167,28 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
     v.microOffset = static_cast<MusicalTime>(std::max(0, geti(j, "microOffsetTicks", 0))) * kTick;
     v.muted = getb(j, "muted", false);
     v.mono = getb(j, "mono", true);
+    if (auto* h = j.get("humanize")) {                       // Phase 4: performance deviations
+        if (!h->isObject()) return c.fail("humanize must be an object");
+        const double ms = getd(*h, "timing", 0.0);
+        if (ms < 0 || ms > 100) return c.fail("humanize.timing must be 0..100 ms");
+        v.human.timingMs10 = static_cast<int>(ms * 10 + 0.5);
+        v.human.timing = static_cast<MusicalTime>(static_cast<double>(v.human.timingMs10) / 10000.0 * sc.bpm / 60.0 * static_cast<double>(kQuarter) + 0.5);
+        v.human.driftPermille = clampv(permille(getd(*h, "drift", 0.0)), 0, 1000);
+        v.human.velocity = clampv(geti(*h, "velocity", 0), 0, 64);
+        v.human.gatePermille = clampv(permille(getd(*h, "gate", 0.0)), 0, 900);
+    }
+    if (auto* r = j.get("ratchet")) {
+        if (!r->isObject()) return c.fail("ratchet must be an object");
+        v.ratchet.prob = probFromPermille(clampv(permille(getd(*r, "probability", 0.0)), 0, 1000));
+        v.ratchet.minCount = clampv(geti(*r, "min", 2), 2, 8);
+        v.ratchet.maxCount = clampv(geti(*r, "max", std::max(3, v.ratchet.minCount)), v.ratchet.minCount, 8);
+        v.ratchet.rampPermille = clampv(permille(getd(*r, "ramp", 0.0)), -1000, 1000);
+        std::string sp = gets(*r, "spacing", "even");
+        if (sp == "even") v.ratchet.spacing = RatchetSpacing::Even;
+        else if (sp == "accelerando") v.ratchet.spacing = RatchetSpacing::Accelerando;
+        else if (sp == "ritardando") v.ratchet.spacing = RatchetSpacing::Ritardando;
+        else return c.fail("ratchet.spacing must be even, accelerando or ritardando");
+    }
 
     if (auto* m = j.get("mutation")) {
         auto& mc = v.mutation;
@@ -197,12 +219,13 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             for (const auto& it : x->items()) { PitchStep s; if (!parsePitchItem(it, s, c)) return false; e.pitch.push_back(s); }
         }
         if (auto* x = p->get("rhythm")) {
-            if (!x->isString()) return c.fail("pattern.rhythm must be a string of x . -");
+            if (!x->isString()) return c.fail("pattern.rhythm must be a string of x . - (or 2-8 for a ratchet)");
             e.hasRhythm = true;
             for (char ch : x->asString()) {
                 if (ch == ' ' || ch == '|') continue;
                 RhythmStep r;
                 if (ch == 'x' || ch == 'X') r.type = RhythmStep::Type::Trigger;
+                else if (ch >= '2' && ch <= '8') { r.type = RhythmStep::Type::Trigger; r.ratchet = static_cast<uint8_t>(ch - '0'); }   // a ratchet
                 else if (ch == '.') r.type = RhythmStep::Type::Rest;
                 else if (ch == '-') r.type = RhythmStep::Type::Tie;
                 else return c.fail(std::string("bad rhythm character '") + ch + "'");
@@ -1052,8 +1075,17 @@ PitchStep pitchStepFrom(const Json& a) {
     }
     return s;
 }
-Json rhythmJson(const RhythmStep& r) { Json a = Json::array(); a.push(Json::integer(static_cast<int>(r.type))); a.push(Json::integer(r.duration)); return a; }
-RhythmStep rhythmFrom(const Json& a) { RhythmStep r; if (a.size() >= 2) { r.type = static_cast<RhythmStep::Type>(a[0].asInt()); r.duration = static_cast<uint16_t>(a[1].asInt()); } return r; }
+Json rhythmJson(const RhythmStep& r) {
+    Json a = Json::array(); a.push(Json::integer(static_cast<int>(r.type))); a.push(Json::integer(r.duration));
+    if (r.ratchet > 1) a.push(Json::integer(r.ratchet));
+    return a;
+}
+RhythmStep rhythmFrom(const Json& a) {
+    RhythmStep r;
+    if (a.size() >= 2) { r.type = static_cast<RhythmStep::Type>(a[0].asInt()); r.duration = static_cast<uint16_t>(a[1].asInt()); }
+    if (a.size() >= 3) r.ratchet = static_cast<uint8_t>(clampv(static_cast<int>(a[2].asInt()), 1, 8));
+    return r;
+}
 Json velJson(const VelocityStep& v) { Json a = Json::array(); a.push(Json::integer(v.value)); a.push(Json::boolean(v.accent)); return a; }
 VelocityStep velFrom(const Json& a) { VelocityStep v; if (a.size() >= 2) { v.value = static_cast<uint8_t>(a[0].asInt()); v.accent = a[1].asBool(); } return v; }
 Json articJson(const ArticStep& a) { return Json::integer(a.gatePermille); }
@@ -1219,6 +1251,7 @@ Json EngineAccess::save(const Engine& e) {
             p2.set("follow", Json::integer(v.cfg.followMode));
             p2.set("counterpoint", ints({v.cp.prev, v.cp.lastInterval, v.cp.prevSource, v.cp.prevDissonant ? 1 : 0, v.cp.parallelRun,
                                          v.cpSrc[0], v.cpSrc[1], v.cpSrc[2], v.cpSrc[3], static_cast<int64_t>(v.rChoice.counter())}));
+            p2.set("perform", ints({v.humanWalk, static_cast<int64_t>(v.rHuman.counter()), static_cast<int64_t>(v.rRatchet.counter())}));
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
             x.set("p2", p2);
         }
@@ -1370,6 +1403,11 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 v.cp.prevDissonant = at(3) != 0; v.cp.parallelRun = static_cast<int>(at(4));
                 for (std::size_t k = 0; k < 4; ++k) v.cpSrc[k] = static_cast<int16_t>(at(5 + k));
                 v.rChoice.setCounter(static_cast<uint64_t>(at(9)));
+            }
+            if (auto* a = p2->get("perform"); a && a->size() >= 3) {
+                v.humanWalk = static_cast<int32_t>((*a)[0].asInt());
+                v.rHuman.setCounter(static_cast<uint64_t>((*a)[1].asInt()));
+                v.rRatchet.setCounter(static_cast<uint64_t>((*a)[2].asInt()));
             }
             if (auto* a = p2->get("phasing"); a && a->size() >= 4) {
                 v.phaseNext = (*a)[0].asInt(); v.phaseDone = static_cast<int32_t>((*a)[1].asInt());

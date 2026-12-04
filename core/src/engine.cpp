@@ -271,6 +271,8 @@ void Engine::start() {
     owners_ = NoteOwnership{};
     owners_.policy = scene_.overlap;
     nextToken_ = 1; seq_ = 0;
+    latency_ = 0;
+    for (const auto& vc : scene_.voices) latency_ = std::max(latency_, vc.human.timing);
     for (int k = 0; k < nVoices_; ++k) {
         int i = topo_[static_cast<std::size_t>(k)];
         Voice& v = (*voices_)[static_cast<std::size_t>(i)];
@@ -305,6 +307,7 @@ void Engine::start() {
 uint32_t Engine::schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalTime off) {
     uint32_t tok = nextToken_++;
     PendingEvent e;
+    on += latency_; if (off != kNever) off += latency_;
     e.time = on; e.kind = 2; e.topo = static_cast<uint8_t>(v.topo); e.seq = seq_++; e.token = tok;
     e.port = v.cfg.port; e.channel = v.cfg.channel; e.note = static_cast<uint8_t>(pitch);
     e.velocity = static_cast<uint8_t>(clampv(vel, 1, 127)); e.voice = static_cast<int8_t>(v.index);
@@ -316,12 +319,47 @@ uint32_t Engine::schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalT
     return tok;
 }
 
-static void pushRelease(PendingQueue& h, const Voice& v, int pitch, uint32_t token, MusicalTime t, uint32_t& seq) {
+void Engine::release(const Voice& v, int pitch, uint32_t token, MusicalTime t) {
     PendingEvent e;
-    e.time = t; e.kind = 0; e.topo = static_cast<uint8_t>(v.topo); e.seq = seq++; e.token = token;
+    e.time = t + latency_; e.kind = 0; e.topo = static_cast<uint8_t>(v.topo); e.seq = seq_++; e.token = token;
     e.port = v.cfg.port; e.channel = v.cfg.channel; e.note = static_cast<uint8_t>(pitch); e.voice = static_cast<int8_t>(v.index);
-    h.push(e);
+    heap_.push(e);
 }
+
+namespace {
+// One note's humanisation: four draws, always, so the stream never depends on the music.
+struct HumanDraw { MusicalTime dt = 0; int dv = 0, dg = 0; };
+HumanDraw humanDraw(Voice& v) {
+    const HumanizeConfig& h = v.cfg.human;
+    const int step = v.rHuman.range(-250, 250);
+    const int white = v.rHuman.range(-1000, 1000);
+    const int dv = v.rHuman.range(-h.velocity, h.velocity);
+    const int dg = v.rHuman.range(-h.gatePermille, h.gatePermille);
+    int w = v.humanWalk - v.humanWalk / 16 + step;          // a walk, drawn gently back toward the centre
+    if (w > 1000) w = 2000 - w;
+    if (w < -1000) w = -2000 - w;
+    v.humanWalk = w;
+    const int64_t mix = (static_cast<int64_t>(h.driftPermille) * w + static_cast<int64_t>(1000 - h.driftPermille) * white) / 1000;
+    return {h.timing * mix / 1000, dv, dg};
+}
+// Applies a draw to a performed note.
+void humanApply(const HumanDraw& d, MusicalTime& on, MusicalTime& off, int& vel) {
+    const MusicalTime len = off == kNever ? 0 : off - on;
+    on += d.dt;
+    if (off != kNever) off = d.dg == 0 ? off + d.dt : on + std::max<MusicalTime>(kTick, len * (1000 + d.dg) / 1000);
+    vel = clampv(vel + d.dv, 1, 127);
+}
+// Position of repeat r of n within a ratcheted note, as a fraction num/den of its span.
+MusicalTime ratchetAt(MusicalTime span, int r, int n, RatchetSpacing sp) {
+    const int64_t nn = static_cast<int64_t>(n) * n;
+    switch (sp) {
+        case RatchetSpacing::Even: return span * r / n;
+        case RatchetSpacing::Accelerando: return span * (nn - static_cast<int64_t>(n - r) * (n - r)) / nn;   // gaps shrink
+        case RatchetSpacing::Ritardando: return span * (static_cast<int64_t>(r) * r) / nn;                 // gaps grow
+    }
+    return span * r / n;
+}
+} // namespace
 
 void Engine::stepVoice(Voice& v, MusicalTime t) {
     const VoiceConfig& c = v.cfg;
@@ -384,6 +422,14 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
         const ArticStep& as = p.artic.at(v.apos % p.artic.length);
         const ProbStep& prs = p.prob.at(v.prpos % p.prob.length);
         bool pass = v.rProb.chance(prs.threshold);                // always one draw per trigger
+        HumanDraw hd;
+        if (c.human.enabled()) hd = humanDraw(v);                 // four draws per trigger when humanised
+        int nRat = rs.ratchet;
+        if (c.ratchet.prob > 0) {                                  // two draws per trigger when generated
+            const bool r = v.rRatchet.chance(c.ratchet.prob);
+            const int k = v.rRatchet.range(c.ratchet.minCount, c.ratchet.maxCount);
+            if (nRat <= 1 && r) nRat = k;
+        }
         int total = dur;
         for (int j = 1; j < rp.rhythm.length; ++j) {
             const RhythmStep& n = rp.rhythm.at((v.rpos + j) % rp.rhythm.length);
@@ -442,10 +488,26 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                     if (ex->velocity >= 0) vel = clampv(static_cast<int>(ex->velocity), 1, 127);
                 }
                 if (sounds) {
-                    bus_.push_back({t, perfOn, noteOff, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
-                    if (!c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly)) {
-                        uint32_t tok = schedule(v, sm, vel, perfOn, noteOff);
-                        if (hold) { v.droneHeld.push_back(static_cast<int8_t>(sm)); v.droneTokens.push_back(tok); }
+                    const bool play = !c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly);
+                    if (nRat <= 1 || hold || parts) {
+                        MusicalTime on = perfOn, off = noteOff;
+                        humanApply(hd, on, off, vel);
+                        bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
+                        if (play) {
+                            uint32_t tok = schedule(v, sm, vel, on, off);
+                            if (hold) { v.droneHeld.push_back(static_cast<int8_t>(sm)); v.droneTokens.push_back(tok); }
+                        }
+                    } else {                                   // ratchet: repeats subdivide the note; followers hear the first
+                        const MusicalTime span = c.stepLen * total;
+                        for (int r = 0; r < nRat; ++r) {
+                            const MusicalTime a = ratchetAt(span, r, nRat, c.ratchet.spacing), b = ratchetAt(span, r + 1, nRat, c.ratchet.spacing);
+                            MusicalTime on = v.clock.masterTimeOf(onV + a) + c.microOffset;
+                            MusicalTime off = v.clock.masterTimeOf(onV + a + std::max<MusicalTime>(kTick, (b - a) * as.gatePermille / 1000)) + c.microOffset;
+                            int rv = clampv(vel + vel * c.ratchet.rampPermille * r / ((nRat - 1) * 1000), 1, 127);
+                            humanApply(hd, on, off, rv);
+                            if (r == 0) bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(rv), static_cast<int8_t>(v.index), 0, evFlags});
+                            if (play) schedule(v, sm, rv, on, off);
+                        }
                     }
                 }
                 if (first) {
@@ -531,10 +593,11 @@ void Engine::runTransformer(Voice& v) {
             if (tc.duration == TintDuration::Source) off = on + (e.offTime - e.perfTime);
             else off = v.clock.masterTimeOf(v.clock.voiceTime(on) + v.cfg.stepLen * v.cfg.gatePermille / 1000);
         }
+        if (v.cfg.human.enabled()) humanApply(humanDraw(v), on, off, vel);
         bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
                         static_cast<uint8_t>(e.lineage + 1), e.flags});
         if (v.cfg.muted) continue;
-        if (untilNext && v.heldToken) { pushRelease(heap_, v, v.heldPitch, v.heldToken, on, seq_); v.heldToken = 0; }
+        if (untilNext && v.heldToken) { release(v, v.heldPitch, v.heldToken, on); v.heldToken = 0; }
         uint32_t tok = schedule(v, tp, vel, on, off);
         if (untilNext) { v.heldToken = tok; v.heldPitch = tp; }
         v.prevPitch = tp;
@@ -581,10 +644,11 @@ void Engine::counterpointInput(Voice& v) {
                 if (ex->velocity >= 0) vel = clampv(static_cast<int>(ex->velocity), 1, 127);
             }
             if (tp < 0) continue;
-            const MusicalTime on = r == 0 ? on0 : v.clock.masterTimeOf(vt0 + v.cfg.stepLen * r);
+            MusicalTime on = r == 0 ? on0 : v.clock.masterTimeOf(vt0 + v.cfg.stepLen * r);
             MusicalTime off;
             if (ratio == 1 && cc.durationSource && e.offTime != kNever) off = on + (e.offTime - e.perfTime);
             else off = v.clock.masterTimeOf(vt0 + v.cfg.stepLen * r + std::max<MusicalTime>(kTick, v.cfg.stepLen * v.cfg.gatePermille / 1000));
+            if (v.cfg.human.enabled()) humanApply(humanDraw(v), on, off, vel);
             bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
                             static_cast<uint8_t>(e.lineage + 1), r == 0 ? e.flags : static_cast<uint8_t>(0)});
             if (!v.cfg.muted) schedule(v, tp, vel, on, off);
@@ -606,7 +670,7 @@ void Engine::updateDrone(Voice& v, MusicalTime t) {
     for (std::size_t i = 0; i < v.droneHeld.size(); ++i) {          // common tones are kept
         bool keep = std::find(next.begin(), next.end(), v.droneHeld[i]) != next.end();
         if (keep) { held.push_back(v.droneHeld[i]); toks.push_back(v.droneTokens[i]); }
-        else pushRelease(heap_, v, v.droneHeld[i], v.droneTokens[i], t, seq_);
+        else release(v, v.droneHeld[i], v.droneTokens[i], t);
     }
     for (auto m : next) {
         if (std::find(held.begin(), held.end(), m) != held.end()) continue;
@@ -742,8 +806,11 @@ MusicalTime Engine::voiceNext(const Voice& v) const {
 
 // --- Canon -----------------------------------------------------------------
 void Engine::canonEmit(Voice& v, const VoiceEventLite& e) {
-    bus_.push_back({e.time, e.on, e.off, e.pitch, e.velocity, static_cast<int8_t>(v.index), e.lineage, 0});
-    if (!v.cfg.muted) schedule(v, e.pitch, e.velocity, e.on, e.off);
+    MusicalTime on = e.on, off = e.off;
+    int vel = e.velocity;
+    if (v.cfg.human.enabled()) humanApply(humanDraw(v), on, off, vel);
+    bus_.push_back({e.time, on, off, e.pitch, static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), e.lineage, 0});
+    if (!v.cfg.muted) schedule(v, e.pitch, vel, on, off);
     v.prevPitch = e.pitch;
 }
 
@@ -785,7 +852,7 @@ void Engine::canonInput(Voice& v) {
             if (ex->velocity >= 0) vel = ex->velocity;
         }
         if (tp < 0 || tp > 127) continue;
-        const MusicalTime on = (cc.followPerformed ? e.perfTime : e.time) + cc.delay;
+        const MusicalTime on = std::max(e.time, (cc.followPerformed ? e.perfTime : e.time) + cc.delay);   // never before this instant
         const MusicalTime len = e.offTime == kNever ? v.cfg.stepLen * v.cfg.gatePermille / 1000 : e.offTime - e.perfTime;
         const VoiceEventLite ev{e.time + cc.delay, on, on + std::max<MusicalTime>(kTick, len), static_cast<int16_t>(tp),
                                 static_cast<uint8_t>(clampv(vel, 1, 127)), static_cast<uint8_t>(e.lineage + 1)};

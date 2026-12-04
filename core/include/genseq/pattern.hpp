@@ -22,6 +22,7 @@ struct RhythmStep {
     enum class Type : uint8_t { Rest, Trigger, Tie };
     Type type = Type::Trigger;
     uint16_t duration = 1;   // in voice steps (talea values); 0 = hold until released
+    uint8_t ratchet = 1;     // a trigger repeated this many times within its duration (1 = once)
     bool operator==(const RhythmStep&) const = default;
 };
 struct VelocityStep { uint8_t value = 96; bool accent = false; bool operator==(const VelocityStep&) const = default; };

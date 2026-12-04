@@ -272,6 +272,25 @@ struct TintConfig {
     bool randomOrder = false;                       // extended: each T-note takes a position at random from the list
 };
 
+// Humanisation (Phase 4): small deviations applied when a note is performed, never to the
+// pitch logic. Followers by ear hear the deviated timing.
+struct HumanizeConfig {
+    MusicalTime timing = 0;          // largest timing deviation, either way (ticks; written in ms)
+    int timingMs10 = 0;              // as written, in tenths of a millisecond (for saving)
+    int driftPermille = 0;           // 0 = each note independent … 1000 = a slow random walk (rushing, dragging)
+    int velocity = 0;                // largest velocity deviation, either way
+    int gatePermille = 0;            // largest change of note length, as a fraction of it
+    bool enabled() const { return timing > 0 || velocity > 0 || gatePermille > 0; }
+};
+// Ratchets: a trigger repeated quickly within its own duration.
+enum class RatchetSpacing : uint8_t { Even, Accelerando, Ritardando };
+struct RatchetConfig {
+    Prob prob = 0;                   // chance that a trigger is ratcheted (written ratchets always are)
+    int minCount = 2, maxCount = 3;  // repeats of a generated ratchet (2..8)
+    int rampPermille = 0;            // velocity of the last repeat relative to the first (−1000 … +1000)
+    RatchetSpacing spacing = RatchetSpacing::Even;
+};
+
 struct VoiceConfig {
     std::string id, name;
     VoiceUuid uuid = 0;
@@ -306,6 +325,8 @@ struct VoiceConfig {
     PhasingConfig phasing;
     ChordsConfig chords;
     CounterpointConfig cp;
+    HumanizeConfig human;
+    RatchetConfig ratchet;
     int8_t chordFollow = -1;                        // as written: ChordFollow (−1 the scene's default)
     int8_t followMode = 0;                          // resolved at load (and changed live): 0 key, 1 root, 2 tones, 3 fixed
     RemapPolicy remapWritten = RemapPolicy::Auto;   // the remap policy as written, before following is resolved
@@ -388,6 +409,10 @@ struct Voice {
     CpState cp;
     std::array<int16_t, kMaxCpSources> cpSrc{-1, -1, -1, -1};   // the sources' current pitches (−1 silent)
     Rng rChoice;
+
+    // Performance (Phase 4)
+    Rng rHuman, rRatchet;
+    int32_t humanWalk = 0;                         // drift: the walk's position, −1000 … 1000
 
     // Phasing
     MusicalTime phaseNext = kNever;                // master time of the next phasing boundary

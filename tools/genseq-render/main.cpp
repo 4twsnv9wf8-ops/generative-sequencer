@@ -84,6 +84,9 @@ int main(int argc, char** argv) {
     buf.clear();
     engine.stop(buf);
     all.insert(all.end(), buf.begin(), buf.end());
+    // Humanised timing can be early: the engine delays everything by a fixed latency, which a file does not need.
+    if (const MusicalTime lat = engine.outputLatency(); lat > 0)
+        for (auto& e : all) e.time = std::max<MusicalTime>(0, e.time - lat);
 
     std::vector<std::string> names;
     for (int i = 0; i < engine.voiceCount(); ++i) names.push_back(engine.voice(i).cfg.name);
