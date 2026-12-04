@@ -1,0 +1,246 @@
+#include "genseq/host.hpp"
+#include <cstring>
+#include "genseq/modulation.hpp"
+#include "genseq/pitch.hpp"
+#include "genseq/scene.hpp"
+
+namespace genseq {
+
+EngineHost::EngineHost() = default;
+
+EngineHost::~EngineHost() {
+    delete eng_;
+    delete pending_.exchange(nullptr);
+    delete retired_.exchange(nullptr);
+}
+
+bool EngineHost::load(const SceneConfig& scene, std::string* error) {
+    if (playReq_.load(std::memory_order_acquire) || playing_) { if (error) *error = "stop the transport before loading a scene"; return false; }
+    auto e = std::make_unique<Engine>();
+    if (!e->prepare(scene, error)) return false;
+    delete retired_.exchange(nullptr);              // the engine the real-time thread let go of last time
+    name_ = scene.name;
+    names_.clear(); ids_.clear();
+    for (const auto& v : scene.voices) { ids_.push_back(v.id); names_.push_back(v.name.empty() ? v.id : v.name); }
+    sections_.clear(); sectionBars_.clear();
+    for (const auto& f : scene.form.sections) { sections_.push_back(f.name); sectionBars_.push_back(f.bars); }
+    tempoReq_.store(scene.bpm, std::memory_order_release);
+    delete pending_.exchange(e.release());          // a scene loaded before this one and never taken
+    return true;
+}
+
+bool EngineHost::loadJson(std::string_view json, std::string* error) {
+    Json j; SceneConfig sc;
+    if (!Json::parse(std::string(json), j, error) || !parseScene(j, sc, error)) return false;
+    return load(sc, error);
+}
+
+bool EngineHost::loadFile(const std::string& path, std::string* error) {
+    SceneConfig sc;
+    if (!loadSceneFile(path, sc, nullptr, error)) return false;
+    return load(sc, error);
+}
+
+bool EngineHost::send(const Command& c) { return cmds_.push(c); }
+
+void EngineHost::midiIn(uint64_t hostNs, int port, const uint8_t* bytes, int len) {
+    if (len < 1 || (bytes[0] & 0x80) == 0 || bytes[0] >= 0xF0) return;   // channel messages only
+    in_.push({hostNs, static_cast<uint8_t>(port), bytes[0], static_cast<uint8_t>(len > 1 ? bytes[1] & 0x7F : 0), static_cast<uint8_t>(len > 2 ? bytes[2] & 0x7F : 0)});
+}
+
+MusicalTime EngineHost::musicalAt(uint64_t ns) const {
+    const double dt = static_cast<double>(static_cast<int64_t>(ns - anchorNs_));
+    return anchorT_ + static_cast<MusicalTime>(dt * bpm_ * static_cast<double>(kQuarter) / 60e9);
+}
+
+uint64_t EngineHost::hostAt(MusicalTime t) const {
+    const double dt = static_cast<double>(t - anchorT_) * 60e9 / (bpm_ * static_cast<double>(kQuarter));
+    return anchorNs_ + static_cast<uint64_t>(static_cast<int64_t>(dt));
+}
+
+void EngineHost::adoptPending() {
+    if (retired_.load(std::memory_order_acquire)) return;   // the last one is not freed yet: wait
+    Engine* e = pending_.exchange(nullptr, std::memory_order_acq_rel);
+    if (!e) return;
+    retired_.store(eng_, std::memory_order_release);
+    eng_ = e;
+    bpm_ = e->scene().bpm;
+    for (auto& s : sounding_) s = {};
+    shown_.clear();
+}
+
+void EngineHost::flush(gs_sink sink, void* ctx) {
+    if (nBatch_ && sink) sink(ctx, batch_.data(), nBatch_);
+    nBatch_ = 0;
+}
+
+void EngineHost::emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx) {
+    gs_midi m{};
+    const MusicalTime lat = eng_->outputLatency();      // the engine delays everything so humanised notes may fall early
+    uint64_t ns = hostAt(e.time - lat);
+    if (ns < nowNs) { ns = nowNs; m.late = 1; ++late_; }
+    m.host_ns = ns;
+    m.port = e.port;
+    m.bytes[0] = e.status; m.bytes[1] = e.d1; m.bytes[2] = e.d2;
+    const uint8_t kind = e.status & 0xF0;
+    m.len = kind == 0xC0 || kind == 0xD0 ? 2 : 3;
+    if (nBatch_ == static_cast<int>(batch_.size())) flush(sink, ctx);
+    batch_[static_cast<std::size_t>(nBatch_++)] = m;
+    if ((kind == 0x90 || kind == 0x80) && e.voice >= 0 && e.voice < kMaxVoices && !shown_.full())
+        shown_.push_back({ns, e.voice, e.d1, kind == 0x90 && e.d2 > 0});
+}
+
+void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
+    const bool want = playReq_.load(std::memory_order_acquire);
+    if (!playing_) adoptPending();
+    if (!eng_) return;
+    buf_.clear();
+    if (want && !playing_) {                             // play: from the start, a lookahead from now
+        eng_->start();
+        bpm_ = tempoReq_.load(std::memory_order_acquire);
+        anchorNs_ = nowNs + lookaheadNs_.load(std::memory_order_acquire);
+        anchorT_ = rendered_ = 0;
+        late_ = 0;
+        for (auto& s : sounding_) s = {};
+        shown_.clear();
+        playing_ = true;
+    } else if (!want && playing_) {                      // stop: every note off, now
+        eng_->stop(buf_);
+        playing_ = false;
+        for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
+        flush(sink, ctx);
+        buf_.clear();
+    }
+    if (playing_) {
+        if (const double b = tempoReq_.load(std::memory_order_acquire); b != bpm_ && b >= 10 && b <= 400) {
+            anchorNs_ = hostAt(rendered_);               // continue from the point rendered, at the new tempo
+            anchorT_ = rendered_;
+            bpm_ = b;
+        }
+    }
+    Command c;
+    while (cmds_.pop(c)) eng_->apply(c, buf_);          // at the engine's time: the point rendered so far
+    In in;
+    while (in_.pop(in)) {
+        if (!playing_) continue;
+        InputEvent ie;
+        ie.time = std::max(rendered_, musicalAt(in.ns) + eng_->outputLatency());
+        ie.port = in.port; ie.status = in.status; ie.d1 = in.d1; ie.d2 = in.d2;
+        eng_->input().push(ie);
+    }
+    if (playing_) {
+        const uint64_t horizon = nowNs + lookaheadNs_.load(std::memory_order_acquire);
+        const MusicalTime t1 = musicalAt(horizon) + eng_->outputLatency();
+        if (t1 > rendered_) {
+            eng_->render(t1, buf_);
+            rendered_ = t1;
+        }
+    }
+    for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
+    flush(sink, ctx);
+    if (nowNs - lastSnapNs_ >= 16'000'000 || !playing_) publish(nowNs);
+}
+
+void EngineHost::publish(uint64_t nowNs) {
+    lastSnapNs_ = nowNs;
+    std::size_t k = 0;                                   // notes whose time has come
+    for (std::size_t i = 0; i < shown_.size(); ++i) {
+        const Shown& s = shown_[i];
+        if (s.ns > nowNs) { shown_[k++] = s; continue; }
+        auto& bits = sounding_[static_cast<std::size_t>(s.voice)][s.note >> 6];
+        const uint64_t bit = uint64_t{1} << (s.note & 63);
+        bits = s.on ? (bits | bit) : (bits & ~bit);
+    }
+    shown_.resize(k);
+
+    gs_snapshot& s = snaps_[static_cast<std::size_t>(back_)];
+    s.serial = ++serial_;
+    s.playing = playing_;
+    s.bpm = bpm_;
+    const Engine& e = *eng_;
+    s.beats_per_bar = e.scene().beatsPerBar;
+    const MusicalTime t = playing_ ? std::max<MusicalTime>(0, musicalAt(nowNs)) : 0;
+    s.bar = t / e.barLength();
+    s.beat = static_cast<double>(t - s.bar * e.barLength()) / static_cast<double>(kQuarter);
+    const HarmonicContext& h = e.harmony();
+    s.tonic = h.tonic; s.scale = h.scaleIndex;
+    s.chord_pcs = chordPitchClasses(h).mask;
+    s.chord_root = h.chordPcs ? h.chordRootPc : (h.scale.n ? (h.tonic + h.scale.offs[static_cast<std::size_t>(floorMod(h.chordRootDegree, h.scale.n))]) % 12 : -1);
+    for (int m = 0; m < kMacroCount; ++m) s.macros[m] = static_cast<int16_t>(e.macro(static_cast<Macro>(m)));
+    const auto f = e.formPosition();
+    s.form_section = f.section; s.form_bar = f.bar; s.form_passes = f.passes; s.form_ended = f.ended;
+    s.auto_held = 0;
+    for (int m = 0; m < kMacroCount; ++m) {
+        const auto a = e.automation(static_cast<Macro>(m));
+        s.auto_state[m] = static_cast<uint8_t>(a.state);
+        s.auto_pos[m] = static_cast<uint16_t>(a.length > 0 ? std::clamp<MusicalTime>(a.position * 1000 / a.length, 0, 1000) : 0);
+        if (a.held) s.auto_held = static_cast<uint16_t>(s.auto_held | (1u << m));
+    }
+    s.voice_count = std::min(e.voiceCount(), GS_MAX_VOICES);
+    for (int i = 0; i < s.voice_count; ++i) {
+        const Voice& v = e.voice(i);
+        auto& o = s.voices[i];
+        o.step = v.stepIndex;
+        o.muted = v.cfg.muted;
+        o.channel = static_cast<uint8_t>(v.cfg.channel + 1);
+        o.notes[0] = sounding_[static_cast<std::size_t>(i)][0];
+        o.notes[1] = sounding_[static_cast<std::size_t>(i)][1];
+    }
+    s.late_events = late_;
+    back_ = middle_.exchange(back_ | 4, std::memory_order_acq_rel) & 3;
+}
+
+bool EngineHost::snapshot(gs_snapshot& out) {
+    if (!(middle_.load(std::memory_order_acquire) & 4)) { out = snaps_[static_cast<std::size_t>(front_)]; return false; }
+    front_ = middle_.exchange(front_, std::memory_order_acq_rel) & 3;
+    out = snaps_[static_cast<std::size_t>(front_)];
+    return true;
+}
+
+} // namespace genseq
+
+// ---- the C API
+
+using genseq::EngineHost;
+struct gs_host { EngineHost h; };
+
+namespace {
+int report(bool ok, const std::string& e, char* err, int len) {
+    if (!ok && err && len > 0) { std::strncpy(err, e.c_str(), static_cast<std::size_t>(len - 1)); err[len - 1] = 0; }
+    return ok ? 1 : 0;
+}
+int push(gs_host* h, const genseq::Command& c) { return h->h.send(c) ? 1 : 0; }
+}
+
+extern "C" {
+gs_host* gs_host_create(void) { return new gs_host; }
+void gs_host_destroy(gs_host* h) { delete h; }
+int gs_host_load_json(gs_host* h, const char* json, char* err, int len) { std::string e; return report(h->h.loadJson(json, &e), e, err, len); }
+int gs_host_load_file(gs_host* h, const char* path, char* err, int len) { std::string e; return report(h->h.loadFile(path, &e), e, err, len); }
+const char* gs_host_scene_name(const gs_host* h) { return h->h.sceneName().c_str(); }
+int gs_host_voice_count(const gs_host* h) { return h->h.voiceCount(); }
+const char* gs_host_voice_name(const gs_host* h, int v) { return v >= 0 && v < h->h.voiceCount() ? h->h.voiceName(v).c_str() : ""; }
+const char* gs_host_voice_id(const gs_host* h, int v) { return v >= 0 && v < h->h.voiceCount() ? h->h.voiceId(v).c_str() : ""; }
+int gs_host_form_section_count(const gs_host* h) { return h->h.sectionCount(); }
+const char* gs_host_form_section_name(const gs_host* h, int i) { return i >= 0 && i < h->h.sectionCount() ? h->h.sectionName(i).c_str() : ""; }
+int gs_host_form_section_bars(const gs_host* h, int i) { return i >= 0 && i < h->h.sectionCount() ? h->h.sectionBars(i) : 0; }
+const char* gs_macro_name(int m) { return m >= 0 && m < genseq::kMacroCount ? genseq::macroName(m) : ""; }
+void gs_host_play(gs_host* h) { h->h.play(); }
+void gs_host_stop(gs_host* h) { h->h.stop(); }
+void gs_host_set_tempo(gs_host* h, double bpm) { h->h.setTempo(bpm); }
+void gs_host_set_lookahead_ms(gs_host* h, double ms) { h->h.setLookahead(ms); }
+void gs_host_process(gs_host* h, uint64_t now, gs_sink sink, void* ctx) { h->h.process(now, sink, ctx); }
+void gs_host_midi_in(gs_host* h, uint64_t ns, int port, const uint8_t* b, int len) { h->h.midiIn(ns, port, b, len); }
+int gs_host_set_macro(gs_host* h, int m, double v) {
+    if (m < 0 || m >= genseq::kMacroCount) return 0;
+    return push(h, genseq::cmdSetMacro(static_cast<genseq::Macro>(m), std::clamp(v, 0.0, 1.0)));
+}
+int gs_host_auto_record(gs_host* h, int m, int bars) { return push(h, genseq::cmdAutoRecord(m, bars)); }
+int gs_host_auto_lane(gs_host* h, int m, int op) { return push(h, genseq::cmdAutoLane(m, static_cast<genseq::AutoOp>(op))); }
+int gs_host_form_goto(gs_host* h, int s) { return push(h, genseq::cmdFormGoto(s)); }
+int gs_host_mute(gs_host* h, int v, int muted) { return push(h, {genseq::CommandType::SetMute, static_cast<int8_t>(v), muted ? 1 : 0, 0, 0}); }
+int gs_host_command(gs_host* h, int type, int v, int32_t a, int32_t b, int32_t c) {
+    return push(h, {static_cast<genseq::CommandType>(type), static_cast<int8_t>(v), a, b, c});
+}
+int gs_host_snapshot(gs_host* h, gs_snapshot* out) { return h->h.snapshot(*out) ? 1 : 0; }
+}

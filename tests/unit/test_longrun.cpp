@@ -5,6 +5,7 @@
 #include <map>
 #include <new>
 #include "genseq/engine.hpp"
+#include "genseq/host.hpp"
 #include "genseq/scene.hpp"
 #include "test.hpp"
 
@@ -133,6 +134,33 @@ TEST_CASE("realtime: the long form and automation (recording, thinning, playing,
     gCount = false;
     CHECK_EQ(gAllocs.load(), 0);
     CHECK(e.automation(Macro::Motion).points > 0);
+}
+
+static void nullSink(void*, const gs_midi*, int) {}
+
+TEST_CASE("realtime: the host's process, commands, input, tempo changes and snapshots do not allocate") {
+    auto h = std::make_unique<EngineHost>();
+    std::string err;
+    REQUIRE(h->loadFile(std::string(GENSEQ_SOURCE_DIR) + "/presets/automation_tides.json", &err));
+    const uint64_t ms = 1'000'000;
+    h->process(0, nullSink, nullptr);
+    h->play();
+    gs_snapshot snap{};
+    gAllocs = 0; gCount = true;
+    int n = 0;
+    for (uint64_t t = ms; t < 120'000 * ms; t += 3 * ms, ++n) {
+        h->process(t, nullSink, nullptr);
+        if (n % 50 == 0) h->send(cmdSetMacro(Macro::Tension, (n % 997) / 997.0));
+        if (n % 700 == 0) h->setTempo(80 + n % 40);
+        if (n % 7 == 0) { const uint8_t cc[3] = {0xB0, 1, static_cast<uint8_t>(n % 128)}; h->midiIn(t, 0, cc, 3); }
+        if (n % 5 == 0) h->snapshot(snap);
+        if (n == 30000) h->stop();
+        if (n == 30010) h->play();
+    }
+    gCount = false;
+    CHECK_EQ(gAllocs.load(), 0);
+    CHECK(snap.playing);
+    CHECK_EQ(snap.late_events, 0u);
 }
 
 TEST_CASE("long run: 60 simulated minutes stay bounded and release every note") {

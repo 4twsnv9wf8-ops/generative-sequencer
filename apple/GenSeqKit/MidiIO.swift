@@ -1,0 +1,144 @@
+import CoreMIDI
+import GenSeqCore
+
+/// A MIDI destination the sequencer can send to.
+public struct MidiEndpointInfo: Identifiable, Hashable, Sendable {
+    public let id: MIDIUniqueID
+    public let name: String
+}
+
+/// Core MIDI for the sequencer: a virtual source other apps can listen to ("GenSeq"), any number of
+/// chosen destinations, and input from every source. Messages carry Core MIDI timestamps, so Core MIDI
+/// delivers them at their time and the render thread's wake-up jitter is absorbed by the lookahead.
+///
+/// `send` is called on the real-time thread: it writes into a buffer allocated once and never allocates.
+public final class MidiIO: @unchecked Sendable {
+    private var client = MIDIClientRef()
+    private var outPort = MIDIPortRef()
+    private var inPort = MIDIPortRef()
+    private(set) var source = MIDIEndpointRef()
+    private let listSize = 64 * 1024
+    private let list: UnsafeMutablePointer<MIDIEventList>
+    private var destinations: [MIDIEndpointRef] = []          // replaced, never mutated, from the interface
+    private let destLock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+    /// Messages from other apps and controllers: (host ns, port, bytes). Set before `start`.
+    public var onInput: ((UInt64, [UInt8]) -> Void)?
+    /// Called when the system's MIDI setup changes (a device is plugged in or removed).
+    public var onSetupChanged: (() -> Void)?
+
+    public init(name: String = "GenSeq") throws {
+        list = UnsafeMutableRawPointer.allocate(byteCount: listSize, alignment: 8).assumingMemoryBound(to: MIDIEventList.self)
+        destLock.initialize(to: os_unfair_lock())
+        var status = MIDIClientCreateWithBlock(name as CFString, &client) { [weak self] note in
+            if note.pointee.messageID == .msgSetupChanged { self?.onSetupChanged?() }
+        }
+        guard status == noErr else { throw MidiError.status("client", status) }
+        status = MIDIOutputPortCreate(client, "\(name) Out" as CFString, &outPort)
+        guard status == noErr else { throw MidiError.status("output port", status) }
+        status = MIDISourceCreateWithProtocol(client, name as CFString, ._1_0, &source)
+        guard status == noErr else { throw MidiError.status("virtual source", status) }
+        status = MIDIInputPortCreateWithProtocol(client, "\(name) In" as CFString, ._1_0, &inPort) { [weak self] events, _ in
+            self?.received(events)
+        }
+        guard status == noErr else { throw MidiError.status("input port", status) }
+        connectAllSources()
+    }
+
+    deinit {
+        MIDIClientDispose(client)
+        UnsafeMutableRawPointer(list).deallocate()
+        destLock.deallocate()
+    }
+
+    // MARK: Destinations (interface thread)
+
+    public static func availableDestinations() -> [MidiEndpointInfo] {
+        (0..<MIDIGetNumberOfDestinations()).compactMap { i in
+            let e = MIDIGetDestination(i)
+            return e == 0 ? nil : MidiEndpointInfo(id: property(e, kMIDIPropertyUniqueID), name: displayName(e))
+        }
+    }
+
+    public func setDestinations(_ ids: Set<MIDIUniqueID>) {
+        var found: [MIDIEndpointRef] = []
+        for i in 0..<MIDIGetNumberOfDestinations() {
+            let e = MIDIGetDestination(i)
+            if ids.contains(Self.property(e, kMIDIPropertyUniqueID)) { found.append(e) }
+        }
+        os_unfair_lock_lock(destLock)
+        destinations = found
+        os_unfair_lock_unlock(destLock)
+    }
+
+    public func connectAllSources() {
+        for i in 0..<MIDIGetNumberOfSources() {
+            let s = MIDIGetSource(i)
+            if s != source { MIDIPortConnectSource(inPort, s, nil) }
+        }
+    }
+
+    // MARK: Output (real-time thread)
+
+    /// Sends a batch from the engine. Each message becomes one MIDI 1.0 Universal MIDI Packet with its own timestamp.
+    public func send(_ events: UnsafePointer<gs_midi>, count: Int) {
+        var packet = MIDIEventListInit(list, ._1_0)
+        for i in 0..<count {
+            let e = events[i]
+            let word: UInt32 = 0x2000_0000 | UInt32(e.port & 15) << 24 | UInt32(e.bytes.0) << 16 | UInt32(e.bytes.1) << 8 | (e.len > 2 ? UInt32(e.bytes.2) : 0)
+            var w = word
+            let next = MIDIEventListAdd(list, listSize, packet, HostClock.ticks(fromNs: e.host_ns), 1, &w)
+            if next == nil {                                  // full: send what there is and start again
+                deliver()
+                packet = MIDIEventListInit(list, ._1_0)
+                packet = MIDIEventListAdd(list, listSize, packet, HostClock.ticks(fromNs: e.host_ns), 1, &w)
+            } else {
+                packet = next!
+            }
+        }
+        if list.pointee.numPackets > 0 { deliver() }
+    }
+
+    private func deliver() {
+        MIDIReceivedEventList(source, list)
+        // a lock the interface holds only to swap an array: never for long
+        os_unfair_lock_lock(destLock)
+        for d in destinations { MIDISendEventList(outPort, d, list) }
+        os_unfair_lock_unlock(destLock)
+    }
+
+    // MARK: Input (Core MIDI's thread)
+
+    private func received(_ events: UnsafePointer<MIDIEventList>) {
+        guard let onInput else { return }
+        for p in events.unsafeSequence() {
+            let ns = p.pointee.timeStamp == 0 ? HostClock.nowNs : HostClock.ns(fromTicks: p.pointee.timeStamp)
+            let words = p.words()
+            for w in words where w >> 28 == 2 {                // MIDI 1.0 channel voice
+                let status = UInt8((w >> 16) & 0xFF), d1 = UInt8((w >> 8) & 0x7F), d2 = UInt8(w & 0x7F)
+                let kind = status & 0xF0
+                onInput(ns, kind == 0xC0 || kind == 0xD0 ? [status, d1] : [status, d1, d2])
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    static func property(_ e: MIDIObjectRef, _ key: CFString) -> Int32 {
+        var v: Int32 = 0
+        MIDIObjectGetIntegerProperty(e, key, &v)
+        return v
+    }
+
+    static func displayName(_ e: MIDIObjectRef) -> String {
+        var s: Unmanaged<CFString>?
+        if MIDIObjectGetStringProperty(e, kMIDIPropertyDisplayName, &s) == noErr, let s { return s.takeRetainedValue() as String }
+        return "MIDI \(e)"
+    }
+}
+
+public enum MidiError: Error, CustomStringConvertible {
+    case status(String, OSStatus)
+    public var description: String {
+        switch self { case let .status(what, s): return "Core MIDI: could not create the \(what) (\(s))" }
+    }
+}

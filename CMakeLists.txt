@@ -23,6 +23,7 @@ add_library(genseq
   core/src/pattern.cpp
   core/src/engines.cpp
   core/src/midi.cpp
+  core/src/host.cpp
   core/src/engine.cpp
   core/src/ornament.cpp
   core/src/motif.cpp

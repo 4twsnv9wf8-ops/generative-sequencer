@@ -1,0 +1,5 @@
+// For Swift (the Apple layer): only the plain C API is visible. See docs/APPLE.md.
+module GenSeqCore {
+    header "genseq/host_c.h"
+    export *
+}

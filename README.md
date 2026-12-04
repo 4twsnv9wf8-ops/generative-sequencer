@@ -42,6 +42,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Cellular automata: elementary (Wolfram rules, neighbourhood → degree) and Life-like grids (columns as chords); generations per cycle; reseeding when the world dies or repeats. See `docs/CELLULAR.md` | done |
 | Recording into pattern memory: what a voice sounded (a take, a live voice) becomes a step pattern with chords, ties and alterations; recall undoes it | done |
 | Long form: sections that move macros along a curve, bring voices in and out and change key; loop, hold or stop; the hand overrides a macro until the next section. See `docs/FORM.md` | done |
+| Apple layer: real-time host (host time ↔ musical time, lookahead, snapshots) with a C API; Swift package with Core MIDI output and input and a real-time thread; `genseq-play` for the Mac; the iPad app (SwiftUI). See `docs/APPLE.md` | first version, untested on device |
 | Automation: record the hand's macro moves for N bars and loop them; written lanes of different lengths; the hand overrides until the loop comes round. See `docs/AUTOMATION.md` | done |
 | Preset variants (`basedOn` + merge patch), saving a variant, adding one scene's voices to another (`docs/SCENE_FORMAT.md`) | done |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
@@ -51,7 +52,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 226 test cases
+./build/genseq-tests              # 231 test cases
 ```
 
 The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.

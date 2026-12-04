@@ -1,0 +1,96 @@
+// genseq — EngineHost: the engine in a real-time host (docs/APPLE.md). The C API in host_c.h wraps it.
+//
+// Host time is nanoseconds on a monotonic clock. Musical time follows it linearly at the current
+// tempo from an anchor; a tempo change moves the anchor to the point already rendered, so it is never
+// retroactive. Floating point is used only for this conversion.
+#pragma once
+#include <atomic>
+#include <algorithm>
+#include <string>
+#include <vector>
+#include "genseq/engine.hpp"
+#include "genseq/host_c.h"
+
+namespace genseq {
+
+class EngineHost {
+public:
+    EngineHost();
+    ~EngineHost();
+
+    // Interface thread, transport stopped.
+    bool load(const SceneConfig& scene, std::string* error);
+    bool loadJson(std::string_view json, std::string* error);
+    bool loadFile(const std::string& path, std::string* error);
+    const std::string& sceneName() const { return name_; }
+    int voiceCount() const { return static_cast<int>(ids_.size()); }
+    const std::string& voiceName(int i) const { return names_[static_cast<std::size_t>(i)]; }
+    const std::string& voiceId(int i) const { return ids_[static_cast<std::size_t>(i)]; }
+    int sectionCount() const { return static_cast<int>(sections_.size()); }
+    const std::string& sectionName(int i) const { return sections_[static_cast<std::size_t>(i)]; }
+    int sectionBars(int i) const { return sectionBars_[static_cast<std::size_t>(i)]; }
+
+    // Interface thread: requests the real-time thread carries out on its next call.
+    void play() { playReq_.store(true, std::memory_order_release); }
+    void stop() { playReq_.store(false, std::memory_order_release); }
+    void setTempo(double bpm) { tempoReq_.store(bpm, std::memory_order_release); }
+    void setLookahead(double ms) { lookaheadNs_.store(static_cast<uint64_t>(std::clamp(ms, 2.0, 100.0) * 1e6), std::memory_order_release); }
+    bool send(const Command& c);                 // false: the queue is full or no scene is loaded
+
+    // MIDI input thread.
+    void midiIn(uint64_t hostNs, int port, const uint8_t* bytes, int len);
+
+    // Real-time thread: renders up to now + lookahead and hands the MIDI to `sink`.
+    void process(uint64_t nowNs, gs_sink sink, void* ctx);
+
+    // Interface thread: the latest snapshot; true if newer than the last read.
+    bool snapshot(gs_snapshot& out);
+
+    // Conversions at the current anchor (real-time thread; exposed for tests).
+    MusicalTime musicalAt(uint64_t ns) const;
+    uint64_t hostAt(MusicalTime t) const;
+
+private:
+    struct In { uint64_t ns; uint8_t port, status, d1, d2; };
+    struct Shown { uint64_t ns; int8_t voice; uint8_t note; bool on; };
+
+    // engines: a newly loaded one waiting for the real-time thread, and the one it replaced, to free
+    std::atomic<Engine*> pending_{nullptr};
+    std::atomic<Engine*> retired_{nullptr};
+    std::string name_;
+    std::vector<std::string> names_, ids_, sections_;
+    std::vector<int> sectionBars_;
+
+    std::atomic<bool> playReq_{false};
+    std::atomic<double> tempoReq_{120.0};
+    std::atomic<uint64_t> lookaheadNs_{15'000'000};
+    SpscQueue<Command, 1024> cmds_;              // interface → real-time
+    SpscQueue<In, 1024> in_;                     // MIDI input → real-time
+
+    // real-time thread state
+    Engine* eng_ = nullptr;                      // the engine playing: the real-time thread's alone
+    bool playing_ = false;
+    double bpm_ = 120.0;
+    uint64_t anchorNs_ = 0;
+    MusicalTime anchorT_ = 0, rendered_ = 0;
+    uint32_t late_ = 0;
+    OutBuffer buf_;
+    std::array<gs_midi, 256> batch_{};
+    int nBatch_ = 0;
+    FixedVector<Shown, 4096> shown_;             // rendered notes waiting for their time, for the snapshot
+    std::array<std::array<uint64_t, 2>, kMaxVoices> sounding_{};
+    uint64_t lastSnapNs_ = 0;
+
+    // snapshots: a triple buffer (the writer fills back_, then swaps it with the middle)
+    std::array<gs_snapshot, 3> snaps_{};
+    std::atomic<int> middle_{1};                 // bit 2: a fresh snapshot is in the middle
+    int back_ = 0, front_ = 2;
+    uint64_t serial_ = 0;
+
+    void emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx);
+    void flush(gs_sink sink, void* ctx);
+    void publish(uint64_t nowNs);
+    void adoptPending();
+};
+
+} // namespace genseq

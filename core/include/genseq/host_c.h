@@ -1,0 +1,102 @@
+/* genseq — the engine for a real-time host: a plain C API (docs/APPLE.md).
+ *
+ * The host owns one engine and turns host time (nanoseconds on a monotonic clock, such as
+ * mach_absolute_time converted, or CLOCK_MONOTONIC) into musical time. A real-time thread calls
+ * gs_host_process() every few milliseconds; each call renders up to `lookahead` ahead and hands the
+ * MIDI to a sink with the host time each message is due. Interface threads send commands, MIDI
+ * input arrives from the MIDI thread, and the interface reads snapshots: none of these block the
+ * real-time thread, which never allocates.
+ *
+ * Threads: one real-time thread (process), one interface thread (load, play, stop, tempo, commands,
+ * snapshot), one MIDI input thread (midi_in). Load only while stopped. */
+#ifndef GENSEQ_HOST_C_H
+#define GENSEQ_HOST_C_H
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define GS_MAX_VOICES 16
+#define GS_MACROS 9
+
+typedef struct gs_host gs_host;
+
+/* One MIDI message, due at host_ns (already past if `late`). */
+typedef struct {
+    uint64_t host_ns;
+    uint8_t port, len, late;
+    uint8_t bytes[3];
+} gs_midi;
+typedef void (*gs_sink)(void* ctx, const gs_midi* events, int count);
+
+typedef struct {
+    int64_t step;                /* rhythm steps taken */
+    uint64_t notes[2];           /* the pitches sounding now (bit n: MIDI note n) */
+    uint8_t muted;
+    uint8_t channel;             /* 1 … 16 */
+} gs_voice_state;
+
+typedef struct {
+    uint64_t serial;             /* increments with every snapshot */
+    uint8_t playing;
+    double bpm;
+    int beats_per_bar;
+    int64_t bar;                 /* from 0 */
+    double beat;                 /* within the bar, from 0 */
+    int tonic, scale;            /* pitch class; index into the scale library */
+    uint16_t chord_pcs;          /* the chord's pitch classes (bit n: pitch class n) */
+    int chord_root;              /* pitch class, −1 none */
+    int16_t macros[GS_MACROS];   /* 0 … 1000 */
+    int form_section, form_bar, form_passes;   /* section −1: no form */
+    uint8_t form_ended;
+    uint8_t auto_state[GS_MACROS];             /* 0 empty, 1 armed, 2 recording, 3 playing, 4 stopped */
+    uint16_t auto_pos[GS_MACROS];              /* position in the lane, permille */
+    uint16_t auto_held;                        /* bit k: a hand holds macro k */
+    int voice_count;
+    gs_voice_state voices[GS_MAX_VOICES];
+    uint32_t late_events;        /* messages that were due before they were rendered (since play) */
+} gs_snapshot;
+
+gs_host* gs_host_create(void);
+void gs_host_destroy(gs_host* h);
+
+/* Scenes (interface thread, transport stopped). Return 1 on success; on failure `err` explains. */
+int gs_host_load_json(gs_host* h, const char* json, char* err, int err_len);
+int gs_host_load_file(gs_host* h, const char* path, char* err, int err_len);
+const char* gs_host_scene_name(const gs_host* h);
+int gs_host_voice_count(const gs_host* h);
+const char* gs_host_voice_name(const gs_host* h, int voice);
+const char* gs_host_voice_id(const gs_host* h, int voice);
+const char* gs_macro_name(int macro);
+int gs_host_form_section_count(const gs_host* h);             /* 0: the scene has no form */
+const char* gs_host_form_section_name(const gs_host* h, int section);
+int gs_host_form_section_bars(const gs_host* h, int section);
+
+/* Transport and tempo (interface thread); the real-time thread acts on its next call. */
+void gs_host_play(gs_host* h);
+void gs_host_stop(gs_host* h);
+void gs_host_set_tempo(gs_host* h, double bpm);
+void gs_host_set_lookahead_ms(gs_host* h, double ms);   /* 2 … 100, default 15 */
+
+/* The real-time thread. */
+void gs_host_process(gs_host* h, uint64_t now_ns, gs_sink sink, void* ctx);
+
+/* MIDI input (the MIDI thread): one channel message, received at host_ns. */
+void gs_host_midi_in(gs_host* h, uint64_t host_ns, int port, const uint8_t* bytes, int len);
+
+/* Commands (interface thread). Return 0 when the queue is full. */
+int gs_host_set_macro(gs_host* h, int macro, double value);
+int gs_host_auto_record(gs_host* h, int macro, int bars);   /* macro −1: every macro */
+int gs_host_auto_lane(gs_host* h, int macro, int op);       /* 0 stop, 1 play, 2 clear */
+int gs_host_form_goto(gs_host* h, int section);             /* −1: the next */
+int gs_host_mute(gs_host* h, int voice, int muted);
+int gs_host_command(gs_host* h, int type, int voice, int32_t a, int32_t b, int32_t c);   /* any engine Command */
+
+/* The latest snapshot (interface thread). Returns 1 if it is newer than the last one read. */
+int gs_host_snapshot(gs_host* h, gs_snapshot* out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

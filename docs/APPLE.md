@@ -1,0 +1,68 @@
+# The Apple layer
+
+The engine (C++, no Apple frameworks) runs in an iPad app and on the Mac.
+
+**Built by part:**
+- **Engine, host and C API:** CMake or Swift Package Manager, on any platform (CMake here on Linux).
+- **GenSeqKit and `genseq-play`:** Swift Package Manager or Xcode, on a Mac.
+- **iPad app:** Xcode, on a Mac.
+
+```
+core/ (C++20)                 the engine
+  host.hpp / host.cpp         EngineHost: host time ↔ musical time, lookahead rendering, snapshots
+  host_c.h                    the same as a plain C API: the only header Swift sees
+  module.modulemap            exposes host_c.h to Swift as the module GenSeqCore
+apple/GenSeqKit (Swift)       Core MIDI, the real-time thread, Sequencer (an ObservableObject)
+apple/genseq-play (Swift)     a command-line player for the Mac, with a timing measurement
+apple/App (Xcode project)     the iPad app (SwiftUI), using GenSeqKit from the local package
+Package.swift                 the Swift package (at the repository root, so it can reach core/)
+```
+
+## Timing
+
+The real-time thread wakes every 2 ms, asking the scheduler for a real-time time-constraint policy.
+
+- **Each wake-up:** `gs_host_process(now)` renders the engine up to now + lookahead (15 ms by default, settable from 2 to 100).
+- **Timestamps:** every message goes to Core MIDI with its own timestamp, so Core MIDI delivers it on time. A late wake-up costs nothing as long as it is shorter than the lookahead.
+- **Musical time:** follows host time linearly from an anchor.
+  - **Play** sets the anchor a lookahead ahead, so the first beat is never late.
+  - **A tempo change** moves the anchor to the point already rendered. It is never retroactive and takes effect within one lookahead.
+- **Humanisation:** the engine delays every event by its humanisation reach so that notes can fall early. The host subtracts that delay again, so the beat stays on the clock.
+- **Late messages:** a message rendered after its time is sent at once and counted. The count appears in the snapshot, and as a warning in the app.
+
+**Threads and allocation:**
+- **One SPSC queue per writer:** commands from the interface, and MIDI input from Core MIDI's thread.
+- **Snapshots:** published about 60 times a second through a triple buffer.
+- **No allocation in the real-time path.** A test runs two simulated minutes of process calls, commands, input, tempo changes, stop and play, and snapshot reads under an allocation counter.
+
+**Loading scenes:**
+- A scene is built on the interface thread while the transport is stopped.
+- The real-time thread takes it at its next call.
+- The engine it replaces is freed by the interface thread at the next load.
+
+## Building on the Mac
+
+**Command-line player:**
+
+```
+swift build -c release
+.build/release/genseq-play presets/form_arc.json --seconds 60
+.build/release/genseq-play presets/reich_phase.json --to "IAC" --measure
+```
+
+- **Listening:** to hear it, route the virtual source "GenSeq" to a synth (GarageBand, Logic, a hardware synth), or name a destination with `--to`.
+- **Measuring delivery:** `--measure` sends through the IAC Driver, receives the messages back, and reports how far from its timestamp each one arrived. Turn the IAC Driver on first, in Audio MIDI Setup → Window → Show MIDI Studio.
+- **Wake-up lateness:** the player always reports the render thread's wake-up lateness and the count of late messages.
+
+**The iPad app:**
+- Open `apple/App/GenSeq.xcodeproj`.
+- To run on a device, choose a development team under Signing & Capabilities. The simulator needs no team.
+- The app bundles the `presets` folder and lists every scene in it.
+- It plays to the virtual source "GenSeq" and to the destinations chosen in the MIDI menu (network sessions and USB devices appear there).
+- The audio background mode is on (`Info.plist`): iOS allows a virtual MIDI source only with it, and it keeps the sequencer playing when the app is in the background.
+
+## Not yet
+
+- **Clock sync:** MIDI clock out and in, and Ableton Link.
+- **AUv3:** a MIDI processor (`aumi`) host for running inside AUM or Logic. It uses the same EngineHost, with the host's block as the window and no lookahead.
+- **Editing and files:** scene editing, performance recording, and saving state to files.
