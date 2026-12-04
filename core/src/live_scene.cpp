@@ -250,6 +250,28 @@ Json withLiveState(const Json& voice, const VoiceLiveState& st) {
         m.set("learned", Json::integer(static_cast<int64_t>(st.mk.learned)));
         v = setIn(v, "markov", "model", m);
     }
+    if (st.motifMoved && !st.motif.empty()) {         // the motifs as drift has left them
+        const Json* mo = v.get("motif");
+        Json m = Json::object();
+        if (mo && mo->isObject()) for (const auto& [k, x] : mo->members()) if (k != "notes" && k != "motifs" && k != "durations") m.set(k, x);
+        auto seqJson = [](const MotifSeq& s, Json& notes, Json& durs) {
+            notes = Json::array(); durs = Json::array();
+            for (const auto& n : s) { notes.push(n.rest ? Json() : Json::integer(n.degree)); durs.push(Json::integer(n.dur)); }
+        };
+        if (st.motif.size() == 1) {
+            Json n, d; seqJson(st.motif[0], n, d);
+            m.set("notes", n); m.set("durations", d);
+        } else {
+            Json list = Json::array();
+            for (const auto& s : st.motif) { Json n, d, o = Json::object(); seqJson(s, n, d); o.set("notes", n); o.set("durations", d); list.push(o); }
+            m.set("motifs", list);
+        }
+        Json out = Json::object();
+        bool done = false;
+        for (const auto& [k, x] : v.members()) { if (k == "motif") { out.set(k, m); done = true; } else out.set(k, x); }
+        if (!done) out.set("motif", m);
+        v = out;
+    }
     if (st.known) {                                  // the take playing in the voice's place, or none
         Json out = Json::object();
         for (const auto& [k, x] : v.members()) if (k != "take") out.set(k, x);

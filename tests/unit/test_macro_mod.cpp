@@ -744,6 +744,16 @@ TEST_CASE("save: a take playing in a voice's place is written as its take, and p
     gs_host_play(r); run(r, 0.5);
     gs_snapshot s2{}; gs_host_snapshot(r, &s2);
     CHECK_EQ(s2.voices[0].take, 2);                      // the file plays the take from the start
+    {   // an edit while the take plays (the scene with it, a tempo-free change): it plays on
+        char* live = gs_host_scene_with_live(r, saved, "Edited", err, 256);
+        REQUIRE(live != nullptr);
+        REQUIRE(gs_host_change_json(r, live, -1, err, 256) == 1);
+        gs_free(live);
+        run(r, 3.0);
+        gs_snapshot s3{}; gs_host_snapshot(r, &s3);
+        CHECK_EQ(s3.voices[0].take, 2);
+        CHECK(s3.playing != 0);
+    }
     const std::string withTake = saved;
     gs_free(saved);
     gs_host_voice_take(h, 0, 0); run(h, 2.0);           // released: saved without it
@@ -753,6 +763,34 @@ TEST_CASE("save: a take playing in a voice's place is written as its take, and p
     CHECK(j2.get("voices")->items()[0].get("take") == nullptr);
     gs_free(again);
     gs_host_destroy(h); gs_host_destroy(r);
+}
+
+TEST_CASE("save: a motif that has drifted is written as it stands; the file starts from it") {
+    const char* base = R"({ "seed": 3, "tempo": 240, "tonic": "C", "scale": "major",
+      "voices": [ { "id": "m", "engine": "motif", "channel": 1, "step": "1/8", "register": "C5", "range": ["C4", "C6"],
+                    "motif": { "notes": [0, 1, 2, 0], "durations": [1, 1, 2, 1], "silence": 1, "develop": 1, "drift": 1 } } ] })";
+    auto sink = [](void*, const gs_midi*, int) {};
+    char err[256];
+    gs_host* h = gs_host_create();
+    REQUIRE(gs_host_load_json(h, base, err, 256) == 1);
+    gs_host_play(h);
+    uint64_t ns = 1'000'000;
+    for (uint64_t end = ns + 8'000'000'000ull; ns < end; ns += 2'000'000) gs_host_process(h, ns, sink, nullptr);
+    char* saved = gs_host_scene_with_live(h, base, "Drifted", err, 256);
+    REQUIRE(saved != nullptr);
+    Json j; REQUIRE(Json::parse(saved, j));
+    const Json* mo = j.get("voices")->items()[0].get("motif");
+    REQUIRE(mo != nullptr);
+    CHECK(mo->get("develop") != nullptr);               // the other settings stay
+    REQUIRE(mo->get("notes") != nullptr);
+    Json orig; REQUIRE(Json::parse(base, orig));
+    const std::string first = orig.get("voices")->items()[0].get("motif")->get("notes")->dump();
+    CHECK(mo->get("notes")->dump() != first);           // not the motif first written
+    CHECK(mo->get("notes")->size() == mo->get("durations")->size());
+    SceneConfig sc; std::string why;
+    CHECK(parseScene(j, sc, &why));
+    gs_free(saved);
+    gs_host_destroy(h);
 }
 
 TEST_CASE("host: an edited scene takes over at the bar line without stopping; untouched voices play on note for note") {

@@ -45,6 +45,7 @@ struct VoiceLiveState {
     bool known = false;                                      // read from the voice (else: leave the definition's take alone)
     bool takeOn = false; MusicalTime takePeriod = 0, barLen = 0;   // a take playing in the voice's place (take)
     FixedVector<TakeNote, kMaxTake> take;
+    bool motifMoved = false; FixedVector<MotifSeq, kMaxMotifs> motif;   // motifs as they stand after drift (motif.notes / motifs)
 };
 Json withLiveState(const Json& voice, const VoiceLiveState& st);
 

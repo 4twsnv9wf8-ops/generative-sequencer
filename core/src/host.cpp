@@ -193,6 +193,8 @@ void EngineHost::answerPattern() {
         st.takePeriod = voice.takePeriod; st.barLen = eng_->barLength();
         st.take.clear();
         if (st.takeOn) for (const auto& n : voice.take) st.take.push_back(n);
+        st.motifMoved = voice.cfg.engine == EngineType::Motif && !(voice.motifCur == voice.motifOrig);
+        if (st.motifMoved) st.motif = voice.motifCur;
     }
     patDone_.store(w, std::memory_order_release);
 }
