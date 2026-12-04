@@ -111,7 +111,7 @@ TEST_CASE("long run: 60 simulated minutes stay bounded and release every note") 
 }
 
 TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to accept changes)") {
-    const char* names[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes"};
+    const char* names[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes", "tintinnabuli_paired"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }

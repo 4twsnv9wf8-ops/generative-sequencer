@@ -41,6 +41,7 @@ See `presets/` for complete examples.
 | `microOffsetTicks` | 0 | Constant delay in ticks (6720 per quarter note) |
 | `muted` | false | A muted voice keeps running, so other voices that follow it still hear it |
 | `mutation` | never | `every`: `never` \| `step` \| `cycle` \| `bars` \| `external`. `bars`: N. `probability`, `maxPerCycle`, `count`, `magnitude` (largest pitch move in scale degrees). `weights`: `{pitch, octave, rhythm, velocity}`. |
+| `exceptions` | | Deliberate note-specific changes: `[{ "note": n }` or `{ "bar": b, "beat": x }`, then `"pitch"`, `"velocity"` or `"rest": true }]`. What sounds changes; the rules underneath continue unchanged. Up to 32 per voice. |
 | `pattern` | | Hand-written layers that replace the generated ones: `pitch` (degrees, note names, `null` for a rest, `[…]` for a chord), `rhythm` (a string: `x` = note, `.` = rest, `-` = tie), `velocity` [ints], `gate` [fractions]. Layers may have different lengths. |
 
 ## Engine-specific blocks
@@ -56,7 +57,8 @@ See `presets/` for complete examples.
 **`melody`** (for `tintinnabuli-melody`):
 - `mode`: `ascend-away` | `descend-away` | `descend-toward` | `ascend-toward` (Hillier's four modes; a phrase of length n has n + 1 notes, centre included), or the engine's own `expand` | `toward` | `ascend` | `descend` | `sequence`. An array of modes assigns one mode per phrase, cycling.
 - `center` (a degree).
-- `phrases` [lengths, 0–64].
+- `phrases`: an array of lengths (0–64), or `{ "shape": "arch" | "ascending" | "descending", "max": n }` or `{ "shape": "fibonacci", "count": n }`.
+- `phrasing`: `{ "final", "rest", "boundary" }`. `final` and `rest` are in steps or note values. `boundary` is `retrigger` | `rest` | `tie` | `merge` | `omit` | `extend`. With `phrasing`, the melody generates its own rhythm, so `pattern.rhythm` is not allowed.
 - `direction` (±1) and `alternate`: for `expand` and `toward` only.
 - `returnToCenter`.
 - `sequence` [degrees].
@@ -66,8 +68,10 @@ See `presets/` for complete examples.
 - `positions`: e.g. [-1] or [1, -1]. Strict mode allows ±1 to ±3; `extended` allows up to ±8.
 - `process`: `positions` (default) or `step` (the stepwise process of Summa).
 - `alternation`: `continuous` (default) or `phrase` (restart at each M-phrase).
+- `advance`: `notes` (default; only sounding M-notes advance the position sequence) or `events` (rests too).
+- `start`: `superior` or `inferior`, the sign of the first position.
 - `octave`: an octave shift applied after the rank is chosen, −4 to 4.
-- `octaves`: `allow` (default) or `rest`. `rest` leaves out a T-note that doubles the M-note's pitch class.
+- `octaves`: `exclude` (default; Hillier's convention: pitches of the M-note's pitch class are not counted), `rest` (counted, not played) or `allow`.
 - `triad`: `major` or `minor`. Any other quality, or an array of pitch classes, requires `extended`.
 - `triadTonic`: default is the scene tonic, fixed when the scene is prepared.
 - `unison`: `exclude` (default). `allow` requires `extended`.

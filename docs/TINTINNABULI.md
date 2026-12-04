@@ -9,6 +9,8 @@ Each rule is tagged with one of four statuses:
 | **[E] engineering convention** | A decision made by this engine. Pärt's practice neither confirms nor contradicts it. |
 | **[U] unresolved** | The engine follows a provisional convention, and the historical practice has not been verified. |
 
+A rule marked **(R)** rests on research you supplied on 4 December 2026 (second round), with references [3], [4] p. 34, [2] and [9]. Those pages could not be opened from the build environment: every host was blocked by its network policy. The rule is implemented as reported, and the citation is yours, not a reading of mine.
+
 Creative extensions are listed in a separate section at the end. They are accepted only with `"extended": true`.
 
 ## What was actually checked
@@ -18,7 +20,7 @@ Creative extensions are listed in a separate section at the end. They are accept
 - the Algo Pärt preprint source [5]: §2, and §3.2, §3.3, §4.1 and §4.2 (the companion repository contains the LaTeX, so arXiv itself was not needed);
 - the `tintinnabulipy` code and tests [6].
 
-**Not read directly:** Hillier [7], Kongwattananon [4], Tokun [1], Brauneiss [2], the Pärt Centre texts [3], and Patrick [8]. Claims attributed to these sources come through the briefing or through Cornelissen's citations of them. They are marked "via [x]".
+**Not read directly:** Hillier [7], Kongwattananon [4], Tokun [1], Brauneiss [2], the Pärt Centre texts [3], Patrick [8] and ILLC DS-2024-02 [9]. Claims attributed to these sources come through the briefing, through your second-round research (marked (R)) or through Cornelissen's citations of them. They are marked "via [x]".
 
 Arvo Pärt's scores were not consulted. No test reproduces a score. Every fixture is either from the briefing (original examples) or from Algo Pärt's own tests (MIT licence).
 
@@ -41,10 +43,15 @@ Each T-note is produced in five steps, in this order. The implementation is `tin
    - **[E] Signed arithmetic.** The result is a signed integer and may lie outside MIDI 0–127.
 2. **[S] Octave displacement** (`"octave": n`, −4…4) is added after the rank is chosen. The logical position is unchanged. "Tintinnabuli positions do not change when transposing them octaves up or down" ([5] §2). Für Alina, for example, is first inferior, one octave lower ([5] §2, fig. 1).
    - Fixture: M = A4 (69) in first inferior with `octave: −1` gives 52 (E3).
-3. **[U] Octave equivalence.** With `"octaves": "rest"`, a T-pitch with the same pitch class as *m* (an octave doubling) is not played.
-   - This affects only what is emitted. It never affects how candidates are counted.
-   - The default is `allow`: an octave doubling is played as ranked.
-   - How Pärt treats octave-equivalent candidates in every context is not established (briefing §3, §9).
+3. **[S] (R) Unisons and octaves are excluded.** Hillier's conventional definition excludes unisons and octaves between an M-voice and its T-voice (via [4] p. 34, [7]).
+   - The default, `"octaves": "exclude"`, skips pitches of *m*'s pitch class while counting ranks. So no strict T-note ever doubles its M-note at the unison or an octave.
+   - Only a triad-tone M-pitch at rank 3 or beyond is affected. Ranks ±1 and ±2 never reach *m*'s octave, which is why every earlier preset is unchanged.
+   - Example: A minor, M = A4, +3 is C5 E5 [A5] **C6** (84), not A5.
+   - The alternatives are kept as options:
+     - [E] `"rest"` counts the octave as a position but does not play it.
+     - [E] `"allow"` counts and plays it. This is Cornelissen's Tₚ, which counts octaves; Algo Pärt's fixtures are checked under this setting.
+   - The stepwise process is Cornelissen's reconstruction and follows his definition. `exclude` does not alter its neighbour moves; `rest` still applies.
+   - Tests: *octave displacement, MIDI bounds and octave equivalence*; the exhaustive property test covers all three policies.
 4. **Register policy.** This decides what happens when the T-pitch falls outside the T-voice's `range`.
    - [E] `keep` (default): play the correct pitch anyway.
    - [E] `rest`: leave the note out.
@@ -56,7 +63,11 @@ Each T-note is produced in five steps, in this order. The implementation is `tin
 
 **Positions.**
 - **[S] ±1 and ±2** are the four positions Hillier names: first and second superior, first and second inferior. His fifth is the alternating position, described in §3 below ([5] §2, fig. 2; via [7]).
-- **[E] ±3 is this engine's own convention.** It is not a universal category. The Pärt Centre describes second/third and first/second upper positions in Summa. Kongwattananon reads a purported third position as first inferior displaced by an octave (via [3, 4]). Strict mode allows ±1 to ±3. Wider ranks need `extended`, up to ±8; Cornelissen allows any integer *p*.
+- **Rank ±3** is two different things in the sources, and the engine keeps rank selection and octave displacement as separate settings, so both can be expressed:
+  - **[S] (R) Hillier: the apparent third superior is the first inferior displaced an octave up** (via [4] p. 34, [7]). Write it as `"positions": [-1], "octave": 1`.
+  - **[W] (R) Summa: the Pärt Centre's study of Pärt's notebooks documents upper second and third positions for the soprano T-voice** ([3]). Write it as `"positions": [3]`. Strict mode accepts ±3 for this reason.
+  - For any M-pitch outside the triad, the two notations give the same note. For a triad-tone M-pitch they differ: A4 gives E5 the first way and C6 the second, under octave exclusion. This is tested in *third superior equals first inferior an octave up, for non-triad M pitches*.
+  - [E] Ranks beyond ±3 need `extended`, up to ±8. Cornelissen allows any integer *p*.
 
 **Reference vectors.** These are checked in `tests/unit/test_engines.cpp`:
 - the briefing's A-minor table: +1, +2, −1, −2 and alternating, over M = 69 71 72 74 76 77 79 81;
@@ -82,15 +93,23 @@ Each T-note is produced in five steps, in this order. The implementation is `tin
   - The state is the previous *logical* T-pitch, before octave shift and register policy. It is saved with the runtime state.
   - Checked against Algo Pärt's StepProcess unit tests, and against invariants: the T-note always stays at least in position p, and always moves to a neighbouring triad note.
   - **[U] p < 0.** The paper's formula for p < 0 refers to m₍ᵢ₊₁₎, but the reference code uses mᵢ. The engine follows the code, because a real-time engine cannot see the next note.
-- **[E] When the position advances.**
-  - It advances once for each M note-on the T-voice accepts (see `followEvery`).
-  - It does not advance on rests or scheduler steps (briefing §7).
-  - It advances *before* the register policy. A note the policy rests still uses up its position, so the alternation keeps its phase.
-- **[U] Alternation across rests and phrases.** The historical practice is unverified (briefing §9). The default, `"alternation": "continuous"`, runs straight across rests and phrase boundaries. `"phrase"` restarts the sequence, and the stepwise process, at each M-phrase start.
-  - A `tintinnabuli-melody` voice marks its own phrase starts.
-  - For any other source, a phrase start is the start of its pitch-layer cycle.
+- **[U] Alternation across rests and phrases.** No universal historical rule is established, so every choice is a setting:
+
+  | Setting | Values | Default |
+  |---|---|---|
+  | `advance` | `notes`: only sounding M-notes advance the sequence. `events`: every rhythmic event of the source does, rests included. | `notes`, pending historical verification |
+  | `alternation` | `continuous`: run on across phrase boundaries. `phrase`: restart the sequence, and the stepwise process, at each M-phrase start. | `continuous` |
+  | `start` | `superior` or `inferior`: the sign of the first position. The whole sequence is flipped if needed, so `[1, -1]` with `start: inferior` plays −1, +1, … | the sign written first |
+
+  - [E] A "rhythmic event" is a rhythm step that triggers or rests. Ties are not events. A trigger that does not sound (because of probability, or a rest exception) counts as a rest.
+  - [E] A `tintinnabuli-melody` voice marks its own phrase starts. For any other source, a phrase start is the start of its pitch-layer cycle.
+- **[E] The position advances *before* the register policy.** A note the policy rests still uses up its position, so the alternation keeps its phase.
 - **[E] Each T-voice has its own counter.** Adding a second T-voice on the same M-voice never changes the first. The counter is saved, so a resumed scene continues the alternation exactly.
-  - Tests: *alternation runs on continuously or restarts with each M-phrase*; *rests, register rests and a second T-voice do not disturb the alternation*; *stepwise process … survives save/resume*.
+  - Tests:
+    - *alternation runs on continuously or restarts with each M-phrase*;
+    - *alternation advances on notes or on every rhythmic event; the first sign is settable*;
+    - *rests, register rests and a second T-voice do not disturb the alternation*;
+    - *stepwise process … survives save/resume*.
 
 ## 4. M-voice generation (`tintinnabuli-melody`)
 
@@ -105,9 +124,41 @@ Each T-note is produced in five steps, in this order. The implementation is `tin
 
 **Combining phrases:**
 - `"mode": [ … ]` assigns one mode to each phrase, cycling through the list. This is [E]; Fratres combines all four modes in this way ([5] §2).
-- `phrases` gives the phrase lengths. A length of 0 is the centre alone.
-- The expanding and contracting preset `1 2 3 4 3 2 1` is in `presets/tintinnabuli_modes.json`.
-- **[U] Repeated centre.** When a "toward" phrase is followed by an "away" phrase, the centre is heard twice in a row. Pärt usually separates phrases by rests or by text structure, and the engine does not model that yet. A rhythm layer with rests is the current workaround.
+- `phrases` gives the phrase lengths. A length of 0 is the centre alone. It is either your own list, such as `[2, 0, 5]`, or a numerical structure [E]:
+
+  | `phrases` | Lengths |
+  |---|---|
+  | `{ "shape": "arch", "max": 4 }` | 1 2 3 4 3 2 1 |
+  | `{ "shape": "ascending", "max": 7 }` | 1 2 3 4 5 6 7 |
+  | `{ "shape": "descending", "max": 3 }` | 3 2 1 |
+  | `{ "shape": "fibonacci", "count": 6 }` | 1 1 2 3 5 8 |
+
+  [S] Numerical rules governing a whole composition are documented (via [1, 5]). For example, Für Alina adds a quarter note to each bar until midway, then shortens again ([5] §2). The particular shapes offered here are the engine's own.
+
+### Phrase articulation
+
+`"phrasing"` makes phrase structure part of the composition, instead of leaving it to the independent rhythm layer. These are all [E]: the sources describe phrases separated by rests and by text structure, but give no single rule. With `phrasing`, the melody generates its own rhythm, so `pattern.rhythm` is refused.
+
+| Field | Meaning | Default |
+|---|---|---|
+| `final` | Length of each phrase's final note, in steps or as a note value (a whole number of steps) | 1 step |
+| `rest` | Rest after each phrase, in steps or as a note value | 0 |
+| `boundary` | What happens where one phrase ends on a pitch and the next begins on the same pitch, as when a "toward" phrase is followed by an "away" phrase | `retrigger` |
+
+The three settings are independent. Boundary treatments, shown for B4 A4 | A4 B4 with `final: 2`, `rest: 1` (beats from the start):
+
+| `boundary` | Result | Where the second phrase starts |
+|---|---|---|
+| `retrigger` | A4 (2) · rest · A4 again | the second A4 |
+| `rest` | as `retrigger`, but a rest of at least one step is always inserted | the second A4 |
+| `tie` | one A4, sustained through the rest and the second A4's slot (4) | the shared A4 |
+| `merge` | one A4 of one step, with no final lengthening and no rest: a pivot that ends one phrase and begins the next | the shared A4 |
+| `omit` | the repeated A4 is left out; the first phrase ends normally | B4 |
+| `extend` | the repeated A4 is left out and the final A4 is lengthened by its slot (3), then the rest | B4 |
+
+- The junction from the last phrase back to the first, when the pattern repeats, is always `retrigger`. Otherwise the opening note of the piece would be lost.
+- Phrase-start marks follow the table, so `alternation: "phrase"` restarts where the second phrase starts.
+- Tests: *phrasing: final-note length, phrase rests and every boundary treatment*; *phrasing: phrase-length structures*.
 
 **[E] Engine conventions,** kept for existing scenes:
 
@@ -126,7 +177,27 @@ Each T-note is produced in five steps, in this order. The implementation is `tin
 
 **Tests:**
 - *the four modes include the centre once*, including a mode cycle and a zero-length phrase;
-- *Tintinnabuli Modes* preset (golden hash).
+- the *Tintinnabuli Modes* preset (golden hash): arch phrases with a tied centre;
+- the *Tintinnabuli Paired* preset (golden hash): Fibonacci phrases, first inferior an octave down, and one marked exception.
+
+## 4a. Deliberate exceptions
+
+**[W] (R) Für Alina** has a C♯ in the T-voice at bar 11, outside the governing B-minor triad. Pärt marks it in the score with a flower ([5] §2). Exceptions are therefore a musical decision, not a breach of strictness.
+
+**[E] Implementation.** Any voice may list `exceptions`:
+
+```json
+"exceptions": [ { "note": 20, "pitch": "C#4" },
+                { "bar": 11, "beat": 2.5, "rest": true },
+                { "note": 7, "velocity": 40 } ]
+```
+
+- **Matching.** `note` is the voice's n-th note event, counted from the start (1-based). `bar` and `beat` give a logical position (beats are quarter notes; `beat` defaults to 1).
+- **Effect.** An exception sets `pitch`, `velocity` or `rest`. It is written into the scene by hand. Nothing random ever creates one.
+- **The rules underneath are untouched.** Rank selection, the alternation counter, the stepwise process, and an M-voice's melodic state all run as if the exception were not there. The notes after an exception are identical to those of a scene without it.
+- **An exception in an M-voice is heard by its T-voices**, because a T-voice follows what sounds.
+- The note counter is saved with the runtime state.
+- Test: *exceptions: a deliberate note changes what sounds, never the rules underneath*.
 
 ## 5. Timing and duration
 
@@ -146,8 +217,9 @@ These are all [E]. The literature describes paired, homophonic M/T rhythm, which
 - the M-pitch;
 - the triad;
 - the position process and its saved state;
-- the octave shift;
-- the register policy.
+- the octave shift and octave policy;
+- the register policy;
+- any explicitly written exceptions.
 
 Humanisation, probability, mutation and weighting never touch the T-pitch.
 
@@ -160,11 +232,16 @@ Humanisation, probability, mutation and weighting never touch the T-pitch.
 
 ## 7. Open questions
 
-These are for someone with access to Hillier and the scores:
-- unison and octave-equivalence conventions;
-- what "third position" means in Summa;
-- alternation across rests;
-- exceptional voice-leading adjustments. Für Alina has one deliberate exception, bar 11 ([5] §2). The engine never produces exceptions.
+The second-round research settled four questions, and each is implemented as reported:
+- unisons and octaves are excluded by default;
+- third position has two readings, and both can be expressed;
+- alternation across rests is configurable;
+- exceptions are deliberate and written by hand.
+
+Still open:
+- Is the octave exclusion applied in counting (as implemented) or only on emission (the `rest` option)? Both are available, and the default follows the reading "the T-voice never forms a unison or octave with its M-voice".
+- How alternation behaves across rests and phrases in specific works. The default (`notes`, `continuous`) is provisional.
+- How Pärt's phrase rests and final-note lengths relate to text and numbers in specific works. The engine offers the controls, not a historical rule.
 
 Rest counters, register fallback, MIDI note ownership and scene serialisation are software decisions. They are not Pärt rules (briefing §9).
 
@@ -178,3 +255,10 @@ Rest counters, register fallback, MIDI note ownership and scene serialisation ar
 6. Algo Pärt companion code, github.com/bacor/algo-part. MIT licence for code; CC BY 4.0 for text.
 7. P. Hillier, *Arvo Pärt*, Oxford University Press (1997), chapter 5, pp. 92–96.
 8. D. Patrick, *Analysis of Summa by Arvo Pärt*, University of Cape Town thesis (2011).
+9. ILLC Dissertation Series DS-2024-02, University of Amsterdam, eprints.illc.uva.nl/id/eprint/2288. Supplied by you; not accessed, so its title and author are not given here.
+
+Links supplied with the second-round research:
+- arvopart.ee/en/the-journey-to-the-formula-of-summa/ [3];
+- digital.library.unt.edu/ark:/67531/metadc271844/ and its page m1/34 [4];
+- eprints.illc.uva.nl/id/eprint/2288/1/DS-2024-02.text.pdf [9];
+- arvopart.ee/en/characteristics-of-the-compositional-process-in-arvo-parts-tintinnabuli-technique/ [2].

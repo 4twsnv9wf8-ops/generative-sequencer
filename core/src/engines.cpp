@@ -60,14 +60,19 @@ void euclidPattern(int k, int n, int rotation, FixedVector<uint8_t, kMaxSteps>& 
 }
 
 // ---------------------------------------------------------------------------
-int tintinnabuliRank(int m, PitchClassSet triad, int position, bool allowUnison) {
+int tintinnabuliRank(int m, PitchClassSet triad, int position, bool allowUnison, bool excludeOctaves) {
     if (position == 0) return m;
     if (triad.mask == 0) return kNoTPitch;
+    const int mpc = floorMod(m, 12);
+    if (excludeOctaves && triad.mask == (1u << mpc)) return kNoTPitch;   // only m's own pitch class: nothing to count
     int need = position > 0 ? position : -position;
     const int step = position > 0 ? 1 : -1;
-    // Each octave holds at least one member, so this ends within 12·need steps.
-    for (int p = allowUnison ? m : m + step;; p += step)
-        if (triad.has(p) && --need == 0) return p;
+    // Each octave holds at least one countable member, so this ends within 12·need steps.
+    for (int p = allowUnison ? m : m + step;; p += step) {
+        if (!triad.has(p)) continue;
+        if (excludeOctaves && p != m && floorMod(p, 12) == mpc) continue;
+        if (--need == 0) return p;
+    }
 }
 
 int tintinnabuliPitch(int m, PitchClassSet triad, int position, bool allowUnison) {
@@ -92,12 +97,12 @@ namespace {
 int shiftAndCheck(int m, int t, const TintRule& r) {
     if (t == kNoTPitch) return kNoTPitch;
     t += 12 * r.octaveShift;
-    if (r.restOnOctave && floorMod(t, 12) == floorMod(m, 12)) return kNoTPitch;
+    if (r.octaves == OctavePolicy::Rest && floorMod(t, 12) == floorMod(m, 12)) return kNoTPitch;
     return t;
 }
 // Steps 1–3 of the emission rule for one position. kNoTPitch = rest.
 int tintCandidate(int m, const TintRule& r, int position) {
-    return shiftAndCheck(m, tintinnabuliRank(m, r.triad, position, r.allowUnison), r);
+    return shiftAndCheck(m, tintinnabuliRank(m, r.triad, position, r.allowUnison, r.octaves == OctavePolicy::Exclude), r);
 }
 bool midiValid(int t) { return t >= 0 && t <= 127; }
 int registerStage(int m, int t, const TintRule& r);
@@ -333,47 +338,82 @@ void generatePattern(Voice& v, MusicalTime barLen) {
         }
         case EngineType::TintMelody: {
             using Mode = TintMelodyConfig::Mode;
+            using Boundary = TintMelodyConfig::Boundary;
             const auto& m = c.melody;
-            FixedVector<int16_t, kMaxSteps> seq;
-            v.phraseStart.reset();
-            auto push = [&](int d) { if (!seq.full()) seq.push_back(static_cast<int16_t>(d)); };
-            if (m.mode == Mode::Sequence && m.modeCycle.empty()) {
-                seq = m.sequence;
-                if (!seq.empty()) v.phraseStart.set(0);
-            } else {
-                FixedVector<uint8_t, 64> phrases = m.phraseLengths;
-                if (phrases.empty()) for (int i = 1; i <= 7; ++i) phrases.push_back(static_cast<uint8_t>(i));
-                int dir = m.direction >= 0 ? 1 : -1;
-                const int ctr = m.center;
-                for (std::size_t ph = 0; ph < phrases.size(); ++ph) {
-                    const int len = phrases[ph];
-                    const Mode mode = m.modeCycle.empty() ? m.mode : m.modeCycle[ph % m.modeCycle.size()];
-                    const std::size_t start = seq.size();
-                    switch (mode) {
-                        case Mode::Expand:
-                            for (int s = 1; s <= len; ++s) push(ctr + dir * s);
-                            if (m.returnToCenter) push(ctr);
-                            break;
-                        case Mode::Toward:
-                            for (int s = len; s >= 1; --s) push(ctr + dir * s);
-                            push(ctr);
-                            break;
-                        case Mode::Ascend:  for (int s = 0; s < len; ++s) push(ctr + s); break;
-                        case Mode::Descend: for (int s = 0; s < len; ++s) push(ctr - s); break;
-                        case Mode::AscendAway:    for (int s = 0; s <= len; ++s) push(ctr + s); break;
-                        case Mode::DescendAway:   for (int s = 0; s <= len; ++s) push(ctr - s); break;
-                        case Mode::DescendToward: for (int s = len; s >= 0; --s) push(ctr + s); break;
-                        case Mode::AscendToward:  for (int s = len; s >= 0; --s) push(ctr - s); break;
-                        case Mode::Sequence: for (auto d : m.sequence) push(d); break;
+            const auto& ph = m.phrasing;
+            // 1. phrases as degree lists
+            struct Note { int16_t deg; uint16_t dur; uint16_t restAfter; bool start; };
+            FixedVector<Note, kMaxSteps> notes;
+            FixedVector<uint8_t, 64> phrases = m.phraseLengths;
+            if (phrases.empty()) for (int i = 1; i <= 7; ++i) phrases.push_back(static_cast<uint8_t>(i));
+            int dir = m.direction >= 0 ? 1 : -1;
+            const int ctr = m.center;
+            const bool seqOnly = m.mode == Mode::Sequence && m.modeCycle.empty();
+            const std::size_t nPhrases = seqOnly ? 1 : phrases.size();
+            for (std::size_t pi = 0; pi < nPhrases; ++pi) {
+                FixedVector<int16_t, kMaxSteps> q;
+                auto push = [&](int d) { if (!q.full()) q.push_back(static_cast<int16_t>(d)); };
+                const int len = seqOnly ? 0 : phrases[pi];
+                const Mode mode = m.modeCycle.empty() ? m.mode : m.modeCycle[pi % m.modeCycle.size()];
+                switch (mode) {
+                    case Mode::Expand:
+                        for (int k = 1; k <= len; ++k) push(ctr + dir * k);
+                        if (m.returnToCenter) push(ctr);
+                        break;
+                    case Mode::Toward:
+                        for (int k = len; k >= 1; --k) push(ctr + dir * k);
+                        push(ctr);
+                        break;
+                    case Mode::Ascend:  for (int k = 0; k < len; ++k) push(ctr + k); break;
+                    case Mode::Descend: for (int k = 0; k < len; ++k) push(ctr - k); break;
+                    case Mode::AscendAway:    for (int k = 0; k <= len; ++k) push(ctr + k); break;
+                    case Mode::DescendAway:   for (int k = 0; k <= len; ++k) push(ctr - k); break;
+                    case Mode::DescendToward: for (int k = len; k >= 0; --k) push(ctr + k); break;
+                    case Mode::AscendToward:  for (int k = len; k >= 0; --k) push(ctr - k); break;
+                    case Mode::Sequence: for (auto d : m.sequence) push(d); break;
+                }
+                if (m.alternate) dir = -dir;
+                if (q.empty()) continue;
+                std::size_t first = 0;
+                // 2. a degree shared by the end of the previous phrase and the start of this one
+                if (ph.enabled && !notes.empty() && notes.back().deg == q[0]) {
+                    Note& prev = notes.back();
+                    switch (ph.boundary) {
+                        case Boundary::Retrigger: break;
+                        case Boundary::Rest: prev.restAfter = static_cast<uint16_t>(std::max<int>(prev.restAfter, 1)); break;
+                        case Boundary::Tie:      // one onset sounding through the rest and the second slot
+                            prev.dur = static_cast<uint16_t>(prev.dur + prev.restAfter + 1); prev.restAfter = 0;
+                            prev.start = true; first = 1; break;
+                        case Boundary::Merge:    // a pivot: ends one phrase and begins the next
+                            prev.dur = 1; prev.restAfter = 0; prev.start = true; first = 1; break;
+                        case Boundary::Omit: first = 1; break;
+                        case Boundary::Extend: prev.dur = static_cast<uint16_t>(prev.dur + 1); first = 1; break;
                     }
-                    if (seq.size() > start && start < kMaxSteps) v.phraseStart.set(start);
-                    if (m.alternate) dir = -dir;
+                }
+                for (std::size_t k = first; k < q.size() && !notes.full(); ++k) {
+                    bool last = k + 1 == q.size();
+                    notes.push_back({q[k], static_cast<uint16_t>(ph.enabled && last ? std::max(1, ph.finalSteps) : 1),
+                                     static_cast<uint16_t>(ph.enabled && last ? std::max(0, ph.restSteps) : 0), k == first});
                 }
             }
-            if (seq.empty()) { seq.push_back(static_cast<int16_t>(m.center)); v.phraseStart.set(0); }
-            p.pitch.length = static_cast<uint16_t>(seq.size());
-            for (std::size_t i = 0; i < seq.size(); ++i) p.pitch.steps[i] = PitchStep::single(seq[i]);
-            p.rhythm.length = 1; p.rhythm.at(0) = {RhythmStep::Type::Trigger, 1};
+            if (notes.empty()) notes.push_back({static_cast<int16_t>(m.center), 1, 0, true});
+            // 3. layers: pitch per note; rhythm (when phrasing) with durations and rests
+            v.phraseStart.reset();
+            p.pitch.length = static_cast<uint16_t>(notes.size());
+            for (std::size_t i = 0; i < notes.size(); ++i) {
+                p.pitch.steps[i] = PitchStep::single(notes[i].deg);
+                if (notes[i].start) v.phraseStart.set(i);
+            }
+            if (!ph.enabled) {
+                p.rhythm.length = 1; p.rhythm.at(0) = {RhythmStep::Type::Trigger, 1};
+            } else {
+                int r = 0;
+                for (const Note& n : notes) {
+                    if (r < kMaxSteps) p.rhythm.steps[static_cast<std::size_t>(r++)] = {RhythmStep::Type::Trigger, n.dur};
+                    if (n.restAfter && r < kMaxSteps) p.rhythm.steps[static_cast<std::size_t>(r++)] = {RhythmStep::Type::Rest, n.restAfter};
+                }
+                p.rhythm.length = static_cast<uint16_t>(r);
+            }
             break;
         }
         case EngineType::Tintinnabuli:

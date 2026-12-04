@@ -1,5 +1,6 @@
 frahm_ostinato 8b86ad93416ee1d2
 nocturnal_bass e748c63588f9de80
 tintinnabuli_duet 3c169bbccc168fe7
-tintinnabuli_modes c6f5c0e83d8dcc7f
+tintinnabuli_modes 7f718673cfc1b0c6
+tintinnabuli_paired ae0217bcaed59bcc
 tintinnabuli_quartet 91f0433681b4ec1f

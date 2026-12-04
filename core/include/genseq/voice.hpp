@@ -42,6 +42,19 @@ struct ExplicitLayers {            // optional user-entered layers (override gen
     FixedVector<uint16_t, kMaxSteps> gate;
 };
 
+// A deliberate, note-specific exception to generated material (e.g. the C# in the
+// T-voice of Für Alina). The rules underneath keep running unchanged: only what
+// sounds is altered. Matched by the voice's n-th note event (1-based) or by bar/beat.
+struct NoteException {
+    int32_t note = 0;                  // 1-based ordinal of the voice's note events; 0 = use bar/beat
+    int32_t bar = 0;                   // 1-based
+    MusicalTime beatOffset = 0;        // from the start of the bar (quarter-note beats)
+    MusicalTime at = -1;               // resolved logical time (prepare)
+    int16_t pitch = -1;                // replacement pitch, −1 = keep
+    int16_t velocity = -1;             // replacement velocity, −1 = keep
+    bool rest = false;                 // silence this note
+};
+
 struct StepsConfig {
     int pitchLen = 8, rhythmLen = 16, velLen = 16, articLen = 16;
     int densityPermille = 600;
@@ -88,6 +101,16 @@ struct TintMelodyConfig {
     bool returnToCenter = true;
     FixedVector<uint8_t, 64> phraseLengths;   // default 1,2,3,4,5,6,7
     FixedVector<int16_t, kMaxSteps> sequence; // for Sequence mode
+    // Phrase articulation (first-class): when enabled the melody generates its own
+    // rhythm layer — one step per note, a longer final note, a rest after each phrase,
+    // and a defined treatment of a centre note shared by two adjacent phrases.
+    enum class Boundary : uint8_t { Retrigger, Rest, Tie, Merge, Omit, Extend };
+    struct Phrasing {
+        bool enabled = false;
+        Boundary boundary = Boundary::Retrigger;
+        int finalSteps = 1;                   // length of each phrase's final note, in steps
+        int restSteps = 0;                    // rest after each phrase, in steps
+    } phrasing;
 };
 
 enum class RegisterPolicy : uint8_t { KeepPosition, Rest, ReflectPosition, OctaveFold };
@@ -96,13 +119,21 @@ enum class TintDuration : uint8_t { Source, OwnGate, UntilNext };
 // alternating positions). Step: the stepwise process reconstructed for Summa by Cornelissen
 // (Algo Pärt §4.2): move to a neighbouring triad note while staying at least in position p.
 enum class TintProcess : uint8_t { Positions, Step };
+// Unisons and octaves between M and T. Exclude (Hillier's convention, default): pitches of
+// m's pitch class are not counted as positions. Rest: count them, but do not play a T-note
+// that doubles m. Allow: count and play them.
+enum class OctavePolicy : uint8_t { Exclude, Rest, Allow };
+// What advances an alternating / sequenced position: sounding M-notes only (default), or
+// every rhythmic event of the source, rests included.
+enum class AltAdvance : uint8_t { Notes, Events };
 struct TintConfig {
     std::string sourceId;
     int sourceIndex = -1;                          // resolved at load
     FixedVector<int8_t, 16> positions;             // e.g. {−1} or {+1, −1}
     bool allowUnison = false;                      // extension: counts m itself as rank ±1
     int octaveShift = 0;                           // octaves added after rank selection (−4..4)
-    bool restOnOctave = false;                     // rest when the T-pitch has m's pitch class
+    OctavePolicy octaves = OctavePolicy::Exclude;
+    AltAdvance advance = AltAdvance::Notes;
     bool phraseReset = false;                      // restart the position sequence at each M phrase
     TintProcess process = TintProcess::Positions;
     RegisterPolicy registerPolicy = RegisterPolicy::KeepPosition;
@@ -142,6 +173,7 @@ struct VoiceConfig {
     DroneConfig drone;
     TintMelodyConfig melody;
     TintConfig tint;
+    FixedVector<NoteException, 32> exceptions;
 };
 
 // "No T-pitch": the pitch-class set is empty, or no previous note in a process.
@@ -183,7 +215,8 @@ struct Voice {
 
     // Tintinnabuli transformer
     uint32_t tintCount = 0, tintPosIdx = 0;
-    int tintPrev = kNoTPitch;         // Step process: previous logical T-pitch (before shift / register)
+    int tintPrev = kNoTPitch;
+    uint32_t eventCount = 0;               // note events produced (for note-specific exceptions)         // Step process: previous logical T-pitch (before shift / register)
     int heldPitch = -1;                    // UntilNext / Drone single held note bookkeeping
     uint32_t heldToken = 0;
 
@@ -203,19 +236,21 @@ void euclidPattern(int pulses, int steps, int rotation, FixedVector<uint8_t, kMa
 // strictly above (+) or below (−) m; with allowUnison, m itself counts as rank ±1.
 // The result is a signed integer and may lie outside MIDI 0..127; it is validated only
 // at emission. Returns kNoTPitch only if the set is empty.
-int tintinnabuliRank(int m, PitchClassSet triadAbsolute, int position, bool allowUnison);
+int tintinnabuliRank(int m, PitchClassSet triadAbsolute, int position, bool allowUnison,
+                     bool excludeOctaves = false);
 // Convenience: tintinnabuliRank restricted to MIDI 0..127 (−1 outside).
 int tintinnabuliPitch(int m, PitchClassSet triadAbsolute, int position, bool allowUnison);
 
 // The complete emission rule of one T-note, in order:
-//   1. rank selection (signed)   2. + 12·octaveShift   3. optional octave-equivalence rest
+//   1. rank selection (signed; octaves of m skipped under Exclude)   2. + 12·octaveShift
+//   3. octave-equivalence rest (OctavePolicy::Rest)
 //   4. register policy for the voice range   5. validation against MIDI 0..127.
 struct TintRule {
     PitchClassSet triad;               // absolute pitch classes
     int position = -1;
     bool allowUnison = false;
     int octaveShift = 0;
-    bool restOnOctave = false;
+    OctavePolicy octaves = OctavePolicy::Exclude;
     RegisterPolicy policy = RegisterPolicy::KeepPosition;
     int low = 0, high = 127;
     bool extended = false;

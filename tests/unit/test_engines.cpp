@@ -246,13 +246,41 @@ TEST_CASE("tintinnabuli: positional rule holds for every pitch, position and tra
                         if (!uni) CHECK(t != m);
                         CHECK(pos > 0 ? t >= m : t <= m);
                         // octave displacement is a separate step: it never changes the rank chosen
-                        for (int sh = -2; sh <= 2; ++sh) {
-                            TintRule r; r.triad = tri; r.position = pos; r.allowUnison = uni; r.octaveShift = sh;
-                            int want = t + 12 * sh;
-                            CHECK_EQ(tintinnabuliEmit(m, r), (want >= 0 && want <= 127) ? want : -1);
-                        }
+                        const int te = tintinnabuliRank(m, tri, pos, uni, true);   // octaves of m not counted
+                        CHECK(tri.has(te));
+                        if (!(uni && te == m)) CHECK(floorMod(te, 12) != floorMod(m, 12));
+                        if (!tri.has(m)) CHECK_EQ(te, t);                            // only triad-tone M pitches are affected
+                        CHECK(pos > 0 ? te >= t : te <= t);
+                        for (int sh = -2; sh <= 2; ++sh)
+                            for (auto oct : {OctavePolicy::Allow, OctavePolicy::Rest, OctavePolicy::Exclude}) {
+                                TintRule r; r.triad = tri; r.position = pos; r.allowUnison = uni; r.octaveShift = sh; r.octaves = oct;
+                                int want = (oct == OctavePolicy::Exclude ? te : t) + 12 * sh;
+                                if (oct == OctavePolicy::Rest && floorMod(t, 12) == floorMod(m, 12)) want = -1;
+                                CHECK_EQ(tintinnabuliEmit(m, r), (want >= 0 && want <= 127) ? want : -1);
+                            }
                     }
         }
+}
+
+// Hillier's reading of the apparent third superior position: the first inferior displaced up an octave.
+// Position selection and octave displacement stay separate settings; for every M-pitch outside the triad
+// the two configurations give the same note.
+TEST_CASE("tintinnabuli: third superior equals first inferior an octave up, for non-triad M pitches") {
+    for (int tonic = 0; tonic < 12; ++tonic)
+        for (auto q : {PitchClassSet::of({0, 4, 7}), PitchClassSet::of({0, 3, 7})}) {
+            PitchClassSet tri = q.transposed(tonic);
+            for (int m = 12; m < 116; ++m) {
+                if (tri.has(m)) continue;
+                TintRule third; third.triad = tri; third.position = 3;
+                TintRule inf; inf.triad = tri; inf.position = -1; inf.octaveShift = 1;
+                CHECK_EQ(tintinnabuliEmit(m, third), tintinnabuliEmit(m, inf));
+            }
+        }
+    // for a triad-tone M pitch they differ, and the octave policy decides rank 3
+    TintRule third; third.triad = kAm; third.position = 3;
+    TintRule inf; inf.triad = kAm; inf.position = -1; inf.octaveShift = 1;
+    CHECK_EQ(tintinnabuliEmit(69, inf), 76);    // A4: E4 + 12
+    CHECK_EQ(tintinnabuliEmit(69, third), 84);  // A4: C5 E5 [A5] C6 under the default octave exclusion
 }
 
 TEST_CASE("tintinnabuli: octave displacement, MIDI bounds and octave equivalence") {
@@ -268,11 +296,17 @@ TEST_CASE("tintinnabuli: octave displacement, MIDI bounds and octave equivalence
     r.octaveShift = -1;
     CHECK_EQ(tintinnabuliEmit(127, r), 117);            // validated after the shift, not before
     r.octaveShift = 0;
+    // Unisons and octaves. Only a triad tone in M can meet its own octave in the triad.
     r.position = 3;
-    CHECK_EQ(tintinnabuliEmit(69, r), 81);              // A4, third superior = A5 (an octave)
-    r.restOnOctave = true;
-    CHECK_EQ(tintinnabuliEmit(69, r), -1);              // optional rule: rest rather than double at the octave
-    CHECK_EQ(tintinnabuliEmit(71, r), 81);              // B4 → C5 E5 A5: not an octave of B, unaffected
+    r.octaves = OctavePolicy::Allow;
+    CHECK_EQ(tintinnabuliEmit(69, r), 81);              // A4 → C5 E5 A5: the octave is counted and played
+    r.octaves = OctavePolicy::Rest;
+    CHECK_EQ(tintinnabuliEmit(69, r), -1);              // counted, but not played
+    r.octaves = OctavePolicy::Exclude;                  // Hillier's convention (default): not counted at all
+    CHECK_EQ(tintinnabuliEmit(69, r), 84);              // A4 → C5 E5 [A5] C6
+    CHECK_EQ(tintinnabuliEmit(71, r), 81);              // B4 is no triad tone: unaffected
+    r.position = -3;
+    CHECK_EQ(tintinnabuliEmit(64, r), 48);              // E4 → C4 A3 [E3] C3
 }
 
 TEST_CASE("tintinnabuli: register policies are explicit") {

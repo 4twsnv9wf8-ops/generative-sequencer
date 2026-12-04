@@ -7,7 +7,7 @@
 
 using namespace genseq;
 
-static const char* kPresets[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes"};
+static const char* kPresets[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes", "tintinnabuli_paired"};
 
 static PitchClassSet kAmTriad() { return PitchClassSet::of({0, 3, 7}).transposed(9); }
 
@@ -294,6 +294,98 @@ TEST_CASE("tintinnabuli: stepwise process in a scene, and it survives save/resum
     auto tail = renderRange(a, kQuarter * 40, noteValue(1, 96));
     Engine b; REQUIRE(b.prepare(sc, &err)); REQUIRE(loadRuntimeState(b, st, &err));
     CHECK(tail == renderRange(b, kQuarter * 40, noteValue(1, 96)));
+}
+
+TEST_CASE("tintinnabuli: alternation advances on notes or on every rhythmic event; the first sign is settable") {
+    const char* mel = R"({ "mode": "sequence", "sequence": [0, 1, 2, 3] }, "pattern": { "rhythm": "x.xx.x" })";
+    auto t = [&](const char* tint) { return notesByVoice(parseText(melodyScene(mel, tint).c_str()), kQuarter * 6, 2)[1]; };
+    // M: A4 . B4 C5 . D5
+    CHECK(t(R"({ "source": "m", "positions": [1, -1] })") == (std::vector<int>{72, 69, 76, 72}));                       // notes only (default)
+    CHECK(t(R"({ "source": "m", "positions": [1, -1], "advance": "events" })") == (std::vector<int>{72, 72, 69, 72}));  // + . + − + −
+    CHECK(t(R"({ "source": "m", "positions": [1, -1], "start": "inferior" })") == (std::vector<int>{64, 72, 69, 76}));
+    CHECK(t(R"({ "source": "m", "positions": [-1, 1], "start": "inferior" })") == (std::vector<int>{64, 72, 69, 76}));
+}
+
+TEST_CASE("exceptions: a deliberate note changes what sounds, never the rules underneath") {
+    // Für Alina-like pairing: B-minor triad, first inferior an octave down; one marked exception.
+    auto scene = [](const char* exceptions) {
+        std::string s = R"({ "tonic": "B", "scale": "aeolian", "voices": [
+            { "id": "m", "engine": "tintinnabuli-melody", "step": "1/4", "register": "B4", "range": ["C3", "C7"], "gate": 0.9,
+              "melody": { "mode": "ascend-away", "center": 0, "phrases": [1, 2, 3, 4] } },
+            { "id": "t", "engine": "tintinnabuli", "range": ["C1", "C8"],
+              "tintinnabuli": { "source": "m", "positions": [-1, 1], "octave": -1, "triad": "minor" } )";
+        if (exceptions) s += std::string(R"(, "exceptions": )") + exceptions;
+        return parseText((s + " } ] }").c_str());
+    };
+    auto plain = notesByVoice(scene(nullptr), kQuarter * 16, 2);
+    auto byNote = notesByVoice(scene(R"([ { "note": 6, "pitch": "C#4" } ])"), kQuarter * 16, 2);
+    auto byBar = notesByVoice(scene(R"([ { "bar": 2, "beat": 2, "pitch": "C#4" } ])"), kQuarter * 16, 2);
+    REQUIRE(plain[1].size() == byNote[1].size());
+    for (std::size_t i = 0; i < plain[1].size(); ++i) CHECK_EQ(byNote[1][i], i == 5 ? 61 : plain[1][i]);
+    CHECK(byBar[1] == byNote[1]);                                       // bar 2, beat 2 is the 6th note
+    CHECK(byNote[0] == plain[0]);                                       // the M-voice is untouched
+    auto silent = notesByVoice(scene(R"([ { "note": 3, "rest": true } ])"), kQuarter * 16, 2);
+    CHECK_EQ(silent[1].size() + 1, plain[1].size());
+    // an exception in the M-voice: the T-voice follows what sounds, the M rules continue unchanged
+    SceneConfig sc = scene(nullptr);
+    NoteException e; e.note = 2; e.pitch = 74;
+    sc.voices[0].exceptions.push_back(e);
+    auto mx = notesByVoice(sc, kQuarter * 16, 2);
+    for (std::size_t i = 0; i < plain[0].size(); ++i) CHECK_EQ(mx[0][i], i == 1 ? 74 : plain[0][i]);
+    PitchClassSet bm = PitchClassSet::of({0, 3, 7}).transposed(11);
+    CHECK_EQ(mx[1][1], tintinnabuliPitch(74, bm, 1, false) - 12);
+}
+
+// Melody timeline as "beat:pitch:length" (beats from the start, length in beats).
+static std::vector<std::string> timeline(const SceneConfig& sc, MusicalTime end) {
+    std::vector<std::string> out; std::map<int, MusicalTime> on;
+    for (const auto& e : renderScene(sc, end)) {
+        if ((e.status & 0xF0) == 0x90) { if (e.voice == 0) on[e.d1] = e.time; }   // offs at stop carry no voice
+        else if (on.count(e.d1)) {
+            out.push_back(std::to_string(on[e.d1] / kQuarter) + ":" + std::to_string(e.d1) + ":" + std::to_string((e.time - on[e.d1]) / kQuarter));
+            on.erase(e.d1);
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) { return std::stoi(a) < std::stoi(b); });
+    return out;
+}
+
+TEST_CASE("phrasing: final-note length, phrase rests and every boundary treatment") {
+    // descend-toward (n = 1): B4 A4 | ascend-away (n = 1): A4 B4 — the centre A4 is shared.
+    auto run = [](const char* phrasing) {
+        std::string s = std::string(R"({ "tonic": "A", "scale": "aeolian", "voices": [
+            { "id": "m", "engine": "tintinnabuli-melody", "step": "1/4", "register": "A4", "range": ["C3", "C7"], "gate": 1.0,
+              "melody": { "mode": ["descend-toward", "ascend-away"], "center": 0, "phrases": [1, 1], "phrasing": )") + phrasing + " } } ] }";
+        return timeline(parseText(s.c_str()), kQuarter * 8);
+    };
+    using V = std::vector<std::string>;
+    CHECK(run(R"({ "boundary": "retrigger", "final": 2, "rest": 1 })") == (V{"0:71:1", "1:69:2", "4:69:1", "5:71:2"}));
+    CHECK(run(R"({ "boundary": "rest", "final": "1/2", "rest": 0 })") == (V{"0:71:1", "1:69:2", "4:69:1", "5:71:2", "7:71:1"}));
+    CHECK(run(R"({ "boundary": "retrigger", "final": 2, "rest": 0 })") == (V{"0:71:1", "1:69:2", "3:69:1", "4:71:2", "6:71:1", "7:69:1"}));
+    CHECK(run(R"({ "boundary": "tie", "final": 2, "rest": 1 })") == (V{"0:71:1", "1:69:4", "5:71:2"}));
+    CHECK(run(R"({ "boundary": "merge", "final": 2, "rest": 1 })") == (V{"0:71:1", "1:69:1", "2:71:2", "5:71:1", "6:69:1", "7:71:1"}));
+    CHECK(run(R"({ "boundary": "omit", "final": 2, "rest": 1 })") == (V{"0:71:1", "1:69:2", "4:71:2", "7:71:1"}));
+    CHECK(run(R"({ "boundary": "extend", "final": 2, "rest": 1 })") == (V{"0:71:1", "1:69:3", "5:71:2"}));
+    std::string err;
+    parseText(R"({ "voices": [ { "id": "m", "engine": "tintinnabuli-melody", "pattern": { "rhythm": "x." },
+                    "melody": { "phrasing": { "rest": 1 } } } ] })", &err);
+    CHECK(err.find("rhythm") != std::string::npos);
+    parseText(R"({ "voices": [ { "id": "m", "engine": "tintinnabuli-melody", "step": "1/4",
+                    "melody": { "phrasing": { "final": "1/8" } } } ] })", &err);
+    CHECK(err.find("final") != std::string::npos);
+}
+
+TEST_CASE("phrasing: phrase-length structures") {
+    auto lengths = [](const char* phrases) {
+        std::string s = std::string(R"({ "voices": [ { "id": "m", "engine": "tintinnabuli-melody", "melody": { "phrases": )") + phrases + " } } ] }";
+        SceneConfig sc = parseText(s.c_str());
+        return std::vector<int>(sc.voices[0].melody.phraseLengths.begin(), sc.voices[0].melody.phraseLengths.end());
+    };
+    CHECK(lengths(R"({ "shape": "arch", "max": 4 })") == (std::vector<int>{1, 2, 3, 4, 3, 2, 1}));
+    CHECK(lengths(R"({ "shape": "ascending", "max": 7 })") == (std::vector<int>{1, 2, 3, 4, 5, 6, 7}));
+    CHECK(lengths(R"({ "shape": "fibonacci", "count": 6 })") == (std::vector<int>{1, 1, 2, 3, 5, 8}));
+    CHECK(lengths(R"({ "shape": "descending", "max": 3 })") == (std::vector<int>{3, 2, 1}));
+    CHECK(lengths("[2, 0, 5]") == (std::vector<int>{2, 0, 5}));
 }
 
 TEST_CASE("tintinnabuli: harmonic changes move M but never the strict T-triad") {

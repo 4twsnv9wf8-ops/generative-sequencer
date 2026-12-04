@@ -24,6 +24,14 @@ HarmonicContext Engine::voiceContext(const VoiceConfig& c) const {
     return h;
 }
 
+namespace {
+const NoteException* findException(const VoiceConfig& c, uint32_t ordinal, MusicalTime t) {
+    for (const NoteException& x : c.exceptions)
+        if (x.note > 0 ? static_cast<uint32_t>(x.note) == ordinal : x.at == t) return &x;
+    return nullptr;
+}
+} // namespace
+
 bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     auto fail = [&](std::string m) { if (error) *error = std::move(m); return false; };
     if (scene.voices.size() > static_cast<std::size_t>(kMaxVoices)) return fail("too many voices (max 16)");
@@ -41,6 +49,8 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
         if (c.port >= kMaxPortsMidi) return fail("port out of range in voice " + c.id);
         if (!c.scaleOverride.empty() && ScaleLibrary::builtin().indexOf(c.scaleOverride) < 0) return fail("unknown scale: " + c.scaleOverride);
         if (c.stepLen <= 0 || c.rateNum <= 0 || c.rateDen <= 0) return fail("invalid step/rate in voice " + c.id);
+        for (NoteException& x : c.exceptions)
+            if (x.note <= 0) x.at = barLen_ * (x.bar - 1) + x.beatOffset;
     }
     // Tintinnabuli sources (immediate edges) and mutation connections (delayed).
     std::array<FixedVector<int8_t, kMaxVoices>, kMaxVoices> succ{};
@@ -184,6 +194,9 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             if (n.type != RhythmStep::Type::Tie) break;
             total += std::max<int>(1, n.duration);
         }
+        const NoteException* ex = nullptr;
+        if (pass && !ps.notes.empty()) ex = findException(c, ++v.eventCount, t);
+        const bool sounds = pass && !ps.notes.empty() && !(ex && ex->rest);
         if (pass && !ps.notes.empty()) {
             MusicalTime swing = 0;
             if (c.swingPermille != 500 && (floorDiv(vt, c.stepLen) & 1))
@@ -200,13 +213,20 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             const uint8_t evFlags = phraseStart ? kEvPhraseStart : 0;
             if (hold) { v.droneHeld.clear(); v.droneTokens.clear(); }
             for (const PitchRef& ref : ps.notes) {
-                int m = realize(ref, p.authored, v.ctx, ra);
+                int m = realize(ref, p.authored, v.ctx, ra);   // the rule's pitch: drives all state below
                 if (m < 0) continue;
+                int sm = m;                                    // what sounds (a deliberate exception may differ)
                 int vel = clampv(static_cast<int>(vs.value), 1, 127);
-                bus_.push_back({t, perfOn, perfOff, static_cast<int16_t>(m), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
-                if (!c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly)) {
-                    uint32_t tok = schedule(v, m, vel, perfOn, perfOff);
-                    if (hold) { v.droneHeld.push_back(static_cast<int8_t>(m)); v.droneTokens.push_back(tok); }
+                if (ex && first) {
+                    if (ex->pitch >= 0) sm = ex->pitch;
+                    if (ex->velocity >= 0) vel = clampv(static_cast<int>(ex->velocity), 1, 127);
+                }
+                if (sounds) {
+                    bus_.push_back({t, perfOn, perfOff, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
+                    if (!c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly)) {
+                        uint32_t tok = schedule(v, sm, vel, perfOn, perfOff);
+                        if (hold) { v.droneHeld.push_back(static_cast<int8_t>(sm)); v.droneTokens.push_back(tok); }
+                    }
                 }
                 if (first) {
                     v.prevDir = v.prevPitch < 0 ? 0 : (m > v.prevPitch) - (m < v.prevPitch);
@@ -216,13 +236,15 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                 }
             }
             if (hold) v.droneEpoch = v.ctx.epoch;
-            for (auto tgt : mutateTargets_[static_cast<std::size_t>(v.index)]) mutReqs_.push_back(tgt);
+            if (sounds) for (auto tgt : mutateTargets_[static_cast<std::size_t>(v.index)]) mutReqs_.push_back(tgt);
         }
+        if (!sounds) bus_.push_back({t, t, t, -1, 0, static_cast<int8_t>(v.index), 0, kEvRest});
         if (p.pitch.advance == AdvanceMode::PerTrigger) v.ppos = (v.ppos + 1) % p.pitch.length;
         if (p.velocity.advance == AdvanceMode::PerTrigger) v.vpos = (v.vpos + 1) % p.velocity.length;
         if (p.artic.advance == AdvanceMode::PerTrigger) v.apos = (v.apos + 1) % p.artic.length;
         if (p.prob.advance == AdvanceMode::PerTrigger) v.prpos = (v.prpos + 1) % p.prob.length;
     }
+    else if (rs.type == RhythmStep::Type::Rest) bus_.push_back({t, t, t, -1, 0, static_cast<int8_t>(v.index), 0, kEvRest});
     if (p.pitch.advance == AdvanceMode::PerStep) v.ppos = (v.ppos + 1) % p.pitch.length;
     if (p.velocity.advance == AdvanceMode::PerStep) v.vpos = (v.vpos + 1) % p.velocity.length;
     if (p.artic.advance == AdvanceMode::PerStep) v.apos = (v.apos + 1) % p.artic.length;
@@ -240,9 +262,18 @@ void Engine::runTransformer(Voice& v) {
     for (std::size_t i = 0; i < n; ++i) {
         const VoiceEvent e = bus_[i];
         if (e.voice != tc.sourceIndex || e.lineage >= kMaxLineage) continue;
+        auto forwardRest = [&] {
+            bus_.push_back({e.time, e.perfTime, e.perfTime, -1, 0, static_cast<int8_t>(v.index),
+                            static_cast<uint8_t>(e.lineage + 1), kEvRest});
+        };
+        if (e.flags & kEvRest) {
+            if (tc.advance == AltAdvance::Events) ++v.tintPosIdx;   // rests advance the alternation too
+            forwardRest();
+            continue;
+        }
         if (tc.phraseReset && (e.flags & kEvPhraseStart)) { v.tintPosIdx = 0; v.tintPrev = kNoTPitch; }
         uint32_t k = v.tintCount++;
-        if (tc.followEvery > 1 && (k % static_cast<uint32_t>(tc.followEvery)) != 0) continue;
+        if (tc.followEvery > 1 && (k % static_cast<uint32_t>(tc.followEvery)) != 0) { forwardRest(); continue; }
         // The position advances with every accepted M-note, before the register policy:
         // a rest caused by the policy does not shift the alternation.
         int pos = tc.positions[v.tintPosIdx % tc.positions.size()];
@@ -253,7 +284,7 @@ void Engine::runTransformer(Voice& v) {
         rule.position = pos;
         rule.allowUnison = tc.allowUnison;
         rule.octaveShift = tc.octaveShift;
-        rule.restOnOctave = tc.restOnOctave;
+        rule.octaves = tc.octaves;
         rule.policy = tc.registerPolicy;
         rule.low = v.cfg.constraints.low; rule.high = v.cfg.constraints.high;
         rule.extended = tc.extended;
@@ -264,7 +295,13 @@ void Engine::runTransformer(Voice& v) {
         } else {
             tp = tintinnabuliEmit(e.pitch, rule);
         }
-        if (tp < 0) continue;
+        int vel = clampv(static_cast<int>(e.velocity) * tc.velocityPermille / 1000, 1, 127);
+        if (const NoteException* ex = findException(v.cfg, ++v.eventCount, e.time)) {   // deliberate exception
+            if (ex->rest) tp = -1;
+            else if (ex->pitch >= 0) tp = ex->pitch;
+            if (ex->velocity >= 0) vel = clampv(static_cast<int>(ex->velocity), 1, 127);
+        }
+        if (tp < 0) { forwardRest(); continue; }
         MusicalTime on = tc.followPerformed ? e.perfTime : e.time;
         MusicalTime off = kNever;
         bool untilNext = tc.duration == TintDuration::UntilNext || e.offTime == kNever;
@@ -272,7 +309,6 @@ void Engine::runTransformer(Voice& v) {
             if (tc.duration == TintDuration::Source) off = on + (e.offTime - e.perfTime);
             else off = v.clock.masterTimeOf(v.clock.voiceTime(on) + v.cfg.stepLen * v.cfg.gatePermille / 1000);
         }
-        int vel = clampv(static_cast<int>(e.velocity) * tc.velocityPermille / 1000, 1, 127);
         bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
                         static_cast<uint8_t>(e.lineage + 1), e.flags});
         if (v.cfg.muted) continue;

@@ -3,7 +3,9 @@
   "name": "Tintinnabuli Modes",
   // The four melodic modes (ascending away, descending away, descending toward,
   // ascending toward), one per phrase, each including the centre A4 once.
-  // Phrase lengths expand and contract 1 2 3 4 3 2 1.
+  // Phrase lengths expand and contract 1 2 3 4 3 2 1. Each phrase ends on a held note
+  // followed by a rest; where one phrase ends and the next begins on the centre, the
+  // centre is tied through the rest as a single sustained pivot.
   // T-voice: first superior / first inferior alternating, restarting with each phrase,
   // displaced an octave down. Strictly deterministic.
   "seed": "0x5eed0005",
@@ -16,8 +18,8 @@
       "port": 0, "channel": 1, "step": "1/4", "register": "A4", "range": ["C4", "C6"],
       "velocity": [60, 70], "gate": 0.95,
       "melody": { "mode": ["ascend-away", "descend-away", "descend-toward", "ascend-toward"],
-                  "center": 0, "phrases": [1, 2, 3, 4, 3, 2, 1] },
-      "pattern": { "rhythm": "xx-x" }
+                  "center": 0, "phrases": { "shape": "arch", "max": 4 },
+                  "phrasing": { "final": "1/2", "rest": "1/2", "boundary": "tie" } }
     },
     {
       "id": "t", "name": "T-voice", "engine": "tintinnabuli",

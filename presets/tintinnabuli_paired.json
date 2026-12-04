@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "name": "Tintinnabuli Paired",
+  // An original study in the paired-voice texture: an M-voice moving out from and
+  // back to B, and a T-voice in first inferior position, displaced an octave down,
+  // in the same rhythm, on the B-minor triad. Phrase lengths follow the Fibonacci
+  // numbers 1 1 2 3 5 8; each phrase ends on a long note and a long rest.
+  // One deliberate exception (marked below) leaves the triad once, as a composed
+  // decision; the rule underneath continues unchanged.
+  "seed": "0x5eed0006",
+  "tempo": 50,
+  "tonic": "B",
+  "scale": "aeolian",
+  "voices": [
+    {
+      "id": "m", "name": "M-voice", "engine": "tintinnabuli-melody",
+      "port": 0, "channel": 1, "step": "1/4", "register": "B4", "range": ["D4", "D6"],
+      "velocity": [56, 64], "gate": 1.0,
+      "melody": { "mode": ["ascend-away", "descend-toward", "descend-away", "ascend-toward"],
+                  "center": 0, "phrases": { "shape": "fibonacci", "count": 6 },
+                  "phrasing": { "final": "1/2", "rest": "1/2", "boundary": "rest" } }
+    },
+    {
+      "id": "t", "name": "T-voice", "engine": "tintinnabuli",
+      "port": 0, "channel": 2, "range": ["B1", "B4"],
+      "tintinnabuli": { "source": "m", "positions": [-1], "octave": -1, "triad": "minor", "triadTonic": "B",
+                        "duration": "source", "velocity": 0.85 },
+      "exceptions": [ { "note": 20, "pitch": "C#4" } ]   // the marked exception
+    }
+  ]
+}

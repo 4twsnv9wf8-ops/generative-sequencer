@@ -260,8 +260,65 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         mc.direction = geti(*m, "direction", 1) >= 0 ? 1 : -1;
         mc.alternate = getb(*m, "alternate", true);
         mc.returnToCenter = getb(*m, "returnToCenter", true);
-        if (auto* p = m->get("phrases")) for (const auto& x : p->items()) mc.phraseLengths.push_back(static_cast<uint8_t>(clampv(static_cast<int>(x.asInt()), 0, 64)));
+        if (auto* p = m->get("phrases")) {
+            auto add = [&](int n) { if (!mc.phraseLengths.full()) mc.phraseLengths.push_back(static_cast<uint8_t>(clampv(n, 0, 64))); };
+            if (p->isArray()) {
+                for (const auto& x : p->items()) add(static_cast<int>(x.asInt()));
+            } else if (p->isObject()) {
+                // Numerical phrase-length structures: arch (1…n…1), ascending (1…n),
+                // descending (n…1), fibonacci (1 1 2 3 5 8 …, `count` terms).
+                std::string shape = gets(*p, "shape", "");
+                int n = geti(*p, "max", geti(*p, "count", 7));
+                if (n < 1 || n > 32) return c.fail("melody.phrases: max/count must be 1 … 32");
+                if (shape == "arch") { for (int i = 1; i <= n; ++i) add(i); for (int i = n - 1; i >= 1; --i) add(i); }
+                else if (shape == "ascending") for (int i = 1; i <= n; ++i) add(i);
+                else if (shape == "descending") for (int i = n; i >= 1; --i) add(i);
+                else if (shape == "fibonacci") { int a = 1, b = 1; for (int i = 0; i < n; ++i) { add(a); int t = a + b; a = b; b = t; } }
+                else return c.fail("melody.phrases.shape must be arch|ascending|descending|fibonacci");
+            } else return c.fail("melody.phrases must be an array of lengths or a { \"shape\": … } object");
+        }
+        if (auto* pa = m->get("phrasing")) {
+            auto& ph = mc.phrasing;
+            ph.enabled = true;
+            auto steps = [&](const char* key, int def, int& out) {
+                auto* x = pa->get(key);
+                if (!x) { out = def; return true; }
+                if (x->isNumber()) { out = static_cast<int>(x->asInt()); return out >= 0 && out <= 64; }
+                MusicalTime d;
+                if (!x->isString() || !parseDuration(x->asString(), d) || d % v.stepLen != 0) return false;
+                out = static_cast<int>(d / v.stepLen);
+                return out >= 0 && out <= 64;
+            };
+            if (!steps("final", 1, ph.finalSteps) || ph.finalSteps < 1) return c.fail("melody.phrasing.final must be 1 … 64 steps, or a note value that is a whole number of steps");
+            if (!steps("rest", 0, ph.restSteps)) return c.fail("melody.phrasing.rest must be 0 … 64 steps, or a note value that is a whole number of steps");
+            using B = TintMelodyConfig::Boundary;
+            static const std::pair<const char*, B> bn[] = {{"retrigger", B::Retrigger}, {"rest", B::Rest}, {"tie", B::Tie},
+                                                           {"merge", B::Merge}, {"omit", B::Omit}, {"extend", B::Extend}};
+            std::string b = gets(*pa, "boundary", "retrigger");
+            bool ok = false;
+            for (const auto& [k, val] : bn) if (b == k) { ph.boundary = val; ok = true; }
+            if (!ok) return c.fail("melody.phrasing.boundary must be retrigger|rest|tie|merge|omit|extend");
+            if (v.explicitLayers.hasRhythm) return c.fail("melody.phrasing generates the rhythm; remove pattern.rhythm");
+        }
         if (auto* s = m->get("sequence")) for (const auto& x : s->items()) mc.sequence.push_back(static_cast<int16_t>(x.asInt()));
+    }
+    if (auto* ex = j.get("exceptions")) {
+        if (!ex->isArray()) return c.fail("exceptions must be an array");
+        for (const auto& x : ex->items()) {
+            NoteException e;
+            e.note = geti(x, "note", 0);
+            e.bar = geti(x, "bar", 0);
+            if ((e.note > 0) == (e.bar > 0)) return c.fail("each exception needs either \"note\" (1-based) or \"bar\" (with optional \"beat\")");
+            double beat = getd(x, "beat", 1.0);
+            if (beat < 1.0) return c.fail("exception beat must be ≥ 1");
+            e.beatOffset = static_cast<MusicalTime>(std::llround((beat - 1.0) * static_cast<double>(kQuarter)));
+            if (auto* pt = x.get("pitch")) { int mm; if (!readNote(*pt, mm) || mm < 0 || mm > 127) return c.fail("bad exception pitch"); e.pitch = static_cast<int16_t>(mm); }
+            e.rest = getb(x, "rest", false);
+            if (x.get("velocity")) e.velocity = static_cast<int16_t>(clampv(geti(x, "velocity", 64), 1, 127));
+            if (!e.rest && e.pitch < 0 && e.velocity < 0) return c.fail("an exception must set pitch, velocity or rest");
+            if (v.exceptions.full()) return c.fail("at most 32 exceptions per voice");
+            v.exceptions.push_back(e);
+        }
     }
     if (auto* t = j.get("tintinnabuli")) {
         auto& tc = v.tint;
@@ -282,9 +339,21 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         if (tc.allowUnison && !tc.extended) return c.fail("unison \"allow\" counts the M-pitch as a position; it requires \"extended\": true");
         tc.octaveShift = geti(*t, "octave", 0);
         if (tc.octaveShift < -4 || tc.octaveShift > 4) return c.fail("tintinnabuli.octave must be −4 … 4");
-        std::string oc = gets(*t, "octaves", "allow");
-        if (oc != "allow" && oc != "rest") return c.fail("tintinnabuli.octaves must be allow|rest");
-        tc.restOnOctave = oc == "rest";
+        std::string oc = gets(*t, "octaves", "exclude");
+        if (oc == "exclude") tc.octaves = OctavePolicy::Exclude;
+        else if (oc == "rest") tc.octaves = OctavePolicy::Rest;
+        else if (oc == "allow") tc.octaves = OctavePolicy::Allow;
+        else return c.fail("tintinnabuli.octaves must be exclude|rest|allow");
+        std::string adv = gets(*t, "advance", "notes");
+        if (adv == "notes") tc.advance = AltAdvance::Notes;
+        else if (adv == "events") tc.advance = AltAdvance::Events;
+        else return c.fail("tintinnabuli.advance must be notes|events");
+        if (auto* st = t->get("start")) {   // the sign of the first position: superior (+) or inferior (−)
+            std::string sv = st->isString() ? st->asString() : "";
+            if (sv != "superior" && sv != "inferior") return c.fail("tintinnabuli.start must be superior|inferior");
+            if (tc.positions.empty()) tc.positions.push_back(1);
+            if ((tc.positions[0] > 0) != (sv == "superior")) for (auto& k : tc.positions) k = static_cast<int8_t>(-k);
+        }
         std::string alt = gets(*t, "alternation", "continuous");
         if (alt != "continuous" && alt != "phrase") return c.fail("tintinnabuli.alternation must be continuous|phrase");
         tc.phraseReset = alt == "phrase";
@@ -575,6 +644,7 @@ Json EngineAccess::save(const Engine& e) {
         for (int val : {v.rpos, v.ppos, v.vpos, v.apos, v.prpos}) pos.push(Json::integer(val));
         x.set("positions", pos);
         x.set("stepIndex", Json::integer(v.stepIndex));
+        x.set("eventCount", Json::integer(static_cast<int64_t>(v.eventCount)));
         x.set("nextVoiceTime", Json::integer(v.nextVoiceTime));
         x.set("lastStepMaster", Json::integer(v.lastStepMaster));
         x.set("cycles", Json::integer(v.cycles));
@@ -671,6 +741,7 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
             v.apos = static_cast<int>((*p)[3].asInt()); v.prpos = static_cast<int>((*p)[4].asInt());
         }
         v.stepIndex = x.get("stepIndex")->asInt();
+        if (auto* ec = x.get("eventCount")) v.eventCount = static_cast<uint32_t>(ec->asInt());
         v.nextVoiceTime = x.get("nextVoiceTime")->asInt();
         v.lastStepMaster = x.get("lastStepMaster")->asInt();
         v.cycles = x.get("cycles")->asInt();
