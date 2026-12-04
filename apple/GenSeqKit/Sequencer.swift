@@ -326,6 +326,7 @@ public final class Sequencer: ObservableObject {
     private enum Change { case applied, busy, refused }
 
     private func change(_ json: String, _ section: Int?) -> Change {
+        if arriving != nil { return .busy }                         // the last one is not seen playing yet
         let before = voices.map(\.id)
         var err = [CChar](repeating: 0, count: 512)
         guard gs_host_change_json(host, json, Int32(section ?? -1), &err, Int32(err.count)) == 1 else {
@@ -560,7 +561,13 @@ public final class Sequencer: ObservableObject {
         state = next
         if let p = pendingChange {
             if !next.playing { pendingChange = nil; _ = load(json: p.json) }
-            else if change(p.json, p.section) != .busy { pendingChange = nil }
+            else switch change(p.json, p.section) {
+            case .applied: pendingChange = nil
+            case .busy: break
+            case .refused:                                          // another meter: stop and start again
+                pendingChange = nil
+                if load(json: p.json) { play(); if let sec = p.section { goToSection(sec) } }
+            }
         }
     }
 }
