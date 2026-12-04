@@ -128,6 +128,16 @@ struct FormConfig {
     bool active() const { return !sections.empty(); }
 };
 
+// Automation (docs/AUTOMATION.md): a macro's movements over a number of bars, played in a loop.
+// Recorded live from the hand (screen or controller), or written in the scene.
+constexpr int kAutoPoints = 256;
+struct AutoPoint { MusicalTime at = 0; int16_t value = 0; };   // ticks from the loop's start; 0 … 1000
+struct AutomationLaneConfig {
+    int macro = 0;
+    int bars = 4;
+    std::vector<AutoPoint> points;           // in time order; the first at 0
+};
+
 struct SceneConfig {
     int schemaVersion = 1;
     std::string name;
@@ -151,6 +161,7 @@ struct SceneConfig {
     std::vector<Take> takes;                                 // takes written in the scene: each voice plays its own from the start
     ChromaticConfig chromatic;                               // contextual chromaticism (Satie addendum)
     FormConfig form;                                         // long-form development
+    std::vector<AutomationLaneConfig> automation;            // macro lanes that loop (docs/AUTOMATION.md)
 };
 
 // What a dependent voice sees from its source (§9).
@@ -188,6 +199,8 @@ enum class CommandType : uint8_t {
     OrnamentCommit,   // a = 1: write the ornaments last heard into the pattern; 0: remove written ones (a snapshot is taken first)
     Markov,           // a = MarkovOp; b, c as below
     FormGoto,         // a = section (0-based): it begins at the next bar line (−1: the next section)
+    AutoRecord,       // a = macro (−1: every macro), b = bars: record the hand's moves from the next bar line, then loop them
+    AutoLane,         // a = macro (−1: every macro), b = AutoOp
     RecordPattern     // a = source voice (−1 the voice itself), b = bars: what it sounded, quantised to the voice's steps, as its pattern
 };
 // What a Markov command does.
@@ -249,6 +262,11 @@ inline Command cmdMarkov(int voice, MarkovOp op, int b = 0, int c = 0) { return 
 inline Command cmdRecordPattern(int voice, int source, int bars) { return {CommandType::RecordPattern, static_cast<int8_t>(voice), source, bars, 0}; }
 // Long form: go to a section at the next bar line (−1: the next one).
 inline Command cmdFormGoto(int section) { return {CommandType::FormGoto, -1, section, 0, 0}; }
+// Automation: record a macro (or every macro: −1) for some bars from the next bar line; afterwards the
+// moves loop. A recording in which the hand did not move the macro leaves its lane as it was.
+inline Command cmdAutoRecord(int macro, int bars) { return {CommandType::AutoRecord, -1, macro, bars, 0}; }
+enum class AutoOp : int32_t { Stop = 0, Play = 1, Clear = 2 };
+inline Command cmdAutoLane(int macro, AutoOp op) { return {CommandType::AutoLane, -1, macro, static_cast<int32_t>(op), 0}; }
 inline Command cmdMotifReturn(int voice) { return {CommandType::RestoreOriginal, static_cast<int8_t>(voice), 0, 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
 // A macro, 0 … 1 (0.5 = the scene as written).
@@ -369,6 +387,11 @@ public:
     // Long-form position: the section playing (−1 none / not started), the bar within it, and whether the form has ended.
     struct FormPosition { int section = -1; int bar = 0; int passes = 0; bool ended = false; };
     FormPosition formPosition() const;
+    // Automation: each macro's lane. Empty, armed (recording from the next bar line), recording, playing, or
+    // stopped (kept, not playing). `held`: a hand has taken the macro until the loop starts again.
+    enum class AutoState : uint8_t { Empty, Armed, Recording, Playing, Stopped };
+    struct AutoInfo { AutoState state = AutoState::Empty; int points = 0; MusicalTime length = 0, position = 0; bool held = false; };
+    AutoInfo automation(Macro m) const;
     // Harmonic Gravity in force for the scene (live, else as written): 0 … 1000, −1 off.
     int gravity() const { return sceneGravity(); }
     int chromaticism() const { return sceneChromatic(); }
@@ -467,6 +490,22 @@ private:
     bool formEnded_ = false;
     void formEnter(MusicalTime t, OutBuffer& out);
     void formMacros(MusicalTime t);
+    struct AutoLaneRT {
+        FixedVector<AutoPoint, kAutoPoints> pts, rec;      // the lane, and a recording under way
+        AutoState state = AutoState::Empty, before = AutoState::Empty;   // before: the state a recording returns to
+        MusicalTime len = 0, t0 = 0;                       // loop length; where the loop began
+        MusicalTime recT0 = 0, recLen = 0, next = kNever;  // recording window; the lane's next change
+        int64_t loop = -1;                                 // the loop playing (held ends when it changes)
+        MusicalTime gap = 0;                               // the smallest spacing kept while recording
+        int16_t cur = 0;                                   // a playing lane's value
+        bool held = false, moved = false;
+    };
+    std::array<AutoLaneRT, kMacroCount> auto_{};
+    MusicalTime autoNext_ = kNever;
+    void autoReset(MusicalTime t0);                         // the scene's written lanes, their loops from t0
+    void autoStep(MusicalTime t);                          // recordings begin and end, lanes play
+    void autoHand(int k, int value, MusicalTime t);        // a hand moved macro k
+    void autoPlace(AutoLaneRT& l, MusicalTime t);           // a playing lane: its value at t and its next change
     int gravityLive_ = -1;                          // live Harmonic Gravity; −1: the scene's
     int harmonicResLive_ = -1;                      // live harmonic resolution; −1: the scene's
     std::array<std::array<int, 2>, kMaxVoices> resLive_ = [] { std::array<std::array<int, 2>, kMaxVoices> a{}; for (auto& x : a) x = {-1, -1}; return a; }();

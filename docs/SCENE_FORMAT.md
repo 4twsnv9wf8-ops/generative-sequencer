@@ -530,6 +530,10 @@ The interface pushes each incoming message into `Engine::input()` (a lock-free q
 
 `form`: sections of a number of bars that move macros along a smooth curve (`macros`, `ramp`), `mute` / `unmute` voices, and change `key`. `end` is `loop`, `hold` or `stop`. A hand on a macro takes it from the form until the next section. See `docs/FORM.md`.
 
+## Scene: automation
+
+`automation`: macro lanes that loop, each `{ "macro", "bars", "points": [[bar, value], …] }`. Lanes of different lengths run independently. See `docs/AUTOMATION.md`.
+
 ## Variants (the preset browser)
 
 A scene file may be written as a variant of another:

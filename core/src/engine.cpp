@@ -635,6 +635,7 @@ void Engine::start() {
     macros_ = scene_.mod.macros;
     formSec_ = -1; formPasses_ = 0; formT0_ = 0; formFree_ = 0; formEnded_ = false;
     formNext_ = scene_.form.active() ? 0 : kNever;
+    autoReset(0);
     envTrig_.fill(-1);
     occ_.fill(OccSlot{});
     occBase_ = 0;
@@ -887,8 +888,11 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
         const ArticStep& as = p.artic.at(v.apos % p.artic.length);
         const ProbStep& prs = p.prob.at(v.prpos % p.prob.length);
         Prob thr = prs.threshold;
-        if (c.densityPermille != 1000) thr = static_cast<Prob>(std::min<uint64_t>(kProbOne, static_cast<uint64_t>(thr) * static_cast<uint64_t>(c.densityPermille) / 1000));
-        if (c.aware.densityPermille > 0 && occOn_) {                // leave room where echoes are predicted
+        // A held note (a drone, a held chord) steps once and then waits for the harmony: one failed draw would
+        // silence it for good. Density does not thin it; only density 0 does.
+        if (hold) { if (c.densityPermille <= 0) thr = 0; }
+        else if (c.densityPermille != 1000) thr = static_cast<Prob>(std::min<uint64_t>(kProbOne, static_cast<uint64_t>(thr) * static_cast<uint64_t>(c.densityPermille) / 1000));
+        if (!hold && c.aware.densityPermille > 0 && occOn_) {                // leave room where echoes are predicted
             const Occupancy o = occupancy(t - c.stepLen / 2, t + c.stepLen / 2);
             if (o.energy > 0) {
                 const int64_t r = std::min<int64_t>(1000, static_cast<int64_t>(o.energy) * 1000 / 64);   // an echo at half velocity fills the step
@@ -1432,7 +1436,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
             default: break;
         }
         if (!cc_.empty()) tn = std::min(tn, ccNext());
-        tn = std::min(tn, formNext_);
+        tn = std::min({tn, formNext_, autoNext_});
         if (tn >= t1) break;
         bus_.clear();
         mutReqs_.clear();
@@ -1449,6 +1453,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
                     macros_[static_cast<std::size_t>(k)] = txMacroA_[static_cast<std::size_t>(k)] + (txMacroB_[static_cast<std::size_t>(k)] - txMacroA_[static_cast<std::size_t>(k)]) * x / 1000;
             }
         }
+        autoStep(tn);                                           // automation lanes: after the form and the transition
         if (!hactions_.empty()) {                               // commands from the interface whose time has come
             FixedVector<HarmonyAction, 16> later;
             FixedVector<HarmonyAction, 16> due;
@@ -1910,6 +1915,7 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
     std::swap(scene_, n.scene_);                    // the scene left behind stays readable (eventVoice)
     formSec_ = -1; formPasses_ = 0; formFree_ = 0; formEnded_ = false;   // the target scene's form starts here
     formNext_ = scene_.form.active() ? t : kNever;
+    autoReset(t);                                   // and its automation, from the switch
     *voices_ = table;
     nVoices_ = nNew;
     txOld_ = oldOf;
@@ -2083,6 +2089,95 @@ Engine::FormPosition Engine::formPosition() const {
     return p;
 }
 
+void Engine::autoReset(MusicalTime t0) {
+    for (auto& l : auto_) l = AutoLaneRT{};
+    autoNext_ = kNever;
+    for (const auto& c : scene_.automation) {
+        if (c.macro < 0 || c.macro >= kMacroCount || c.points.empty()) continue;
+        AutoLaneRT& l = auto_[static_cast<std::size_t>(c.macro)];
+        l.pts.clear();
+        for (const auto& p : c.points) if (!l.pts.full()) l.pts.push_back(p);
+        l.len = barLen_ * std::max(1, c.bars);
+        l.t0 = t0;
+        l.state = AutoState::Playing;
+        autoNext_ = t0;
+    }
+}
+
+void Engine::autoPlace(AutoLaneRT& l, MusicalTime t) {
+    const MusicalTime rel = t - l.t0;
+    const int64_t loop = floorDiv(rel, l.len);
+    const MusicalTime ph = rel - loop * l.len;
+    if (loop != l.loop) { l.loop = loop; l.held = false; }   // a new pass: the hand lets go
+    std::size_t lo = 0, hi = l.pts.size();                  // the last point at or before ph
+    while (hi - lo > 1) { const std::size_t m = (lo + hi) / 2; (l.pts[m].at <= ph ? lo : hi) = m; }
+    l.cur = l.pts[lo].value;
+    l.next = l.t0 + loop * l.len + (lo + 1 < l.pts.size() ? l.pts[lo + 1].at : l.len);
+}
+
+void Engine::autoStep(MusicalTime t) {
+    autoNext_ = kNever;
+    for (int k = 0; k < kMacroCount; ++k) {
+        AutoLaneRT& l = auto_[static_cast<std::size_t>(k)];
+        if (l.state == AutoState::Armed && t >= l.recT0) {
+            l.rec.clear();
+            l.rec.push_back({0, static_cast<int16_t>(macros_[static_cast<std::size_t>(k)])});
+            l.moved = false;
+            l.gap = kQuarter / 96;
+            l.state = AutoState::Recording;
+        }
+        if (l.state == AutoState::Recording && t >= l.recT0 + l.recLen) {
+            if (l.moved) {
+                l.pts = l.rec;
+                l.len = l.recLen; l.t0 = l.recT0; l.loop = -1; l.held = false;
+                l.state = AutoState::Playing;
+            } else l.state = l.before;                      // nothing moved: the lane stays as it was
+        }
+        if (l.state == AutoState::Playing && !l.pts.empty() && l.len > 0) {
+            autoPlace(l, t);
+            if (!l.held) macros_[static_cast<std::size_t>(k)] = l.cur;
+        }
+        switch (l.state) {
+            case AutoState::Armed: autoNext_ = std::min(autoNext_, l.recT0); break;
+            case AutoState::Recording: autoNext_ = std::min(autoNext_, l.recT0 + l.recLen); break;
+            case AutoState::Playing: autoNext_ = std::min(autoNext_, l.next); break;
+            default: break;
+        }
+    }
+}
+
+void Engine::autoHand(int k, int value, MusicalTime t) {
+    AutoLaneRT& l = auto_[static_cast<std::size_t>(k)];
+    if (l.state == AutoState::Armed && t >= l.recT0) autoStep(t);   // the recording begins at this very instant
+    if (l.state == AutoState::Playing) { l.held = true; return; }
+    if (l.state != AutoState::Recording) return;
+    const MusicalTime at = t - l.recT0;
+    const auto v = static_cast<int16_t>(value);
+    l.moved = true;
+    if (at - l.rec.back().at < l.gap) {                     // close to the last point: it takes the new value
+        if (l.rec.size() > 1 || at == 0) { l.rec.back().value = v; return; }
+    }
+    if (l.rec.full()) {                                     // thin the recording: every other point, keeping the first and last
+        std::size_t j = 1;
+        for (std::size_t i = 2; i + 1 < l.rec.size(); i += 2) l.rec[j++] = l.rec[i];
+        l.rec[j++] = l.rec.back();
+        l.rec.resize(j);
+        l.gap *= 2;
+    }
+    l.rec.push_back({at, v});
+}
+
+Engine::AutoInfo Engine::automation(Macro m) const {
+    const AutoLaneRT& l = auto_[static_cast<std::size_t>(m)];
+    AutoInfo a;
+    a.state = l.state; a.held = l.held;
+    a.points = static_cast<int>(l.state == AutoState::Recording ? l.rec.size() : l.pts.size());
+    a.length = l.state == AutoState::Recording || l.state == AutoState::Armed ? l.recLen : l.len;
+    if (l.state == AutoState::Recording) a.position = now_ - l.recT0;
+    else if (l.len > 0 && l.state != AutoState::Empty) a.position = now_ - l.t0 - floorDiv(now_ - l.t0, l.len) * l.len;
+    return a;
+}
+
 void Engine::processInput(MusicalTime t, OutBuffer& out) {
     const MusicalTime saved = now_;
     now_ = t;                                          // pads' commands are quantised from this instant
@@ -2201,7 +2296,10 @@ int Engine::targetValue(InputTarget t, int arg) const {
 
 void Engine::setTarget(InputTarget t, int arg, int value) {
     switch (t) {
-        case InputTarget::Macro: macros_[static_cast<std::size_t>(arg)] = clampv(value, 0, 1000); formFree_ = static_cast<uint16_t>(formFree_ | (1u << arg)); break;
+        case InputTarget::Macro:
+            macros_[static_cast<std::size_t>(arg)] = clampv(value, 0, 1000); formFree_ = static_cast<uint16_t>(formFree_ | (1u << arg));
+            autoHand(arg, macros_[static_cast<std::size_t>(arg)], now_);
+            break;
         case InputTarget::HarmonyTension: hstate_.tensionPermille = clampv(value, 0, 1000); break;
         case InputTarget::Gravity: gravityLive_ = clampv(value, 0, 1000); break;
         case InputTarget::Chromaticism: chromaticLive_ = clampv(value, 0, 1000); break;
@@ -2357,8 +2455,40 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             return;
         }
         case CommandType::SetMacro:
-            if (c.a >= 0 && c.a < kMacroCount) { macros_[static_cast<std::size_t>(c.a)] = clampv(c.b, 0, 1000); formFree_ = static_cast<uint16_t>(formFree_ | (1u << c.a)); }
+            if (c.a >= 0 && c.a < kMacroCount) {
+                macros_[static_cast<std::size_t>(c.a)] = clampv(c.b, 0, 1000); formFree_ = static_cast<uint16_t>(formFree_ | (1u << c.a));
+                autoHand(c.a, macros_[static_cast<std::size_t>(c.a)], now_);
+            }
             return;
+        case CommandType::AutoRecord: {
+            if (c.a < -1 || c.a >= kMacroCount || c.b < 1 || c.b > 256) return;
+            const MusicalTime b = floorDiv(now_, barLen_) * barLen_;
+            for (int k = 0; k < kMacroCount; ++k) {
+                if (c.a >= 0 && k != c.a) continue;
+                AutoLaneRT& l = auto_[static_cast<std::size_t>(k)];
+                if (l.state != AutoState::Armed && l.state != AutoState::Recording) l.before = l.state;
+                l.state = AutoState::Armed;
+                l.recT0 = b == now_ ? now_ : b + barLen_;
+                l.recLen = barLen_ * c.b;
+            }
+            autoNext_ = now_;
+            return;
+        }
+        case CommandType::AutoLane: {
+            if (c.a < -1 || c.a >= kMacroCount) return;
+            for (int k = 0; k < kMacroCount; ++k) {
+                if (c.a >= 0 && k != c.a) continue;
+                AutoLaneRT& l = auto_[static_cast<std::size_t>(k)];
+                if (l.state == AutoState::Armed || l.state == AutoState::Recording) l.state = l.before;   // a recording is abandoned
+                switch (static_cast<AutoOp>(c.b)) {
+                    case AutoOp::Stop: if (l.state == AutoState::Playing) l.state = AutoState::Stopped; break;
+                    case AutoOp::Play: if (l.state != AutoState::Empty) { l.state = AutoState::Playing; l.held = false; l.loop = -1; } break;
+                    case AutoOp::Clear: l.pts.clear(); l.state = AutoState::Empty; l.held = false; break;
+                }
+            }
+            autoNext_ = now_;
+            return;
+        }
         case CommandType::BeginTransition:
             if (next_ && txPhase_.load(std::memory_order_relaxed) == 0) {
                 MusicalTime t0 = quantizeTime(tx_.quantize);

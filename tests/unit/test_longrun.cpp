@@ -109,6 +109,32 @@ TEST_CASE("realtime: Markov listening and commands, cellular generations and rec
     CHECK_EQ(gAllocs.load(), 0);
 }
 
+TEST_CASE("realtime: the long form and automation (recording, thinning, playing, hand) do not allocate") {
+    SceneConfig sc = preset("automation_tides");
+    sc.form.sections.resize(2);                       // reserved here, before the real-time thread starts
+    sc.form.sections[0].bars = 3; sc.form.sections[0].macros[4] = 800; sc.form.sections[0].muteIds = {"pad"};
+    sc.form.sections[1].bars = 2; sc.form.sections[1].macros[6] = 200; sc.form.sections[1].rampBars = 1; sc.form.sections[1].unmuteIds = {"pad"};
+    std::string err;
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    static OutBuffer out;
+    gAllocs = 0; gCount = true;
+    int n = 0;
+    for (MusicalTime t = 0; t < 40 * e.barLength();) {
+        t += noteValue(1, 96);
+        out.clear();
+        e.drainCommands(out);
+        e.render(t, out);
+        ++n;
+        if (n % 384 == 0) e.commands().push(cmdAutoRecord(-1, 2));
+        if (n % 3 == 0) e.commands().push(cmdSetMacro(Macro::Motion, (n % 1000) / 1000.0));
+        if (n % 997 == 0) e.commands().push(cmdAutoLane(n % 2 ? -1 : 1, n % 3 == 0 ? AutoOp::Clear : AutoOp::Play));
+        if (n % 1500 == 0) e.commands().push(cmdFormGoto(-1));
+    }
+    gCount = false;
+    CHECK_EQ(gAllocs.load(), 0);
+    CHECK(e.automation(Macro::Motion).points > 0);
+}
+
 TEST_CASE("long run: 60 simulated minutes stay bounded and release every note") {
     Json j; std::string err;
     REQUIRE(Json::parse(kEnsemble, j, &err));
@@ -149,7 +175,7 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
     "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony",
     "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli", "breathing_night",
     "satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive",
-    "markov_modal_line", "markov_answer", "cellular_sierpinski", "cellular_life_chords", "form_arc"};
+    "markov_modal_line", "markov_answer", "cellular_sierpinski", "cellular_life_chords", "form_arc", "automation_tides"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }

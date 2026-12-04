@@ -1,4 +1,5 @@
 additive_motion 8c39715b3b02af25
+automation_tides dac30bb2a9ff9721
 autonomous_chamber_ensemble 11539307f12b5810
 breathing_ensemble 8690cf37b73e1989
 breathing_night d23ceb558adba33a

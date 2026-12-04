@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "Automation: Tides",
+  // Three macro lanes of different lengths turn against each other, so the texture keeps rearranging over
+  // a long cycle: density swells over 8 bars, tension rises and falls over 5, space breathes over 3.
+  // Together they line up again only every 120 bars. Recording over a lane replaces it; touching a macro
+  // takes it from its lane until the lane's loop starts again.
+  "seed": 4417,
+  "tempo": 96,
+  "tonic": "A",
+  "scale": "aeolian",
+  "harmony": { "progression": ["i", "VI", "III", "VII"], "rhythm": "2 bars" },
+  "automation": [
+    { "macro": "density", "bars": 8, "points": [[0, 0.3], [1, 0.38], [2, 0.48], [3, 0.6], [4, 0.72], [5, 0.66], [6, 0.52], [7, 0.4]] },
+    { "macro": "tension", "bars": 5, "points": [[0, 0.3], [2, 0.55], [3, 0.75], [4, 0.45]] },
+    { "macro": "space",   "bars": 3, "points": [[0, 0.45], [1.5, 0.6], [2.5, 0.5]] }
+  ],
+  "voices": [
+    { "id": "arp", "name": "Arp", "engine": "turing", "port": 0, "channel": 1, "step": "1/16",
+      "register": "A4", "range": ["E4", "A5"], "velocity": [52, 74], "gate": 0.6, "chordFollow": "tones",
+      "turing": { "length": 16, "knob": 0.85, "density": 10 } },
+    { "id": "pulse", "name": "Pulse", "engine": "euclidean", "port": 0, "channel": 2, "step": "1/8",
+      "register": "A3", "range": ["E3", "A4"], "velocity": [48, 62], "gate": 0.4, "chordFollow": "root",
+      "euclid": { "steps": 16, "pulses": 7, "rotate": 2 } },
+    { "id": "pad", "name": "Pad", "engine": "chords", "port": 0, "channel": 3,
+      "register": "A3", "range": ["E3", "E4"], "velocity": [34, 44], "chords": { "voices": 3, "spacing": "open", "bass": "none" } },
+    { "id": "bass", "name": "Bass", "engine": "drone", "port": 0, "channel": 4,
+      "register": "A1", "range": ["E1", "D2"], "velocity": [56, 56], "drone": { "mode": "bass" } }
+  ]
+}

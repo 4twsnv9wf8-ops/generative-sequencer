@@ -145,3 +145,7 @@ It is independent of Tension (the harmony's wish for instability) and Resolution
 ## Long form
 
 `cmdFormGoto(section)` starts a section of the scene's `form` at the next bar line (−1: the next one). A macro moved by hand is the hand's until the next section begins. In a performance: `{ "bar": 20, "do": "form", "section": "Peak" }`. See `docs/FORM.md`.
+
+## Automation
+
+`cmdAutoRecord(macro, bars)` records the hand's moves on a macro (−1: every macro) for some bars from the next bar line, then loops them. `cmdAutoLane(macro, Stop | Play | Clear)` acts on a lane. A hand on a playing lane's macro takes it until the loop starts again. In a performance: `autoRecord`, `autoStop`, `autoPlay`, `autoClear`. See `docs/AUTOMATION.md`.

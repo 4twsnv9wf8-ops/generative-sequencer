@@ -1338,6 +1338,38 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
             sc.form.sections.push_back(std::move(s));
         }
     }
+    if (auto* au = j.get("automation")) {                    // macro lanes that loop (docs/AUTOMATION.md)
+        auto fail = [&](const std::string& m) { if (err) *err = "automation: " + m; return false; };
+        if (!au->isArray()) return fail("a list of lanes: { \"macro\": \"density\", \"bars\": 4, \"points\": [[0, 0.3], [2, 0.8]] }");
+        const MusicalTime barLen = kQuarter * std::max(1, sc.beatsPerBar);
+        uint16_t seen = 0;
+        for (const auto& x : au->items()) {
+            if (!x.isObject()) return fail("each lane is an object");
+            AutomationLaneConfig l;
+            const std::string name = gets(x, "macro", "");
+            l.macro = macroIndex(name);
+            if (l.macro < 0) return fail("unknown macro '" + name + "'");
+            if ((seen >> l.macro) & 1u) return fail("one lane per macro ('" + name + "' twice)");
+            seen = static_cast<uint16_t>(seen | (1u << l.macro));
+            l.bars = geti(x, "bars", 4);
+            if (l.bars < 1 || l.bars > 256) return fail(name + ": bars 1–256");
+            const Json* ps = x.get("points");
+            if (!ps || !ps->isArray() || ps->size() == 0) return fail(name + ": points [[bar, value], …] (bars from the loop's start, from 0)");
+            for (const auto& p : ps->items()) {
+                if (!p.isArray() || p.size() != 2 || !p[0].isNumber() || !p[1].isNumber()) return fail(name + ": each point is [bar, value]");
+                const double b = p[0].asDouble();
+                if (b < 0 || b >= l.bars) return fail(name + ": a point's bar is from 0 to less than bars");
+                l.points.push_back({static_cast<MusicalTime>(b * static_cast<double>(barLen) + 0.5), static_cast<int16_t>(clampv(permille(p[1].asDouble()), 0, 1000))});
+            }
+            if (l.points.size() > static_cast<std::size_t>(kAutoPoints)) return fail(name + ": at most 256 points");
+            std::stable_sort(l.points.begin(), l.points.end(), [](const AutoPoint& a, const AutoPoint& b) { return a.at < b.at; });
+            if (l.points.front().at > 0) {                   // before the first point: where the loop left off
+                if (l.points.size() == static_cast<std::size_t>(kAutoPoints)) return fail(name + ": at most 255 points when none is at 0");
+                l.points.insert(l.points.begin(), AutoPoint{0, l.points.back().value});
+            }
+            sc.automation.push_back(std::move(l));
+        }
+    }
     if (auto* cl = j.get("cc")) {                            // controller output (Phase 5)
         auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
         if (!cl->isArray()) return fail("cc is a list of controller lanes");
@@ -2171,6 +2203,21 @@ Json EngineAccess::save(const Engine& e) {
         for (int k = 0; k < kMacroCount; ++k) f.push(Json::integer(e.formA_[static_cast<std::size_t>(k)]));
         o.set("form", f);
     }
+    {   // automation lanes that hold anything
+        Json a = Json::array();
+        for (int k = 0; k < kMacroCount; ++k) {
+            const auto& l = e.auto_[static_cast<std::size_t>(k)];
+            if (l.state == Engine::AutoState::Empty && l.pts.empty()) continue;
+            Json x = Json::array();
+            for (auto q : {static_cast<int64_t>(k), static_cast<int64_t>(l.state), static_cast<int64_t>(l.before), l.len, l.t0, l.recT0, l.recLen,
+                           l.loop, static_cast<int64_t>(l.gap), static_cast<int64_t>(l.cur), static_cast<int64_t>(l.held), static_cast<int64_t>(l.moved),
+                           static_cast<int64_t>(l.pts.size()), static_cast<int64_t>(l.rec.size())}) x.push(Json::integer(q));
+            for (const auto& p : l.pts) { x.push(Json::integer(p.at)); x.push(Json::integer(p.value)); }
+            for (const auto& p : l.rec) { x.push(Json::integer(p.at)); x.push(Json::integer(p.value)); }
+            a.push(x);
+        }
+        if (a.size()) o.set("automation", a);
+    }
     o.set("nextToken", Json::integer(e.nextToken_));
     o.set("seq", Json::integer(e.seq_));
     o.set("harmony", ctxJson(e.global_));
@@ -2453,6 +2500,26 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         if (e.formSec_ >= static_cast<int>(e.scene_.form.sections.size())) return fail("form state does not match the scene");
         for (int k = 0; k < kMacroCount; ++k) e.formA_[static_cast<std::size_t>(k)] = static_cast<int>((*f)[6 + static_cast<std::size_t>(k)].asInt());
     }
+    for (auto& l : e.auto_) l = Engine::AutoLaneRT{};
+    if (auto* a = o.get("automation"); a && a->isArray()) {
+        for (const auto& x : a->items()) {
+            if (!x.isArray() || x.size() < 14) return fail("automation state");
+            auto I = [&](std::size_t i) { return x[i].asInt(); };
+            const int k = static_cast<int>(I(0));
+            const std::size_t np = static_cast<std::size_t>(I(12)), nr = static_cast<std::size_t>(I(13));
+            if (k < 0 || k >= kMacroCount || I(1) < 0 || I(1) > 4 || I(2) < 0 || I(2) > 4 || np > kAutoPoints || nr > kAutoPoints || x.size() != 14 + 2 * (np + nr))
+                return fail("automation state");
+            auto& l = e.auto_[static_cast<std::size_t>(k)];
+            l.state = static_cast<Engine::AutoState>(I(1)); l.before = static_cast<Engine::AutoState>(I(2));
+            l.len = I(3); l.t0 = I(4); l.recT0 = I(5); l.recLen = I(6); l.loop = I(7);
+            l.gap = I(8); l.cur = static_cast<int16_t>(I(9)); l.held = I(10) != 0; l.moved = I(11) != 0;
+            for (std::size_t i = 0; i < np; ++i) l.pts.push_back({I(14 + 2 * i), static_cast<int16_t>(I(15 + 2 * i))});
+            for (std::size_t i = 0; i < nr; ++i) l.rec.push_back({I(14 + 2 * (np + i)), static_cast<int16_t>(I(15 + 2 * (np + i)))});
+            if ((l.state == Engine::AutoState::Playing || l.state == Engine::AutoState::Stopped) && (l.pts.empty() || l.len <= 0)) return fail("automation state");
+            if (l.state == Engine::AutoState::Recording && l.rec.empty()) return fail("automation state");
+        }
+    }
+    e.autoNext_ = e.now_;                              // the lanes find their place at the first instant
     e.nextToken_ = static_cast<uint32_t>(geti(o, "nextToken", 1));
     e.seq_ = static_cast<uint32_t>(o.get("seq") ? o.get("seq")->asInt() : 0);
     if (auto* h = o.get("harmony")) e.global_ = ctxFrom(*h);
@@ -2849,6 +2916,15 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
                 if (k < 0) return fail("form: unknown section '" + to->asString() + "'");
             }
             tc.cmd = cmdFormGoto(k);
+        } else if (d == "autoRecord" || d == "autoStop" || d == "autoPlay" || d == "autoClear") {   // automation lanes
+            const std::string m = gets(x, "macro", "all");
+            const int k = m == "all" ? -1 : macroIndex(m);
+            if (m != "all" && k < 0) return fail(d + ": unknown macro '" + m + "' (or \"all\")");
+            if (d == "autoRecord") {
+                const int bars = static_cast<int>(geti(x, "bars", 4));
+                if (bars < 1 || bars > 256) return fail("autoRecord: bars 1–256");
+                tc.cmd = cmdAutoRecord(k, bars);
+            } else tc.cmd = cmdAutoLane(k, d == "autoStop" ? AutoOp::Stop : d == "autoPlay" ? AutoOp::Play : AutoOp::Clear);
         } else if (d == "record") {                      // the last bars a voice sounded become a voice's pattern
             const int v = e.voiceIndex(gets(x, "voice", ""));
             if (v < 0) return fail("record needs a voice");
