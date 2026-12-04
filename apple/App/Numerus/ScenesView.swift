@@ -60,7 +60,7 @@ struct ScenesView: View {
         .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) { if let p = deleting { app.delete(p) }; deleting = nil }
         } message: { Text("Your scene is removed from this iPad.") }
-        .sheet(isPresented: $creating) { NewSceneSheet().themed(c) }
+        .sheet(isPresented: $creating) { NewSceneSheet().themed(c).pageSized() }
         .onAppear { if Screenshot.wants("new-scene") { creating = true } }
     }
 
@@ -125,7 +125,7 @@ struct ScenesView: View {
                     Text(title).font(Typeface.title(30)).foregroundStyle(c.ink)
                     Spacer()
                     Text("\(shown.count) scene\(shown.count == 1 ? "" : "s")").font(Typeface.text(14)).foregroundStyle(c.quiet)
-                    Button("New scene") { creating = true }.buttonStyle(OutlineButtonStyle()).padding(.leading, 16)
+                    Button("New scene") { creating = true }.buttonStyle(OutlineButtonStyle()).fixedSize().padding(.leading, 16)
                 }
                 .padding(.bottom, 14)
                 if shown.isEmpty {

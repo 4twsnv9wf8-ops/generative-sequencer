@@ -175,7 +175,7 @@ struct NewSceneSheet: View {
                     if let e = error { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent) }
                     Spacer()
                 }
-                .frame(width: 340).padding(28)
+                .frame(width: 320).padding(24)
                 Rectangle().fill(c.rule).frame(width: 1)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Start with a voice").font(Typeface.text(17, .semibold)).foregroundStyle(c.ink)

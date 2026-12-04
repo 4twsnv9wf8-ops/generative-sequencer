@@ -32,7 +32,7 @@ struct PerformanceView: View {
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
-        .sheet(isPresented: $editForm) { FormEditor(form: nil).themed(c) }
+        .sheet(isPresented: $editForm) { FormEditor(form: nil).themed(c).pageSized() }
     }
 }
 
@@ -213,7 +213,7 @@ private struct FormTimeline: View {
             }
             .frame(height: 44)
         }
-        .sheet(isPresented: $editing) { FormEditor(form: FormModel.of(seq.sceneJSON)).themed(c) }
+        .sheet(isPresented: $editing) { FormEditor(form: FormModel.of(seq.sceneJSON)).themed(c).pageSized() }
         .onAppear { if Screenshot.wants("form") { editing = true } }
     }
 
@@ -278,7 +278,7 @@ private struct VoiceRolls: View {
             }
         }
         .sheet(item: $open) { r in VoiceSheet(index: r.id).themed(c) }
-        .sheet(isPresented: $adding) { AddVoiceSheet().themed(c) }
+        .sheet(isPresented: $adding) { AddVoiceSheet().themed(c).pageSized() }
         .onAppear {
             if Screenshot.wants("voice") { open = VoiceRef(id: 0) }
             if Screenshot.wants("add-voice") { adding = true }
@@ -409,6 +409,11 @@ private struct MovingRow: View {
 
 extension View {
     /// Sheets and popovers are new presentations: they take the palette, objects and scheme again.
+    /// A sheet as large as a page (the editors and catalogs need the width), where the system offers it.
+    @ViewBuilder func pageSized() -> some View {
+        if #available(iOS 18.0, *) { self.presentationSizing(.page) } else { self.presentationDetents([.large]) }
+    }
+
     func themed(_ c: Palette) -> some View {
         self.environment(\.palette, c).preferredColorScheme(c.scheme).tint(c.accent)
     }
