@@ -1,6 +1,6 @@
 # Generative MIDI Composition Instrument — Architecture
 
-Version 0.2 · December 2026 · Status: approved; Phases 1–3 implemented (see README.md, docs/PHASE2.md and docs/PHASE3.md)
+Version 0.2 · December 2026 · Status: approved; Phases 1–5 implemented (see README.md, docs/PHASE2.md and docs/PHASE3.md)
 
 This document describes how the instrument's engine will be built. It covers every item in Part One §8 of the specification. Wherever an engineering decision changes what you will hear or how the instrument will behave, the reason is given in plain language. Section 18 lists contradictions and gaps in the specification. Section 20 lists decisions that need your answer.
 
@@ -949,6 +949,8 @@ The interface sends `CaptureState`. At the next control quantum the real-time th
 
 ### 14.4 Scene switching and transitions
 
+*Implemented in Phase 5c (`docs/PHASE5.md`). Quantise points are now, beat, bar, chord, phrase, or an alignment of N bars; the meter cannot change during a transition.*
+
 Switches are quantized to the next beat, bar, 4 bars, 8 bars or the end of the pattern.
 
 During a transition, each voice is paired with its counterpart in the target scene by voice ID:
@@ -1018,6 +1020,8 @@ Each milestone ends with tests passing and `.mid` renders you can listen to.
 **Status (v0.4.0):** Phases 1–3 are done. At the user's request Phase 4 was re-scoped to humanisation, ratcheting, modulation (matrix and macros, moved forward from Phase 5), the delay model and MIDI echo; these are done (`docs/PHASE4.md`). Markov, cellular automata, long-form development, CC learn and automation move to later phases.
 
 **Status (v0.5.1):** Phase 5 so far: controller output (5a) and live MIDI input with CC learn (5b), `docs/PHASE5.md`. Scene transitions are next; the Apple layer (Phase 6) needs a Mac.
+
+**Status (v0.5.2):** Phase 5 is done: controller output (5a), live MIDI input with CC learn (5b) and scene transitions (5c). Next is the Apple layer (Phase 6), which needs a Mac.
 
 Phase 1 reserves the interfaces needed by Phases 2–5: `Transformer`, `Process`, `ParamDesc.applyAt`, the delay `OccupancyMap` hook and `InputEvent`. Later phases therefore only add modules and never restructure the engine.
 

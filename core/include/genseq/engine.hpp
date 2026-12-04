@@ -137,7 +137,8 @@ enum class CommandType : uint8_t {
     SetChordFollow,
     SetMacro,         // a = macro (Macro), b = value 0 … 1000
     LearnCc,          // a = InputTarget, b = macro or voice, c = 1 cancels: the next incoming controller is bound to it
-    ClearCc           // a = InputTarget, b = macro or voice: remove its bindings
+    ClearCc,          // a = InputTarget, b = macro or voice: remove its bindings
+    BeginTransition   // start the transition made ready by prepareTransition
 };
 // When a harmonic command takes effect.
 enum class HarmonyQuantize : int32_t {
@@ -176,6 +177,7 @@ inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::S
 inline Command cmdSetMacro(Macro m, double value) { return {CommandType::SetMacro, -1, static_cast<int32_t>(m), static_cast<int32_t>(value * 1000 + 0.5), 0}; }
 // Bind the next controller that moves to a target (voice: the Turing voice for TuringKnob).
 inline Command cmdLearnCc(InputTarget t, int macroOrVoice = 0) { return {CommandType::LearnCc, -1, static_cast<int32_t>(t), macroOrVoice, 0}; }
+inline Command cmdBeginTransition() { return {CommandType::BeginTransition, -1, 0, 0, 0}; }
 inline Command cmdLearnCancel() { return {CommandType::LearnCc, -1, 0, 0, 1}; }
 inline Command cmdClearCc(InputTarget t, int macroOrVoice = 0) { return {CommandType::ClearCc, -1, static_cast<int32_t>(t), macroOrVoice, 0}; }
 // A chord symbol such as "IV", "ii7", "bVII", "V7"; false if it cannot be read.
@@ -213,7 +215,23 @@ private:
     std::atomic<std::size_t> head_{0}, tail_{0};
 };
 
+// A move from the scene playing to another (Phase 5c; ARCHITECTURE §14.4).
+struct TransitionConfig {
+    int32_t quantize = 1;            // HarmonyQuantize: when it begins (default the next bar)
+    int alignBars = 0;               // > 0: begin on a multiple of this many bars instead (4, 8)
+    int bars = 4;                    // its length (0: switch at once)
+    int switchPermille = 500;        // where in it the scenes change places (rounded down to a bar)
+    enum class Curve : uint8_t { Linear, Smooth } curve = Curve::Smooth;
+};
+
 struct EngineAccess;   // serialization (scene.cpp)
+
+// The voices in play, by index: pointers into a pool, so a transition rearranges them without copying.
+struct VoiceTable {
+    std::array<Voice*, kMaxVoices> slot{};
+    Voice& operator[](std::size_t i) { return *slot[i]; }
+    const Voice& operator[](std::size_t i) const { return *slot[i]; }
+};
 
 class Engine {
 public:
@@ -241,6 +259,17 @@ public:
     const FixedVector<CcBinding, 32>& ccBindings() const { return binds_; }
     bool learning() const { return learn_.active; }
     void drainCommands(OutBuffer& out);
+    // Scene transitions. Not real-time: builds the target scene beside the one playing (refused while
+    // a transition is under way, or if the target changes the meter). Then cmdBeginTransition starts it.
+    bool prepareTransition(const SceneConfig& target, const TransitionConfig& tc, std::string* error = nullptr);
+    bool transitionReady() const { return next_ && txPhase_.load(std::memory_order_acquire) == 0; }
+    // 0 none, 1 waiting to begin, 2 fading out / interpolating, 3 switched, fading in.
+    int transitionPhase() const { return txPhase_.load(std::memory_order_relaxed); }
+    MusicalTime transitionStart() const { return txT0_; }
+    MusicalTime transitionSwitch() const { return txTs_; }
+    MusicalTime transitionEnd() const { return txT1_; }
+    // The voice an output event belongs to, also for notes of a voice that left in a transition.
+    const VoiceConfig* eventVoice(int v) const;
 
     MusicalTime now() const { return now_; }
     MusicalTime barLength() const { return barLen_; }
@@ -306,6 +335,13 @@ private:
     void predictEchoes(const Voice& v, int pitch, int vel, MusicalTime on);
     void runCc(MusicalTime t);
     MusicalTime ccNext() const;
+    // Phase 5c
+    int txProgress(MusicalTime t, MusicalTime a, MusicalTime b) const;   // 0 … 1000 along the curve
+    void txUpdate(Voice& v, MusicalTime t);
+    void txBegin(MusicalTime t);
+    void txAdopt(MusicalTime t, bool sideEffects);
+    void txSwitchVoice(Voice& v, MusicalTime t, bool sideEffects);
+    void txFinish();
     // Phase 5b
     void processInput(MusicalTime t, OutBuffer& out);
     void liveNote(Voice& v, const InputEvent& e, bool on, MusicalTime t);
@@ -316,7 +352,9 @@ private:
     void setTarget(InputTarget t, int arg, int value);
 
     SceneConfig scene_;
-    std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;
+    std::unique_ptr<std::array<Voice, kMaxVoices>> pool_;   // the voices' storage
+    std::unique_ptr<std::array<Voice, kMaxVoices>> pool2_;  // more, for a transition (made when first needed)
+    std::unique_ptr<VoiceTable> voices_;
     int nVoices_ = 0;
     std::array<int, kMaxVoices> topo_{};                    // evaluation order
     std::array<FixedVector<int8_t, kMaxVoices>, kMaxVoices> mutateTargets_{};
@@ -360,6 +398,15 @@ private:
     struct Learn { bool active = false; InputTarget target = InputTarget::Macro; int8_t arg = 0; } learn_;
     std::array<uint64_t, 2> inHeld_{};                     // input harmony: the notes held in its range
     MusicalTime inLastChord_ = -1;                         // when the input harmony last changed the chord
+    // Scene transition: the target, built off the real-time thread
+    std::unique_ptr<Engine> next_;
+    VoiceTable incoming_;                                  // the target's voices, by its index, in free pool slots
+    TransitionConfig tx_;
+    std::atomic<int> txPhase_{0};
+    MusicalTime txT0_ = 0, txTs_ = 0, txT1_ = 0;
+    std::array<int, kMacroCount> txMacroA_{}, txMacroB_{};
+    std::array<int8_t, kMaxVoices> txOld_{};                 // after the switch: each voice's index before it (−1 arrived)
+    int txOldCount_ = 0;
 };
 
 } // namespace genseq

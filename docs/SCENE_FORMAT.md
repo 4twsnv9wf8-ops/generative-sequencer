@@ -430,6 +430,10 @@ A performance (`genseq-render … --performance file.json`) can play input as we
 
 `play`: one note or a list (`spread`: milliseconds between a chord's notes), `length` a note value, `velocity`, `channel` (1–16), `port`. `cc`: `cc`, `value` (0–127), `channel`, `port`.
 
+### Transitions in performance files
+
+`{ "bar": 9, "do": "transition", "scene": "other.json", "bars": 8, "switch": 0.5, "curve": "smooth", "quantize": "bar", "align": 0 }` moves to another scene file while playing. Fields and behaviour: `docs/LIVE_CONTROL.md` and `docs/PHASE5.md` (5c). The target must have the same `beatsPerBar`.
+
 ### For the platform layer
 
 The interface pushes each incoming message into `Engine::input()` (a lock-free queue, safe from the MIDI thread) as `InputEvent { time, port, status, d1, d2 }`, with `time` the master (musical) time it arrived. `render` reads them in time order; a message stamped in the past takes effect at once. Played notes are passed through after `outputLatency()`, like everything else the engine sends.
@@ -445,6 +449,7 @@ The interface pushes each incoming message into `Engine::input()` (a lock-free q
 - controller lanes (last value sent, next time, port budget),
 - macro values, envelope triggers, values held until their next boundary (octave, strictness, pulses), the humanisation walk, waiting echoes and the occupancy map;
 - held notes and scheduled notes;
-- live input: notes held on the input (and what they sound as), input waiting for its time, the keyboard harmony's held notes and its waiting chord, controller bindings (including learned ones, and whether each has been picked up).
+- live input: notes held on the input (and what they sound as), input waiting for its time, the keyboard harmony's held notes and its waiting chord, controller bindings (including learned ones, and whether each has been picked up);
+- a transition under way (`"transition"`): its phase, start, switch and end times, the macros it moves between, and for each voice whether it is fading, interpolating or waiting to switch, with the values it moves between. To resume one, prepare the same target scene with `prepareTransition` before `loadRuntimeState`; without it the load fails.
 
 `loadRuntimeState` restores it onto an engine prepared from the same scene, and playback then continues exactly where it stopped. This is how "resume" works; "recall from the beginning" is a plain `prepare`.

@@ -59,6 +59,8 @@ public:
         for (std::size_t i = size_ / 2; i-- > 0;) down(i);
     }
     void clear() { size_ = 0; }
+    // Change entries in place without changing their order keys (time, kind, topo, seq).
+    template <typename F> void forEach(F f) { for (std::size_t i = 0; i < size_; ++i) f(heap_[i]); }
 
 private:
     void up(std::size_t i);

@@ -74,3 +74,13 @@ The iPad layer forwards CoreMIDI input to `Engine::input()` with the musical tim
 ## Scripted performances
 
 `genseq-render scene.json --performance commands.json` sends commands at given times, as a performer would. It is useful for hearing and testing live control before the interface exists. The format is in `core/include/genseq/scene.hpp` (`parsePerformance`). An example using every control is `presets/performances/functional_drift_live.json`, rendered to `renders/functional_drift_live.mid`. Performances can also play input (`"do": "play"`, `"do": "cc"`), standing in for a player: `presets/performances/live_tintinnabuli_player.json` plays a melody and left-hand chords into `presets/live_tintinnabuli.json` (rendered to `renders/live_tintinnabuli_player.mid`).
+
+### Scene transitions in a performance
+
+```json
+{ "bar": 8, "beat": 3, "do": "transition", "scene": "../breathing_night.json", "bars": 8, "switch": 0.5, "curve": "smooth", "quantize": "bar" }
+```
+
+`scene`: the target scene file (a path relative to the performance file works). `bars` (default 4), `switch` (0–1, default 0.5), `curve` (`smooth` or `linear`), `quantize` (default `bar`), `align` (start on a multiple of this many bars). What happens to each voice is in `docs/PHASE5.md` (5c). Example: `presets/performances/breathing_ensemble_transitions.json`.
+
+Interface (proposal): a scene list where tapping a scene arms it; the transition length, switch point and curve sit beside it; a bar shows the fade-out, switch and fade-in as it runs.

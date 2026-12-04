@@ -67,19 +67,42 @@ int main(int argc, char** argv) {
     MusicalTime end = bars > 0 ? engine.barLength() * bars : tempo.musicalAt(minutes * 60.0);
     std::vector<OutEvent> all;
     static OutBuffer buf;
+    // Output tracks by voice id, so a transition's voices keep their tracks.
+    struct Track { std::string id, name, engine; };
+    std::vector<Track> tracks;
+    auto trackOf = [&](int v) -> int8_t {
+        const VoiceConfig* c = engine.eventVoice(v);
+        if (!c) return -1;
+        for (std::size_t k = 0; k < tracks.size(); ++k) if (tracks[k].id == c->id) return static_cast<int8_t>(k);
+        tracks.push_back({c->id, c->name, toString(c->engine)});
+        return static_cast<int8_t>(tracks.size() - 1);
+    };
+    for (int i = 0; i < engine.voiceCount(); ++i) trackOf(i);
+    auto take = [&] { for (auto e : buf) { e.voice = trackOf(e.voice); all.push_back(e); } };
+    const std::string perfDir = perfPath.find('/') == std::string::npos ? std::string() : perfPath.substr(0, perfPath.rfind('/') + 1);
     for (MusicalTime t = 0; t < end;) {
         MusicalTime t1 = std::min(end, t + window);
         if (nextCmd < perf.size()) t1 = std::min(t1, std::max(t, perf[nextCmd].at));
+        if ((engine.transitionPhase() == 1 || engine.transitionPhase() == 2) && engine.transitionSwitch() > t)
+            t1 = std::min(t1, engine.transitionSwitch());     // events before the switch are labelled by the scene before it
         buf.clear();
         while (nextCmd < perf.size() && perf[nextCmd].at <= t) {
             const TimedCommand& c = perf[nextCmd++];
-            if (c.input) engine.input().push(c.ev);
-            else engine.apply(c.cmd, buf);
+            if (c.input) { engine.input().push(c.ev); continue; }
+            if (!c.scenePath.empty()) {                       // a transition: load and build the target now
+                SceneConfig target;
+                std::ifstream probe(c.scenePath);
+                const std::string path = probe || perfDir.empty() || c.scenePath[0] == '/' ? c.scenePath : perfDir + c.scenePath;
+                if (!loadSceneFile(path, target, nullptr, &err) || !engine.prepareTransition(target, c.tx, &err)) {
+                    std::fprintf(stderr, "error: transition to %s: %s\n", path.c_str(), err.c_str()); return 1;
+                }
+            }
+            engine.apply(c.cmd, buf);
         }
-        if (t1 == t) { all.insert(all.end(), buf.begin(), buf.end()); continue; }
+        if (t1 == t) { take(); continue; }
         t = t1;
         engine.render(t, buf);
-        all.insert(all.end(), buf.begin(), buf.end());
+        take();
     }
     if (!stateOut.empty()) {
         std::ofstream f(stateOut);
@@ -87,13 +110,13 @@ int main(int argc, char** argv) {
     }
     buf.clear();
     engine.stop(buf);
-    all.insert(all.end(), buf.begin(), buf.end());
+    take();
     // Humanised timing can be early: the engine delays everything by a fixed latency, which a file does not need.
     if (const MusicalTime lat = engine.outputLatency(); lat > 0)
         for (auto& e : all) e.time = std::max<MusicalTime>(0, e.time - lat);
 
     std::vector<std::string> names;
-    for (int i = 0; i < engine.voiceCount(); ++i) names.push_back(engine.voice(i).cfg.name);
+    for (const auto& tr : tracks) names.push_back(tr.name);
     if (!midOut.empty()) {
         auto bytes = writeSmfByVoice(all, names, tempo, ppq);
         std::ofstream f(midOut, std::ios::binary);
@@ -125,11 +148,11 @@ int main(int argc, char** argv) {
     // Summary
     std::printf("%s — %s, %.0f BPM, seed %" PRIu64 ", %.2f min\n", scene.name.c_str(), scenePath.c_str(), scene.bpm, scene.seed,
                 tempo.secondsAt(end) / 60.0);
-    for (int i = 0; i < engine.voiceCount(); ++i) {
+    for (int i = 0; i < static_cast<int>(tracks.size()); ++i) {
         int n = 0, lo = 128, hi = -1;
         std::map<int, int> hist;
         for (const auto& e : all) if (e.voice == i && (e.status & 0xF0) == 0x90) { ++n; lo = std::min<int>(lo, e.d1); hi = std::max<int>(hi, e.d1); ++hist[e.d1]; }
-        std::printf("  %-14s %-20s notes %5d", names[static_cast<std::size_t>(i)].c_str(), toString(engine.voice(i).cfg.engine), n);
+        std::printf("  %-14s %-20s notes %5d", names[static_cast<std::size_t>(i)].c_str(), tracks[static_cast<std::size_t>(i)].engine.c_str(), n);
         if (n) std::printf("  range %s–%s  distinct %zu", noteName(lo).c_str(), noteName(hi).c_str(), hist.size());
         std::printf("\n");
     }

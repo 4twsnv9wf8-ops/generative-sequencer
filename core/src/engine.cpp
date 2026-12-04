@@ -5,7 +5,9 @@
 
 namespace genseq {
 
-Engine::Engine() : voices_(std::make_unique<std::array<Voice, kMaxVoices>>()) {}
+Engine::Engine() : pool_(std::make_unique<std::array<Voice, kMaxVoices>>()), voices_(std::make_unique<VoiceTable>()) {
+    for (int i = 0; i < kMaxVoices; ++i) voices_->slot[static_cast<std::size_t>(i)] = &(*pool_)[static_cast<std::size_t>(i)];
+}
 Engine::~Engine() = default;
 
 int Engine::voiceIndex(std::string_view id) const {
@@ -264,6 +266,7 @@ void Engine::modTriggers() {
 // Recomputes a voice's modulated parameters from their unmodulated values. Step parameters change
 // at once; Bar parameters at the bar line; Pattern parameters at the end of a cycle.
 void Engine::modulate(Voice& v, MusicalTime t) {
+    if (v.txLerp || v.txFade) txUpdate(v, t);
     if (!v.modMask) return;
     std::array<int64_t, static_cast<std::size_t>(ParamId::Count)> sum{};
     for (auto ri : voiceRoutes_[static_cast<std::size_t>(v.index)]) {
@@ -358,6 +361,9 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     scene_ = scene;
     nVoices_ = static_cast<int>(scene.voices.size());
     barLen_ = kQuarter * std::max(1, scene.beatsPerBar);
+    for (int i = 0; i < kMaxVoices; ++i) voices_->slot[static_cast<std::size_t>(i)] = &(*pool_)[static_cast<std::size_t>(i)];
+    txPhase_.store(0);
+    next_.reset();
     owners_.policy = scene.overlap;
 
     for (int i = 0; i < nVoices_; ++i) {
@@ -614,6 +620,11 @@ void Engine::start() {
 }
 
 uint32_t Engine::schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalTime off) {
+    if (v.txFade) {                                    // a voice leaving or arriving in a transition
+        const int x = v.txFade < 0 ? 1000 - txProgress(on, txT0_, txTs_) : txProgress(on, txTs_, txT1_);
+        vel = vel * x / 1000;
+        if (vel < 1) return 0;
+    }
     if (scene_.delay.active && ((scene_.delay.voiceMask >> v.index) & 1u)) predictEchoes(v, pitch, vel, on);
     uint32_t tok = nextToken_++;
     PendingEvent e;
@@ -1157,11 +1168,27 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
         }
         for (const auto& a : hactions_) tn = std::min(tn, a.at);
         tn = std::min(tn, hstate_.next);
+        switch (txPhase_.load(std::memory_order_relaxed)) {
+            case 1: tn = std::min(tn, std::max(now_, txT0_)); break;
+            case 2: tn = std::min(tn, std::max(now_, txTs_)); break;
+            case 3: tn = std::min(tn, std::max(now_, txT1_)); break;
+            default: break;
+        }
         if (!cc_.empty()) tn = std::min(tn, ccNext());
         if (tn >= t1) break;
         bus_.clear();
         mutReqs_.clear();
         if (!inbox_.empty() && inbox_[0].time <= tn) processInput(tn, out);   // before anything else at this instant
+        if (const int ph = txPhase_.load(std::memory_order_relaxed)) {           // a scene transition
+            if (ph == 1 && tn >= txT0_) txBegin(tn);
+            if (txPhase_.load(std::memory_order_relaxed) == 2 && tn >= txTs_) { txAdopt(tn, true); txPhase_.store(3, std::memory_order_relaxed); }
+            if (txPhase_.load(std::memory_order_relaxed) == 3 && tn >= txT1_) txFinish();
+            if (txPhase_.load(std::memory_order_relaxed) >= 2) {
+                const int x = txProgress(tn, txT0_, txT1_);
+                for (int k = 0; k < kMacroCount; ++k)
+                    macros_[static_cast<std::size_t>(k)] = txMacroA_[static_cast<std::size_t>(k)] + (txMacroB_[static_cast<std::size_t>(k)] - txMacroA_[static_cast<std::size_t>(k)]) * x / 1000;
+            }
+        }
         if (!hactions_.empty()) {                               // commands from the interface whose time has come
             FixedVector<HarmonyAction, 16> later;
             FixedVector<HarmonyAction, 16> due;
@@ -1190,6 +1217,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
                 if (v.cfg.canon.delay == 0) canonInput(v);      // immediate: in dependency order
                 continue;
             }
+            if (v.txSwitch && v.nextMasterTime() == tn && v.rpos == 0 && v.ppos == 0 && v.stepIndex > 0) txSwitchVoice(v, tn, true);   // where its rhythm and pitch cycles begin again
             if (v.nextMasterTime() == tn) stepVoice(v, tn);
         }
         // Delayed canons read everything this instant produced; their notes lie in the future,
@@ -1485,6 +1513,230 @@ void Engine::phasingBoundary(Voice& v, MusicalTime t) {
 }
 
 
+// --- Scene transitions (Phase 5c) ------------------------------------------------
+// Before the switch point, voices that leave fade out, and voices in both scenes move their
+// performance values toward the target's. At the switch point the target scene takes over: voices
+// that arrive fade in; a voice in both takes the target's pattern at once if it depends on other
+// voices, or at the end of its own cycle if not; a voice written identically in both keeps playing.
+namespace {
+bool txIndependent(const VoiceConfig& c) {
+    switch (c.engine) {
+        case EngineType::Steps: case EngineType::Turing: case EngineType::Euclidean: case EngineType::Drone:
+        case EngineType::TintMelody: case EngineType::Pendulum: case EngineType::Additive: case EngineType::Chords:
+            return true;
+        case EngineType::Isorhythm: return c.iso.colorFrom.empty() && c.iso.taleaFrom.empty();
+        default: return false;
+    }
+}
+void txShift(Voice& v, MusicalTime t) {                     // a voice built to start at 0 starts at t
+    v.clock.anchorMaster += t;
+    if (v.phaseNext != kNever) v.phaseNext += t;
+    v.phaseT0 += t;
+    for (auto& e : v.canonPending) { e.time += t; e.on += t; e.off += t; }
+}
+} // namespace
+
+bool Engine::prepareTransition(const SceneConfig& target, const TransitionConfig& tc, std::string* error) {
+    auto fail = [&](const char* m) { if (error) *error = m; return false; };
+    if (txPhase_.load(std::memory_order_acquire) != 0) return fail("a transition is under way");
+    if (target.beatsPerBar != scene_.beatsPerBar) return fail("a transition keeps the meter: change beats per bar with a new start");
+    auto n = std::make_unique<Engine>();
+    if (!n->prepare(target, error)) return false;
+    if (!pool2_) pool2_ = std::make_unique<std::array<Voice, kMaxVoices>>();
+    // the target's voices go into pool slots no playing voice uses
+    std::array<Voice*, 2 * kMaxVoices> all{};
+    for (int k = 0; k < kMaxVoices; ++k) { all[static_cast<std::size_t>(k)] = &(*pool_)[static_cast<std::size_t>(k)]; all[static_cast<std::size_t>(kMaxVoices + k)] = &(*pool2_)[static_cast<std::size_t>(k)]; }
+    std::size_t f = 0;
+    for (int i = 0; i < n->nVoices_; ++i) {
+        auto used = [&](const Voice* p) { for (int j = 0; j < nVoices_; ++j) if (voices_->slot[static_cast<std::size_t>(j)] == p) return true; return false; };
+        while (used(all[f])) ++f;
+        *all[f] = std::move((*n->voices_)[static_cast<std::size_t>(i)]);
+        incoming_.slot[static_cast<std::size_t>(i)] = all[f++];
+    }
+    tx_ = tc;
+    tx_.bars = clampv(tc.bars, 0, 256);
+    tx_.switchPermille = clampv(tc.switchPermille, 0, 1000);
+    next_ = std::move(n);
+    return true;
+}
+
+int Engine::txProgress(MusicalTime t, MusicalTime a, MusicalTime b) const {
+    if (t >= b) return 1000;
+    if (t <= a) return 0;
+    const int64_t x = static_cast<int64_t>(static_cast<i128>(t - a) * 1000 / (b - a));
+    if (tx_.curve == TransitionConfig::Curve::Smooth) return static_cast<int>(x * x * (3000 - 2 * x) / 1000000);
+    return static_cast<int>(x);
+}
+
+// Performance values on their way to the target's; a fading voice's density follows its level.
+void Engine::txUpdate(Voice& v, MusicalTime t) {
+    VoiceConfig& c = v.cfg;
+    if (v.txLerp) {
+        const int x = txProgress(t, txT0_, txT1_);
+        auto mix = [&](int a, int b) { return a + (b - a) * x / 1000; };
+        v.mb.density = mix(v.txA.density, v.txB.density);
+        v.mb.velOffset = mix(v.txA.velOffset, v.txB.velOffset);
+        v.mb.gateScale = mix(v.txA.gateScale, v.txB.gateScale);
+        v.mb.swing = mix(v.txA.swing, v.txB.swing);
+        v.mb.human = mix(v.txA.human, v.txB.human);
+        c.densityPermille = v.mb.density; c.velOffset = v.mb.velOffset; c.gateScale = v.mb.gateScale;
+        c.swingPermille = v.mb.swing; c.human.scalePermille = v.mb.human;
+    }
+    if (v.txFade) {
+        const int g = v.txFade < 0 ? 1000 - txProgress(t, txT0_, txTs_) : txProgress(t, txTs_, txT1_);
+        c.densityPermille = v.mb.density * g / 1000;
+    }
+}
+
+void Engine::txBegin(MusicalTime t) {
+    (void)t;
+    Engine& n = *next_;
+    txMacroA_ = macros_;
+    txMacroB_ = n.macros_;
+    for (int j = 0; j < nVoices_; ++j) {
+        Voice& v = (*voices_)[static_cast<std::size_t>(j)];
+        int i = -1;                                 // (the target's voices are already in this engine's pool)
+        for (int k = 0; k < n.nVoices_; ++k) if (n.scene_.voices[static_cast<std::size_t>(k)].id == v.cfg.id) i = k;
+        if (i < 0) { v.txFade = -1; continue; }
+        const Voice& tg = incoming_[static_cast<std::size_t>(i)];
+        v.txA = v.mb;
+        v.txB = tg.mb;
+        v.txLerp = true;
+    }
+    txPhase_.store(2, std::memory_order_relaxed);
+}
+
+// The target scene takes over at t. With sideEffects off (restoring a saved state) nothing is
+// scheduled: the saved state already holds what this did.
+void Engine::txAdopt(MusicalTime t, bool sideEffects) {
+    Engine& n = *next_;
+    const int nNew = n.nVoices_;
+    std::array<int8_t, kMaxVoices> oldOf{}, newOf{};
+    newOf.fill(-1);
+    for (int i = 0; i < nNew; ++i) {
+        oldOf[static_cast<std::size_t>(i)] = static_cast<int8_t>(voiceIndex(n.scene_.voices[static_cast<std::size_t>(i)].id));
+        if (oldOf[static_cast<std::size_t>(i)] >= 0) newOf[static_cast<std::size_t>(oldOf[static_cast<std::size_t>(i)])] = static_cast<int8_t>(i);
+    }
+    // voices that leave: their held notes end here
+    if (sideEffects)
+        for (int j = 0; j < nVoices_; ++j) {
+            if (newOf[static_cast<std::size_t>(j)] >= 0) continue;
+            Voice& v = (*voices_)[static_cast<std::size_t>(j)];
+            for (std::size_t k = 0; k < v.droneHeld.size(); ++k) release(v, v.droneHeld[k], v.droneTokens[k], t);
+            v.droneHeld.clear(); v.droneTokens.clear();
+            if (v.heldToken) { release(v, v.heldPitch, v.heldToken, t); v.heldToken = 0; }
+            for (const auto& h : v.liveHeld) if (h.token) release(v, h.out, h.token, t);
+            v.liveHeld.clear();
+        }
+    // notes already scheduled keep their voice: a departed one is labelled kMaxVoices + its old index
+    heap_.forEach([&](PendingEvent& e) {
+        if (e.voice < 0 || e.voice >= kMaxVoices) return;
+        const int8_t to = newOf[static_cast<std::size_t>(e.voice)];
+        e.voice = static_cast<int8_t>(to >= 0 ? to : kMaxVoices + e.voice);
+    });
+    // the voices, by the target's order
+    std::array<int, kMaxVoices> topoPos{};
+    for (int k = 0; k < nNew; ++k) topoPos[static_cast<std::size_t>(n.topo_[static_cast<std::size_t>(k)])] = k;
+    VoiceTable table;
+    for (int i = 0; i < nNew; ++i) {
+        const int j = oldOf[static_cast<std::size_t>(i)];
+        table.slot[static_cast<std::size_t>(i)] = j >= 0 ? voices_->slot[static_cast<std::size_t>(j)] : incoming_.slot[static_cast<std::size_t>(i)];
+    }
+    std::swap(scene_, n.scene_);                    // the scene left behind stays readable (eventVoice)
+    *voices_ = table;
+    nVoices_ = nNew;
+    txOld_ = oldOf;
+    for (int i = 0; i < nNew; ++i) {
+        Voice& v = (*voices_)[static_cast<std::size_t>(i)];
+        v.index = i;
+        v.topo = topoPos[static_cast<std::size_t>(i)];
+        if (oldOf[static_cast<std::size_t>(i)] < 0) { txShift(v, t); v.txFade = 1; continue; }   // arrives
+        const VoiceConfig& written = scene_.voices[static_cast<std::size_t>(i)];
+        if (written.sourceHash == v.cfg.sourceHash && n.scene_.bpm == scene_.bpm) {
+            // written identically: it keeps playing; only its references move to the new order
+            auto remap = [&](int& x) { if (x >= 0 && x < kMaxVoices) x = newOf[static_cast<std::size_t>(x)]; };
+            remap(v.cfg.tint.sourceIndex); remap(v.cfg.canon.sourceIndex); remap(v.cfg.echo.sourceIndex);
+            remap(v.cfg.iso.colorFromIndex); remap(v.cfg.iso.taleaFromIndex);
+            for (auto& x : v.cfg.cp.sourceIndex) if (x >= 0) x = newOf[static_cast<std::size_t>(x)];
+            continue;
+        }
+        if (txIndependent(v.cfg) && txIndependent(written)) v.txSwitch = true;   // at the end of its cycle
+        else txSwitchVoice(v, t, sideEffects);
+    }
+    // the rest of the target scene
+    topo_ = n.topo_;
+    mutateTargets_ = n.mutateTargets_;
+    routes_ = n.routes_;
+    voiceRoutes_ = n.voiceRoutes_;
+    sceneRoutes_ = n.sceneRoutes_;
+    std::swap(guardLog_, n.guardLog_);
+    envTrig_ = n.envTrig_;
+    cc_ = n.cc_;
+    for (auto& l : cc_) { l.next = t; l.last = -1; }
+    ccPortGap_ = n.ccPortGap_;
+    ccTurn_ = 0;
+    binds_ = n.binds_;
+    occOn_ = occOn_ || n.occOn_;
+    hstate_ = n.hstate_;
+    if (hstate_.next != kNever) hstate_.next += t;
+    hstate_.chordStart += t;
+    hrng_ = n.hrng_;
+    if (sideEffects) applyHarmony(harmonyContext(scene_.harmony, hstate_), t);
+}
+
+// A voice in both scenes takes the target's pattern, engine and settings. Its earlier patterns stay
+// in its snapshots; its mute, live notes and waiting echoes (same engine) carry over.
+void Engine::txSwitchVoice(Voice& v, MusicalTime t, bool sideEffects) {
+    const int i = v.index;
+    Voice& tg = incoming_[static_cast<std::size_t>(i)];
+    if (sideEffects) {
+        const bool keepLive = v.cfg.engine == EngineType::Live && tg.cfg.engine == EngineType::Live;
+        for (std::size_t k = 0; k < v.droneHeld.size(); ++k) release(v, v.droneHeld[k], v.droneTokens[k], t);
+        if (v.heldToken) release(v, v.heldPitch, v.heldToken, t);
+        if (!keepLive) for (const auto& h : v.liveHeld) if (h.token) release(v, h.out, h.token, t);
+    }
+    txShift(tg, t);
+    for (std::size_t k = 0; k < v.mem.snapshotCount(); ++k) tg.mem.pushSnapshot(v.mem.snapshot(k));
+    tg.mem.pushSnapshot(v.mem.current());
+    tg.index = i;
+    tg.topo = v.topo;
+    tg.cfg.muted = v.cfg.muted;
+    tg.txA = v.txA; tg.txB = v.txB; tg.txLerp = v.txLerp;
+    if (v.cfg.engine == EngineType::Live && tg.cfg.engine == EngineType::Live) tg.liveHeld = v.liveHeld;
+    const bool sameEvents = v.cfg.engine == tg.cfg.engine && (v.cfg.engine == EngineType::Echo ||
+                            (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events && tg.cfg.canon.mode == CanonConfig::Mode::Events));
+    if (sameEvents) tg.canonPending = v.canonPending;
+    v.droneHeld.clear(); v.droneTokens.clear(); v.heldToken = 0; v.liveHeld.clear(); v.txSwitch = false;
+    std::swap(voices_->slot[static_cast<std::size_t>(i)], incoming_.slot[static_cast<std::size_t>(i)]);   // the old voice is left in the pool
+    tg.txSwitch = false;
+    if (tg.txLerp) txUpdate(tg, t);
+    tg.ctx = voiceContext(tg.cfg);
+    refreshHarmonyPattern(tg);
+    if (sideEffects && (tg.cfg.engine == EngineType::Drone || tg.cfg.engine == EngineType::Chords)) updateDrone(tg, t);
+}
+
+void Engine::txFinish() {
+    const MusicalTime t = txT1_;
+    for (int i = 0; i < nVoices_; ++i) {
+        Voice& v = (*voices_)[static_cast<std::size_t>(i)];
+        if (v.txSwitch) txSwitchVoice(v, t, true);   // a cycle longer than the transition: switch now
+    }
+    for (int i = 0; i < nVoices_; ++i) {
+        Voice& v = (*voices_)[static_cast<std::size_t>(i)];
+        if (v.txLerp) { v.mb = v.txB; txUpdate(v, t); }
+        v.txLerp = false;
+        if (v.txFade) { v.txFade = 0; v.cfg.densityPermille = v.mb.density; }
+    }
+    macros_ = txMacroB_;
+    txPhase_.store(0, std::memory_order_release);
+}
+
+const VoiceConfig* Engine::eventVoice(int v) const {
+    if (v >= 0 && v < nVoices_) return &voice(v).cfg;
+    if (v >= kMaxVoices && next_ && v - kMaxVoices < static_cast<int>(next_->scene_.voices.size())) return &next_->scene_.voices[static_cast<std::size_t>(v - kMaxVoices)];
+    return nullptr;
+}
+
 // --- Live MIDI input (Phase 5b) ------------------------------------------------
 namespace {
 bool inputMatches(int8_t channel, int8_t port, const InputEvent& e) {
@@ -1765,6 +2017,16 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::HarmonyRate: hstate_.ratePermille = clampv(c.a, 125, 8000); return;
         case CommandType::SetMacro:
             if (c.a >= 0 && c.a < kMacroCount) macros_[static_cast<std::size_t>(c.a)] = clampv(c.b, 0, 1000);
+            return;
+        case CommandType::BeginTransition:
+            if (next_ && txPhase_.load(std::memory_order_relaxed) == 0) {
+                MusicalTime t0 = quantizeTime(tx_.quantize);
+                if (tx_.alignBars > 0) { const MusicalTime g = barLen_ * tx_.alignBars; t0 = ceilDiv(now_, g) * g; }
+                txT0_ = t0;
+                txTs_ = t0 + barLen_ * (static_cast<int64_t>(tx_.bars) * tx_.switchPermille / 1000);
+                txT1_ = t0 + barLen_ * tx_.bars;
+                txPhase_.store(1, std::memory_order_release);
+            }
             return;
         case CommandType::LearnCc: {
             const auto t = static_cast<InputTarget>(c.a);

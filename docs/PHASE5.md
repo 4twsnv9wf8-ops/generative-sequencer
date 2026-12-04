@@ -1,8 +1,8 @@
 # Phase 5: MIDI in and out beyond notes
 
-Phase 5 connects the engine to the rest of a MIDI setup: it sends controllers (5a) and listens to a keyboard, pads and knobs (5b).
+Phase 5 connects the engine to the rest of a MIDI setup: it sends controllers (5a), listens to a keyboard, pads and knobs (5b), and moves from one scene to another while playing (5c).
 
-Field-by-field reference: `docs/SCENE_FORMAT.md`. Live control: `docs/LIVE_CONTROL.md`. Tests: `tests/unit/test_phase5.cpp` (output) and `tests/unit/test_phase5b.cpp` (input).
+Field-by-field reference: `docs/SCENE_FORMAT.md`. Live control: `docs/LIVE_CONTROL.md`. Tests: `tests/unit/test_phase5.cpp` (output), `tests/unit/test_phase5b.cpp` (input) and `tests/unit/test_phase5c.cpp` (transitions).
 
 ## 5a: controller output
 
@@ -52,3 +52,45 @@ Field-by-field reference: `docs/SCENE_FORMAT.md`. Live control: `docs/LIVE_CONTR
 ### Demo
 
 `presets/live_tintinnabuli.json` with `presets/performances/live_tintinnabuli_player.json` (a scripted right-hand melody and left-hand chords): the T-voice answers each melody note from the chord the left hand holds, the echo climbs through the scale, and the pad and bass follow the left hand's chords at the bar lines.
+
+## 5c: scene transitions
+
+### What it does
+
+A transition takes the playing scene to another over a number of bars without stopping. Voices are paired by `id`:
+
+| Voice is… | What happens |
+|---|---|
+| in both scenes, written identically | It plays on untouched: same pattern, same position, same random streams. Its note-for-note output is what it would have been with no transition. |
+| in both scenes, written differently | Performance values (density, velocity offset, gate, swing, humanisation amount) move from the old values to the new ones over the whole transition, along the curve. Its pattern, engine, scale and other structure change once, at the switch point; a voice that runs its own pattern (steps, Turing, Euclidean, drone, tintinnabuli melody, pendulum, additive, chords, isorhythm with its own cycles) waits for the start of its own next cycle after the switch, so a phrase is never cut in half. Voices that follow another voice switch at the switch point. |
+| only in the playing scene | Fades out between the start and the switch point (velocity and density together), then leaves. |
+| only in the target scene | Arrives at the switch point and fades in until the end. |
+
+The macros also move along the curve, from the switch point to the end. At the switch point the target's harmony (timeline, key, progression), modulation sources and routes, controller lanes, input bindings and voice graph take over. Every rewritten voice pushes its old pattern onto its snapshots, so nothing is lost.
+
+### Timing
+
+- **Start**: the next quantise point after the command (`now`, `beat`, `bar`, `chord`, `phrase`), or with `align` the next multiple of that many bars counted from the beginning.
+- **Switch point**: `switch` (0–1) of the way through, rounded down to a bar. `switch: 0` changes structure at once; `switch: 1` at the very end.
+- **End**: `bars` after the start (0–256). A voice still waiting for its cycle at the end switches there.
+- **Curve**: `smooth` (eased at both ends) or `linear`.
+
+### Limits
+
+- The meter must be the same: a change of beats per bar needs a fresh start. The tempo belongs to the transport (the host or the platform layer), not to the scene, and is not changed by a transition.
+- One transition at a time. A second can be prepared once the first has ended.
+- The output latency stays as the first scene set it.
+
+### For the platform layer
+
+`Engine::prepareTransition(scene, config)` builds the target from a parsed scene. It allocates, so it runs on a worker thread, never the audio thread; the target's voices go into slots the playing scene is not using. The interface then sends `cmdBeginTransition()`. From then on the transition runs inside `render` without allocating, moving any voice or copying any pattern (tested over a whole transition). `transitionPhase()` reports 0 (none), 1 (fading out and interpolating), 2 (after the switch) and `transitionStart/Switch/End()` the times, for the interface to draw.
+
+### Guarantees
+
+- Deterministic: the same scenes, transition and input give identical output.
+- Every note started is ended, including notes held by voices that leave and by live voices that switch.
+- A transition saved at any point (before it starts, during the fade, at the switch, after it) resumes exactly, provided the same target scene has been prepared first. A test cuts at four points and compares the rest of the performance note for note.
+
+### Demo
+
+`presets/performances/breathing_ensemble_transitions.json` takes `presets/breathing_ensemble.json` to `presets/breathing_night.json` over eight bars starting at bar 9 and back over four starting at bar 33: kick and pulse fade out over bars 9–12, the bell fades in over bars 13–16, the bass and melody change at the start of their own cycles, and the chords, written identically in both, play straight through.

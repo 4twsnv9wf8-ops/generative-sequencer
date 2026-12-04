@@ -2,7 +2,7 @@
 
 This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
-## Status: Phase 5b (live MIDI input) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`, `v0.5.0-phase5a`
+## Status: Phase 5c (scene transitions) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`, `v0.5.0-phase5a`, `v0.5.1-phase5b`
 
 | Area | State |
 |---|---|
@@ -36,7 +36,8 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Delay model and occupancy map; delay-aware density and pitch; MIDI echo voices (decay, scale transposition, probability, marked echoes). See `docs/PHASE4.md` | done |
 | Controller output: CC, 14-bit CC, pitch bend and channel pressure from any modulation source or macro, with per-lane and per-port rate limits. See `docs/SCENE_FORMAT.md` | done |
 | Live MIDI input: live voices followed by tintinnabuli, counterpoint, canon and echo voices; chords and keys from the keyboard; controller bindings with soft takeover; CC learn; pads and pedal. See `docs/PHASE5.md` | done |
-| Scene transitions, recording into pattern memory, Markov, cellular automata | later phases (see the architecture plan) |
+| Scene transitions: voices paired by id; performance values interpolated along a curve; structure switched at each voice's own cycle; voices only in one scene fade out or in; identical voices play on untouched; exact resume mid-transition. See `docs/PHASE5.md` | done |
+| Recording into pattern memory, Markov, cellular automata | later phases (see the architecture plan) |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 
 ## Build and test
@@ -44,7 +45,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 93 test cases
+./build/genseq-tests              # 178 test cases
 ```
 
 The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.

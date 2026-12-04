@@ -1,0 +1,9 @@
+// Day to night and back: presets/breathing_ensemble.json crossing to presets/breathing_night.json.
+//   genseq-render presets/breathing_ensemble.json --performance presets/performances/breathing_ensemble_transitions.json --bars 56
+// Bar 9: an 8-bar transition, switching halfway (bar 13). Kick and pulse fade out over the
+// first half, the bell fades in over the second, the bass and melody switch at their cycles,
+// the chords never notice. Bar 33: a 4-bar transition back, switching at once.
+[
+  { "bar": 8, "beat": 3, "do": "transition", "scene": "../breathing_night.json", "bars": 8, "switch": 0.5, "curve": "smooth", "quantize": "bar" },
+  { "bar": 32, "beat": 3, "do": "transition", "scene": "../breathing_ensemble.json", "bars": 4, "switch": 0, "curve": "linear", "quantize": "bar" }
+]

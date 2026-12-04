@@ -119,7 +119,7 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
     const char* names[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes", "tintinnabuli_paired",
     "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble",
     "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony",
-    "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli"};
+    "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli", "breathing_night"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }
@@ -224,4 +224,35 @@ TEST_CASE("realtime: live input, bindings, learning and pads do not allocate") {
     gCount = false;
     CHECK_EQ(gAllocs.load(), 0);
     CHECK(notes > 500);
+}
+
+TEST_CASE("realtime: a scene transition does not allocate once prepared") {
+    auto parse = [](const char* text) { Json j; SceneConfig sc; std::string err; Json::parse(text, j, &err); parseScene(j, sc, &err); return sc; };
+    const SceneConfig A = parse(R"({ "seed": 4, "tempo": 110, "voices": [
+        { "id": "a", "engine": "turing", "step": "1/8", "pattern": { "rhythm": "x" } },
+        { "id": "t", "engine": "tintinnabuli", "channel": 2, "register": "C3", "range": ["C3", "C5"], "tintinnabuli": { "source": "a", "positions": [-1], "triad": "major" } },
+        { "id": "g", "engine": "chords", "channel": 3, "register": "C4", "range": ["E3", "E5"] } ] })");
+    const SceneConfig B = parse(R"({ "seed": 5, "tempo": 110, "tonic": "D", "scale": "dorian", "harmony": { "mode": "weighted", "rhythm": "1 bars" },
+      "macros": { "density": 0.8 }, "voices": [
+        { "id": "n", "engine": "euclidean", "channel": 4, "step": "1/16", "euclid": { "steps": 16, "pulses": 7 } },
+        { "id": "a", "engine": "steps", "step": "1/8", "pattern": { "pitch": [0, 2, 4, 6], "rhythm": "xx-x" }, "humanize": { "timing": 5 } },
+        { "id": "e", "engine": "echo", "channel": 5, "echo": { "source": "a", "time": "3/16", "repeats": 3 } } ] })");
+    Engine e; std::string err; REQUIRE(e.prepare(A, &err));
+    TransitionConfig tc; tc.bars = 4;
+    REQUIRE(e.prepareTransition(B, tc, &err));
+    static OutBuffer out;
+    long notes = 0;
+    gAllocs = 0; gCount = true;
+    e.commands().push(cmdBeginTransition());
+    for (MusicalTime t = 0; t < 16 * e.barLength();) {
+        t += noteValue(1, 96);
+        out.clear();
+        e.drainCommands(out);
+        e.render(t, out);
+        for (const auto& x : out) notes += (x.status & 0xF0) == 0x90;
+    }
+    gCount = false;
+    CHECK_EQ(gAllocs.load(), 0);
+    CHECK_EQ(e.transitionPhase(), 0);
+    CHECK(notes > 200);
 }

@@ -163,6 +163,7 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
     v.id = gets(j, "id", "");
     if (v.id.empty()) return c.fail("missing id");
     c.where = "voice '" + v.id + "'";
+    v.sourceHash = fnv1a64(j.dump());       // what was written (with the scene's tempo, key and seed: see transitions)
     v.name = gets(j, "name", v.id);
     if (!parseEngineType(gets(j, "engine", "steps"), v.engine)) return c.fail("unknown engine '" + gets(j, "engine", "") + "'");
     v.port = static_cast<uint8_t>(geti(j, "port", 0));
@@ -1321,8 +1322,8 @@ bool loadSceneFile(const std::string& path, SceneConfig& out, Json* raw, std::st
 // Runtime state
 struct EngineAccess {
     static Engine& e(Engine& x) { return x; }
-    static std::array<Voice, kMaxVoices>& voices(Engine& x) { return *x.voices_; }
-    static const std::array<Voice, kMaxVoices>& voices(const Engine& x) { return *x.voices_; }
+    static VoiceTable& voices(Engine& x) { return *x.voices_; }
+    static const VoiceTable& voices(const Engine& x) { return *x.voices_; }
     static Json save(const Engine& e);
     static bool load(Engine& e, const Json& j, std::string* err);
 };
@@ -1330,6 +1331,17 @@ struct EngineAccess {
 namespace {
 
 Json ints(std::initializer_list<int64_t> l) { Json a = Json::array(); for (auto q : l) a.push(Json::integer(q)); return a; }
+Json mbJson(const ModBase& b) {
+    return ints({b.density, b.velOffset, b.gateScale, b.swing, b.human, b.knob, b.pulses, b.octave, b.strictness, b.choice, b.aware, b.echoFeedback,
+                 static_cast<int64_t>(b.ratchet), static_cast<int64_t>(b.mutation)});
+}
+bool mbFrom(const Json& a, ModBase& b) {
+    if (a.size() != 14) return false;
+    auto at = [&](std::size_t k) { return static_cast<int>(a[k].asInt()); };
+    b = ModBase{at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(9), at(10), at(11),
+                static_cast<Prob>(a[12].asInt()), static_cast<Prob>(a[13].asInt())};
+    return true;
+}
 
 Json ctxJson(const HarmonicContext& h) {
     Json o = Json::object();
@@ -1638,6 +1650,25 @@ Json EngineAccess::save(const Engine& e) {
         vs.push(x);
     }
     o.set("voices", vs);
+    if (const int ph = e.txPhase_.load()) {                  // a transition under way
+        Json t = Json::object();
+        t.set("phase", Json::integer(ph));
+        t.set("times", ints({e.txT0_, e.txTs_, e.txT1_}));
+        Json ma = Json::array(), mb = Json::array();
+        for (int k = 0; k < kMacroCount; ++k) { ma.push(Json::integer(e.txMacroA_[static_cast<std::size_t>(k)])); mb.push(Json::integer(e.txMacroB_[static_cast<std::size_t>(k)])); }
+        t.set("macrosFrom", ma); t.set("macrosTo", mb);
+        Json pv = Json::array();
+        for (int i = 0; i < e.nVoices_; ++i) {
+            const Voice& v = voices(e)[static_cast<std::size_t>(i)];
+            Json x = Json::object();
+            x.set("id", Json::string(v.cfg.id));
+            x.set("flags", ints({v.txFade, v.txLerp ? 1 : 0, v.txSwitch ? 1 : 0}));
+            x.set("from", mbJson(v.txA)); x.set("to", mbJson(v.txB));
+            pv.push(x);
+        }
+        t.set("voices", pv);
+        o.set("transition", t);
+    }
     Json pend = Json::array();
     for (std::size_t i = 0; i < e.heap_.size(); ++i) {
         const auto& p = e.heap_.at(i);
@@ -1663,6 +1694,27 @@ Json EngineAccess::save(const Engine& e) {
 bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     if (!o.isObject()) return fail("runtime state must be an object");
+    if (auto* tr = o.get("transition")) {                    // in the middle of a transition: rebuild where it stood
+        if (!e.next_ || e.txPhase_.load() != 0) return fail("the state is in the middle of a scene transition: prepare the target scene (prepareTransition) before restoring it");
+        auto* tm = tr->get("times");
+        if (!tm || tm->size() != 3) return fail("bad transition state");
+        e.txT0_ = (*tm)[0].asInt(); e.txTs_ = (*tm)[1].asInt(); e.txT1_ = (*tm)[2].asInt();
+        const int ph = geti(*tr, "phase", 1);
+        if (auto* m = tr->get("macrosFrom")) for (std::size_t k = 0; k < m->size() && k < static_cast<std::size_t>(kMacroCount); ++k) e.txMacroA_[k] = static_cast<int>((*m)[k].asInt());
+        if (auto* m = tr->get("macrosTo")) for (std::size_t k = 0; k < m->size() && k < static_cast<std::size_t>(kMacroCount); ++k) e.txMacroB_[k] = static_cast<int>((*m)[k].asInt());
+        if (ph >= 3) e.txAdopt(e.txTs_, false);
+        if (auto* pv = tr->get("voices")) for (const auto& x : pv->items()) {
+            const int i = e.voiceIndex(gets(x, "id", ""));
+            const Json* f = x.get("flags");
+            if (i < 0 || !f || f->size() != 3) return fail("transition state names unknown voice '" + gets(x, "id", "") + "'");
+            Voice* v = &voices(e)[static_cast<std::size_t>(i)];
+            if (v->txSwitch && (*f)[2].asInt() == 0) { e.txSwitchVoice(*v, e.txTs_, false); v = &voices(e)[static_cast<std::size_t>(i)]; }   // it had switched
+            v->txFade = static_cast<int8_t>((*f)[0].asInt()); v->txLerp = (*f)[1].asInt() != 0; v->txSwitch = (*f)[2].asInt() != 0;
+            if (auto* a = x.get("from")) mbFrom(*a, v->txA);
+            if (auto* b = x.get("to")) mbFrom(*b, v->txB);
+        }
+        e.txPhase_.store(ph);
+    }
     auto* vs = o.get("voices");
     if (!vs || vs->size() != static_cast<std::size_t>(e.nVoices_)) return fail("runtime state does not match this scene's voices");
     e.now_ = o.get("now") ? o.get("now")->asInt() : 0;
@@ -1937,6 +1989,22 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
                 out.push_back({tc.at + len, {}, true, {tc.at + len, static_cast<uint8_t>(port), static_cast<uint8_t>(0x80 | (ch - 1)), static_cast<uint8_t>(notes[k]), 0}});
             }
             continue;
+        } else if (d == "transition") {                 // to another scene file
+            tc.scenePath = gets(x, "scene", "");
+            if (tc.scenePath.empty()) return fail("transition needs a scene file");
+            tc.tx.quantize = static_cast<int32_t>(hq);
+            if (!x.get("quantize")) tc.tx.quantize = static_cast<int32_t>(HarmonyQuantize::Bar);
+            tc.tx.alignBars = geti(x, "align", 0);
+            tc.tx.bars = geti(x, "bars", 4);
+            if (tc.tx.bars < 0 || tc.tx.bars > 256 || tc.tx.alignBars < 0 || tc.tx.alignBars > 64) return fail("transition: bars 0 … 256, align 0 … 64");
+            const double sw = getd(x, "switch", 0.5);
+            if (sw < 0 || sw > 1) return fail("transition.switch: 0 … 1");
+            tc.tx.switchPermille = static_cast<int>(sw * 1000 + 0.5);
+            const std::string cv = gets(x, "curve", "smooth");
+            if (cv == "smooth") tc.tx.curve = TransitionConfig::Curve::Smooth;
+            else if (cv == "linear") tc.tx.curve = TransitionConfig::Curve::Linear;
+            else return fail("transition.curve must be smooth|linear");
+            tc.cmd = cmdBeginTransition();
         } else if (d == "cc") {
             const int n = geti(x, "cc", -1), v = geti(x, "value", -1), ch = geti(x, "channel", 1), port = geti(x, "port", 0);
             if (n < 0 || n > 119 || v < 0 || v > 127 || ch < 1 || ch > 16 || port < 0 || port >= kMaxPortsMidi) return fail("cc: cc 0 … 119, value 0 … 127, channel 1 … 16");

@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "name": "Breathing Ensemble: Night",
+  // The target of the transition in performances/breathing_ensemble_transitions.json.
+  // Same key and meter as breathing_ensemble.json. The kick and pulse leave; the chords
+  // are written identically and play on untouched; the bass and melody are rewritten
+  // (thinner, lower, slower) and switch at the start of their own cycles; a bell arrives.
+  "seed": 2024,
+  "tempo": 100,
+  "tonic": "C",
+  "scale": "aeolian",
+  "harmony": { "mode": "weighted", "rhythm": ["2 bars", "1 bars"], "tension": 0.3, "commonTones": 0.5 },
+  "macros": { "density": 0.5, "space": 0.6 },
+  "voices": [
+    {
+      "id": "chords", "name": "Chords", "engine": "chords",
+      "port": 0, "channel": 1, "step": "1/8", "register": "C4", "range": ["G3", "C5"], "velocity": [50, 64], "gate": 0.8,
+      "chords": { "voices": 4, "bass": "none", "spacing": "close", "parts": ["x...x...", "..x...x.", "x.x.x.x.", "...x...x"] },
+      "humanize": { "timing": 12, "drift": 0.6, "velocity": 8, "gate": 0.25 }
+    },
+    {
+      "id": "bass", "name": "Bass", "engine": "turing",
+      "port": 0, "channel": 2, "step": "1/4", "register": "C2", "range": ["F1", "C2"], "weights": "root-fifth", "velocity": [62, 80], "gate": 0.9,
+      "turing": { "length": 8, "knob": 0.97, "density": 6 },
+      "humanize": { "timing": 8, "drift": 0.8 }
+    },
+    {
+      "id": "mel", "name": "Melody", "engine": "steps",
+      "port": 0, "channel": 3, "step": "1/8", "register": "C5", "range": ["C4", "G4"], "weights": "stepwise", "chordFollow": "tones",
+      "velocity": [52, 74], "gate": 0.8,
+      "steps": { "pitchLength": 7, "rhythmLength": 8, "density": 0.6 },
+      "mutation": { "every": "bars", "bars": 4, "probability": 0.3 },
+      "humanize": { "timing": 10, "drift": 0.5, "velocity": 6 }
+    },
+    {
+      "id": "bell", "name": "Bell", "engine": "tintinnabuli",
+      "port": 0, "channel": 4, "range": ["C5", "C6"],
+      "tintinnabuli": { "source": "mel", "extended": true, "triad": "chord", "positions": [1, 2], "velocity": 0.7 }
+    }
+  ],
+  "modulation": {
+    "sources": [
+      { "id": "wander", "shape": "smooth", "period": "4 bars" }
+    ],
+    "routes": [
+      { "from": "wander", "to": "density", "voice": "mel", "depth": 0.2 },
+      { "from": "wander", "to": "velocity", "voice": "chords", "depth": 0.15 }
+    ]
+  },
+  "cc": [
+    { "cc": 74, "from": "wander", "voice": "chords", "range": [30, 80], "rate": 30 }
+  ]
+}

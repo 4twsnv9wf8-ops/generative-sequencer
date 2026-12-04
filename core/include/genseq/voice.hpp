@@ -372,6 +372,7 @@ struct VoiceConfig {
     int8_t followMode = 0;                          // resolved at load (and changed live): 0 key, 1 root, 2 tones, 3 fixed
     RemapPolicy remapWritten = RemapPolicy::Auto;   // the remap policy as written, before following is resolved
     std::string streamId;                           // random-stream identity (copies share it)
+    uint64_t sourceHash = 0;                        // the voice as written (a transition keeps an unchanged voice playing)
     FixedVector<NoteException, 32> exceptions;
 };
 
@@ -478,6 +479,12 @@ struct Voice {
     // Live input (Phase 5b): notes held from the input, with what they sound as
     struct LiveNote { uint8_t in, out; uint32_t token; bool operator==(const LiveNote&) const = default; };
     FixedVector<LiveNote, 32> liveHeld;
+
+    // Scene transition (Phase 5c)
+    int8_t txFade = 0;                             // −1 fading out, +1 fading in, 0 neither
+    bool txLerp = false;                           // performance values move from txA to txB
+    bool txSwitch = false;                         // takes the target scene's pattern at its next cycle
+    ModBase txA, txB;
 
     // Phasing
     MusicalTime phaseNext = kNever;                // master time of the next phasing boundary
