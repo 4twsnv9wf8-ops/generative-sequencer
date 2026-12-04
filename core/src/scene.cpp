@@ -1723,6 +1723,7 @@ bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err) {
     if (auto* c = h.get("chord")) { if (!c->isString() || !parseChordShape(c->asString(), hc.shape)) return fail("chord must be a shape: triad, seventh, ninth, sus2, sus4, add9, six, power, quartal, quartal4"); }
     hc.tensionPermille = clampv(permille(getd(h, "tension", 0.0)), 0, 1000);
     hc.resolutionPermille = clampv(permille(getd(h, "resolution", 0.0)), 0, 1000);
+    hc.ratePermille = clampv(permille(getd(h, "rate", 1.0)), 125, 8000);
     if (auto* st = h.get("start")) { int8_t d; if (!degreeOf(*st, d)) return fail("start must be a roman numeral or a degree"); hc.startDegree = d; }
     if (auto* pd = h.get("pedal")) { if (!degreeOf(*pd, hc.pedal)) return fail("pedal must be a roman numeral such as \"I\" or \"V\", or a degree"); }
     hc.loop = getb(h, "loop", true);

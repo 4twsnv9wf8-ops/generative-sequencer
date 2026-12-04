@@ -173,6 +173,10 @@ char* gs_scene_with_member(const char* json, const char* key, const char* value,
 char* gs_scene_add_voice(const char* scene, const char* from, const char* voice_id, char* err, int err_len);
 char* gs_scene_remove_voice(const char* scene, const char* voice_id, char* err, int err_len);
 char* gs_scene_new(const char* name, double bpm, int tonic, int scale, int beats_per_bar, const char* from, const char* voice_id, char* err, int err_len);
+/* One voice's definition (JSON), or NULL. And the scene with one member of a voice's definition set
+ * (`value` JSON; NULL removes it), or with the whole definition replaced (`key` NULL). Checked. */
+char* gs_scene_voice(const char* json, const char* voice_id);
+char* gs_scene_with_voice(const char* json, const char* voice_id, const char* key, const char* value, char* err, int err_len);
 void gs_free(char* p);
 
 /* The latest snapshot (interface thread). Returns 1 if it is newer than the last one read. */

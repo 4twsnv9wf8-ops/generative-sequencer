@@ -439,3 +439,127 @@ TEST_CASE("scene files: a voice added from another scene with what it follows, r
     CHECK(gs_scene_remove_voice(r, src.c_str(), err, 256) == nullptr);   // the last one stays
     gs_free(tint); gs_free(n); gs_free(m); gs_free(r);
 }
+
+TEST_CASE("host: what was set on a voice's page stays through stop and play, and goes with a new scene") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    const char* json = R"({ "seed": 3, "tempo": 120, "tonic": "C", "scale": "major", "voices": [
+        { "id": "a", "engine": "steps", "channel": 1, "step": "1/16" },
+        { "id": "t", "engine": "turing", "channel": 2, "step": "1/8" },
+        { "id": "e", "engine": "euclidean", "channel": 3, "step": "1/16", "euclid": { "steps": 16, "pulses": 5 } } ] })";
+    REQUIRE(gs_host_load_json(h, json, err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    auto run = [&](double seconds) { for (uint64_t end = ns + static_cast<uint64_t>(seconds * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, nullptr, nullptr); };
+    auto snap = [&] { gs_snapshot s{}; run(0.05); gs_host_snapshot(h, &s); return s; };
+    gs_host_play(h); run(0.5);
+    gs_host_voice_set(h, 0, 0, 600); gs_host_voice_set(h, 0, 1, -1); gs_host_voice_set(h, 0, 4, 600);
+    gs_host_voice_follow(h, 0, 3);
+    gs_host_mute(h, 1, 1);
+    gs_host_voice_turing(h, 1, 0, -300);
+    gs_host_voice_pulses(h, 2, 7);
+    run(0.5);
+    gs_host_stop(h); run(0.2);
+    gs_host_play(h); run(0.2);
+    gs_snapshot s = snap();
+    CHECK_EQ(s.voices[0].density, 600);
+    CHECK_EQ(s.voices[0].octave, -1);
+    CHECK_EQ(s.voices[0].swing, 600);
+    CHECK_EQ(s.voices[0].follow, 3);
+    CHECK(s.voices[1].muted != 0);
+    CHECK_EQ(s.voices[1].turing_knob, -300);
+    run(2.5);
+    s = snap();
+    CHECK_EQ(s.voices[2].euclid_pulses, 7);
+    gs_host_stop(h); run(0.2);
+    REQUIRE(gs_host_load_json(h, json, err, 256) == 1);   // another scene: as written
+    gs_host_play(h); run(0.2);
+    s = snap();
+    CHECK_EQ(s.voices[0].density, 1000);
+    CHECK(s.voices[1].muted == 0);
+    gs_host_destroy(h);
+}
+
+TEST_CASE("save as: the harmony rate set live is written, and a scene's rate is where the live rate starts") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    const char* json = R"({ "seed": 3, "tempo": 120, "tonic": "C", "scale": "major",
+        "harmony": { "mode": "fifths", "rhythm": "2 bars" },
+        "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8" } ] })";
+    REQUIRE(gs_host_load_json(h, json, err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    auto run = [&](double seconds) { for (uint64_t end = ns + static_cast<uint64_t>(seconds * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, nullptr, nullptr); };
+    gs_host_play(h); run(0.3);
+    gs_host_set_harmony_rate(h, 2.0);
+    run(0.3);
+    gs_snapshot s{}; gs_host_snapshot(h, &s);
+    CHECK_EQ(s.harmony_rate, 2000);
+    char* saved = gs_scene_with_live(json, &s, "Faster", err, 256);
+    REQUIRE(saved != nullptr);
+    Json j; REQUIRE(Json::parse(saved, j));
+    CHECK(j.get("harmony")->get("rate")->asDouble() == 2.0);
+    gs_host_stop(h); run(0.1);
+    gs_host* h2 = gs_host_create();
+    REQUIRE(gs_host_load_json(h2, saved, err, 256) == 1);
+    gs_host_play(h2);
+    for (uint64_t t = 1'000'000; t < 300'000'000; t += 2'000'000) gs_host_process(h2, t, nullptr, nullptr);
+    gs_snapshot s2{}; gs_host_snapshot(h2, &s2);
+    CHECK_EQ(s2.harmony_rate, 2000);
+    gs_free(saved);
+    gs_host_destroy(h); gs_host_destroy(h2);
+}
+
+TEST_CASE("scene files: a voice brought into another key moves with it, its triad taking the new third") {
+    char err[256];
+    char* tint = gs_scene_resolve_file((std::string(GENSEQ_SOURCE_DIR) + "/presets/tintinnabuli_duet.json").c_str(), err, 256);
+    REQUIRE(tint != nullptr);                          // A aeolian: M-voice register A3, range C4–A5; T-voice A minor
+    const int major = genseq::ScaleLibrary::builtin().indexOf("major");
+    char* n = gs_scene_new("In C", 60, 0, major, 4, tint, "t", err, 256);
+    if (!n) std::printf("  %s\n", err);
+    REQUIRE(n != nullptr);
+    Json j; REQUIRE(Json::parse(n, j));
+    const Json* m = nullptr; const Json* t = nullptr;
+    for (const auto& v : j.get("voices")->items()) (v.get("id")->asString() == "m" ? m : t) = &v;
+    REQUIRE(m != nullptr); REQUIRE(t != nullptr);
+    CHECK(m->get("register")->asString() == "C4");    // up a minor third, the nearest way
+    CHECK((*m->get("range"))[0].asString() == "Eb4");
+    CHECK((*m->get("range"))[1].asString() == "C6");
+    CHECK(t->get("tintinnabuli")->get("triadTonic")->asString() == "C");
+    CHECK(t->get("tintinnabuli")->get("triad")->asString() == "major");
+    gs_host* h = gs_host_create();
+    CHECK(gs_host_load_json(h, n, err, 256) == 1);
+    gs_host_destroy(h);
+    char* same = gs_scene_add_voice(tint, tint, "t", err, 256);   // the same key: as it was
+    REQUIRE(same != nullptr);
+    REQUIRE(Json::parse(same, j));
+    int minorT = 0;
+    for (const auto& v : j.get("voices")->items())
+        if (const Json* tt = v.get("tintinnabuli")) minorT += tt->get("triad")->asString() == "minor";
+    CHECK_EQ(minorT, 2);
+    gs_free(tint); gs_free(n); gs_free(same);
+}
+
+TEST_CASE("scene files: a voice's definition read, one member set, all of it replaced, and checked") {
+    char err[256];
+    const char* json = R"({ "tempo": 100, "tonic": "C", "scale": "major", "voices": [
+        { "id": "a", "engine": "steps", "channel": 1, "step": "1/16", "register": "C4" },
+        { "id": "b", "engine": "steps", "channel": 2 } ] })";
+    char* v = gs_scene_voice(json, "a");
+    REQUIRE(v != nullptr);
+    Json j; REQUIRE(Json::parse(v, j));
+    CHECK(j.get("register")->asString() == "C4");
+    CHECK(gs_scene_voice(json, "zz") == nullptr);
+    char* s1 = gs_scene_with_voice(json, "a", "register", "\"G3\"", err, 256);
+    REQUIRE(s1 != nullptr);
+    REQUIRE(Json::parse(s1, j));
+    CHECK(j.get("voices")->items()[0].get("register")->asString() == "G3");
+    CHECK(gs_scene_with_voice(json, "a", "channel", "40", err, 256) == nullptr);   // checked
+    char* s2 = gs_scene_with_voice(json, "b", nullptr, R"({ "id": "b", "engine": "turing", "channel": 5 })", err, 256);
+    REQUIRE(s2 != nullptr);
+    REQUIRE(Json::parse(s2, j));
+    CHECK(j.get("voices")->items()[1].get("engine")->asString() == "turing");
+    char* s3 = gs_scene_with_voice(json, "a", "register", nullptr, err, 256);
+    REQUIRE(s3 != nullptr);
+    REQUIRE(Json::parse(s3, j));
+    CHECK(j.get("voices")->items()[0].get("register") == nullptr);
+    gs_free(v); gs_free(s1); gs_free(s2); gs_free(s3);
+}

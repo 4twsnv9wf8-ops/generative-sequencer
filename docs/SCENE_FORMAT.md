@@ -30,6 +30,7 @@ The `harmony` block changes the chord, and optionally the key or mode, at harmon
 |---|---|---|
 | `mode` | `progression` if `progression` is given, else `static` | `progression` \| `weighted` \| `fifths` \| `relative` \| `modal-drift` \| `common-tone` \| `static` |
 | `rhythm` | "2 bars" | Harmonic rhythm: a span (`"1 bars"`, `"3 beats"`), or a list of spans used in turn |
+| `rate` | 1 | Multiplies the harmonic rhythm: 2 changes chord twice as often (0.125–8). The live harmony rate starts here; Save writes it |
 | `progression` | | A list of chord symbols, or objects `{ "chord", "bars" or "duration", "key", "scale", "type", "pedal" }`. A key or scale change lasts until the next one (or the loop back to the start). |
 | `loop` | true | Progression: start again after the last chord; otherwise stay on it |
 | `chord` | "triad" | Shape of generated chords: `triad`, `seventh`, `ninth`, `sus2`, `sus4`, `add9`, `six`, `power`, `quartal`, `quartal4` |

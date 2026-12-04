@@ -75,6 +75,7 @@ struct HarmonyConfig {
     std::vector<MusicalTime> rhythm;              // harmonic rhythm, cycled (default 2 bars)
     ChordShape shape = ChordShape::Triad;         // generated chords
     int tensionPermille = 0;                      // chance of a seventh on each generated chord
+    int ratePermille = 1000;                      // harmonic rhythm: 2000 chords twice as often (the live rate starts here)
     int resolutionPermille = 0;                   // harmonic resolution: toward stable relationships, sevenths let go (0: none, unresolved is fine)
     int startDegree = 0;
     std::array<std::array<uint16_t, 7>, 7> weights{};   // Weighted: from-root × to-root

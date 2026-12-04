@@ -423,6 +423,7 @@ void harmonyStart(const HarmonyConfig& cfg, HarmonyState& st, int tonic, int sca
     st.tonic = st.baseTonic = floorMod(tonic, 12);
     st.scaleIndex = st.baseScaleIndex = scaleIndex;
     st.root = cfg.startDegree;
+    st.ratePermille = cfg.ratePermille;
     if (cfg.mode == HarmonyConfig::Mode::ModalDrift && !cfg.modes.empty()) {
         st.drift = 0;
         for (std::size_t i = 0; i < cfg.modes.size(); ++i) if (cfg.modes[i] == scaleIndex) st.drift = static_cast<int>(i);

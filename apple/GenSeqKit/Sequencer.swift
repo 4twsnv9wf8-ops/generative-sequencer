@@ -337,6 +337,21 @@ public final class Sequencer: ObservableObject {
         return String(cString: p)
     }
 
+    /// One voice's definition in a scene (JSON).
+    nonisolated public static func voiceDefinition(_ json: String, _ id: String) -> String? {
+        guard let p = gs_scene_voice(json, id) else { return nil }
+        defer { gs_free(p) }
+        return String(cString: p)
+    }
+
+    /// The scene with a voice's whole definition replaced (checked).
+    nonisolated public static func scene(_ json: String, replacingVoice id: String, with definition: String) -> Result<String, SceneError> {
+        var err = [CChar](repeating: 0, count: 512)
+        guard let p = gs_scene_with_voice(json, id, nil, definition, &err, Int32(err.count)) else { return .failure(SceneError(message: String(cString: err))) }
+        defer { gs_free(p) }
+        return .success(String(cString: p))
+    }
+
     nonisolated public static func renamedScene(_ json: String, _ name: String) -> String? {
         guard let p = gs_scene_renamed(json, name) else { return nil }
         defer { gs_free(p) }

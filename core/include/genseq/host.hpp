@@ -92,6 +92,11 @@ private:
     uint16_t handMask_ = 0, lfoMask_ = 0;
     // and the scene-wide settings: key, gravity, chromaticism, tension budget, harmony tension and rate
     std::array<Command, 6> sticky_{};
+    // Per voice, what was set on its page (perf ×5, mute, follow, Turing knob, Euclid pulses, motif lock,
+    // layer locks ×3): the engine rebuilds voices from the scene on play, the hand's settings go back on.
+    static constexpr int kVoiceSlots = 13;
+    std::array<std::array<Command, kVoiceSlots>, kMaxVoices> voiceSet_{};
+    std::array<uint16_t, kMaxVoices> voiceMask_{};
     uint8_t stickyMask_ = 0;
     void remember(const Command& c);
 

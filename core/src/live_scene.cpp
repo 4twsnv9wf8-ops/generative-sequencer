@@ -8,6 +8,7 @@
 #include "genseq/host_c.h"
 #include "genseq/json.hpp"
 #include "genseq/scene.hpp"
+#include "genseq/pitch.hpp"
 
 namespace genseq {
 namespace {
@@ -81,9 +82,10 @@ Json sceneWithLive(const Json& scene, const gs_snapshot& s, const std::string& n
         out.set("chromaticism", ch);
     }
     if (const Json* h = scene.get("harmony"); h && h->isObject()) {
-        Json nh = without(*h, {"tension"});
+        Json nh = without(*h, {"tension", "rate"});
         if (s.harmony_tension >= 0) nh.set("tension", num(s.harmony_tension / 1000.0));
         else if (const Json* t = h->get("tension")) nh.set("tension", *t);
+        if (s.harmony_rate > 0 && s.harmony_rate != 1000) nh.set("rate", num(s.harmony_rate / 1000.0));
         out.set("harmony", nh);
     } else if (const Json* h2 = scene.get("harmony")) {
         out.set("harmony", *h2);
@@ -146,6 +148,57 @@ void strings(const Json& j, std::vector<std::string>& out) {
 std::string vid(const Json& v) { const Json* id = v.get("id"); return id && id->isString() ? id->asString() : std::string(); }
 } // namespace
 
+namespace {
+const char* const kSharpNames[] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+
+// A voice's fixed pitches moved by `d` semitones: notes with an octave in register, range, bassRange and
+// pitch (exceptions), pitch classes in triadTonic and tonic. Live input notes (triggers) and MIDI
+// numbers are left: they are keys to press or degrees, not pitches in the music.
+Json transposed(const Json& j, int d, const std::string& key = std::string()) {
+    if (j.isString()) {
+        const std::string& t = j.asString();
+        int m = 0, pc = 0;
+        if ((key == "register" || key == "range" || key == "bassRange" || key == "pitch") && parseNoteName(t, m)) {
+            m = std::clamp(m + d, 0, 127);
+            return Json::string(std::string(kSharpNames[m % 12]) + std::to_string(m / 12 - 1));
+        }
+        if ((key == "triadTonic" || key == "tonic") && parsePitchClass(t, pc)) return Json::string(kSharpNames[((pc + d) % 12 + 12) % 12]);
+        return j;
+    }
+    if (j.isArray()) { Json a = Json::array(); for (const auto& x : j.items()) a.push(transposed(x, d, key)); return a; }
+    if (j.isObject()) {
+        Json o = Json::object();
+        for (const auto& [k, x] : j.members()) o.set(k, k == "input" || k == "notes" ? x : transposed(x, d, k));
+        return o;
+    }
+    return j;
+}
+int tonicOf(const Json& scene) {
+    int pc = 0;
+    const Json* t = scene.get("tonic");
+    return t && t->isString() && parsePitchClass(t->asString(), pc) ? pc : 0;
+}
+// A tintinnabuli voice's triad, major or minor, on the old tonic: on the new tonic it takes the new scale's
+// third (an A-minor T-voice brought into C major sounds C major).
+Json fitTriad(const Json& v, const Json& scene) {
+    const Json* t = v.get("tintinnabuli");
+    const Json* q = t ? t->get("triad") : nullptr;
+    const Json* sc = scene.get("scale");
+    if (!q || !q->isString() || (q->asString() != "major" && q->asString() != "minor") || !sc || !sc->isString()) return v;
+    int pc = -1;                                     // only a triad on the tonic: one on another degree keeps its quality
+    if (const Json* tt = t->get("triadTonic"); tt && (!tt->isString() || !parsePitchClass(tt->asString(), pc) || pc != tonicOf(scene))) return v;
+    const ScaleDef* def = ScaleLibrary::builtin().find(sc->asString());
+    if (!def) return v;
+    const bool minor = def->pcs.has(3) && !def->pcs.has(4), major = def->pcs.has(4) && !def->pcs.has(3);
+    if (!minor && !major) return v;
+    Json nt = Json::object();
+    for (const auto& [k, x] : t->members()) nt.set(k, k == "triad" ? Json::string(minor ? "minor" : "major") : x);
+    Json out = Json::object();
+    for (const auto& [k, x] : v.members()) out.set(k, k == "tintinnabuli" ? nt : x);
+    return out;
+}
+} // namespace
+
 bool sceneAddVoice(const Json& scene, const Json& from, const std::string& id, Json& out, std::string* err) {
     const Json* fv = from.get("voices");
     if (!fv || !fv->isArray()) { if (err) *err = "that scene has no voices"; return false; }
@@ -162,7 +215,13 @@ bool sceneAddVoice(const Json& scene, const Json& from, const std::string& id, J
         }
     }
     Json picked = Json::object(), list = Json::array();
-    for (const auto& v : fv->items()) if (std::find(want.begin(), want.end(), vid(v)) != want.end()) list.push(v);
+    // into this scene's key: the nearest way (up to a tritone up, or down)
+    int d = ((tonicOf(scene) - tonicOf(from)) % 12 + 12) % 12;
+    if (d > 6) d -= 12;
+    for (const auto& v : fv->items()) if (std::find(want.begin(), want.end(), vid(v)) != want.end()) {
+        if (!d && scene.get("scale") && from.get("scale") && scene.get("scale")->asString() == from.get("scale")->asString()) list.push(v);
+        else list.push(fitTriad(transposed(v, d), scene));
+    }
     if (list.size() == 0) { if (err) *err = "no voice '" + id + "' there"; return false; }
     picked.set("voices", list);
     return addVoices(scene, picked, out, nullptr, err);
@@ -331,6 +390,54 @@ char* gs_scene_with_member(const char* json, const char* key, const char* value,
     char* r = static_cast<char*>(std::malloc(text.size() + 1));
     if (r) std::memcpy(r, text.c_str(), text.size() + 1);
     return r;
+}
+
+char* gs_scene_voice(const char* json, const char* voice_id) {
+    genseq::Json j;
+    if (!json || !voice_id || !genseq::Json::parse(json, j)) return nullptr;
+    const genseq::Json* vs = j.get("voices");
+    if (!vs || !vs->isArray()) return nullptr;
+    for (const auto& v : vs->items()) {
+        const genseq::Json* id = v.get("id");
+        if (!id || !id->isString() || id->asString() != voice_id) continue;
+        const std::string text = v.dump(2);
+        char* r = static_cast<char*>(std::malloc(text.size() + 1));
+        if (r) std::memcpy(r, text.c_str(), text.size() + 1);
+        return r;
+    }
+    return nullptr;
+}
+
+char* gs_scene_with_voice(const char* json, const char* voice_id, const char* key, const char* value, char* err, int err_len) {
+    genseq::Json j, v;
+    std::string why;
+    if (!json || !voice_id || !genseq::Json::parse(json, j, &why) || !j.isObject()) return failWith("the scene: " + why, err, err_len);
+    if (value && !genseq::Json::parse(value, v, &why)) return failWith((key ? std::string(key) : std::string("the voice")) + ": " + why, err, err_len);
+    if (!key && (!v.isObject() || !v.get("id") || !v.get("id")->isString())) return failWith("a voice is an object with an id", err, err_len);
+    genseq::Json out = genseq::Json::object();
+    bool found = false;
+    for (const auto& [k, x] : j.members()) {
+        if (k != "voices" || !x.isArray()) { out.set(k, x); continue; }
+        genseq::Json list = genseq::Json::array();
+        for (const auto& voice : x.items()) {
+            const genseq::Json* id = voice.get("id");
+            if (!id || !id->isString() || id->asString() != voice_id) { list.push(voice); continue; }
+            found = true;
+            if (!key) { list.push(v); continue; }      // the whole definition
+            genseq::Json nv = genseq::Json::object();
+            bool done = false;
+            for (const auto& [vk, vx] : voice.members()) {
+                if (vk != key) { nv.set(vk, vx); continue; }
+                if (!v.isNull()) nv.set(vk, v);
+                done = true;
+            }
+            if (!done && !v.isNull()) nv.set(key, v);
+            list.push(nv);
+        }
+        out.set(k, list);
+    }
+    if (!found) return failWith(std::string("no voice '") + voice_id + "'", err, err_len);
+    return give(out, err, err_len);
 }
 
 void gs_free(char* p) { std::free(p); }

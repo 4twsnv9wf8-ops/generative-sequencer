@@ -69,6 +69,7 @@ void EngineHost::adoptPending() {
     bpm_ = e->scene().bpm;
     handMask_ = lfoMask_ = 0;
     stickyMask_ = 0;
+    voiceMask_.fill(0);
     for (auto& s : sounding_) s = {};
     shown_.clear();
 }
@@ -84,6 +85,22 @@ void EngineHost::remember(const Command& c) {
             handLfo_[static_cast<std::size_t>(k)] = one;
             lfoMask_ = static_cast<uint16_t>(lfoMask_ | (1u << k));
         }
+    } else if (c.voice >= 0 && c.voice < kMaxVoices) {
+        int slot = -1;
+        switch (c.type) {
+            case CommandType::SetVoicePerf: if (c.a >= 0 && c.a < 5) slot = c.a; break;
+            case CommandType::SetMute: slot = 5; break;
+            case CommandType::SetChordFollow: slot = 6; break;
+            case CommandType::SetTuringKnob: slot = 7; break;
+            case CommandType::SetEuclidPulses: slot = 8; break;
+            case CommandType::SetMotifLock: slot = 9; break;
+            case CommandType::SetLayerLock: if (c.a >= 0 && c.a < 3) slot = 10 + c.a; break;
+            default: break;
+        }
+        if (slot < 0) return;
+        const auto v = static_cast<std::size_t>(c.voice);
+        voiceSet_[v][static_cast<std::size_t>(slot)] = c;
+        voiceMask_[v] = static_cast<uint16_t>(voiceMask_[v] | (1u << slot));
     } else {
         int slot = -1;
         switch (c.type) {
@@ -137,6 +154,9 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         }
         for (std::size_t k = 0; k < sticky_.size(); ++k)
             if (stickyMask_ & (1u << k)) eng_->apply(sticky_[k], buf_);
+        for (std::size_t v = 0; v < voiceSet_.size(); ++v)
+            for (int k = 0; k < kVoiceSlots; ++k)
+                if (voiceMask_[v] & (1u << k)) eng_->apply(voiceSet_[v][static_cast<std::size_t>(k)], buf_);
         bpm_ = tempoReq_.load(std::memory_order_acquire);
         anchorNs_ = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         anchorT_ = rendered_ = 0;

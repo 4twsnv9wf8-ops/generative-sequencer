@@ -9,6 +9,8 @@ struct VoiceSheet: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var app: AppModel
     @State private var removing = false
+    @State private var editing: EditRef?
+    struct EditRef: Identifiable { let id: String; let definition: String }
     @Environment(\.palette) private var c
     @Environment(\.dismiss) private var dismiss
     let index: Int
@@ -76,6 +78,14 @@ struct VoiceSheet: View {
                         }
                         .padding(.top, 8)
                     }
+                    if let id = info?.id {
+                        Button("Edit the definition…") {
+                            guard case .success(let scene) = seq.sceneWithLive(name: seq.sceneName),
+                                  let d = Sequencer.voiceDefinition(scene, id) else { return }
+                            editing = EditRef(id: id, definition: d)
+                        }
+                        .buttonStyle(OutlineButtonStyle()).padding(.top, 28)
+                    }
                     if seq.voices.count > 1, let id = info?.id {
                         Button("Remove the voice…") { removing = true }
                             .font(Typeface.text(15)).foregroundStyle(c.accent).padding(.top, 28)
@@ -92,6 +102,8 @@ struct VoiceSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.font(Typeface.text(16, .semibold)) } }
         }
         .tint(c.accent)
+        .sheet(item: $editing) { e in VoiceEditor(voiceID: e.id, definition: e.definition).themed(c).pageSized() }
+        .onAppear { if Screenshot.wants("voice-editor"), let id = info?.id, case .success(let s) = seq.sceneWithLive(name: seq.sceneName), let d = Sequencer.voiceDefinition(s, id) { editing = EditRef(id: id, definition: d) } }
     }
 
     private var header: some View {

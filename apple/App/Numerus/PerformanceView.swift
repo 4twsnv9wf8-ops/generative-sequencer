@@ -280,7 +280,7 @@ private struct VoiceRolls: View {
         .sheet(item: $open) { r in VoiceSheet(index: r.id).themed(c) }
         .sheet(isPresented: $adding) { AddVoiceSheet().themed(c).pageSized() }
         .onAppear {
-            if Screenshot.wants("voice") { open = VoiceRef(id: 0) }
+            if Screenshot.wants("voice") || Screenshot.wants("voice-editor") { open = VoiceRef(id: 0) }
             if Screenshot.wants("add-voice") { adding = true }
         }
     }
