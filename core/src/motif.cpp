@@ -5,7 +5,7 @@
 namespace genseq {
 
 namespace {
-constexpr const char* kOps[] = {"repetition", "transposition", "augmentation", "diminution", "extension", "fragmentation", "ornamentation", "inversion"};
+constexpr const char* kOps[] = {"repetition", "transposition", "augmentation", "diminution", "extension", "fragmentation", "ornamentation", "inversion", "modal", "reharmonization"};
 int sgn(int x) { return (x > 0) - (x < 0); }
 int firstNote(const MotifSeq& m) { for (std::size_t i = 0; i < m.size(); ++i) if (!m[i].rest) return static_cast<int>(i); return -1; }
 } // namespace
@@ -101,6 +101,8 @@ bool developMotif(const MotifSeq& in, MotifOp op, Rng& rng, int transposeMax, Mo
             for (auto& x : out) if (!x.rest) x.degree = static_cast<int16_t>(2 * axis - x.degree);
             return true;
         }
+        case MotifOp::Modal:
+        case MotifOp::Reharmonize: return false;          // not a change of the line: chosen where the phrase is built
         case MotifOp::Count: break;
     }
     return false;

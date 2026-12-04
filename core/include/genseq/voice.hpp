@@ -484,6 +484,8 @@ struct Voice {
     uint32_t ornUnresolved = 0;                    // of those, left unresolved (a report, not saved)
     std::array<WrittenOrn, kMaxSteps> ornHeard{};  // per pitch step: the ornament (or none) last heard there, ready to commit
     int8_t motifLastOp = -1;                       // the development of the phrase playing (−1 the motif as it stands)
+    int8_t motifMode = -1, motifVariantMode = -1;  // modal reinterpretation (index into motif.modes) of the phrase playing, and of the variant
+    FixedVector<int8_t, kMaxMotif> motifHarm, motifVariantHarm;   // reharmonization: per note, the chord root below it (0, −2, −4 degrees); empty as written
     bool motifReturn = false;                      // return to the original at the next phrase (live)
 
     // Canon (Events mode)

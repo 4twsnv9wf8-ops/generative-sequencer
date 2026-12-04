@@ -836,9 +836,27 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             mc.weights.fill(0);                                // only the developments named
             for (const auto& [k, x] : w->members()) {
                 MotifOp op;
-                if (!parseMotifOp(k, op)) return c.fail("motif.weights: repetition|transposition|augmentation|diminution|extension|fragmentation|ornamentation|inversion");
+                if (!parseMotifOp(k, op)) return c.fail("motif.weights: repetition|transposition|augmentation|diminution|extension|fragmentation|ornamentation|inversion|modal|reharmonization");
                 mc.weights[static_cast<std::size_t>(op)] = static_cast<uint16_t>(clampv(static_cast<int>(x.asInt()), 0, 100));
             }
+        }
+        if (auto* ms = mo->get("modes")) {                    // modal reinterpretation: scales on the same tonic
+            if (!ms->isArray() || ms->size() > 8) return c.fail("motif.modes: up to 8 scale names");
+            for (const auto& x : ms->items()) {
+                const int idx = x.isString() ? ScaleLibrary::builtin().indexOf(x.asString()) : -1;
+                if (idx < 0) return c.fail("motif.modes: unknown scale");
+                mc.modes.push_back(static_cast<int16_t>(idx));
+            }
+        }
+        if (auto* rd = mo->get("readings")) {                 // reharmonization: which chord members a note may be
+            if (!rd->isArray()) return c.fail("motif.readings: a list of root, third, fifth");
+            mc.readings = 0;
+            for (const auto& x : rd->items()) {
+                const std::string s2 = x.isString() ? x.asString() : "";
+                if (s2 == "root") mc.readings |= 1; else if (s2 == "third") mc.readings |= 2; else if (s2 == "fifth") mc.readings |= 4;
+                else return c.fail("motif.readings: root, third or fifth");
+            }
+            if (!mc.readings) return c.fail("motif.readings: at least one");
         }
         mc.developPermille = clampv(permille(getd(*mo, "develop", 0.6)), 0, 1000);
         mc.driftPermille = clampv(permille(getd(*mo, "drift", 0.0)), 0, 1000);
@@ -1895,6 +1913,10 @@ Json EngineAccess::save(const Engine& e) {
                 for (const auto& m : v.motifCur) cu.push(seq(m));
                 mo.set("original", o); mo.set("current", cu); mo.set("phrase", seq(v.motifPhraseSeq));
                 mo.set("variant", seq(v.motifVariant)); mo.set("slot", Json::integer(v.motifSlot));
+                if (v.motifMode >= 0 || v.motifVariantMode >= 0) mo.set("modes", ints({v.motifMode, v.motifVariantMode}));
+                auto harm = [](const FixedVector<int8_t, kMaxMotif>& h) { Json a = Json::array(); for (auto x : h) a.push(Json::integer(x)); return a; };
+                if (!v.motifHarm.empty()) mo.set("harm", harm(v.motifHarm));
+                if (!v.motifVariantHarm.empty()) mo.set("variantHarm", harm(v.motifVariantHarm));
                 p2.set("motif", mo);
             }
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
@@ -2171,6 +2193,10 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 };
                 seqs(mo->get("original"), v.motifOrig); seqs(mo->get("current"), v.motifCur);
                 seq(mo->get("phrase"), v.motifPhraseSeq); seq(mo->get("variant"), v.motifVariant);
+                v.motifMode = v.motifVariantMode = -1; v.motifHarm.clear(); v.motifVariantHarm.clear();
+                if (auto* md = mo->get("modes"); md && md->size() == 2) { v.motifMode = static_cast<int8_t>((*md)[0].asInt()); v.motifVariantMode = static_cast<int8_t>((*md)[1].asInt()); }
+                auto harm = [](const Json* a, FixedVector<int8_t, kMaxMotif>& h) { if (a) for (const auto& x : a->items()) if (!h.full()) h.push_back(static_cast<int8_t>(x.asInt())); };
+                harm(mo->get("harm"), v.motifHarm); harm(mo->get("variantHarm"), v.motifVariantHarm);
                 v.motifSlot = static_cast<int8_t>(clampv(static_cast<int>(geti(*mo, "slot", 0)), 0, std::max(0, static_cast<int>(v.motifOrig.size()) - 1)));
             }
             v.ornHeard.fill(WrittenOrn{});

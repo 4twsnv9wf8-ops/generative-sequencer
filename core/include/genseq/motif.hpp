@@ -25,8 +25,10 @@ struct MotifNote {
 };
 using MotifSeq = FixedVector<MotifNote, kMaxMotif>;
 
-// The addendum's developments, plus inversion (off unless weighted).
-enum class MotifOp : uint8_t { Repeat, Transpose, Augment, Diminish, Extend, Fragment, Ornament, Invert, Count };
+// The addendum's developments, plus inversion, modal reinterpretation and reharmonization (off unless
+// weighted). The last two leave the line's degrees as they are: one restates it in another mode on the
+// same tonic (`modes`), the other keeps the line and re-reads each note under a different chord (textures).
+enum class MotifOp : uint8_t { Repeat, Transpose, Augment, Diminish, Extend, Fragment, Ornament, Invert, Modal, Reharmonize, Count };
 constexpr int kMotifOps = static_cast<int>(MotifOp::Count);
 const char* toString(MotifOp op);
 bool parseMotifOp(std::string_view s, MotifOp& out);
@@ -48,8 +50,10 @@ struct MotifConfig {
     int introSteps = 0;                    // silence before the first phrase (the other voices play)
     FixedVector<MotifTexture, 8> textures; // scorings taken in turn, one per phrase (empty: the line alone)
     // Relative weights of the developments. Default: repetition 3, transposition 3, augmentation 1,
-    // diminution 1, extension 2, fragmentation 2, ornamentation 2, inversion 0.
-    std::array<uint16_t, kMotifOps> weights{3, 3, 1, 1, 2, 2, 2, 0};
+    // diminution 1, extension 2, fragmentation 2, ornamentation 2, inversion 0, modal 0, reharmonization 0.
+    std::array<uint16_t, kMotifOps> weights{3, 3, 1, 1, 2, 2, 2, 0, 0, 0};
+    FixedVector<int16_t, 8> modes;         // modal reinterpretation: scales (library indices) on the same tonic
+    uint8_t readings = 7;                  // reharmonization: the note as root (1), third (2), fifth (4) of its chord
     int developPermille = 600;             // chance a phrase is developed rather than stated as it stands
     int driftPermille = 0;                 // chance a development becomes the motif from then on
     int returnEvery = 0;                   // phrases: state the original every n (0 never)

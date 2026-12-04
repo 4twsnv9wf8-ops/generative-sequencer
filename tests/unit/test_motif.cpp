@@ -547,3 +547,97 @@ TEST_CASE("gnossienne: the harmony may go beyond the melody's collection; fittin
     CHECK(a.voices[0].chords.fitPermille == 0);
     CHECK(a.voices[0].chords.fitVoiceId == "mel");
 }
+
+TEST_CASE("ogive: exact by default; transposition, modal reinterpretation, augmentation and reharmonization on request") {
+    const std::string g = std::string(GENSEQ_SOURCE_DIR) + "/presets/satie_ogive.json";
+    const MusicalTime bar = 4 * kQuarter;
+    struct Take { std::vector<std::vector<int>> chant, chords; std::set<int> pcs; };
+    auto take = [&](const std::function<void(SceneConfig&)>& set) {
+        SceneConfig sc; std::string err; Take t;
+        if (!loadSceneFile(g, sc, nullptr, &err)) return t;
+        set(sc);
+        Engine e; if (!e.prepare(sc, &err)) return t;
+        const auto o = ons(renderTo(e, 64 * bar), 0);
+        // each attack: the chant on top, the chord below it; statements cut every 19 notes (the chant's length)
+        std::map<MusicalTime, std::vector<int>> at;
+        for (const auto& x : o) { at[x.t].push_back(x.p); t.pcs.insert(x.p % 12); }
+        std::vector<int> line, below;
+        for (auto& [time, ps] : at) {
+            std::sort(ps.begin(), ps.end());
+            line.push_back(ps.back());
+            for (std::size_t i = 0; i + 1 < ps.size(); ++i) below.push_back(ps[i] - ps.back());
+            below.push_back(99);
+            if (line.size() == 19) { t.chant.push_back(line); t.chords.push_back(below); line.clear(); below.clear(); }
+        }
+        return t;
+    };
+    auto only = [](MotifOp op, int gravity = -1) {
+        return [op, gravity](SceneConfig& sc) {
+            auto& mc = sc.voices[0].motif; mc.developPermille = 1000; mc.weights.fill(0); mc.weights[static_cast<std::size_t>(op)] = 1;
+            if (gravity >= 0) sc.gravity.amountPermille = gravity;
+        };
+    };
+    const Take exact = take([](SceneConfig&) {});
+    REQUIRE(exact.chant.size() >= 4);
+    bool same = true;
+    for (const auto& c : exact.chant) same &= c == exact.chant[0];
+    CHECK(same);                                              // exact repetition, the default
+    CHECK(exact.pcs.count(10) == 0);                         // D dorian: no B♭, no F♯
+    CHECK(exact.pcs.count(6) == 0);
+    // modal: the same line in Aeolian or Mixolydian on D (B♭ or F♯ appear), its contour unchanged
+    const Take modal = take(only(MotifOp::Modal));
+    CHECK((modal.pcs.count(10) + modal.pcs.count(6)) > 0);
+    bool contour = true;
+    for (const auto& c : modal.chant) {
+        if (c.size() != exact.chant[0].size()) { contour = false; break; }
+        for (std::size_t i = 1; i < c.size(); ++i) contour &= (c[i] > c[i - 1]) == (exact.chant[0][i] > exact.chant[0][i - 1]) && (c[i] == c[i - 1]) == (exact.chant[0][i] == exact.chant[0][i - 1]);
+    }
+    CHECK(contour);
+    // reharmonization: the chant itself untouched, the chords below it changed
+    const Take re = take(only(MotifOp::Reharmonize));
+    bool chant = true, changed = false;
+    for (std::size_t i = 0; i < re.chant.size(); ++i) chant &= re.chant[i] == exact.chant[0];
+    for (std::size_t i = 0; i < re.chords.size() && i < exact.chords.size(); ++i) changed |= re.chords[i] != exact.chords[i];
+    CHECK(chant);
+    CHECK(changed);
+    // Gravity draws the readings toward stable roots: more chords rooted on D with Gravity high than at 0
+    auto rootsOnD = [&](int gravity) {
+        SceneConfig sc; std::string err; loadSceneFile(g, sc, nullptr, &err);
+        only(MotifOp::Reharmonize, gravity)(sc);
+        Engine e; e.prepare(sc, &err);
+        long d = 0, n = 0;
+        std::map<MusicalTime, std::vector<int>> at;
+        for (const auto& x : ons(renderTo(e, 128 * bar), 0)) at[x.t].push_back(x.p);
+        for (auto& [time, ps] : at) {
+            std::set<int> pc; for (int p2 : ps) pc.insert(p2 % 12);
+            for (int r : pc) if (pc.count((r + 7) % 12) && (pc.count((r + 3) % 12) || pc.count((r + 4) % 12))) { ++n; d += r == 2; break; }
+        }
+        return static_cast<double>(d) / static_cast<double>(std::max(1L, n));
+    };
+    const double d0 = rootsOnD(0), d1 = rootsOnD(1000);
+    std::printf("  reharmonization: chords on D, Gravity 0 %.3f, Gravity 1 %.3f\n", d0, d1);
+    CHECK(d1 > d0 + 0.05);
+    // transposition and augmentation as before
+    const Take tr = take(only(MotifOp::Transpose)), au = take(only(MotifOp::Augment));
+    bool moved = false; for (const auto& c : tr.chant) moved |= c != exact.chant[0];
+    CHECK(moved);
+    CHECK(au.chant.size() < exact.chant.size());              // twice as long: fewer statements in the same time
+    std::printf("  statements in 64 bars: exact %zu, augmented %zu\n", exact.chant.size(), au.chant.size());
+    // saved state resumes exactly in the middle of varied statements
+    SceneConfig sc; std::string err; REQUIRE(loadSceneFile(g, sc, nullptr, &err));
+    sc.voices[0].motif.developPermille = 1000;
+    sc.voices[0].motif.form.push_back({0, true}); sc.voices[0].motif.form.push_back({0, true}); sc.voices[0].motif.form.push_back({0, false});   // A′ A′ A: a shared variant
+    for (MusicalTime cut : {9 * bar + kQuarter + 5 * kTick, 23 * bar, 31 * bar + 3 * kQuarter}) {
+        Engine a; REQUIRE(a.prepare(sc, &err));
+        renderTo(a, cut);
+        const std::string st = saveRuntimeState(a).dump();
+        Engine b; REQUIRE(b.prepare(sc, &err));
+        Json j; REQUIRE(Json::parse(st, j, &err));
+        REQUIRE(loadRuntimeState(b, j, &err));
+        const auto ra = ons(renderTo(a, 64 * bar), 0), rb = ons(renderTo(b, 64 * bar), 0);
+        REQUIRE(ra.size() == rb.size());
+        bool same2 = true;
+        for (std::size_t i = 0; i < ra.size(); ++i) same2 &= ra[i].t == rb[i].t && ra[i].p == rb[i].p && ra[i].vel == rb[i].vel;
+        CHECK(same2);
+    }
+}

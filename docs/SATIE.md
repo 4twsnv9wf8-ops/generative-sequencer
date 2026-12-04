@@ -265,6 +265,10 @@ Each phrase is followed by silence and, if asked, a sustained chord in answer.
 | fragmentation | the first or the last half of the motif, at least two notes |
 | ornamentation | a written passing note between two notes a third apart, else a written appoggiatura from above; each takes half of a note of two steps or more |
 | inversion | mirrored about the first note (off unless weighted) |
+| modal | the line as it stands, in another mode on the same tonic, chosen from `modes` (off unless weighted). The contour and rhythm are kept; only the scale changes, chords included |
+| reharmonization | the line as it stands, untouched; with textures, each note's chord is re-read with the note as its root, third or fifth (`readings`). Harmonic Gravity weights the readings toward stable chord roots, so it shapes the harmony without moving the line (off unless weighted) |
+
+Reharmonization, Ogive, 128 bars, every statement developed: with Gravity at 0, 23% of chords are rooted on the tonic; at Gravity 1, 40%. The chant above is the same note for note in both.
 
 ### Several motifs and a form
 
@@ -331,7 +335,7 @@ These are presets (`presets/satie_*.json`) built from the engines, not separate 
 | **Gymnopédie** (`satie_gymnopedie`) | 3/4 at 72, D major. Chords with per-part rhythms: the bass `x--` on the first beat, held; three upper parts `.x-` on the second, held through the third. IVmaj7 and Imaj7 rock for twelve bars, then ii7 vi7 iii7 Imaj7. Four bars alone, then a melody of two motifs in the form A A′ B A, each phrase ending on a note held about two bars. Gravity 0.45 with major sevenths and ninths stable; light ornaments. |
 | **Gnossienne** (`satie_gnossienne`) | 4/4 at 64. Harmony in F minor, only i and iv. The bass is on 1 and the chord on 2, held. The melody uses the F-centred collection F G A♭ B C D♭ E♭ (scale `gnossienne`): three generated motifs in pairs, A A B B A′ A′ C C B′ B′. Short rests between statements and held endings. Modal ornaments, chromaticism 0.45 with a budget, Gravity 0.5. The harmony is free of the melody's collection: B♭ minor sounds under the melody's B natural. `"fit": "strict"` holds the chords to the collection instead (B♭ minor becomes B D♭ F); an amount between fits some chords only. |
 | **Sarabande** (`satie_sarabande`) | 3/4 at 54, A♭ major: A♭maj7 Fm9 D♭maj7 Emaj7, two bars each. Five parts alternate a bar of quarter attacks with a bar of attack-and-held-half. Each four-chord phrase ends with a beat of silence. Common tones held, inner voices by half step. A stepped source moves the loudness every two bars. |
-| **Ogive** (`satie_ogive`) | D Dorian at 50. A chant of two clauses (9 and 10 events, each ending long), restated exactly. Each statement is scored differently in turn: octaves at 42, full chords at 94, thin chords at 30, full chords at 94. Short silences, no development, no ornaments. |
+| **Ogive** (`satie_ogive`) | D Dorian at 50. A chant of two clauses (9 and 10 events, each ending long), restated exactly. Each statement is scored differently in turn: octaves at 42, full chords at 94, thin chords at 30, full chords at 94. Short silences, no development, no ornaments. Exact repetition is the default; variation is prepared but off: with `develop` raised, a statement may be transposed, restated in Aeolian or Mixolydian on D, augmented, or reharmonized (the chant unchanged, Gravity drawing its chords toward D). |
 
 The calibration of these four against the source reference pack is in `docs/SATIE_CALIBRATION.md`.
 

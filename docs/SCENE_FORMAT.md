@@ -173,7 +173,9 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - **`drift`** (default 0): the chance a development becomes the motif from then on.
 - **`returnEvery`** (default 0, never): phrases between statements of the original.
 - **`locked`**: never developed.
-- **`weights`**: an object over `repetition`, `transposition`, `augmentation`, `diminution`, `extension`, `fragmentation`, `ornamentation` and `inversion`.
+- **`weights`**: an object over `repetition`, `transposition`, `augmentation`, `diminution`, `extension`, `fragmentation`, `ornamentation`, `inversion`, `modal` and `reharmonization`. The last three are 0 unless named.
+- **`modes`**: scale names for `modal` reinterpretation, each on the voice's tonic, e.g. `["aeolian", "mixolydian"]`.
+- **`readings`**: for `reharmonization`, which members of its chord a note may be: any of `root`, `third`, `fifth` (default all three). Needs `textures`.
   - Default: 3, 3, 1, 1, 2, 2, 2, 0.
   - A given object names the only developments used.
 - **`transpose`** (default 3): the largest transposition, in scale steps.
