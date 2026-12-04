@@ -81,6 +81,7 @@ struct ModRoute {
     int32_t depthPermille = 0;       // −1000 … 1000 of the parameter's range
     std::string voiceId;             // as written
     bool fromMacroDefault = false;
+    bool unipolar = false;           // a bipolar source swings 0 … 1 instead of −1 … 1
 };
 
 struct ModulationConfig {

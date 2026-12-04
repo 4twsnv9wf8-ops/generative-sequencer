@@ -162,7 +162,7 @@ bool Engine::buildModulation(std::string* error) {
         int only = -1;
         if (!r.voiceId.empty() && (only = voiceIndex(r.voiceId)) < 0) return fail("modulation route " + from + ": unknown voice '" + r.voiceId + "'");
         const auto idx = static_cast<uint8_t>(routes_.size());
-        routes_.push_back({r.source, r.dest, r.depthPermille});
+        routes_.push_back({r.source, r.dest, r.depthPermille, r.unipolar});
         const ParamDesc& d = paramDesc(r.dest);
         if (d.scene) { sceneRoutes_.push_back(idx); continue; }
         for (int i = 0; i < nVoices_; ++i) {
@@ -184,11 +184,17 @@ int Engine::sourceValue(int8_t source, MusicalTime t) const {
     return modSourceValue(scene_.mod.sources[k], t, scene_.seed, envTrig_[k]);
 }
 
+int Engine::routeValue(const RouteRT& r, MusicalTime t) const {
+    const int x = sourceValue(r.source, t);
+    const bool bipolar = r.source < 0 || scene_.mod.sources[static_cast<std::size_t>(r.source)].shape != ModShape::Envelope;
+    return r.unipolar && bipolar ? (x + 1000) / 2 : x;
+}
+
 int64_t Engine::sceneMod(ParamId p, MusicalTime t) const {
     int64_t sum = 0;
     for (auto ri : sceneRoutes_) {
         const RouteRT& r = routes_[ri];
-        if (r.dest == p) sum += modContribution(sourceValue(r.source, t), r.depth, paramDesc(p));
+        if (r.dest == p) sum += modContribution(routeValue(r, t), r.depth, paramDesc(p));
     }
     return sum;
 }
@@ -212,7 +218,7 @@ void Engine::modulate(Voice& v, MusicalTime t) {
     std::array<int64_t, static_cast<std::size_t>(ParamId::Count)> sum{};
     for (auto ri : voiceRoutes_[static_cast<std::size_t>(v.index)]) {
         const RouteRT& r = routes_[ri];
-        sum[static_cast<std::size_t>(r.dest)] += modContribution(sourceValue(r.source, t), r.depth, paramDesc(r.dest));
+        sum[static_cast<std::size_t>(r.dest)] += modContribution(routeValue(r, t), r.depth, paramDesc(r.dest));
     }
     const int64_t bar = floorDiv(t, barLen_);
     const bool atBar = bar != v.modBar;
@@ -778,6 +784,10 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             const PitchStep& ps = pp.pitch.at(v.ppos % pp.pitch.length);
             RealizeArgs ra{c.registerBase, c.remap, v.prevPitch, v.prevDir};
             int m = ps.notes.empty() ? -1 : realize(ps.notes[0], pp.authored, v.ctx, ra);
+            if (c.constraints.chordFollow && m >= 0 && pp.authored.chordRootDegree != v.ctx.chordRootDegree) {   // as for a trigger
+                while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
+                while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
+            }
             if (m >= 0 && c.octave && m + 12 * c.octave >= 0 && m + 12 * c.octave <= 127) m += 12 * c.octave;
             if (m >= 0) {
                 const ArticStep& as = p.artic.at(v.apos % p.artic.length);

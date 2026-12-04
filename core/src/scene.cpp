@@ -957,6 +957,7 @@ bool parseModulation(const Json* m, const Json* macros, SceneConfig& sc, std::st
         if (d < -1 || d > 1) return fail(std::string(where) + ": depth is -1 … 1");
         out.depthPermille = permille(d);
         out.voiceId = gets(r, "voice", "");
+        out.unipolar = getb(r, "unipolar", false);
         return true;
     };
     if (m) {
@@ -1675,6 +1676,13 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
         else if (d == "resolve") tc.cmd = cmdHarmonyResolve(hq);
         else if (d == "select") { if (!cmdHarmonySelect(gets(x, "chord", ""), hq, tc.cmd)) return fail("cannot read chord '" + gets(x, "chord", "") + "'"); }
         else if (d == "tension") tc.cmd = cmdHarmonyTension(getd(x, "value", -1.0));
+        else if (d == "macro") {
+            const int k = macroIndex(gets(x, "macro", ""));
+            const double val = getd(x, "value", 0.5);
+            if (k < 0) return fail("unknown macro '" + gets(x, "macro", "") + "'");
+            if (val < 0 || val > 1) return fail("macro value 0 … 1");
+            tc.cmd = cmdSetMacro(static_cast<Macro>(k), val);
+        }
         else if (d == "rate") { const double r = getd(x, "value", 1.0); if (r < 0.125 || r > 8) return fail("rate 0.125 … 8"); tc.cmd = cmdHarmonyRate(r); }
         else if (d == "key") {
             int pc = e.harmony().tonic;

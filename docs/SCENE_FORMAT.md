@@ -63,7 +63,7 @@ Voices whose pitches come from elsewhere (tintinnabuli T-voices, canons, chords,
 |---|---|---|
 | `id` | (required) | Stable identifier. It also identifies the voice's random streams, so renaming a voice changes its random choices. |
 | `name` | id | |
-| `engine` | "steps" | `steps`, `turing`, `euclidean`, `drone`, `tintinnabuli-melody`, `tintinnabuli`, `isorhythm`, `pendulum`, `additive`, `canon`, `chords` or `counterpoint` |
+| `engine` | "steps" | `steps`, `turing`, `euclidean`, `drone`, `tintinnabuli-melody`, `tintinnabuli`, `isorhythm`, `pendulum`, `additive`, `canon`, `chords`, `counterpoint` or `echo` |
 | `copyOf` | | The id of another voice to duplicate. Keys given here override the original's. The copy shares the original's random streams, so it generates identical material; `"streams": "own"` gives it its own. `phasing` is never copied. |
 | `port`, `channel` | 0, 1 | MIDI destination; channel is 1–16 |
 | `step` | "1/16" | Length of one step |
@@ -81,7 +81,12 @@ Voices whose pitches come from elsewhere (tintinnabuli T-voices, canons, chords,
 | `muted` | false | A muted voice keeps running, so other voices that follow it still hear it |
 | `mutation` | never | `every`: `never` \| `step` \| `cycle` \| `bars` \| `external`. `bars`: N. `probability`, `maxPerCycle`, `count`, `magnitude` (largest pitch move in scale degrees). `weights`: `{pitch, octave, rhythm, velocity}`. |
 | `exceptions` | | Deliberate note-specific changes: `[{ "note": n }` or `{ "bar": b, "beat": x }`, then `"pitch"`, `"velocity"` or `"rest": true }]`. What sounds changes; the rules underneath continue unchanged. Up to 32 per voice. |
-| `pattern` | | Hand-written layers that replace the generated ones: `pitch` (degrees, note names, `null` for a rest, `[…]` for a chord), `rhythm` (a string: `x` = note, `.` = rest, `-` = tie), `velocity` [ints], `gate` [fractions]. Layers may have different lengths. |
+| `pattern` | | Hand-written layers that replace the generated ones: `pitch` (degrees, note names, `null` for a rest, `[…]` for a chord), `rhythm` (a string: `x` = note, `.` = rest, `-` = tie, `2`–`8` = a note ratcheted that many times), `velocity` [ints], `gate` [fractions]. Layers may have different lengths. |
+| `humanize` | | Performance deviations, on their own random stream, so they never change which notes are chosen. `timing`: the largest deviation in ms, early or late (0–100). `drift`: 0 = each note independent, 1 = a slow random walk (the voice rushes and drags). `velocity`: ± velocity. `gate`: ± fraction of the note length. Followers by ear hear the humanised timing. |
+| `ratchet` | | Generated ratchets: `probability` per trigger, `min`/`max` repeats (2–8), `ramp` (velocity of the last repeat relative to the first, −1 … 1), `spacing`: `even`, `accelerando` or `ritardando`. `ramp` and `spacing` also apply to ratchets written in the rhythm. Followers hear the first repeat only. Drones and chord parts are never ratcheted. |
+| `density` | 1 | Scales every trigger's probability (0–1). Above 1 (up to 2), rests are filled with quiet repetitions of the coming pitch, without advancing the pattern. Usually set by the Density macro rather than here. |
+| `octave` | 0 | Moves what sounds by octaves (−3 … 3). Refused for voices whose register is part of a rule (see the strictness guard). |
+| `delayAware` | 0 | How the voice listens to the scene's `delay`: a number (0–1, how strongly triggers thin where echoes are predicted) or `{ "density": 0–1, "pitch": true }`. `pitch` moves a note a semitone or tone when it would rub against an echo of a pitch that has left the scale (after a key change). |
 
 ## Engine-specific blocks
 
@@ -209,6 +214,104 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - Displacement is exact: the drift is integer arithmetic on the voice clock, so after n transitions the voice is exactly n × `shift` ahead, with no accumulated error.
 
 
+### `echo` (MIDI echo, Phase 4)
+
+Real repeated notes of another voice, on this voice's own port and channel. Echo notes are marked; tintinnabuli, canon, counterpoint and other echo voices ignore them unless told otherwise.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `source` | (required) | The voice to echo |
+| `time` | (required) | Between repeats: a note value (`"3/16"`, `"1/4."`) or milliseconds (converted at the scene tempo, so its relation to the grid changes if the tempo does, as with a real delay unit) |
+| `repeats` | 3 | 1–16 |
+| `feedback` | 0.6 | Velocity of each repeat relative to the one before (0–0.95) |
+| `transpose` | 0 | Scale degrees per repeat (−7 … 7); 1 climbs the scale a step per repeat |
+| `probability` | 1 | Chance of each repeat |
+| `acceptEchoes` | false | Also echo the source's own echoes (bounded by the lineage limit) |
+| `timing` | "performed" | `performed` echoes the humanised timing; `logical` echoes the grid |
+
+## Scene: modulation, macros and delay (Phase 4)
+
+### `modulation`
+
+```json
+"modulation": {
+  "sources": [
+    { "id": "slow", "shape": "sine", "period": "8 bars", "phase": 0.25 },
+    { "id": "wander", "shape": "smooth", "period": "2 bars" },
+    { "id": "kickEnv", "shape": "envelope", "trigger": "kick", "on": "notes", "attack": "0", "hold": "0", "decay": "1/8" }
+  ],
+  "routes": [
+    { "from": "slow", "to": "density", "voice": "mel", "depth": 0.3 },
+    { "from": "kickEnv", "to": "velocity", "depth": 0.2 },
+    { "from": "slow", "to": "octave", "voice": "mel", "depth": 0.17, "unipolar": true }
+  ]
+}
+```
+
+- **Sources** (up to 16): `sine`, `triangle`, `ramp`, `ramp-down`, `square`, `random` (a new value each period), `smooth` (random values joined smoothly), `envelope`. Periods run from 1/16 to 4096 bars; `phase` is a fraction of the period or a duration. Every source is a function of the master timeline, so after a relocation or a resumed save it is in the same phase, and a random source gives the same values. An envelope is triggered by a voice's notes (`"on": "notes"`), its phrase starts (`"on": "phrase"`), or a fixed interval (`"every": "2 bars"`); it acts from the instant after its trigger.
+- **Routes** (up to 64 with the macros): `from` a source or a macro name, `to` a parameter, optionally one `voice` (default: every voice it applies to), `depth` −1 … 1 of the parameter's range, `unipolar` to swing 0 … 1 instead of −1 … 1.
+
+| Parameter | Range | Takes effect | Reaches |
+|---|---|---|---|
+| `density` | 0 … 2 | each step | voices with their own rhythm |
+| `velocity` | −64 … 64 | each note | every voice |
+| `gate` | ×0.1 … ×2 | each note | every voice |
+| `swing` | 0.5 … 0.75 | each step | voices with their own rhythm |
+| `humanize` | ×0 … ×2 | each note | humanised voices |
+| `ratchet` | 0 … 1 | each step | voices with their own rhythm |
+| `mutation` | 0 … 1 | when a mutation is due | voices that mutate |
+| `turingKnob` | −1 … 1 | each step | Turing voices |
+| `pulses` | 0 … 32 | the end of a cycle | Euclidean voices |
+| `octave` | −3 … 3 | the bar line | voices with their own pitches, unless guarded |
+| `strictness` | strict … free | the bar line | counterpoint, unless written strict |
+| `choice` | 0 … 1 | each note | counterpoint |
+| `harmonyTension` | 0 … 1 | each chord change | the scene |
+| `harmonyRate` | ×½ … ×2 | each chord change | the scene |
+| `delayAware` | 0 … 1 | each step | delay-aware voices |
+| `echoFeedback` | 0 … 0.95 | each echo | echo voices |
+
+With no modulation at all, or with everything at its neutral value, a scene plays exactly as written.
+
+### The strictness guard
+
+Some parameters define a rule, and modulation never reaches them:
+- `octave` on a tintinnabuli T-voice (the register is part of the rule; extended T-voices have no pitches of their own to move), on a tintinnabuli melody (its mode fixes its register), on counterpoint (pitches are chosen against the sources) and on a canon (the interval is the canon);
+- `strictness` on a counterpoint line written `strict`;
+- `delayAware.pitch` on the same voices as `octave`.
+
+A refused route is skipped for that voice, and the engine reports it once (`Engine::guardLog()`), for example `lfo -> octave: refused for voice 't' (the register is part of the tintinnabuli rule)`. A route to one named voice that has nothing to act on is reported too.
+
+### `macros`
+
+Seven performance controls, each 0 … 1, with 0.5 meaning "as written":
+
+| Macro | Factory mapping |
+|---|---|
+| `memory` | fewer mutations; the Turing knob towards locked |
+| `density` | trigger probability (and filled rests above the middle); Euclidean pulses ±4 |
+| `complexity` | generated ratchets; counterpoint choice |
+| `evolution` | more mutations; faster harmonic rhythm (×½ … ×2) |
+| `tension` | harmonic tension (sevenths, unstable chords); velocity ±19 |
+| `space` | shorter notes; lower density; stronger delay awareness; longer echo tails |
+| `motion` | humanisation ×0 … ×2; swing up to 0.6 |
+
+`"macros": { "space": 0.7 }` sets a starting value. `"macros": { "tension": { "value": 0.3, "targets": [ { "to": "velocity", "depth": 0.2 } ] } }` replaces the factory mapping with your own. Macros can be moved live (`cmdSetMacro`).
+
+### `delay`
+
+The delay unit the music is played through, so the engine can predict its echoes:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `time` | (required) | A note value or milliseconds |
+| `feedback` | 0.45 | Level of each echo relative to the one before |
+| `level` | 0.6 | Level of the first echo |
+| `threshold` | 0.05 | Echoes below this level are inaudible and not predicted |
+| `voices` | all | The voices sent to the delay |
+| `active` | true | |
+
+The predicted echoes, and the notes echo voices have scheduled, go into an occupancy map: the predicted energy (velocity × level) and pitch classes for every 1/64 note, 128 beats ahead. Delay-aware voices consult it.
+
 ## Runtime state
 
 `genseq-render --state state.json` writes the engine's complete runtime state:
@@ -217,6 +320,7 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - clocks and play positions;
 - Turing registers;
 - the harmonic timeline (position, key, generated chord and its random stream), chord voicings and counterpoint memory;
+- macro values, envelope triggers, values held until their next boundary (octave, strictness, pulses), the humanisation walk, waiting echoes and the occupancy map;
 - held notes and scheduled notes.
 
 `loadRuntimeState` restores it onto an engine prepared from the same scene, and playback then continues exactly where it stopped. This is how "resume" works; "recall from the beginning" is a plain `prepare`.

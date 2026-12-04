@@ -233,7 +233,8 @@ private:
     FixedVector<HarmonyAction, 16> hactions_;              // quantised harmonic commands, in arrival order
     MusicalTime now_ = 0;
     MusicalTime latency_ = 0;                              // the largest humanised timing deviation
-    struct RouteRT { int8_t source; ParamId dest; int32_t depth; };
+    struct RouteRT { int8_t source; ParamId dest; int32_t depth; bool unipolar; };
+    int routeValue(const RouteRT& r, MusicalTime t) const;
     FixedVector<RouteRT, kMaxModRoutes> routes_;
     std::array<FixedVector<uint8_t, kMaxModRoutes>, kMaxVoices> voiceRoutes_{};
     FixedVector<uint8_t, kMaxModRoutes> sceneRoutes_;

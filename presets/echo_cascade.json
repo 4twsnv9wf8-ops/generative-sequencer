@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "name": "Echo Cascade",
+  // A sparse dorian melody and two MIDI echo voices: one climbs the scale a step with every
+  // repeat, the other falls a third and plays each repeat only sometimes. Echoes are real
+  // notes on their own channels, marked as echoes: the tintinnabuli voice answers the
+  // melody, never its echoes. A slow sine moves the falling echo's feedback.
+  "seed": 31,
+  "tempo": 84,
+  "tonic": "D",
+  "scale": "dorian",
+  "voices": [
+    {
+      "id": "mel", "name": "Melody", "engine": "steps",
+      "port": 0, "channel": 1, "step": "1/8", "register": "D4", "range": ["A3", "D5"],
+      "weights": "stepwise", "velocity": [70, 96], "gate": 0.55,
+      "steps": { "pitchLength": 7, "rhythmLength": 16, "density": 0.3 },
+      "mutation": { "every": "bars", "bars": 8, "probability": 0.5 },
+      "humanize": { "timing": 8, "velocity": 6 }
+    },
+    {
+      "id": "up", "name": "Rising echo", "engine": "echo",
+      "port": 0, "channel": 2, "range": ["A3", "A5"],
+      "echo": { "source": "mel", "time": "3/8", "repeats": 4, "feedback": 0.72, "transpose": 1 }
+    },
+    {
+      "id": "down", "name": "Falling echo", "engine": "echo",
+      "port": 0, "channel": 3,
+      "echo": { "source": "mel", "time": "1/4.", "repeats": 6, "feedback": 0.65, "transpose": -2, "probability": 0.6 }
+    },
+    {
+      "id": "t", "name": "T-voice", "engine": "tintinnabuli",
+      "port": 0, "channel": 4, "range": ["D3", "D5"],
+      "tintinnabuli": { "source": "mel", "positions": [-1], "triad": "minor", "velocity": 0.6 }
+    },
+    {
+      "id": "drone", "name": "Drone", "engine": "drone",
+      "port": 0, "channel": 5, "register": "D2", "velocity": [44, 44], "drone": { "mode": "tonic-fifth" }
+    }
+  ],
+  "modulation": {
+    "sources": [ { "id": "tide", "shape": "sine", "period": "16 bars" } ],
+    "routes": [ { "from": "tide", "to": "echoFeedback", "voice": "down", "depth": 0.25 } ]
+  }
+}

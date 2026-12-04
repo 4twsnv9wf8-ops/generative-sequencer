@@ -43,6 +43,18 @@ The aim is that harmony is one gesture away during performance without adding co
 - **Follow mode in the voice settings**, as a single four-way selector (Root / Tones / Key / Fixed). It does not need its own space on the main screen; a small badge on the voice (for example a pin icon for Fixed) shows the exception.
 - On hardware, the strip maps to four buttons (Next, Hold, Resolve, quantise shift), two encoders (Tension, Rate), and the palette to a row of seven pads.
 
+## Macros (Phase 4)
+
+`cmdSetMacro(Macro::Space, 0.8)` sets one of the seven macros (Memory, Density, Complexity, Evolution, Tension, Space, Motion) at once. 0.5 is the scene as written. Each macro reaches several parameters in every voice through its mapping (`docs/SCENE_FORMAT.md`), skipping rule parameters that the strictness guard protects. In a performance script: `{ "bar": 9, "do": "macro", "macro": "density", "value": 0.8 }`.
+
+### Interface (proposal)
+
+The modulation matrix is powerful but is not a performance surface. The proposal keeps three levels apart:
+- **Seven macro knobs** in one row, always visible, next to the harmony strip. This is the only Phase 4 control on the main screen. A macro that has no effect on the selected voice (because nothing it maps to applies, or the guard refused it) shows dimmed for that voice, with the reason in its long-press help.
+- **Per-voice performance page** (in the voice settings): humanise (timing, drift, velocity, gate), ratchet (probability, repeats, ramp, spacing) and delay awareness, each a single small group. Written ratchets are entered in the step editor by repeated taps on a step (x → 2 → 3 … → 8 → x).
+- **Modulation page** (advanced, one screen): a list of sources with a live value meter each, and a list of routes (`source → parameter · voice · depth`). Editing a macro's mapping happens here too. Nothing on this page is needed to play.
+- On hardware, the macros are a row of seven encoders.
+
 ## Scripted performances
 
 `genseq-render scene.json --performance commands.json` sends commands at given times, as a performer would. It is useful for hearing and testing live control before the interface exists. The format is in `core/include/genseq/scene.hpp` (`parsePerformance`). An example using every control is `presets/performances/functional_drift_live.json`, rendered to `renders/functional_drift_live.mid`.

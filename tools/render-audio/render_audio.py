@@ -7,6 +7,10 @@ A plain listening aid, not part of the instrument: each MIDI channel gets a simp
 additive tone (struck and decaying for short notes, sustained for long ones), a
 fixed stereo position and a shared room reverb. Writes .wav, or .m4a/.mp3 through
 ffmpeg. Requires numpy.
+
+--delay MS adds the external delay a scene describes (its "delay" block), so a
+delay-aware scene can be heard as intended: --feedback and --level as in the scene,
+--delay-channels lists the MIDI channels (1-16) sent to it (default: all).
 """
 import argparse, os, struct, subprocess, sys, tempfile, wave
 import numpy as np
@@ -108,10 +112,22 @@ def reverb(x, seconds=2.2, mix=0.22):
     return x * (1 - mix) + wet * mix
 
 
-def render(notes):
+def echo(x, ms, feedback, level):
+    d = int(ms / 1000 * SR)
+    wet = np.zeros_like(x)
+    g, k = level, 1
+    while g > 0.01 and k * d < len(x):
+        wet[k * d:] += x[: len(x) - k * d] * g
+        g *= feedback; k += 1
+    return wet
+
+
+def render(notes, delay=None):
     length = int((max(n[4] for n in notes) + 3.0) * SR)
     left = np.zeros(length, dtype=np.float32)
     right = np.zeros(length, dtype=np.float32)
+    sendL = np.zeros(length, dtype=np.float32)
+    sendR = np.zeros(length, dtype=np.float32)
     channels = sorted({n[0] for n in notes})
     pans = {ch: (0.5 if len(channels) == 1 else 0.15 + 0.7 * i / (len(channels) - 1)) for i, ch in enumerate(channels)}
     cache = {}
@@ -125,6 +141,12 @@ def render(notes):
         p = pans[ch]
         left[a:b] += s[: b - a] * np.cos(p * np.pi / 2)
         right[a:b] += s[: b - a] * np.sin(p * np.pi / 2)
+        if delay and (not delay["channels"] or ch + 1 in delay["channels"]):
+            sendL[a:b] += s[: b - a] * np.cos(p * np.pi / 2)
+            sendR[a:b] += s[: b - a] * np.sin(p * np.pi / 2)
+    if delay:
+        left += echo(sendL, delay["ms"], delay["feedback"], delay["level"])
+        right += echo(sendR, delay["ms"], delay["feedback"], delay["level"])
     left, right = reverb(left), reverb(right)
     peak = max(np.max(np.abs(left)), np.max(np.abs(right)), 1e-9)
     return np.stack([left, right], axis=1) * (0.89 / peak)
@@ -134,8 +156,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("midi")
     ap.add_argument("-o", "--out", required=True, help=".wav, .m4a or .mp3")
+    ap.add_argument("--delay", type=float, help="delay time in ms")
+    ap.add_argument("--feedback", type=float, default=0.45)
+    ap.add_argument("--level", type=float, default=0.6)
+    ap.add_argument("--delay-channels", default="", help="e.g. 1,2")
     a = ap.parse_args()
-    audio = render(parse_midi(a.midi))
+    delay = None
+    if a.delay:
+        delay = {"ms": a.delay, "feedback": a.feedback, "level": a.level,
+                 "channels": {int(c) for c in a.delay_channels.split(",") if c}}
+    audio = render(parse_midi(a.midi), delay)
     pcm = (audio * 32767).astype("<i2")
     wav = a.out if a.out.endswith(".wav") else tempfile.mktemp(suffix=".wav")
     with wave.open(wav, "wb") as w:

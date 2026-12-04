@@ -759,7 +759,7 @@ The seven macros are Memory, Density, Complexity, Evolution, Tension, Space and 
 
 ---
 
-## 11. Delay awareness and MIDI echoes (Phase 4, interfaces reserved)
+## 11. Delay awareness and MIDI echoes (Phase 4, implemented)
 
 **DelayModel** predicts echoes. It takes the delay taps (subdivision or milliseconds), the feedback and the level, and produces predicted echo events (`time`, `pitch`, `estimated level`) for each real note. These go into an `OccupancyMap`, a rolling per-step record of predicted energy and pitch classes.
 
@@ -1012,6 +1012,8 @@ Each milestone ends with tests passing and `.mid` renders you can listen to.
 **Phase 4:** Markov (learning from MIDI files), cellular automata, long-form development processes, delay model, MIDI echo.
 **Phase 5:** modulation matrix, macros, CC learn and automation, scene transitions, snapshots in the interface, live MIDI input.
 **Phase 6:** Apple platform layer (Core MIDI, Link, AUv3, SwiftUI), design-system work and concept approval (Part Three §11), timing measurement.
+
+**Status (v0.4.0):** Phases 1–3 are done. At the user's request Phase 4 was re-scoped to humanisation, ratcheting, modulation (matrix and macros, moved forward from Phase 5), the delay model and MIDI echo; these are done (`docs/PHASE4.md`). Markov, cellular automata, long-form development, CC learn and automation move to later phases.
 
 Phase 1 reserves the interfaces needed by Phases 2–5: `Transformer`, `Process`, `ParamDesc.applyAt`, the delay `OccupancyMap` hook and `InputEvent`. Later phases therefore only add modules and never restructure the engine.
 

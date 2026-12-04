@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "name": "Breathing Ensemble",
+  // Modulation, macros, humanisation and ratchets together. Functional harmony in C minor;
+  // humanised chords whose accents follow an envelope from the kick; a Turing bass; a
+  // Euclidean pulse with written ratchets whose pulse count drifts at the end of each cycle;
+  // a melody with occasional generated ratchets that moves up an octave every eight bars.
+  // The seven macros sit at their middle here; the performance in
+  // performances/breathing_ensemble_live.json moves them.
+  "seed": 2024,
+  "tempo": 100,
+  "tonic": "C",
+  "scale": "aeolian",
+  "harmony": { "mode": "weighted", "rhythm": ["2 bars", "1 bars"], "tension": 0.3, "commonTones": 0.5 },
+  "voices": [
+    {
+      "id": "kick", "name": "Kick", "engine": "euclidean",
+      "port": 0, "channel": 10, "step": "1/16", "register": "C2", "velocity": [96, 96], "chordFollow": "fixed",
+      "euclid": { "steps": 16, "pulses": 4 }
+    },
+    {
+      "id": "pulse", "name": "Pulse", "engine": "steps",
+      "port": 0, "channel": 11, "step": "1/16", "register": "G5", "velocity": [50, 72], "gate": 0.3, "chordFollow": "fixed",
+      "pattern": { "pitch": [0], "rhythm": "x.x.3.x.x.x.4.x.", "velocity": [72, 50, 60, 50] },
+      "ratchet": { "ramp": -0.4, "spacing": "even" },
+      "humanize": { "timing": 4, "velocity": 6 }
+    },
+    {
+      "id": "chords", "name": "Chords", "engine": "chords",
+      "port": 0, "channel": 1, "step": "1/8", "register": "C4", "range": ["G3", "C5"], "velocity": [50, 64], "gate": 0.8,
+      "chords": { "voices": 4, "bass": "none", "spacing": "close", "parts": ["x...x...", "..x...x.", "x.x.x.x.", "...x...x"] },
+      "humanize": { "timing": 12, "drift": 0.6, "velocity": 8, "gate": 0.25 }
+    },
+    {
+      "id": "bass", "name": "Bass", "engine": "turing",
+      "port": 0, "channel": 2, "step": "1/8", "register": "C2", "range": ["G1", "G2"], "weights": "root-fifth", "velocity": [70, 92], "gate": 0.6,
+      "turing": { "length": 8, "knob": 0.92, "density": 5 },
+      "mutation": { "every": "bars", "bars": 4, "probability": 0.4 },
+      "humanize": { "timing": 6, "drift": 0.8 }
+    },
+    {
+      "id": "mel", "name": "Melody", "engine": "steps",
+      "port": 0, "channel": 3, "step": "1/16", "register": "C5", "range": ["G4", "D5"], "weights": "stepwise", "chordFollow": "tones",
+      "velocity": [60, 88], "gate": 0.5,
+      "steps": { "pitchLength": 11, "rhythmLength": 16, "density": 0.45 },
+      "mutation": { "every": "bars", "bars": 2, "probability": 0.5 },
+      "ratchet": { "probability": 0.08, "min": 2, "max": 3, "ramp": 0.3, "spacing": "ritardando" },
+      "humanize": { "timing": 8, "drift": 0.4, "velocity": 6 }
+    }
+  ],
+  "modulation": {
+    "sources": [
+      { "id": "eight", "shape": "square", "period": "16 bars", "phase": 0.5 },
+      { "id": "wander", "shape": "smooth", "period": "2 bars" },
+      { "id": "kickEnv", "shape": "envelope", "trigger": "kick", "attack": "0", "decay": "1/8" }
+    ],
+    "routes": [
+      { "from": "eight", "to": "octave", "voice": "mel", "depth": 0.17, "unipolar": true },
+      { "from": "wander", "to": "pulses", "voice": "kick", "depth": 0.1 },
+      { "from": "wander", "to": "density", "voice": "mel", "depth": 0.2 },
+      { "from": "kickEnv", "to": "velocity", "voice": "chords", "depth": 0.2 }
+    ]
+  }
+}

@@ -3,7 +3,7 @@
   "name": "Frahm Ostinato",
   // Monophonic Turing Machine, strongly anchored on root and fifth, narrow range,
   // almost locked: a single bit changes roughly every 12 bars.
-  // (Dotted-eighth delay awareness and filter-cutoff modulation arrive in Phases 4-5.)
+  // A delay-aware version through a dotted-eighth delay is presets/delay_ostinato.json.
   "seed": 7,
   "tempo": 96,
   "beatsPerBar": 4,

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "name": "Delay Ostinato",
+  // The Frahm Ostinato idea played through a dotted-eighth delay. The scene describes the
+  // delay (3/16, 45% feedback), so the engine predicts every echo before it sounds. The
+  // ostinato thins itself where its own echoes will fall; the upper line does the same and
+  // steps off pitches that would rub against echoes left over from the previous chord.
+  // Slight humanisation; the bass is not sent to the delay.
+  "seed": 7,
+  "tempo": 96,
+  "tonic": "A",
+  "scale": "natural-minor",
+  "harmony": { "mode": "progression", "progression": ["i", "i", "VI", "VII", "i", "iv", "VI", "V"], "rhythm": "2 bars", "loop": true },
+  "delay": { "time": "3/16", "feedback": 0.45, "level": 0.65, "voices": ["ostinato", "line"] },
+  "voices": [
+    {
+      "id": "ostinato", "name": "Ostinato", "engine": "turing",
+      "port": 0, "channel": 1, "step": "1/16", "register": "A2", "range": ["E2", "A3"],
+      "weights": "root-fifth", "velocity": [70, 98], "gate": 0.45,
+      "turing": { "length": 16, "knob": 0.97, "density": 7 },
+      "pattern": { "velocity": [98, 74, 84, 78, 92, 72, 82, 78] },
+      "delayAware": 0.5,
+      "humanize": { "timing": 6, "drift": 0.7, "velocity": 6 }
+    },
+    {
+      "id": "line", "name": "Upper line", "engine": "turing",
+      "port": 0, "channel": 2, "step": "1/8", "register": "A4", "range": ["E4", "E5"],
+      "weights": "stepwise", "chordFollow": "tones", "velocity": [56, 80], "gate": 0.7,
+      "turing": { "length": 12, "knob": 0.9, "density": 4 },
+      "delayAware": { "density": 0.4, "pitch": true },
+      "humanize": { "timing": 10, "drift": 0.5, "velocity": 8, "gate": 0.2 }
+    },
+    {
+      "id": "bass", "name": "Root", "engine": "drone",
+      "port": 0, "channel": 3, "register": "A1", "range": ["E1", "D2"], "velocity": [58, 58],
+      "drone": { "mode": "bass" }
+    }
+  ]
+}

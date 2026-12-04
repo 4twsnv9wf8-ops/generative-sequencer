@@ -1,6 +1,9 @@
 additive_motion 8c39715b3b02af25
 autonomous_chamber_ensemble 11539307f12b5810
+breathing_ensemble a0cdda2e975269b8
 chorale_progression f82e71dbfc4fbceb
+delay_ostinato 3d265dda84a04237
+echo_cascade 2c50fb744e6e5d63
 euclidean_counterpoint a2890ea25672fa4a
 frahm_ostinato 8b86ad93416ee1d2
 functional_drift 88d19f5896b2cb5e

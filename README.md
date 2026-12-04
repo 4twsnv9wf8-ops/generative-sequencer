@@ -2,7 +2,7 @@
 
 This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
-## Status: Phase 3 (harmony, voice leading, counterpoint) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`
+## Status: Phase 4 (humanisation, ratchets, modulation, macros, delay awareness, MIDI echo) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`
 
 | Area | State |
 |---|---|
@@ -29,7 +29,12 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Counterpoint engine: rule-weighted lines against up to 4 voices, four strictness levels, first/second/third species ratios or own rhythm (not full historical species counterpoint; see `docs/PHASE3.md`) | done |
 | Extended tintinnabuli: chord-following T-voice, random positions | done |
 | Live harmony: advance, select, hold, resume, resolve, tension, rate, key; quantised to now, beat, bar, chord or phrase; per-voice follow modes (root, tones, key, fixed). See `docs/LIVE_CONTROL.md` | done |
-| Humanisation, ratcheting, modulation, macros, CC generation | later phases (see the architecture plan) |
+| Humanisation (timing with drift, velocity, gate) on its own random stream; output latency so notes may fall early | done |
+| Ratchets: written in the rhythm (2–8) or generated, with spacing and velocity ramp | done |
+| Modulation: LFO, random and envelope sources as functions of time; 64-slot matrix; parameters applied at step, bar, cycle or chord; strictness guard | done |
+| Seven macros (Memory, Density, Complexity, Evolution, Tension, Space, Motion), live | done |
+| Delay model and occupancy map; delay-aware density and pitch; MIDI echo voices (decay, scale transposition, probability, marked echoes). See `docs/PHASE4.md` | done |
+| CC generation, CC learn, Markov, cellular automata | later phases (see the architecture plan) |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 
 ## Build and test
@@ -61,7 +66,7 @@ The `.mid` file has one track per voice, each on its configured channel. Open it
 
 Pre-rendered five-minute examples are in `renders/`.
 
-To hear a render without a DAW, `python3 tools/render-audio/render_audio.py renders/reich_phase.mid -o reich_phase.m4a` makes an audio file with a simple preview synthesiser (needs numpy and ffmpeg). It is a listening aid only; the instrument's own sound is whatever the MIDI drives.
+To hear a render without a DAW, `python3 tools/render-audio/render_audio.py renders/reich_phase.mid -o reich_phase.m4a` makes an audio file with a simple preview synthesiser (needs numpy and ffmpeg). It is a listening aid only; the instrument's own sound is whatever the MIDI drives. For a scene with a `delay` block, add the delay to the preview so its echoes can be heard: `--delay 468.75 --feedback 0.45 --level 0.65 --delay-channels 1,2` (delay time in ms).
 
 ## Layout
 
