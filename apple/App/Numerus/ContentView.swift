@@ -76,7 +76,7 @@ struct TransportBar: View {
             .frame(width: 96, alignment: .leading)
             HStack(spacing: 6) {
                 Button { seq.setTempo(max(20, s.bpm - 1)) } label: { Image(systemName: "minus") }
-                Text(String(format: "%.0f", s.bpm)).font(.system(.title3, design: .monospaced)).frame(width: 44)
+                TempoReadout(bpm: s.bpm)
                 Button { seq.setTempo(min(300, s.bpm + 1)) } label: { Image(systemName: "plus") }
                 Text("BPM").font(.caption2).foregroundStyle(Theme.quiet)
             }
@@ -92,6 +92,37 @@ struct TransportBar: View {
         }
         .padding(14)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// The tempo: swipe up to raise it, down to lower it, one BPM for every 6 points of travel.
+struct TempoReadout: View {
+    @EnvironmentObject var seq: Sequencer
+    let bpm: Double
+    @State private var dragStart: Double?
+    @State private var dragValue: Double?
+
+    var body: some View {
+        let shown = dragValue ?? bpm
+        Text(String(format: "%.0f", shown))
+            .font(.system(.title3, design: .monospaced))
+            .foregroundStyle(dragValue == nil ? Theme.ink : Theme.accent)
+            .frame(width: 56, height: 44)
+            .background(dragValue == nil ? Color.clear : Theme.line, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2)
+                .onChanged { g in
+                    let base = dragStart ?? bpm
+                    if dragStart == nil { dragStart = base }
+                    let v = min(300, max(20, (base - g.translation.height / 6).rounded()))
+                    if v != dragValue { dragValue = v; seq.setTempo(v) }
+                }
+                .onEnded { _ in dragStart = nil; dragValue = nil })
+            .accessibilityLabel("Tempo")
+            .accessibilityValue("\(Int(shown)) BPM")
+            .accessibilityAdjustableAction { d in
+                seq.setTempo(min(300, max(20, bpm + (d == .increment ? 1 : -1))))
+            }
     }
 }
 
