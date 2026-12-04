@@ -161,6 +161,7 @@ void seedVoiceStreams(Voice& v, uint64_t seed) {
     v.rRatchet = Rng(seed, streamId(u, "perform/ratchet"));
     v.rFill = Rng(seed, streamId(u, "perform/fill"));
     v.rOrn = Rng(seed, streamId(u, "perform/ornament"));
+    v.rFit = Rng(seed, streamId(u, "generate/fit"));
     v.rMotif = Rng(seed, streamId(u, "compose/motif"));
     v.motifPhrase = 0; v.motifLastOp = -1; v.motifReturn = false; v.motifAway = 0;
     v.ornPrev = -1; v.ornEpoch = -1; v.ornTargetAt = kNever; v.ornTargetPitch = -1;

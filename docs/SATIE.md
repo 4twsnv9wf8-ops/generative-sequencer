@@ -329,13 +329,26 @@ These are presets (`presets/satie_*.json`) built from the engines, not separate 
 | Mode | How it is made |
 |---|---|
 | **Gymnopédie** (`satie_gymnopedie`) | 3/4 at 72, D major. Chords with per-part rhythms: the bass `x--` on the first beat, held; three upper parts `.x-` on the second, held through the third. IVmaj7 and Imaj7 rock for twelve bars, then ii7 vi7 iii7 Imaj7. Four bars alone, then a melody of two motifs in the form A A′ B A, each phrase ending on a note held about two bars. Gravity 0.45 with major sevenths and ninths stable; light ornaments. |
-| **Gnossienne** (`satie_gnossienne`) | 4/4 at 64. Harmony in F minor, only i and iv. The bass is on 1 and the chord on 2, held. The melody uses the F-centred collection F G A♭ B C D♭ E♭ (scale `gnossienne`): three generated motifs in pairs, A A B B A′ A′ C C B′ B′. Short rests between statements and held endings. Modal ornaments, chromaticism 0.45 with a budget, Gravity 0.5. |
+| **Gnossienne** (`satie_gnossienne`) | 4/4 at 64. Harmony in F minor, only i and iv. The bass is on 1 and the chord on 2, held. The melody uses the F-centred collection F G A♭ B C D♭ E♭ (scale `gnossienne`): three generated motifs in pairs, A A B B A′ A′ C C B′ B′. Short rests between statements and held endings. Modal ornaments, chromaticism 0.45 with a budget, Gravity 0.5. The harmony is free of the melody's collection: B♭ minor sounds under the melody's B natural. `"fit": "strict"` holds the chords to the collection instead (B♭ minor becomes B D♭ F); an amount between fits some chords only. |
 | **Sarabande** (`satie_sarabande`) | 3/4 at 54, A♭ major: A♭maj7 Fm9 D♭maj7 Emaj7, two bars each. Five parts alternate a bar of quarter attacks with a bar of attack-and-held-half. Each four-chord phrase ends with a beat of silence. Common tones held, inner voices by half step. A stepped source moves the loudness every two bars. |
 | **Ogive** (`satie_ogive`) | D Dorian at 50. A chant of two clauses (9 and 10 events, each ending long), restated exactly. Each statement is scored differently in turn: octaves at 42, full chords at 94, thin chords at 30, full chords at 94. Short silences, no development, no ornaments. |
 
 The calibration of these four against the source reference pack is in `docs/SATIE_CALIBRATION.md`.
 
 The Gymnopédie's meter is tested: without humanisation, every bass note is on the first beat and every chord note is on the second.
+
+## Harmony beyond the melody's collection
+
+Strict scale membership is not imposed on the harmony. A chords voice may sound tones outside the melody's collection, and by default it does: the Gnossienne's B♭ minor under an F collection that holds B natural, not B♭. `chords.fit` makes the collection binding as an option, all the time (`strict`) or for a share of the chords (an amount).
+
+`tools/satie/metrics.py` measures the result: the share of melody time outside the chord under it, and the share that makes a semitone (or major seventh) against a chord tone. Gnossienne, 48 bars:
+
+| fit | outside the chord | semitone clash | chord pitch classes |
+|---|---|---|---|
+| free (default) | 0.59 | 0.29 | C D♭ F A♭ B♭ |
+| strict | 0.56 | 0.26 | C D♭ F A♭ B |
+
+Most of the clash is diatonic to the collection (G against A♭, D♭ against C); free adds the melody's B natural against B♭; whether it convinces is a matter for listening, and either setting is one switch.
 
 ## Satie controls
 

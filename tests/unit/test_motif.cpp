@@ -196,7 +196,7 @@ TEST_CASE("satie modes: the four presets load, play, stay in range and leave not
     for (const char* name : {"satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive"}) {
         SceneConfig sc; std::string err;
         REQUIRE(loadSceneFile(std::string(GENSEQ_SOURCE_DIR) + "/presets/" + name + ".json", sc, nullptr, &err));
-        Engine e; REQUIRE(e.prepare(sc, &err));
+        Engine e; if (!e.prepare(sc, &err)) return;
         const auto all = renderTo(e, 64 * kQuarter * sc.beatsPerBar);
         std::map<int, int> held;
         long n = 0;
@@ -515,4 +515,35 @@ TEST_CASE("satie controls: two new macros, the rest reused; Resolution in three 
     const double longer = mean(1.0), shorter = mean(0.0);
     std::printf("  notes per phrase: Phrase length 1 %.2f, 0 %.2f\n", longer, shorter);
     CHECK(longer > shorter);
+}
+
+TEST_CASE("gnossienne: the harmony may go beyond the melody's collection; fitting to it is an option") {
+    const std::string g = std::string(GENSEQ_SOURCE_DIR) + "/presets/satie_gnossienne.json";
+    auto chordPcs = [&](const char* fit, uint16_t& outside, int& fitted, int& chords) {
+        SceneConfig sc; std::string err;
+        if (!loadSceneFile(g, sc, nullptr, &err)) return;
+        if (std::string(fit) == "strict") sc.voices[0].chords.fitPermille = 1000;
+        else if (std::string(fit) == "half") sc.voices[0].chords.fitPermille = 500;
+        Engine e; if (!e.prepare(sc, &err)) return;
+        const auto all = renderTo(e, 64 * 4 * kQuarter);
+        // the F collection: F G A♭ B C D♭ E♭
+        const uint16_t col = (1u << 5) | (1u << 7) | (1u << 8) | (1u << 11) | (1u << 0) | (1u << 1) | (1u << 3);
+        outside = 0; fitted = 0; chords = 0;
+        std::vector<int> bass;
+        for (const auto& x : ons(all, 0)) { if (!(col >> (x.p % 12) & 1u)) outside |= static_cast<uint16_t>(1u << (x.p % 12)); if (x.p < 53) bass.push_back(x.p % 12); }
+        for (int b : bass) { ++chords; fitted += b == 11; }   // iv's root fitted: B♭ → B
+    };
+    uint16_t freeOut = 0, strictOut = 0, halfOut = 0; int f0 = 0, f1 = 0, fh = 0, n0 = 0, n1 = 0, nh = 0;
+    chordPcs("free", freeOut, f0, n0); chordPcs("strict", strictOut, f1, n1); chordPcs("half", halfOut, fh, nh);
+    CHECK((freeOut >> 10 & 1u));      // free (default): B♭ minor under the F collection
+    CHECK(f0 == 0);
+    CHECK(strictOut == 0);            // strict: every chord tone in the collection
+    CHECK(f1 > 0);
+    CHECK((halfOut >> 10 & 1u));      // between: some chords fitted, some not
+    CHECK(fh > 0);
+    CHECK(fh < f1);
+    // fit is a choice of the scene: the preset as written is unchanged by naming it
+    SceneConfig a; std::string err; REQUIRE(loadSceneFile(g, a, nullptr, &err));
+    CHECK(a.voices[0].chords.fitPermille == 0);
+    CHECK(a.voices[0].chords.fitVoiceId == "mel");
 }

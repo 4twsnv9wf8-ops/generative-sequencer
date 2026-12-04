@@ -117,6 +117,24 @@ def main():
                 dist.append(sum(abs(a - b) for a, b in zip(sorted(s)[-k:], sorted(prev)[-k:])) / k)
             if len(s) > 1:
                 prev = s
+        if mel:
+            # the melody against the chord sounding under it, by duration: outside the chord, and a semitone
+            # (or major seventh) against a chord tone
+            outside = clash = total_t = 0.0
+            for v, s, e, p, vel in notes:
+                if v != mel:
+                    continue
+                under = {q % 12 for vv, ss, ee, q, _ in notes if vv == chv and ss <= s + 0.125 and ee > s + 0.125}
+                if not under:
+                    continue
+                d = e - s; total_t += d
+                if p % 12 not in under:
+                    outside += d
+                    if any((p - q) % 12 in (1, 11) for q in under):
+                        clash += d
+            pcs = sorted({p % 12 for v, s, e, p, vel in notes if v == chv})
+            print(f"  melody against '{chv}': outside the chord {outside / max(total_t, 1e-9):.2f}; semitone clash {clash / max(total_t, 1e-9):.2f}"
+                  f" (of sounding time); chord pitch classes {' '.join(name(60 + x)[:-1] for x in pcs)}")
         print(f"  chords '{chv}': attacks/bar {len(times) / bars:.2f}; changes/bar {changes / bars:.2f}; "
               f"common tones kept {kept / max(1, total):.2f}; voice-leading {statistics.mean(dist) if dist else 0:.2f} semitones per voice")
 

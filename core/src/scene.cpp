@@ -563,6 +563,20 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
                 return c.fail("chords.bassRange must be [low, high]");
             cc.bassRangeGiven = true;
         }
+        if (auto* f = ch->get("fit")) {                      // free (default) … strict, or an amount
+            if (f->isString() && f->asString() == "free") cc.fitPermille = 0;
+            else if (f->isString() && f->asString() == "strict") cc.fitPermille = 1000;
+            else if (f->isNumber()) cc.fitPermille = clampv(permille(f->asDouble()), 0, 1000);
+            else return c.fail("chords.fit: free, strict, or an amount 0 … 1");
+        }
+        if (auto* co = ch->get("collection")) {              // {"voice": id} or {"scale": name}; a bare string is a voice id
+            if (co->isString()) cc.fitVoiceId = co->asString();
+            else if (co->isObject() && co->get("voice") && co->get("voice")->isString()) cc.fitVoiceId = co->get("voice")->asString();
+            else if (co->isObject() && co->get("scale") && co->get("scale")->isString()) {
+                cc.fitScale = static_cast<int16_t>(ScaleLibrary::builtin().indexOf(co->get("scale")->asString()));
+                if (cc.fitScale < 0) return c.fail("chords.collection: unknown scale '" + co->get("scale")->asString() + "'");
+            } else return c.fail("chords.collection: a voice id, {\"voice\": id} or {\"scale\": name}");
+        }
         if (auto* ps = ch->get("parts")) {
             if (!ps->isArray() || ps->size() > static_cast<std::size_t>(kMaxVoicing)) return c.fail("chords.parts: up to 8 rhythm strings, bottom voice first");
             for (const auto& x : ps->items()) {
@@ -1800,6 +1814,7 @@ Json EngineAccess::save(const Engine& e) {
         x.set("live", live);
         Json rng = Json::object();
         rng.set("generate", Json::integer(static_cast<int64_t>(v.rGen.counter())));
+        if (v.rFit.counter()) rng.set("fit", Json::integer(static_cast<int64_t>(v.rFit.counter())));
         rng.set("mutationWhen", Json::integer(static_cast<int64_t>(v.rMutWhen.counter())));
         rng.set("mutationWhat", Json::integer(static_cast<int64_t>(v.rMutWhat.counter())));
         rng.set("probability", Json::integer(static_cast<int64_t>(v.rProb.counter())));
@@ -2056,6 +2071,7 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         }
         if (auto* r = x.get("rng")) {
             v.rGen.setCounter(static_cast<uint64_t>(r->get("generate")->asInt()));
+            if (auto* fc = r->get("fit")) v.rFit.setCounter(static_cast<uint64_t>(fc->asInt()));
             v.rMutWhen.setCounter(static_cast<uint64_t>(r->get("mutationWhen")->asInt()));
             v.rMutWhat.setCounter(static_cast<uint64_t>(r->get("mutationWhat")->asInt()));
             v.rProb.setCounter(static_cast<uint64_t>(r->get("probability")->asInt()));

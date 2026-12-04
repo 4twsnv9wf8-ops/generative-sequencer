@@ -7,6 +7,9 @@
   // with a flat seventh), so its B natural rubs against the B♭ minor chord. Three short motifs,
   // each stated twice; their returns are varied (A′ A′), the second the same variant as the
   // first. Short rests between statements, the last note of each held. Modal ornaments.
+  // The accompaniment is free of the melody's collection ("fit": "free"): F minor and B♭ minor stay
+  // under the F collection, and the B♭ against B natural is the point. "strict" fits each chord to the
+  // melody's collection (B♭ minor becomes B D♭ F); an amount between fits some chords and not others.
   // Calibrated against the source reference pack (docs/SATIE_CALIBRATION.md).
   "seed": 1890,
   "tempo": 64,
@@ -19,7 +22,7 @@
     {
       "id": "acc", "name": "Accompaniment", "engine": "chords",
       "port": 0, "channel": 1, "step": "1/4", "register": "F4", "range": ["Ab3", "Ab4"], "velocity": [40, 48], "gate": 1.0,
-      "chords": { "voices": 4, "spacing": "close", "bass": "root", "bassRange": ["F2", "E3"], "commonTones": 1.0,
+      "chords": { "voices": 4, "spacing": "close", "bass": "root", "bassRange": ["F2", "E3"], "commonTones": 1.0, "fit": "free", "collection": "mel",
                   "parts": ["x---", ".x--", ".x--", ".x--"] },
       "humanize": { "timing": 6, "drift": 0.4, "velocity": 4 }
     },

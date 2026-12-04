@@ -206,6 +206,12 @@ struct ChordsConfig {
     int retriggerBars = 0;                          // with a held chord: strike it again every n bars
     int nParts = 0;                                 // parts: each chord voice plays its own rhythm
     std::array<FixedVector<char, 64>, kMaxVoicing> parts;
+    // Collection fit: the chance (per chord) that chord tones outside a pitch collection are moved to its
+    // nearest members. 0 (default) leaves the harmony free to go beyond the melody's collection; 1 is strict.
+    int fitPermille = 0;
+    std::string fitVoiceId;                         // the collection: another voice's scale …
+    int8_t fitVoice = -1;
+    int16_t fitScale = -1;                          // … or a named scale on this voice's tonic (default: this voice's scale)
 };
 
 // Rule-weighted counterpoint (spec §20) against one or more source voices.
@@ -498,6 +504,7 @@ struct Voice {
     Rng rHuman, rRatchet, rFill;
     // Ornaments (Satie addendum)
     Rng rOrn;
+    Rng rFit;                                      // chords: collection fit, per chord
     int ornPrev = -1;                              // the last pitch that sounded (an ornament's included)
     int32_t ornEpoch = -1;                         // the harmony at that note
     MusicalTime ornTargetAt = kNever;              // a planned resolution: the next note sounds this pitch at this step

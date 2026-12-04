@@ -494,6 +494,11 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
                 edge(s, i);                  // simultaneous imitation: evaluated after its source
             }                                // delayed imitation: no ordering needed, cycles allowed
         }
+        if (c.engine == EngineType::Chords && !c.chords.fitVoiceId.empty()) {
+            const int s = find(c.chords.fitVoiceId);
+            if (s < 0) return fail("chords voice " + c.id + ": collection: unknown voice '" + c.chords.fitVoiceId + "'");
+            c.chords.fitVoice = static_cast<int8_t>(s);
+        }
         if (c.engine == EngineType::Counterpoint) {
             CounterpointConfig& cc = c.cp;
             if (cc.nSources == 0) return fail("counterpoint voice " + c.id + " needs a source");
@@ -1292,8 +1297,29 @@ void Engine::refreshHarmonyPattern(Voice& v) {
         else if (c.chords.ownShape && !h.chordPcs) setDiatonicChord(h, h.chordRootDegree, c.chords.shape);
         if (draw && !h.chordPcs && h.chordSize == 3 && h.chordDegs[1] == 2) setDiatonicChord(h, h.chordRootDegree, ChordShape::Seventh);
     }
-    const PitchClassSet pcs = chordPitchClasses(h);
-    const int root = chordRootPitchClass(h);
+    PitchClassSet pcs = chordPitchClasses(h);
+    int root = chordRootPitchClass(h);
+    if (c.engine == EngineType::Chords && c.chords.fitPermille > 0 &&
+        (c.chords.fitPermille >= 1000 || v.rFit.chance(probFromPermille(c.chords.fitPermille)))) {
+        // Fit the chord to a collection: each tone outside it moves to the nearest member (up first on a tie).
+        HarmonicContext col = v.ctx;
+        if (c.chords.fitVoice >= 0) col = voiceContext((*voices_)[static_cast<std::size_t>(c.chords.fitVoice)].cfg);
+        else if (c.chords.fitScale >= 0) col = makeContext(v.ctx.tonic, ScaleLibrary::builtin().at(c.chords.fitScale).key);
+        uint16_t member = 0;
+        for (int d = 0; d < col.scale.n; ++d) member |= static_cast<uint16_t>(1u << floorMod(col.tonic + col.scale.offs[static_cast<std::size_t>(d)], 12));
+        auto fit = [&](int pc) {
+            for (int k = 0; k <= 6; ++k) {
+                if (member >> floorMod(pc + k, 12) & 1u) return floorMod(pc + k, 12);
+                if (member >> floorMod(pc - k, 12) & 1u) return floorMod(pc - k, 12);
+            }
+            return pc;
+        };
+        if (member) {
+            PitchClassSet f;
+            for (int pc = 0; pc < 12; ++pc) if (pcs.mask >> pc & 1u) f.mask |= static_cast<uint16_t>(1u << fit(pc));
+            pcs = f; root = fit(root);
+        }
+    }
     const int pedal = h.pedalDegree != kNoPedal && h.scale.n ? floorMod(h.tonic + h.scale.offset(h.pedalDegree), 12) : -1;
     std::array<int, kMaxVoicing> out{};
     std::array<int, kMaxVoicing> prev{};
