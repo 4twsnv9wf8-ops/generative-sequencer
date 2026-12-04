@@ -166,6 +166,9 @@ void EngineHost::publish(uint64_t nowNs) {
     for (std::size_t i = 0; i < shown_.size(); ++i) {
         const Shown& s = shown_[i];
         if (s.ns > nowNs) { shown_[k++] = s; continue; }
+        gs_note_event& ev = log_[logEnd_ % GS_NOTE_LOG];
+        ev.beats = static_cast<double>(musicalAt(s.ns)) / static_cast<double>(kQuarter);
+        ev.seq = ++logEnd_; ev.voice = s.voice; ev.note = s.note; ev.on = s.on ? 1 : 0;
         auto& bits = sounding_[static_cast<std::size_t>(s.voice)][s.note >> 6];
         const uint64_t bit = uint64_t{1} << (s.note & 63);
         bits = s.on ? (bits | bit) : (bits & ~bit);
@@ -194,6 +197,19 @@ void EngineHost::publish(uint64_t nowNs) {
         s.lfo_depth[m] = static_cast<int16_t>(mm.active() ? mm.depthPermille : 0);
         s.lfo_beats[m] = mm.active() ? static_cast<double>(mm.period) / static_cast<double>(kQuarter) : 0.0;
     }
+    for (int m = 0; m < kMacroCount; ++m) {
+        const auto a = e.automation(static_cast<Macro>(m));
+        s.auto_lo[m] = static_cast<uint16_t>(a.lo); s.auto_hi[m] = static_cast<uint16_t>(a.hi);
+        s.form_target[m] = static_cast<int16_t>(e.formTarget(static_cast<Macro>(m)));
+    }
+    s.gravity = static_cast<int16_t>(e.gravity());
+    s.chromaticism = static_cast<int16_t>(e.chromaticism());
+    s.harmony_tension = static_cast<int16_t>(e.harmonyState().tensionPermille);
+    s.harmony_rate = static_cast<int16_t>(std::min(e.harmonyState().ratePermille, 8000));
+    s.tension_budget = static_cast<int16_t>(e.tensionBudget());
+    s.position_beats = static_cast<double>(t) / static_cast<double>(kQuarter);
+    s.note_log_end = logEnd_;
+    std::memcpy(s.note_log, log_.data(), sizeof(s.note_log));
     const auto f = e.formPosition();
     s.form_section = f.section; s.form_bar = f.bar; s.form_passes = f.passes; s.form_ended = f.ended;
     s.auto_held = 0;
@@ -251,6 +267,10 @@ const char* gs_host_voice_id(const gs_host* h, int v) { return v >= 0 && v < h->
 int gs_host_form_section_count(const gs_host* h) { return h->h.sectionCount(); }
 const char* gs_host_form_section_name(const gs_host* h, int i) { return i >= 0 && i < h->h.sectionCount() ? h->h.sectionName(i).c_str() : ""; }
 int gs_host_form_section_bars(const gs_host* h, int i) { return i >= 0 && i < h->h.sectionCount() ? h->h.sectionBars(i) : 0; }
+const char* gs_scale_name(int i) {
+    const auto& lib = genseq::ScaleLibrary::builtin();
+    return i >= 0 && i < lib.size() ? lib.at(i).name.c_str() : "";
+}
 const char* gs_macro_name(int m) { return m >= 0 && m < genseq::kMacroCount ? genseq::macroName(m) : ""; }
 void gs_host_play(gs_host* h) { h->h.play(); }
 void gs_host_stop(gs_host* h) { h->h.stop(); }
@@ -267,6 +287,11 @@ int gs_host_macro_lfo(gs_host* h, int m, int shape, double beats, double depth) 
     const auto period = static_cast<genseq::MusicalTime>(std::clamp(beats, 0.0, 1e6) * 96 + 0.5) * genseq::kMacroModUnit;
     return push(h, genseq::cmdMacroMod(m, static_cast<genseq::ModShape>(shape), period, depth));
 }
+int gs_host_set_gravity(gs_host* h, double v) { return push(h, genseq::cmdGravity(v)); }
+int gs_host_set_chromaticism(gs_host* h, double v) { return push(h, genseq::cmdChromaticism(v)); }
+int gs_host_set_harmony_tension(gs_host* h, double v) { return push(h, genseq::cmdHarmonyTension(v)); }
+int gs_host_set_harmony_rate(gs_host* h, double r) { return push(h, genseq::cmdHarmonyRate(std::clamp(r, 0.125, 8.0))); }
+int gs_host_set_tension_budget(gs_host* h, double v) { return push(h, genseq::cmdTensionBudget(v)); }
 int gs_host_auto_record(gs_host* h, int m, int bars) { return push(h, genseq::cmdAutoRecord(m, bars)); }
 int gs_host_auto_lane(gs_host* h, int m, int op) { return push(h, genseq::cmdAutoLane(m, static_cast<genseq::AutoOp>(op))); }
 int gs_host_form_goto(gs_host* h, int s) { return push(h, genseq::cmdFormGoto(s)); }

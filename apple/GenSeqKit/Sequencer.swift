@@ -81,6 +81,17 @@ public struct EngineState: Sendable {
     public var automation = [AutomationLane](repeating: AutomationLane(), count: Int(GS_MACROS))
     public var voices: [VoiceState] = []
     public var lateEvents = 0
+    /// Each lane's range (0 … 1), when it has one; where the form is taking each macro, if it is.
+    public var laneRange = [ClosedRange<Double>?](repeating: nil, count: Int(GS_MACROS))
+    public var formTarget = [Double?](repeating: nil, count: Int(GS_MACROS))
+    /// Scene-wide live controls. nil: off (gravity), as written (tension), none (budget).
+    public var gravity: Double?
+    public var chromaticism = 0.0
+    public var harmonyTension: Double?
+    public var harmonyRate = 1.0
+    public var tensionBudget: Double?
+    /// Now, in quarter notes from the start.
+    public var positionBeats = 0.0
 
     /// A macro's modulator. `beats`: period in quarter notes; depth −1 … 1 (±1 swings the macro ±0.5).
     public struct MacroLFO: Sendable, Equatable {
@@ -146,7 +157,28 @@ public struct EngineState: Sendable {
             return VoiceState(step: v.step, notes: notes, muted: v.muted != 0, channel: Int(v.channel))
         }
         lateEvents = Int(s.late_events)
+        var lo = s.auto_lo, hi = s.auto_hi, ft = s.form_target
+        let los = withUnsafeBytes(of: &lo) { Array($0.bindMemory(to: UInt16.self)) }
+        let his = withUnsafeBytes(of: &hi) { Array($0.bindMemory(to: UInt16.self)) }
+        let fts = withUnsafeBytes(of: &ft) { Array($0.bindMemory(to: Int16.self)) }
+        laneRange = (0..<Int(GS_MACROS)).map { k in
+            automation[k].state == .empty || his[k] < los[k] ? nil : Double(los[k]) / 1000 ... Double(his[k]) / 1000
+        }
+        formTarget = fts.map { $0 < 0 ? nil : Double($0) / 1000 }
+        gravity = s.gravity < 0 ? nil : Double(s.gravity) / 1000
+        chromaticism = Double(max(0, s.chromaticism)) / 1000
+        harmonyTension = s.harmony_tension < 0 ? nil : Double(s.harmony_tension) / 1000
+        harmonyRate = Double(s.harmony_rate) / 1000
+        tensionBudget = s.tension_budget < 0 ? nil : Double(s.tension_budget) / 1000
+        positionBeats = s.position_beats
     }
+}
+
+/// A note a voice played: from `start` to `end` (nil: still sounding), in quarter notes.
+public struct NoteSpan: Sendable, Equatable {
+    public let note: UInt8
+    public let start: Double
+    public var end: Double?
 }
 
 /// The sequencer for the interface: load a scene, play, stop, change tempo and macros, and watch.
@@ -164,6 +196,11 @@ public final class Sequencer: ObservableObject {
         didSet { midi.setDestinations(selectedDestinations) }
     }
     @Published public private(set) var lastError: String?
+    /// What each voice played over the last bars, for drawing (kept to `historyBeats`).
+    @Published public private(set) var history: [[NoteSpan]] = []
+    public var historyBeats = 24.0
+    private var logSeen: UInt32 = 0
+    public static func scaleName(_ i: Int) -> String { String(cString: gs_scale_name(Int32(i))) }
 
     private let host: OpaquePointer
     public let midi: MidiIO
@@ -208,6 +245,7 @@ public final class Sequencer: ObservableObject {
         var err = [CChar](repeating: 0, count: 512)
         let ok = err.withUnsafeMutableBufferPointer { body($0.baseAddress!, Int32($0.count)) } == 1
         if ok {
+            history = []
             sceneName = String(cString: gs_host_scene_name(host))
             voices = (0..<Int(gs_host_voice_count(host))).map {
                 VoiceInfo(index: $0, id: String(cString: gs_host_voice_id(host, Int32($0))), name: String(cString: gs_host_voice_name(host, Int32($0))))
@@ -236,6 +274,12 @@ public final class Sequencer: ObservableObject {
     public func automation(macro: Int?, _ op: AutomationOp) { gs_host_auto_lane(host, Int32(macro ?? -1), op.rawValue) }
     public func goToSection(_ s: Int?) { gs_host_form_goto(host, Int32(s ?? -1)) }
     public func setMuted(voice: Int, _ muted: Bool) { gs_host_mute(host, Int32(voice), muted ? 1 : 0) }
+    /// Scene-wide live controls: nil returns each to the scene's own (the budget: nil is none).
+    public func setGravity(_ v: Double?) { gs_host_set_gravity(host, v ?? -1) }
+    public func setChromaticism(_ v: Double?) { gs_host_set_chromaticism(host, v ?? -1) }
+    public func setHarmonyTension(_ v: Double?) { gs_host_set_harmony_tension(host, v ?? -1) }
+    public func setHarmonyRate(_ r: Double) { gs_host_set_harmony_rate(host, r) }
+    public func setTensionBudget(_ v: Double?) { gs_host_set_tension_budget(host, v ?? -2) }
 
     public enum AutomationOp: Int32 { case stop = 0, play = 1, clear = 2 }
 
@@ -250,8 +294,40 @@ public final class Sequencer: ObservableObject {
     /// Whether the scheduler granted the render thread its real-time policy (nil: not known yet).
     public var realtimeGranted: Bool? { let r = OSAtomicAdd32(0, thread.realtime); return r == 0 ? nil : r > 0 }
 
+    private func readLog(_ s: inout gs_snapshot, _ st: EngineState) {
+        let n = Int(GS_MAX_VOICES)
+        if history.count != n { history = Array(repeating: [], count: n) }
+        var h = history
+        if st.playing && !state.playing || st.positionBeats + 0.01 < state.positionBeats { h = Array(repeating: [], count: n) }
+        let end = s.note_log_end
+        if end > logSeen {
+            let first = max(logSeen, end > UInt32(GS_NOTE_LOG) ? end - UInt32(GS_NOTE_LOG) : 0)
+            withUnsafeBytes(of: &s.note_log) { raw in
+                let log = raw.bindMemory(to: gs_note_event.self)
+                for q in first..<end {
+                    let e = log[Int(q % UInt32(GS_NOTE_LOG))]
+                    let v = Int(e.voice)
+                    guard v >= 0 && v < n else { continue }
+                    if e.on != 0 {
+                        h[v].append(NoteSpan(note: e.note, start: e.beats, end: nil))
+                    } else if let i = h[v].lastIndex(where: { $0.note == e.note && $0.end == nil }) {
+                        h[v][i].end = e.beats
+                    }
+                }
+            }
+            logSeen = end
+        }
+        if !st.playing { for v in 0..<n { for i in h[v].indices where h[v][i].end == nil { h[v][i].end = st.positionBeats } } }
+        let keep = st.positionBeats - historyBeats
+        for v in 0..<n { h[v].removeAll { ($0.end ?? .infinity) < keep } }
+        history = h
+    }
+
     private func poll() {
         var s = gs_snapshot()
-        if gs_host_snapshot(host, &s) == 1 { state = EngineState(s) }
+        guard gs_host_snapshot(host, &s) == 1 else { return }
+        let next = EngineState(s)
+        readLog(&s, next)
+        state = next
     }
 }

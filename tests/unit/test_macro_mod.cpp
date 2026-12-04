@@ -170,3 +170,49 @@ TEST_CASE("host: play keeps the knobs and modulators the hand set; loading a sce
     CHECK_EQ(s.lfo_depth[4], 0);
     gs_host_destroy(h);
 }
+
+TEST_CASE("host: the snapshot logs notes as they sound, and reports form targets, lane ranges and live controls") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    REQUIRE(gs_host_load_file(h, (std::string(GENSEQ_SOURCE_DIR) + "/presets/form_arc.json").c_str(), err, 256) == 1);
+    auto sink = [](void*, const gs_midi*, int) {};
+    uint64_t ns = 1'000'000;
+    auto run = [&](double seconds) { for (uint64_t end = ns + static_cast<uint64_t>(seconds * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, sink, nullptr); };
+    gs_host_set_gravity(h, 0.4);
+    gs_host_set_harmony_rate(h, 2.0);
+    gs_host_set_tension_budget(h, -2);
+    gs_host_play(h);
+    run(3.0);
+    gs_snapshot s{};
+    REQUIRE(gs_host_snapshot(h, &s) == 1);
+    CHECK(s.note_log_end > 0u);
+    const gs_note_event& last = s.note_log[(s.note_log_end - 1) % GS_NOTE_LOG];
+    CHECK_EQ(last.seq, s.note_log_end);
+    CHECK(last.beats <= s.position_beats + 1e-6);
+    CHECK(last.beats >= 0);                          // the opening is pad and bass alone: long notes
+    CHECK(s.position_beats > 3.0 && s.position_beats < 5.0);   // 88 BPM, three seconds
+    CHECK_EQ(s.gravity, 400);
+    CHECK_EQ(s.harmony_rate, 2000);
+    CHECK_EQ(s.tension_budget, -1);
+    CHECK_EQ(s.form_section, 0);
+    CHECK_EQ(s.form_target[5], -1);                  // the opening sets space at once (ramp 0): arrived
+    gs_host_auto_lane(h, -1, 2);
+    gs_host_stop(h); run(0.1);
+    gs_host_destroy(h);
+}
+
+TEST_CASE("engine: a recorded lane reports its range; the form reports where it is taking a macro") {
+    std::string err;
+    Engine e; REQUIRE(e.prepare(parse(std::string(R"({ "seed": 3, "tempo": 120, "tonic": "C", "scale": "major",
+        "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8" } ],
+        "automation": [ { "macro": "tension", "bars": 2, "points": [[0, 0.2], [1, 0.9]] } ],
+        "form": { "sections": [ { "name": "A", "bars": 4, "macros": { "density": 0.8 } } ] } })")), &err));
+    renderTo(e, bars(1));
+    CHECK_EQ(e.automation(Macro::Tension).lo, 200);
+    CHECK_EQ(e.automation(Macro::Tension).hi, 900);
+    CHECK_EQ(e.formTarget(Macro::Density), 800);
+    CHECK_EQ(e.formTarget(Macro::Space), -1);
+    static OutBuffer o; o.clear();
+    e.apply(cmdSetMacro(Macro::Density, 0.3), o);    // the hand takes it from the form
+    CHECK_EQ(e.formTarget(Macro::Density), -1);
+}

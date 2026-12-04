@@ -37,6 +37,15 @@ typedef struct {
     uint8_t channel;             /* 1 … 16 */
 } gs_voice_state;
 
+/* A note starting or ending, as it sounds: for drawing what the voices play. */
+typedef struct {
+    double beats;                /* musical time in quarter notes from the start */
+    uint32_t seq;                /* 1, 2, 3 … since the host was created */
+    int8_t voice;
+    uint8_t note, on, pad_;
+} gs_note_event;
+#define GS_NOTE_LOG 256
+
 typedef struct {
     uint64_t serial;             /* increments with every snapshot */
     uint8_t playing;
@@ -60,6 +69,14 @@ typedef struct {
     int voice_count;
     gs_voice_state voices[GS_MAX_VOICES];
     uint32_t late_events;        /* messages that were due before they were rendered (since play) */
+    uint16_t auto_lo[GS_MACROS], auto_hi[GS_MACROS];   /* each lane's range, permille (both 0: empty) */
+    int16_t form_target[GS_MACROS];            /* where the form is taking each macro, permille; −1: it is not */
+    int16_t gravity, chromaticism;             /* the scene's, live; gravity −1: off */
+    int16_t harmony_tension, harmony_rate;     /* tension −1: as written; rate permille (1000: as written) */
+    int16_t tension_budget;                    /* −1: none */
+    double position_beats;                     /* now, in quarter notes from the start */
+    uint32_t note_log_end;                     /* events logged so far: the last is note_log[(end − 1) % GS_NOTE_LOG] */
+    gs_note_event note_log[GS_NOTE_LOG];
 } gs_snapshot;
 
 gs_host* gs_host_create(void);
@@ -73,6 +90,7 @@ int gs_host_voice_count(const gs_host* h);
 const char* gs_host_voice_name(const gs_host* h, int voice);
 const char* gs_host_voice_id(const gs_host* h, int voice);
 const char* gs_macro_name(int macro);
+const char* gs_scale_name(int scale);                       /* the display name of a scale index ("" if none) */
 int gs_host_form_section_count(const gs_host* h);             /* 0: the scene has no form */
 const char* gs_host_form_section_name(const gs_host* h, int section);
 int gs_host_form_section_bars(const gs_host* h, int section);
@@ -94,6 +112,12 @@ int gs_host_set_macro(gs_host* h, int macro, double value);
 /* A modulator on a macro (−1: every macro): shape as in gs_snapshot.lfo_shape, period in quarter notes
  * (¼ … 4096 bars), depth −1 … 1 (±1 swings the macro ±0.5 around where it is set). depth 0: off. */
 int gs_host_macro_lfo(gs_host* h, int macro, int shape, double beats, double depth);
+/* Scene-wide live controls (−1: back to the scene's own; budget −2: none). Rate: 0.125 … 8, 1 as written. */
+int gs_host_set_gravity(gs_host* h, double value);
+int gs_host_set_chromaticism(gs_host* h, double value);
+int gs_host_set_harmony_tension(gs_host* h, double value);
+int gs_host_set_harmony_rate(gs_host* h, double rate);
+int gs_host_set_tension_budget(gs_host* h, double value);
 int gs_host_auto_record(gs_host* h, int macro, int bars);   /* macro −1: every macro */
 int gs_host_auto_lane(gs_host* h, int macro, int op);       /* 0 stop, 1 play, 2 clear */
 int gs_host_form_goto(gs_host* h, int section);             /* −1: the next */

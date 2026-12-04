@@ -4,40 +4,65 @@ import GenSeqKit
 @main
 struct NumerusApp: App {
     @StateObject private var model = AppModel()
+    @StateObject private var library = SceneLibrary()
+    @StateObject private var layout = PerformanceLayout()
+    @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
     var body: some Scene {
         WindowGroup {
+            let c = Palette.of(Appearance(rawValue: appearance) ?? .light)
             Group {
                 if let seq = model.sequencer {
-                    ContentView(presets: model.presets).environmentObject(seq)
+                    RootView().environmentObject(seq)
                 } else {
-                    Text(model.startError ?? "Starting…").foregroundStyle(Theme.ink).padding()
+                    Text(model.startError ?? "Starting…").font(Typeface.text(16)).foregroundStyle(c.ink).padding()
                 }
             }
-            .preferredColorScheme(.dark)
-            .tint(Theme.accent)
+            .environmentObject(model)
+            .environmentObject(library)
+            .environmentObject(layout)
+            .environment(\.palette, c)
+            .preferredColorScheme(c.scheme)
+            .tint(c.accent)
+            .onAppear { model.library = library; model.start() }
         }
     }
 }
 
 @MainActor
 final class AppModel: ObservableObject {
+    enum Page: String, CaseIterable { case performance = "Performance", scenes = "Scenes" }
+
     @Published var sequencer: Sequencer?
     @Published var startError: String?
+    @Published var page = Page.performance
+    @Published private(set) var currentID: String?
     let presets = PresetLibrary.bundled()
+    weak var library: SceneLibrary?
+
+    var current: Preset? { presets.first { $0.id == currentID } }
 
     init() {
         do { sequencer = try Sequencer() } catch { startError = "MIDI could not start: \(error)" }
     }
-}
 
-enum Theme {
-    static let ground = Color(red: 0.075, green: 0.07, blue: 0.065)
-    static let panel = Color(red: 0.12, green: 0.112, blue: 0.104)
-    static let line = Color(white: 1, opacity: 0.09)
-    static let ink = Color(red: 0.93, green: 0.9, blue: 0.84)
-    static let quiet = Color(red: 0.93, green: 0.9, blue: 0.84).opacity(0.55)
-    static let accent = Color(red: 0.86, green: 0.62, blue: 0.36)
-    static let record = Color(red: 0.86, green: 0.3, blue: 0.26)
-    static let mono = Font.system(.caption, design: .monospaced)
+    func start() {
+        guard currentID == nil else { return }
+        let last = UserDefaults.standard.string(forKey: "currentScene")
+        if let p = presets.first(where: { $0.id == last }) ?? presets.first(where: { $0.id.hasSuffix("form_arc.json") }) ?? presets.first {
+            open(p, show: false)
+        }
+    }
+
+    /// Load a scene and go to the performance page.
+    func open(_ p: Preset, show: Bool = true) {
+        guard let seq = sequencer else { return }
+        let wasPlaying = seq.state.playing
+        guard seq.load(url: p.url) else { return }
+        currentID = p.id
+        UserDefaults.standard.set(p.id, forKey: "currentScene")
+        library?.played(p.id)
+        if wasPlaying || ProcessInfo.processInfo.arguments.contains("--autoplay") { seq.play() }   // --autoplay: for screenshots and tests
+        if show { page = .performance }
+    }
 }

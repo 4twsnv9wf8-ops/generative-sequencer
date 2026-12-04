@@ -12,6 +12,10 @@
 		A10000000000000000000003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* ContentView.swift */; };
 		A10000000000000000000004 /* presets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* presets */; };
 		A10000000000000000000005 /* GenSeqKit in Frameworks */ = {isa = PBXBuildFile; productRef = A80000000000000000000001 /* GenSeqKit */; };
+		A10000000000000000000011 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* Theme.swift */; };
+		A10000000000000000000012 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* Controls.swift */; };
+		A10000000000000000000013 /* PerformanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* PerformanceView.swift */; };
+		A10000000000000000000014 /* ScenesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* ScenesView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -21,6 +25,10 @@
 		A20000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000005 /* presets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = presets; path = ../../presets; sourceTree = "<group>"; };
 		A20000000000000000000006 /* Numerus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Numerus.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000011 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		A20000000000000000000012 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
+		A20000000000000000000013 /* PerformanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceView.swift; sourceTree = "<group>"; };
+		A20000000000000000000014 /* ScenesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenesView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -50,6 +58,10 @@
 				A20000000000000000000001 /* NumerusApp.swift */,
 				A20000000000000000000003 /* ContentView.swift */,
 				A20000000000000000000002 /* PresetLibrary.swift */,
+				A20000000000000000000011 /* Theme.swift */,
+				A20000000000000000000012 /* Controls.swift */,
+				A20000000000000000000013 /* PerformanceView.swift */,
+				A20000000000000000000014 /* ScenesView.swift */,
 				A20000000000000000000004 /* Info.plist */,
 			);
 			path = Numerus;
@@ -136,6 +148,10 @@
 				A10000000000000000000001 /* NumerusApp.swift in Sources */,
 				A10000000000000000000002 /* PresetLibrary.swift in Sources */,
 				A10000000000000000000003 /* ContentView.swift in Sources */,
+				A10000000000000000000011 /* Theme.swift in Sources */,
+				A10000000000000000000012 /* Controls.swift in Sources */,
+				A10000000000000000000013 /* PerformanceView.swift in Sources */,
+				A10000000000000000000014 /* ScenesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

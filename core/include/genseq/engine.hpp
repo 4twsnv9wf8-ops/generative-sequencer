@@ -402,13 +402,16 @@ public:
     // Automation: each macro's lane. Empty, armed (recording from the next bar line), recording, playing, or
     // stopped (kept, not playing). `held`: a hand has taken the macro until the loop starts again.
     enum class AutoState : uint8_t { Empty, Armed, Recording, Playing, Stopped };
-    struct AutoInfo { AutoState state = AutoState::Empty; int points = 0; MusicalTime length = 0, position = 0; bool held = false; };
+    struct AutoInfo { AutoState state = AutoState::Empty; int points = 0; MusicalTime length = 0, position = 0; bool held = false; int lo = 0, hi = 0; };   // lo, hi: the lane's range
     AutoInfo automation(Macro m) const;
     // Harmonic Gravity in force for the scene (live, else as written): 0 … 1000, −1 off.
     int gravity() const { return sceneGravity(); }
     int chromaticism() const { return sceneChromatic(); }
     int tensionBudget() const { return budgetLive_ == -1 ? scene_.chromatic.budgetPermille : (budgetLive_ == -2 ? -1 : budgetLive_); }
     int tensionUsed() const { return ornUsed_; }
+    // Where the long form is taking a macro in the current section (0 … 1000), or −1: the form is not moving it
+    // (no section, the section leaves it alone, it has arrived, or a hand has taken it).
+    int formTarget(Macro m) const;
     const std::vector<std::string>& guardLog() const { return guardLog_; }
     // A source's current value (−1000 … 1000), for display.
     int modSourceNow(int source) const { return sourceValue(static_cast<int8_t>(source), now_); }

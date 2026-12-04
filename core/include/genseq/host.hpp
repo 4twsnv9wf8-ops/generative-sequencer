@@ -80,6 +80,8 @@ private:
     FixedVector<Shown, 4096> shown_;             // rendered notes waiting for their time, for the snapshot
     std::array<std::array<uint64_t, 2>, kMaxVoices> sounding_{};
     uint64_t lastSnapNs_ = 0;
+    std::array<gs_note_event, GS_NOTE_LOG> log_{};
+    uint32_t logEnd_ = 0;
     // what the interface set on the macros and their modulators: kept when play starts the engine again,
     // forgotten when another scene is loaded
     std::array<int, kMacroCount> handMacro_{};

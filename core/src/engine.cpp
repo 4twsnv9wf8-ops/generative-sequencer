@@ -2100,6 +2100,14 @@ void Engine::formMacros(MusicalTime t) {
     }
 }
 
+int Engine::formTarget(Macro m) const {
+    if (formSec_ < 0 || formEnded_) return -1;
+    const int k = static_cast<int>(m);
+    const int b = scene_.form.sections[static_cast<std::size_t>(formSec_)].macros[static_cast<std::size_t>(k)];
+    if (b < 0 || ((formFree_ >> k) & 1u) || macros_[static_cast<std::size_t>(k)] == b) return -1;
+    return b;
+}
+
 Engine::FormPosition Engine::formPosition() const {
     FormPosition p;
     p.section = formSec_; p.passes = formPasses_; p.ended = formEnded_;
@@ -2191,6 +2199,10 @@ Engine::AutoInfo Engine::automation(Macro m) const {
     a.state = l.state; a.held = l.held;
     a.points = static_cast<int>(l.state == AutoState::Recording ? l.rec.size() : l.pts.size());
     a.length = l.state == AutoState::Recording || l.state == AutoState::Armed ? l.recLen : l.len;
+    if (!l.pts.empty()) {
+        a.lo = 1000; a.hi = 0;
+        for (const auto& p : l.pts) { a.lo = std::min<int>(a.lo, p.value); a.hi = std::max<int>(a.hi, p.value); }
+    }
     if (l.state == AutoState::Recording) a.position = now_ - l.recT0;
     else if (l.len > 0 && l.state != AutoState::Empty) a.position = now_ - l.t0 - floorDiv(now_ - l.t0, l.len) * l.len;
     return a;
