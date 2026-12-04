@@ -214,6 +214,7 @@ private struct FormTimeline: View {
             .frame(height: 44)
         }
         .sheet(isPresented: $editing) { FormEditor(form: FormModel.of(seq.sceneJSON)).themed(c) }
+        .onAppear { if Screenshot.wants("form") { editing = true } }
     }
 
     private func status(_ s: EngineState) -> String {
@@ -278,6 +279,10 @@ private struct VoiceRolls: View {
         }
         .sheet(item: $open) { r in VoiceSheet(index: r.id).themed(c) }
         .sheet(isPresented: $adding) { AddVoiceSheet().themed(c) }
+        .onAppear {
+            if Screenshot.wants("voice") { open = VoiceRef(id: 0) }
+            if Screenshot.wants("add-voice") { adding = true }
+        }
     }
 }
 
@@ -406,5 +411,14 @@ extension View {
     /// Sheets and popovers are new presentations: they take the palette, objects and scheme again.
     func themed(_ c: Palette) -> some View {
         self.environment(\.palette, c).preferredColorScheme(c.scheme).tint(c.accent)
+    }
+}
+
+/// Launch arguments that open a sheet, for screenshots: --show form|voice|add-voice|new-scene.
+enum Screenshot {
+    static func wants(_ name: String) -> Bool {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: "--show"), i + 1 < a.count else { return false }
+        return a[i + 1] == name
     }
 }

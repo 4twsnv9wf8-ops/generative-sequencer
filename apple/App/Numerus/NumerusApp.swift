@@ -55,6 +55,7 @@ final class AppModel: ObservableObject {
         if let p = presets.first(where: { $0.id == last }) ?? presets.first(where: { $0.id.hasSuffix("form_arc.json") }) ?? presets.first {
             open(p, show: false)
         }
+        if Screenshot.wants("new-scene") { page = .scenes }
     }
 
     func reloadLibrary() { presets = PresetLibrary.user() + PresetLibrary.bundled() }

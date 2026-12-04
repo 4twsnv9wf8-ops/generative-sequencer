@@ -61,6 +61,7 @@ struct ScenesView: View {
             Button("Delete", role: .destructive) { if let p = deleting { app.delete(p) }; deleting = nil }
         } message: { Text("Your scene is removed from this iPad.") }
         .sheet(isPresented: $creating) { NewSceneSheet().themed(c) }
+        .onAppear { if Screenshot.wants("new-scene") { creating = true } }
     }
 
     // MARK: Sidebar
