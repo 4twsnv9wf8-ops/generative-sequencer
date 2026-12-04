@@ -104,6 +104,7 @@ const char* gs_host_voice_id(const gs_host* h, int voice);
 const char* gs_macro_name(int macro);
 const char* gs_scale_name(int scale);                       /* the display name of a scale index ("" if none) */
 int gs_scale_count(void);
+const char* gs_scale_key(int scale);   /* its name in scene files: "natural-minor" */
 uint16_t gs_scale_pcs(int scale);   /* its pitch classes above the tonic (bit n: n semitones) */
 int gs_scale_canonical(int scale);  /* an alias's scale (aeolian → natural minor), else the scale itself */
 int gs_scale_category(int scale);   /* 0 traditional, 1 diatonic modes, 2 melodic minor, 3 harmonic minor, 4 pentatonic, 5 symmetric, 6 Messiaen, 7 custom; −1: an alias, not for a picker */
@@ -164,6 +165,14 @@ char* gs_scene_with_live(const char* json, const gs_snapshot* snapshot, const ch
 /* A scene file as it loads: a variant merged over its base. */
 char* gs_scene_resolve_file(const char* path, char* err, int err_len);
 char* gs_scene_renamed(const char* json, const char* name);   /* the same scene under another name */
+/* The scene with one top-level member replaced (value JSON text; NULL removes it), checked: NULL with
+ * `err` if the result would not load. */
+char* gs_scene_with_member(const char* json, const char* key, const char* value, char* err, int err_len);
+/* A voice from the scene `from` (with the voices it names) added; a voice removed; a new scene with
+ * one voice taken from `from`. NULL with `err` on failure. */
+char* gs_scene_add_voice(const char* scene, const char* from, const char* voice_id, char* err, int err_len);
+char* gs_scene_remove_voice(const char* scene, const char* voice_id, char* err, int err_len);
+char* gs_scene_new(const char* name, double bpm, int tonic, int scale, int beats_per_bar, const char* from, const char* voice_id, char* err, int err_len);
 void gs_free(char* p);
 
 /* The latest snapshot (interface thread). Returns 1 if it is newer than the last one read. */

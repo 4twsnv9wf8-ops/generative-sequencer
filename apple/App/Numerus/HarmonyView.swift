@@ -199,8 +199,8 @@ struct KeyPicker: View {
         .background(c.surface)
     }
 
-    private static let commonNames = ["Major", "Natural minor", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Locrian", "Harmonic minor", "Melodic minor"]
-    private static var common: [(index: Int, name: String, family: Int)] {
+    static let commonNames = ["Major", "Natural minor", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Locrian", "Harmonic minor", "Melodic minor"]
+    static var common: [(index: Int, name: String, family: Int)] {
         commonNames.compactMap { n in Sequencer.scales.first { $0.name == n } }
     }
     private static var commonIDs: Set<Int> { Set(common.map(\.index)) }

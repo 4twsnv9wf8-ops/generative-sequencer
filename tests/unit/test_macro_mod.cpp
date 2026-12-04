@@ -388,3 +388,54 @@ TEST_CASE("save as: a scene rewritten with what was set live loads with those se
     gs_free(src);
     gs_host_destroy(h);
 }
+
+TEST_CASE("scene files: a member replaced, added or removed, and checked") {
+    char err[256];
+    const char* src = R"({ "name": "x", "tempo": 90, "voices": [ { "id": "a", "engine": "steps", "channel": 1 } ] })";
+    char* a = gs_scene_with_member(src, "form", R"({ "end": "hold", "sections": [ { "name": "A", "bars": 4, "mute": "a" }, { "bars": 2, "unmute": ["a"] } ] })", err, 256);
+    REQUIRE(a != nullptr);
+    Json j; REQUIRE(Json::parse(a, j));
+    CHECK_EQ(j.get("form")->get("sections")->size(), 2u);
+    char* b = gs_scene_with_member(a, "tempo", "120", err, 256);
+    REQUIRE(b != nullptr);
+    REQUIRE(Json::parse(b, j));
+    CHECK(j.members()[1].first == "tempo");   // in its place
+    char* c = gs_scene_with_member(b, "form", nullptr, err, 256);
+    REQUIRE(c != nullptr);
+    REQUIRE(Json::parse(c, j));
+    CHECK(j.get("form") == nullptr);
+    CHECK(gs_scene_with_member(src, "form", R"({ "sections": [ { "bars": 0 } ] })", err, 256) == nullptr);
+    CHECK(std::string(err).size() > 0);
+    gs_free(a); gs_free(b); gs_free(c);
+}
+
+TEST_CASE("scene files: a voice added from another scene with what it follows, removed, and a new scene") {
+    char err[256];
+    char* tint = gs_scene_resolve_file((std::string(GENSEQ_SOURCE_DIR) + "/presets/tintinnabuli_duet.json").c_str(), err, 256);
+    REQUIRE(tint != nullptr);
+    Json t; REQUIRE(Json::parse(tint, t));
+    std::string follower;                            // a voice that names another
+    for (const auto& v : t.get("voices")->items()) if (std::string(v.dump()).find("\"source\"") != std::string::npos) follower = v.get("id")->asString();
+    REQUIRE(!follower.empty());
+    char* n = gs_scene_new("Mine", 72, 2, 0, 3, tint, follower.c_str(), err, 256);
+    if (!n) std::printf("  %s\n", err);
+    REQUIRE(n != nullptr);
+    Json j; REQUIRE(Json::parse(n, j));
+    CHECK_EQ(j.get("voices")->size(), 2u);           // and its source
+    CHECK_EQ(j.get("beatsPerBar")->asInt(), 3);
+    char* m = gs_scene_add_voice(n, tint, follower.c_str(), err, 256);
+    REQUIRE(m != nullptr);
+    REQUIRE(Json::parse(m, j));
+    CHECK_EQ(j.get("voices")->size(), 4u);           // renamed copies
+    gs_host* h = gs_host_create();
+    CHECK(gs_host_load_json(h, m, err, 256) == 1);
+    gs_host_destroy(h);
+    const std::string src = j.get("voices")->items()[0].get("id")->asString();
+    CHECK(gs_scene_remove_voice(n, src.c_str(), err, 256) == nullptr);   // the follower names it
+    char* r = gs_scene_remove_voice(n, follower.c_str(), err, 256);
+    REQUIRE(r != nullptr);
+    REQUIRE(Json::parse(r, j));
+    CHECK_EQ(j.get("voices")->size(), 1u);
+    CHECK(gs_scene_remove_voice(r, src.c_str(), err, 256) == nullptr);   // the last one stays
+    gs_free(tint); gs_free(n); gs_free(m); gs_free(r);
+}

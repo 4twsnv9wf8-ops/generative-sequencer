@@ -6,6 +6,7 @@ import GenSeqKit
 struct PerformanceView: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
+    @State private var editForm = false
 
     var body: some View {
         ScrollView {
@@ -13,6 +14,15 @@ struct PerformanceView: View {
                 Header()
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 if !seq.sections.isEmpty { FormTimeline().padding(.top, 26) }
+                else {
+                    HStack {
+                        Text("Form").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                        Text("none: the scene plays on as it is").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                        Spacer()
+                        Button("Add a form") { editForm = true }.font(Typeface.text(14)).foregroundStyle(c.accent).frame(minHeight: 44)
+                    }
+                    .padding(.top, 18)
+                }
                 HarmonyStrip().padding(.top, 22)
                 VoiceRolls().padding(.top, 26)
                 PerformancePanel().padding(.top, 30)
@@ -22,6 +32,7 @@ struct PerformanceView: View {
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
+        .sheet(isPresented: $editForm) { FormEditor(form: nil).themed(c) }
     }
 }
 
@@ -161,6 +172,7 @@ struct TempoReadout: View {
 private struct FormTimeline: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
+    @State private var editing = false
 
     var body: some View {
         let s = seq.state
@@ -168,8 +180,9 @@ private struct FormTimeline: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Form").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                Text(status(s)).font(Typeface.text(14)).foregroundStyle(c.quiet).padding(.leading, 8)
                 Spacer()
-                Text(status(s)).font(Typeface.text(14)).foregroundStyle(c.quiet)
+                Button("Edit") { editing = true }.font(Typeface.text(14)).foregroundStyle(c.accent).frame(minHeight: 32)
             }
             GeometryReader { g in
                 HStack(spacing: 0) {
@@ -200,6 +213,7 @@ private struct FormTimeline: View {
             }
             .frame(height: 44)
         }
+        .sheet(isPresented: $editing) { FormEditor(form: FormModel.of(seq.sceneJSON)).themed(c) }
     }
 
     private func status(_ s: EngineState) -> String {
@@ -219,10 +233,15 @@ private struct VoiceRolls: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @State private var open: VoiceRef?
+    @State private var adding = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Voices").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet).padding(.bottom, 8)
+            HStack {
+                Text("Voices").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                Spacer()
+                Button("Add a voice") { adding = true }.font(Typeface.text(14)).foregroundStyle(c.accent).frame(minHeight: 44)
+            }
             ForEach(seq.voices) { v in
                 let st = v.index < seq.state.voices.count ? seq.state.voices[v.index] : EngineState.VoiceState()
                 HStack(spacing: 16) {
@@ -258,6 +277,7 @@ private struct VoiceRolls: View {
             }
         }
         .sheet(item: $open) { r in VoiceSheet(index: r.id).themed(c) }
+        .sheet(isPresented: $adding) { AddVoiceSheet().themed(c) }
     }
 }
 

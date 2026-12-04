@@ -39,6 +39,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var currentID: String?
     @Published private(set) var presets = PresetLibrary.user() + PresetLibrary.bundled()
     @Published var message: String?
+    /// The scene playing was changed (its form, its voices) and not saved yet.
+    @Published var edited = false
     weak var library: SceneLibrary?
 
     var current: Preset? { presets.first { $0.id == currentID } }
@@ -79,8 +81,39 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(id, forKey: "currentScene")
             library?.played(id)
             message = "Saved “\(name)”"
+            edited = false
             return true
         }
+    }
+
+    /// Change the scene playing: `change` rewrites its file (with what was set live) and the result plays in
+    /// its place, from `section` if given. False, with a message, if the change would not load.
+    @discardableResult
+    func edit(goTo section: Int? = nil, _ change: (String) -> Result<String, SceneError>) -> Bool {
+        guard let seq = sequencer else { return false }
+        let r = seq.sceneWithLive(name: seq.sceneName).flatMap(change)
+        switch r {
+        case .failure(let e): message = e.message; return false
+        case .success(let json):
+            guard seq.replace(json: json, goTo: section) else { message = seq.lastError ?? "The scene would not load"; return false }
+            edited = true
+            return true
+        }
+    }
+
+    /// A new scene of the musician's own, written to their folder and opened.
+    @discardableResult
+    func create(_ json: String, name: String) -> Bool {
+        let url = PresetLibrary.freshURL(for: name)
+        do { try json.write(to: url, atomically: true, encoding: .utf8) } catch {
+            message = "Could not create: \(error.localizedDescription)"
+            return false
+        }
+        reloadLibrary()
+        guard let p = presets.first(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) else { return false }
+        open(p)
+        message = "Created “\(name)”"
+        return true
     }
 
     func delete(_ p: Preset) {
@@ -101,6 +134,7 @@ final class AppModel: ObservableObject {
         let wasPlaying = seq.state.playing
         guard seq.load(url: p.url) else { return }
         currentID = p.id
+        edited = false
         UserDefaults.standard.set(p.id, forKey: "currentScene")
         library?.played(p.id)
         if wasPlaying || ProcessInfo.processInfo.arguments.contains("--autoplay") { seq.play() }   // --autoplay: for screenshots and tests

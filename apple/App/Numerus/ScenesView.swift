@@ -15,6 +15,7 @@ struct ScenesView: View {
     @State private var renaming: Preset?
     @State private var newName = ""
     @State private var deleting: Preset?
+    @State private var creating = false
 
     private var builtInTags: [String] {
         var seen: [String: Int] = [:]
@@ -59,6 +60,7 @@ struct ScenesView: View {
         .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) { if let p = deleting { app.delete(p) }; deleting = nil }
         } message: { Text("Your scene is removed from this iPad.") }
+        .sheet(isPresented: $creating) { NewSceneSheet().themed(c) }
     }
 
     // MARK: Sidebar
@@ -122,6 +124,7 @@ struct ScenesView: View {
                     Text(title).font(Typeface.title(30)).foregroundStyle(c.ink)
                     Spacer()
                     Text("\(shown.count) scene\(shown.count == 1 ? "" : "s")").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                    Button("New scene") { creating = true }.buttonStyle(OutlineButtonStyle()).padding(.leading, 16)
                 }
                 .padding(.bottom, 14)
                 if shown.isEmpty {

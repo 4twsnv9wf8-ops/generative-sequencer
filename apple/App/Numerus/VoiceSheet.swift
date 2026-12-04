@@ -7,6 +7,8 @@ struct VoiceRef: Identifiable { let id: Int }
 /// pattern, takes, and what its engine offers.
 struct VoiceSheet: View {
     @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var app: AppModel
+    @State private var removing = false
     @Environment(\.palette) private var c
     @Environment(\.dismiss) private var dismiss
     let index: Int
@@ -73,6 +75,15 @@ struct VoiceSheet: View {
                             }
                         }
                         .padding(.top, 8)
+                    }
+                    if seq.voices.count > 1, let id = info?.id {
+                        Button("Remove the voice…") { removing = true }
+                            .font(Typeface.text(15)).foregroundStyle(c.accent).padding(.top, 28)
+                            .confirmationDialog("Remove “\(info?.name ?? id)” from the scene?", isPresented: $removing, titleVisibility: .visible) {
+                                Button("Remove", role: .destructive) {
+                                    if app.edit({ Sequencer.scene($0, removingVoice: id) }) { dismiss() }
+                                }
+                            } message: { Text("The scene plays again without it. Save to keep the change.") }
                     }
                 }
                 .padding(.horizontal, 32).padding(.bottom, 32)

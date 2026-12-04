@@ -332,6 +332,10 @@ int gs_host_set_harmony_tension(gs_host* h, double v) { return push(h, genseq::c
 int gs_host_set_harmony_rate(gs_host* h, double r) { return push(h, genseq::cmdHarmonyRate(std::clamp(r, 0.125, 8.0))); }
 int gs_host_set_tension_budget(gs_host* h, double v) { return push(h, genseq::cmdTensionBudget(v)); }
 int gs_scale_count(void) { return genseq::ScaleLibrary::builtin().size(); }
+const char* gs_scale_key(int i) {
+    const auto& lib = genseq::ScaleLibrary::builtin();
+    return i >= 0 && i < lib.size() ? lib.at(i).key.c_str() : "";
+}
 uint16_t gs_scale_pcs(int i) {
     const auto& lib = genseq::ScaleLibrary::builtin();
     return i >= 0 && i < lib.size() ? lib.at(i).pcs.mask : 0;

@@ -31,6 +31,11 @@ bool addVoices(const Json& scene, const Json& other, Json& out, std::vector<std:
 // Save as: the scene rewritten with what the snapshot shows was set live (live_scene.cpp).
 Json sceneWithLive(const Json& scene, const gs_snapshot& s, const std::string& name);
 
+// A voice from another scene, with the voices it names (its source, its leader); ids and channels that
+// clash are moved (as addVoices). And a voice taken out (refused while another voice names it).
+bool sceneAddVoice(const Json& scene, const Json& from, const std::string& id, Json& out, std::string* err);
+bool sceneRemoveVoice(const Json& scene, const std::string& id, Json& out, std::string* err);
+
 // Runtime state (exact continuation). Restores onto an engine prepared from
 // the same configuration.
 Json saveRuntimeState(const Engine& e);

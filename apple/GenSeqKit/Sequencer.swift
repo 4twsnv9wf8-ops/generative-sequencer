@@ -229,6 +229,7 @@ public final class Sequencer: ObservableObject {
     /// The scales for a picker (aliases left out), by family: (index, name, family 0 … 7).
     /// The scale's steps in semitones above the tonic.
     nonisolated public static func scaleSteps(_ i: Int) -> [Int] { let m = gs_scale_pcs(Int32(i)); return (0..<12).filter { (m >> $0) & 1 == 1 } }
+    nonisolated public static func scaleKey(_ i: Int) -> String { String(cString: gs_scale_key(Int32(i))) }
     nonisolated public static func canonicalScale(_ i: Int) -> Int { Int(gs_scale_canonical(Int32(i))) }
     nonisolated public static let scales: [(index: Int, name: String, family: Int)] = (0..<Int(gs_scale_count())).compactMap { i in
         let f = Int(gs_scale_category(Int32(i)))
@@ -284,7 +285,58 @@ public final class Sequencer: ObservableObject {
         return ok
     }
 
+    /// A scene file with one top-level member replaced (value as JSON text; nil removes it), checked.
+    nonisolated public static func scene(_ json: String, setting key: String, to value: String?) -> Result<String, SceneError> {
+        var err = [CChar](repeating: 0, count: 512)
+        guard let p = gs_scene_with_member(json, key, value, &err, Int32(err.count)) else { return .failure(SceneError(message: String(cString: err))) }
+        defer { gs_free(p) }
+        return .success(String(cString: p))
+    }
+
+    /// Load an edited scene in place of the playing one: it plays on if it was playing, from `section` if given.
+    @discardableResult
+    public func replace(json: String, goTo section: Int? = nil) -> Bool {
+        let was = state.playing
+        guard load(json: json) else { return false }
+        if was {
+            play()
+            if let section { goToSection(section) }
+        }
+        return true
+    }
+
     /// A scene file under another name.
+    /// The scene with the voice `id` of the scene `from` added (and the voices it names).
+    nonisolated public static func scene(_ json: String, addingVoice id: String, from: String) -> Result<String, SceneError> {
+        var err = [CChar](repeating: 0, count: 512)
+        guard let p = gs_scene_add_voice(json, from, id, &err, Int32(err.count)) else { return .failure(SceneError(message: String(cString: err))) }
+        defer { gs_free(p) }
+        return .success(String(cString: p))
+    }
+
+    nonisolated public static func scene(_ json: String, removingVoice id: String) -> Result<String, SceneError> {
+        var err = [CChar](repeating: 0, count: 512)
+        guard let p = gs_scene_remove_voice(json, id, &err, Int32(err.count)) else { return .failure(SceneError(message: String(cString: err))) }
+        defer { gs_free(p) }
+        return .success(String(cString: p))
+    }
+
+    /// A new scene with one voice from the scene `from`. `scale` indexes `scales`.
+    nonisolated public static func newScene(name: String, bpm: Double, tonic: Int, scale: Int, beatsPerBar: Int, voice id: String, from: String) -> Result<String, SceneError> {
+        var err = [CChar](repeating: 0, count: 512)
+        guard let p = gs_scene_new(name, bpm, Int32(tonic), Int32(scale), Int32(beatsPerBar), from, id, &err, Int32(err.count)) else { return .failure(SceneError(message: String(cString: err))) }
+        defer { gs_free(p) }
+        return .success(String(cString: p))
+    }
+
+    /// A scene file resolved to clean JSON (comments gone, includes in).
+    nonisolated public static func resolvedScene(at url: URL) -> String? {
+        var err = [CChar](repeating: 0, count: 256)
+        guard let p = gs_scene_resolve_file(url.path, &err, Int32(err.count)) else { return nil }
+        defer { gs_free(p) }
+        return String(cString: p)
+    }
+
     nonisolated public static func renamedScene(_ json: String, _ name: String) -> String? {
         guard let p = gs_scene_renamed(json, name) else { return nil }
         defer { gs_free(p) }
