@@ -2,7 +2,9 @@
   "schemaVersion": 1,
   "name": "Euclidean Counterpoint",
   // Three Euclidean rhythms of different lengths (5 in 8, 7 in 12, 4 in 9) on a
-  // shared tonal centre, each in its own register.
+  // shared tonal centre, each in its own register. Each voice carries its own
+  // melodic line, mostly stepwise, of a length that differs from its rhythm, so
+  // pitch and rhythm keep meeting in new combinations; the lines change slowly.
   "seed": 61,
   "tempo": 108,
   "tonic": "C",
@@ -10,21 +12,25 @@
   "voices": [
     {
       "id": "high", "name": "High", "engine": "euclidean",
-      "port": 0, "channel": 1, "step": "1/16", "register": "C5", "range": ["G4", "G5"],
-      "weights": "pentatonic", "velocity": [60, 90], "gate": 0.5,
-      "euclid": { "steps": 8, "pulses": 5, "pitchLength": 7 }
+      "port": 0, "channel": 1, "step": "1/16", "register": "C5", "range": ["G4", "D6"],
+      "weights": "modal", "melodic": { "maxInterval": 5, "step": 2.5, "repeat": 0.3 },
+      "velocity": [60, 90], "gate": 0.5,
+      "mutation": { "every": "bars", "bars": 8, "probability": 0.5, "magnitude": 1 },
+      "euclid": { "steps": 8, "pulses": 5, "pitchLength": 11 }
     },
     {
       "id": "mid", "name": "Middle", "engine": "euclidean",
-      "port": 0, "channel": 2, "step": "1/16", "register": "C4", "range": ["G3", "G4"],
-      "weights": "triadic", "velocity": [64, 86], "gate": 0.6,
-      "euclid": { "steps": 12, "pulses": 7, "rotation": 2, "pitchLength": 5 }
+      "port": 0, "channel": 2, "step": "1/16", "register": "C4", "range": ["F3", "C5"],
+      "weights": "stepwise", "melodic": { "maxInterval": 4, "repeat": 0.3 },
+      "velocity": [64, 86], "gate": 0.6,
+      "mutation": { "every": "bars", "bars": 12, "probability": 0.5, "magnitude": 1 },
+      "euclid": { "steps": 12, "pulses": 7, "rotation": 2, "pitchLength": 9 }
     },
     {
       "id": "low", "name": "Low", "engine": "euclidean",
-      "port": 0, "channel": 3, "step": "1/16", "register": "C2", "range": ["C2", "G2"],
-      "weights": "root-fifth", "velocity": [80, 100], "gate": 0.8,
-      "euclid": { "steps": 9, "pulses": 4, "pitchLength": 3, "accents": 2, "accentBoost": 20 }
+      "port": 0, "channel": 3, "step": "1/16", "register": "C2", "range": ["G1", "C3"],
+      "weights": "root-fifth", "melodic": { "repeat": 0.5 }, "velocity": [80, 100], "gate": 0.8,
+      "euclid": { "steps": 9, "pulses": 4, "pitchLength": 5, "accents": 2, "accentBoost": 20 }
     }
   ]
 }

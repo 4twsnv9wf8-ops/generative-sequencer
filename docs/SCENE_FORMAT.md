@@ -88,13 +88,14 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 **`isorhythm`** (spec §10): a pitch cycle (color) and a rhythm cycle (talea) of independent lengths.
 - `color`: a list of pitches (degrees, note names, `null`, chords). Alternatively `{ "generate": n }` generates n pitches from the voice's weights, or `{ "from": id }` borrows another voice's pitch layer, live.
 - `talea`: a list of durations in steps or note values. An `"r"` prefix makes a rest, e.g. `"r2"`. Rests take no color. Alternatively `{ "euclid": [pulses, steps], "rotation": r }` or `{ "from": id }` (another voice's rhythm layer).
-- `accents`: a third independent cycle, e.g. `"x..x."`. Accented notes take the top of `velocity`, the others the bottom.
+- `accents`: a third independent cycle. As a string, e.g. `"x..x."`, accented notes take the top of `velocity` and the others the bottom. As a list of velocities, e.g. `[100, 60, 75, 60, 85]`, the accents are graded.
 - `colorRotation`, `taleaRotation`: start offsets.
 - `scale`: `[num, den]`, rhythmic augmentation (`[2, 1]`) or diminution (`[1, 2]`) of the whole voice.
 
 **`pendulum`** (spec §17): one note per step, swinging around a centre in scale degrees.
 - `center` (a degree), `amplitude` (degrees), `side`: `both` | `above` | `below`, `start`: `up` | `down`, `stride` (degrees per step).
-- `envelope`: `constant` | `expand` | `contract` | `breathe` | `damped`. It is applied after each swing, meaning each return to or crossing of the centre. Related settings:
+- `envelope`: `constant` | `expand` | `contract` | `breathe` | `damped`. It changes once per swing. Related settings:
+  - `swing`: `period` (default) or `half`. A period is the full back-and-forth (centre, top, centre, bottom, centre); a one-sided pendulum completes a period with each excursion. `half` counts every return to the centre. Centre motion counts swings in the same unit;
   - `growth` (degrees per swing);
   - `min` and `max`;
   - `damping` (the fraction kept per swing);
@@ -102,7 +103,7 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - `holdCenter` and `repeatExtremes`: extra steps spent at the centre and at each turning point.
 - `centerMotion`: `{ "every": swings, "step": degrees }` or `{ "every": swings, "path": [degrees…] }`.
 - `timing`: `even` (default) or `pendulum`. With `pendulum`, notes near the extremes last longer, up to `slowest` steps.
-- The pendulum's span is fixed by `center`, `amplitude` and `max`. `range` does not fold it, so set `range` to cover the span.
+- The pendulum stays inside `range`: if a swing would cross it, the turning point moves in, so the shape of the swing is kept.
 
 **`additive`** (spec §12): additive and subtractive processes on a phrase.
 - `phrase`: elements are pitches; `null` is a rest. Optional `durations` cycle, in steps.
@@ -130,7 +131,7 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - `eventOffset` (events mode): imitates the pitch of the source event n places earlier, at the time of the current one.
 - `partial`: a mask over source events, e.g. `"x.x"`. `probability`: chance of imitating each event (seeded).
 - `register`: `keep` | `fold` (by octaves into `range`) | `rest` (skip notes out of range).
-- `timing`: `logical` (default) or `performed`.
+- `timing`: `performed` (default) or `logical`. `performed` follows the leader as heard, swing and timing offsets included, as a second player would by ear. `logical` follows the written grid.
 - `follow`: `live` (default; a pattern-mode canon re-derives when the source changes) or `snapshot`.
 - A delayed canon may imitate a voice that imitates it, so cycles are possible. Every event carries a lineage count, and imitation stops after 8 generations. An immediate (`"0"`) cycle is refused.
 
@@ -139,7 +140,8 @@ See `docs/TINTINNABULI.md` for the rules themselves.
   - `continuous`: the voice's clock runs fast or slow for `transition` until it has gained or lost exactly `shift`, then returns to the original rate;
   - `discrete`: the voice jumps by `shift` at once, then holds for `hold`.
 - `shift`: steps (a number) or a note value. Default one step. In discrete mode it must be a whole number of steps.
-- `direction`: `ahead` | `behind`. `offset`: a starting displacement in steps.
+- `curve` (continuous only): `linear` (default; a constant faster or slower tempo) or `smooth` (eases into the new tempo and back out). Both arrive exactly `shift` ahead.
+- `direction`: `ahead` | `behind`. A backward drift needs `transition` longer than the shift (twice the shift with `smooth`). `offset`: a starting displacement in steps.
 - `start`: when the first transition begins. `hold`: time spent at each new alignment.
 - `transitions`: how many shifts before `after` takes effect:
   - `stabilize`: stop at the new alignment;

@@ -382,8 +382,15 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         ic.colorRotation = geti(*is, "colorRotation", 0);
         ic.taleaRotation = geti(*is, "taleaRotation", 0);
         if (auto* ac = is->get("accents")) {
-            if (!ac->isString()) return c.fail("isorhythm.accents is a string such as \"x..x.\"");
-            for (char ch : ac->asString()) if (!ic.accents.full()) ic.accents.push_back(ch == 'x' || ch == 'X' ? 1 : 0);
+            if (ac->isArray()) {
+                ic.accentsGraded = true;
+                for (const auto& x : ac->items()) {
+                    if (!x.isNumber() || x.asInt() < 1 || x.asInt() > 127) return c.fail("isorhythm.accents: graded accents are velocities 1–127");
+                    if (!ic.accents.full()) ic.accents.push_back(static_cast<uint8_t>(x.asInt()));
+                }
+            } else if (ac->isString()) {
+                for (char ch : ac->asString()) if (!ic.accents.full()) ic.accents.push_back(ch == 'x' || ch == 'X' ? 1 : 0);
+            } else return c.fail("isorhythm.accents is a string such as \"x..x.\" or a list of velocities");
         }
         if (auto* sc2 = is->get("scale")) {   // rhythmic augmentation / diminution of the whole voice
             if (!sc2->isArray() || sc2->size() != 2 || (*sc2)[0].asInt() <= 0 || (*sc2)[1].asInt() <= 0) return c.fail("isorhythm.scale must be [num, den], e.g. [2, 1] for augmentation");
@@ -429,6 +436,9 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             pc.physicalTiming = tm->asString() == "pendulum";
         }
         pc.slowest = clampv(geti(*pe, "slowest", 3), 1, 16);
+        std::string sw = gets(*pe, "swing", "period");
+        if (sw != "period" && sw != "half") return c.fail("pendulum.swing must be period|half");
+        pc.fullPeriod = sw == "period";
     }
 
     if (auto* ad = j.get("additive")) {
@@ -510,7 +520,7 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             if (!pa->isString()) return c.fail("canon.partial is a string such as \"xx.x\" over source events");
             for (char ch : pa->asString()) if (!cc.partial.full()) cc.partial.push_back(ch == 'x' || ch == 'X' ? 1 : 0);
         }
-        std::string tm = gets(*cn, "timing", "logical");
+        std::string tm = gets(*cn, "timing", "performed");
         if (tm != "logical" && tm != "performed") return c.fail("canon.timing must be logical|performed");
         cc.followPerformed = tm == "performed";
         std::string rg = gets(*cn, "register", "keep");
@@ -539,6 +549,9 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         if (!spanOf(*ph, "transition", pc.transition) || !spanOf(*ph, "hold", pc.hold) || !spanOf(*ph, "start", pc.start))
             return c.fail("phasing times are note values or \"n bars\" / \"n beats\"");
         pc.transitions = clampv(geti(*ph, "transitions", 1), 1, 100000);
+        std::string curve = gets(*ph, "curve", "linear");
+        if (curve != "linear" && curve != "smooth") return c.fail("phasing.curve must be linear|smooth");
+        pc.smooth = curve == "smooth";
         std::string after = gets(*ph, "after", "stabilize");
         using A = PhasingConfig::After;
         if (after == "stabilize") pc.after = A::Stabilize;
@@ -940,7 +953,7 @@ Json EngineAccess::save(const Engine& e) {
             Json hist = Json::array(); for (std::size_t k = 0; k < v.canonHistory.size(); ++k) hist.push(Json::integer(v.canonHistory[k]));
             p2.set("canonHistory", hist);
             p2.set("canonCount", Json::integer(static_cast<int64_t>(v.canonCount)));
-            p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir}));
+            p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
             x.set("p2", p2);
         }
         Json mem = Json::object();
@@ -1059,9 +1072,10 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
             v.canonHistory.clear();
             if (auto* a = p2->get("canonHistory")) for (const auto& q : a->items()) v.canonHistory.push(static_cast<int16_t>(q.asInt()));
             if (auto* a = p2->get("canonCount")) v.canonCount = static_cast<uint32_t>(a->asInt());
-            if (auto* a = p2->get("phasing"); a && a->size() == 4) {
+            if (auto* a = p2->get("phasing"); a && a->size() >= 4) {
                 v.phaseNext = (*a)[0].asInt(); v.phaseDone = static_cast<int32_t>((*a)[1].asInt());
                 v.phaseStage = static_cast<uint8_t>((*a)[2].asInt()); v.phaseDir = static_cast<int8_t>((*a)[3].asInt());
+                if (a->size() >= 6) { v.phaseSeg = static_cast<uint8_t>((*a)[4].asInt()); v.phaseT0 = (*a)[5].asInt(); }
             }
         }
         v.droneHeld.clear(); v.droneTokens.clear();

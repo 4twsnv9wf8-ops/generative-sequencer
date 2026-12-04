@@ -3,7 +3,8 @@
   "name": "Reich Phase",
   // Two identical twelve-note figures (an original figure, not a quotation).
   // The second player drifts ahead by one sixteenth over eight bars, settles into
-  // the new alignment for four bars, and drifts again — twelve times, until the
+  // the new alignment for four bars, and drifts again (easing into and out of
+  // each drift, as players do) — twelve times, until the
   // two parts are back in unison, where the phase stabilises.
   "seed": 11,
   "tempo": 132,
@@ -19,7 +20,7 @@
     },
     {
       "id": "two", "name": "Piano 2", "copyOf": "one", "channel": 2,
-      "phasing": { "mode": "continuous", "start": "4 bars", "transition": "8 bars", "hold": "4 bars",
+      "phasing": { "mode": "continuous", "curve": "smooth", "start": "4 bars", "transition": "8 bars", "hold": "4 bars",
                    "transitions": 12, "after": "stabilize" }
     }
   ]

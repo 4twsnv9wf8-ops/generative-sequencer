@@ -137,7 +137,7 @@ Sub-ticks exist for continuous phasing. In that mode a voice's clock runs at a r
 | **Performed musical time** | logical time + performance offset (integer sub-ticks) | Swing, microtiming, humanization and output |
 | **Physical time** | host time in nanoseconds, or a sample offset | Transmission only, converted through the `TempoMap` |
 
-All musical decisions are made in logical time. Swing and humanization shift when notes are *heard*, never which notes are *chosen*. This is how "humanization must not undermine mathematical relationships" (§29) is guaranteed. A tintinnabuli voice sounds at the same moment as its source by default, so it follows the source's performed time (`timing: performed`). Delayed imitation (canon, Phase 2) follows logical time by default, so the source's humanisation is not applied twice. Either can be switched.
+All musical decisions are made in logical time. Swing and humanization shift when notes are *heard*, never which notes are *chosen*. This is how "humanization must not undermine mathematical relationships" (§29) is guaranteed. A tintinnabuli voice sounds at the same moment as its source by default, so it follows the source's performed time (`timing: performed`). Delayed imitation (canon, Phase 2) follows the source's performed time by default, as a second player follows by ear (decided December 2026). Logical time is available. Either can be switched.
 
 ### 3.3 Voice clocks
 

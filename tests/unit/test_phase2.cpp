@@ -128,6 +128,17 @@ TEST_CASE("isorhythm: accents form a third independent cycle; rotations shift th
     CHECK_EQ(t[2].on - t[1].on, 3 * k8);
 }
 
+TEST_CASE("isorhythm: graded accent cycles") {
+    auto sc = parse(one(R"({ "id": "i", "engine": "isorhythm", "step": "1/8", "register": "C4",
+        "isorhythm": { "color": [0, 1, 2], "talea": [1, "r1", 1, 1], "accents": [100, 60, 75, 60, 85] } })"));
+    auto n = notes(sc, kBar * 6)[0];
+    REQUIRE(n.size() >= 15);
+    const int lv[5] = {100, 60, 75, 60, 85};
+    for (std::size_t k = 0; k < 15; ++k) CHECK_EQ(n[k].vel, lv[k % 5]);
+    std::string err;
+    CHECK(!prepares(one(R"({ "id": "i", "engine": "isorhythm", "isorhythm": { "color": [0], "talea": [1], "accents": [0, 200] } })"), &err));
+}
+
 TEST_CASE("isorhythm: euclidean talea, generated color and borrowed layers") {
     auto sc = parse(one(R"({ "id": "i", "engine": "isorhythm", "step": "1/16", "register": "C4",
         "isorhythm": { "color": [0, 4], "talea": { "euclid": [3, 8] } } })"));
@@ -189,22 +200,40 @@ TEST_CASE("pendulum: holds at the centre and at the extremes") {
 
 TEST_CASE("pendulum: amplitude envelopes") {
     // expand by one each swing, back to the start after the maximum
-    CHECK(pend(R"({ "center": 0, "amplitude": 1, "envelope": "expand", "max": 3 })", 19) ==
+    CHECK(pend(R"({ "center": 0, "amplitude": 1, "envelope": "expand", "max": 3, "swing": "half" })", 19) ==
           v_({0, 1, 0, -1, -2, -1, 0, 1, 2, 3, 2, 1, 0, -1, 0, 1, 2, 1, 0}));
     // contract, holding at the minimum
-    CHECK(pend(R"({ "center": 0, "amplitude": 3, "envelope": "contract", "min": 1, "restart": false })", 16) ==
+    CHECK(pend(R"({ "center": 0, "amplitude": 3, "envelope": "contract", "min": 1, "restart": false, "swing": "half" })", 16) ==
           v_({0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0, 1, 0, -1, 0, 1}));
     // breathe between min and max
-    auto b = pend(R"({ "center": 0, "amplitude": 1, "envelope": "breathe", "min": 1, "max": 2 })", 13);
+    auto b = pend(R"({ "center": 0, "amplitude": 1, "envelope": "breathe", "min": 1, "max": 2, "swing": "half" })", 13);
     CHECK(b == v_({0, 1, 0, -1, -2, -1, 0, 1, 0, -1, -2, -1, 0}));
     // damped: 4 → 2 → 1 → (½ < min 1) back to 4
-    auto d = pend(R"({ "center": 0, "amplitude": 4, "envelope": "damped", "damping": 0.5, "min": 1 })", 19);
+    auto d = pend(R"({ "center": 0, "amplitude": 4, "envelope": "damped", "damping": 0.5, "min": 1, "swing": "half" })", 19);
     CHECK(d == v_({0, 1, 2, 3, 4, 3, 2, 1, 0, -1, -2, -1, 0, 1, 0, -1, -2, -3, -4}));
 }
 
+TEST_CASE("pendulum: by default the envelope and the centre move once per full period") {
+    // amplitude 1 → 2 after one full period (centre, up, centre, down, centre)
+    CHECK(pend(R"({ "center": 0, "amplitude": 1, "envelope": "expand", "max": 2 })", 13) == v_({0, 1, 0, -1, 0, 1, 2, 1, 0, -1, -2, -1, 0}));
+    CHECK(pend(R"({ "center": 0, "amplitude": 1, "centerMotion": { "every": 1, "step": 3 } })", 9) == v_({0, 1, 0, -1, 3, 4, 3, 2, 6}));
+    // one-sided: each excursion is a full period
+    CHECK(pend(R"({ "center": 0, "amplitude": 1, "side": "above", "envelope": "expand", "max": 2 })", 7) == v_({0, 1, 0, 1, 2, 1, 0}));
+}
+
+TEST_CASE("pendulum: the turning points move in to stay inside the voice's range") {
+    auto sc = parse(one(R"({ "id": "p", "engine": "pendulum", "register": "C4", "range": ["A3", "F4"], "step": "1/8",
+        "pendulum": { "center": 0, "amplitude": 5 } })"));
+    auto n = notes(sc, kBar * 4)[0];
+    REQUIRE(n.size() >= 12);
+    std::vector<int> d;
+    for (std::size_t i = 0; i < 12; ++i) for (int k = -10; k <= 10; ++k) if (cMaj(k) == n[i].pitch) d.push_back(k);
+    CHECK(d == v_({0, 1, 2, 3, 2, 1, 0, -1, -2, -1, 0, 1}));   // F4 above, A3 below
+}
+
 TEST_CASE("pendulum: the centre moves by step or along a path") {
-    CHECK(pend(R"({ "center": 0, "amplitude": 1, "centerMotion": { "every": 1, "step": 2 } })", 9) == v_({0, 1, 2, 1, 4, 5, 6, 5, 8}));
-    CHECK(pend(R"({ "center": 0, "amplitude": 1, "centerMotion": { "every": 2, "path": [0, 4] } })", 9) == v_({0, 1, 0, -1, 4, 5, 4, 3, 0}));
+    CHECK(pend(R"({ "center": 0, "amplitude": 1, "centerMotion": { "every": 1, "step": 2 }, "swing": "half" })", 9) == v_({0, 1, 2, 1, 4, 5, 6, 5, 8}));
+    CHECK(pend(R"({ "center": 0, "amplitude": 1, "centerMotion": { "every": 2, "path": [0, 4] }, "swing": "half" })", 9) == v_({0, 1, 0, -1, 4, 5, 4, 3, 0}));
 }
 
 TEST_CASE("pendulum: physical timing lingers at the extremes") {
@@ -312,6 +341,22 @@ TEST_CASE("canon: exact, transposed, octave and diatonic-interval imitation at a
     check(R"({ "source": "s", "delay": "1/8", "octave": -1 })", {48, 50, 52, 55}, k8);
     check(R"({ "source": "s", "delay": "2 beats", "interval": 2 })", {64, 65, 67, 71}, 2 * kQuarter);
     check(R"({ "source": "s", "delay": "0" })", {60, 62, 64, 67}, 0);
+}
+
+TEST_CASE("canon: follows the leader's played timing by default (swing included); logical timing on request") {
+    auto run = [](const char* timing) {
+        std::string t = std::string(R"(
+            { "id": "s", "engine": "steps", "step": "1/8", "register": "C4", "swing": 0.67, "gate": 0.4, "pattern": { "pitch": [0, 1, 2, 3], "rhythm": "xxxx" } },
+            { "id": "c", "engine": "canon", "channel": 2, "canon": { "source": "s", "delay": "1 bars")") + timing + " } }";
+        return notes(parse(one(t)), kBar * 3);
+    };
+    auto perf = run("");
+    REQUIRE(perf[1].size() >= 4);
+    CHECK(perf[0][1].on != k8);                                    // the leader swings
+    for (std::size_t i = 0; i < 4; ++i) CHECK_EQ(perf[1][i].on, perf[0][i].on + kBar);
+    auto logi = run(R"(, "timing": "logical")");
+    REQUIRE(logi[1].size() >= 4);
+    for (std::size_t i = 0; i < 4; ++i) CHECK_EQ(logi[1][i].on, static_cast<MusicalTime>(i) * k8 + kBar);
 }
 
 TEST_CASE("canon: chromatic and diatonic inversion about an axis") {
@@ -479,6 +524,30 @@ TEST_CASE("phasing: continuous drift is exact and lands on the grid") {
     auto back = notes(parse(phaseScene(R"({ "mode": "continuous", "start": "0", "transition": "1 bars", "transitions": 1, "after": "return", "hold": "1 bars" })")), kBar * 5);
     CHECK(allEq(leads(back, kBar, 2 * kBar), 1));
     CHECK(allEq(leads(back, 3 * kBar, 5 * kBar), 0));
+}
+
+TEST_CASE("phasing: smooth drift eases in and out and still lands exactly") {
+    for (const char* dir : {"ahead", "behind"}) {
+        std::string ph = std::string(R"({ "mode": "continuous", "curve": "smooth", "start": "1 bars", "transition": "4 bars", "hold": "2 bars", "transitions": 2, "direction": ")") + dir + R"(" })";
+        auto all = notes(parse(phaseScene(ph.c_str())), kBar * 13);
+        const int one = std::string(dir) == "ahead" ? 1 : 11, two = std::string(dir) == "ahead" ? 2 : 10;
+        CHECK(allEq(leads(all, 0, kBar), 0));
+        CHECK(allEq(leads(all, 5 * kBar, 7 * kBar), one));
+        CHECK(allEq(leads(all, 11 * kBar, 13 * kBar), two));
+        // the inter-onset gap changes gradually: small near the ends of the transition, largest in the middle
+        auto& b = all[1];
+        MusicalTime first = 0, mid = 0;
+        for (std::size_t i = 1; i < b.size(); ++i) {
+            if (!first && b[i - 1].on >= kBar) first = b[i].on - b[i - 1].on;
+            if (!mid && b[i - 1].on >= 3 * kBar) mid = b[i].on - b[i - 1].on;
+        }
+        const MusicalTime dev1 = first > k16 ? first - k16 : k16 - first, dev2 = mid > k16 ? mid - k16 : k16 - mid;
+        CHECK(dev1 * 10 < dev2);
+    }
+    auto sc = parse(phaseScene(R"({ "mode": "continuous", "curve": "smooth", "start": "1 bars", "transition": "4 bars", "transitions": 3, "hold": "1 bars" })"));
+    CHECK(resumeMatches(sc, kBar * 2 + kQuarter + 3 * kTick, kBar * 20));
+    std::string err;
+    CHECK(!prepares(phaseScene(R"({ "mode": "continuous", "curve": "smooth", "direction": "behind", "transition": "1/8" })"), &err));
 }
 
 TEST_CASE("phasing: copies share the source's material but never its phasing; save/resume mid-drift") {

@@ -31,7 +31,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 88 test cases
+./build/genseq-tests              # 93 test cases
 ```
 
 The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.
@@ -55,12 +55,15 @@ The `.mid` file has one track per voice, each on its configured channel. Open it
 
 Pre-rendered five-minute examples are in `renders/`.
 
+To hear a render without a DAW, `python3 tools/render-audio/render_audio.py renders/reich_phase.mid -o reich_phase.m4a` makes an audio file with a simple preview synthesiser (needs numpy and ffmpeg). It is a listening aid only; the instrument's own sound is whatever the MIDI drives.
+
 ## Layout
 
 ```
 core/include/genseq/   public headers   (util, time, random, pitch, pattern, voice, midi, engine, json, scene)
 core/src/              implementation
 tools/genseq-render/   offline renderer
+tools/render-audio/    preview synthesiser: .mid → .m4a / .wav
 tests/unit/            test suite; tests/golden/ holds reference hashes of preset output
 presets/               factory scenes
 docs/                  ARCHITECTURE, SCENE_FORMAT, SCALES, TINTINNABULI, PHASE2

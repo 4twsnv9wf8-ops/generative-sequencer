@@ -484,7 +484,9 @@ void generatePattern(Voice& v, MusicalTime barLen) {
             if (!ic.accents.empty()) {
                 p.velocity.length = static_cast<uint16_t>(ic.accents.size());
                 for (std::size_t i = 0; i < ic.accents.size(); ++i)
-                    p.velocity.steps[i] = {static_cast<uint8_t>(ic.accents[i] ? c.velHigh : c.velLow), ic.accents[i] != 0};
+                    p.velocity.steps[i] = ic.accentsGraded
+                        ? VelocityStep{ic.accents[i], ic.accents[i] >= (c.velHigh + c.velLow + 1) / 2}
+                        : VelocityStep{static_cast<uint8_t>(ic.accents[i] ? c.velHigh : c.velLow), ic.accents[i] != 0};
             }
             break;
         }
@@ -709,10 +711,20 @@ void pendulumClock(Voice& v) {
     using S = PendulumConfig::Side;
     using E = PendulumConfig::Envelope;
     const int amp = v.pendAmpPermille / 1000;
-    const int lo = pc.side == S::Above ? 0 : -amp;
-    const int hi = pc.side == S::Below ? 0 : amp;
-    auto swingDone = [&] {                       // one excursion from the centre and back
+    int lo = pc.side == S::Above ? 0 : -amp;
+    int hi = pc.side == S::Below ? 0 : amp;
+    {   // keep the swing inside the voice's range: the turning points move in, the shape stays
+        const int base = tonicMidi(v.cfg.registerBase, v.ctx.tonic);
+        auto midiOf = [&](int d) { return base + v.ctx.scale.offset(d); };
+        while (hi > 0 && midiOf(v.pendCenter + hi) > v.cfg.constraints.high) --hi;
+        while (lo < 0 && midiOf(v.pendCenter + lo) < v.cfg.constraints.low) ++lo;
+    }
+    auto swingDone = [&] {                       // a return to (or crossing of) the centre
         ++v.pendSwings;
+        // a full period is two returns when the pendulum swings both ways, one when it swings to one side
+        const bool both = pc.side == S::Both;
+        if (pc.fullPeriod && both && v.pendSwings % 2 != 0) return;
+        const uint32_t periods = pc.fullPeriod && both ? v.pendSwings / 2 : v.pendSwings;
         const int initial = std::max(0, pc.amplitude) * 1000;
         const int minP = std::max(0, pc.minAmp) * 1000, maxP = std::max(pc.minAmp, pc.maxAmp) * 1000;
         int a = v.pendAmpPermille;
@@ -731,7 +743,7 @@ void pendulumClock(Voice& v) {
                 break;
         }
         v.pendAmpPermille = a;
-        if (pc.centerEvery > 0 && v.pendSwings % static_cast<uint32_t>(pc.centerEvery) == 0) {
+        if (pc.centerEvery > 0 && periods % static_cast<uint32_t>(pc.centerEvery) == 0) {
             if (!pc.centerPath.empty()) v.pendCenter = pc.centerPath[static_cast<std::size_t>(++v.pendCenterIdx) % pc.centerPath.size()];
             else v.pendCenter += pc.centerStep;
         }

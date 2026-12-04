@@ -11,6 +11,7 @@
 namespace genseq {
 
 constexpr int kMaxLineage = 8;
+constexpr int kSmoothSegments = 32;   // smooth phasing: constant-rate segments per transition
 
 enum class ConnKind : uint8_t { Mutate };       // tintinnabuli sources are declared in the voice
 struct ConnectionConfig { std::string from, to; ConnKind kind = ConnKind::Mutate; };
@@ -123,6 +124,7 @@ private:
     void canonEmitDue(Voice& v, MusicalTime t);
     void phasingInit(Voice& v);
     void phasingBoundary(Voice& v, MusicalTime t);
+    MusicalTime smoothSegment(Voice& v, int k);
 
     SceneConfig scene_;
     std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;

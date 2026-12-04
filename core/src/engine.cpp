@@ -72,6 +72,10 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
             if (c.phasing.mode == PhasingConfig::Mode::Discrete && c.phasing.hold <= 0) return fail("voice " + c.id + ": discrete phasing needs a hold time between shifts");
             if (c.phasing.mode == PhasingConfig::Mode::Discrete && c.phasing.shift % c.stepLen != 0) return fail("voice " + c.id + ": a discrete shift must be a whole number of steps");
             if (c.phasing.mode == PhasingConfig::Mode::Continuous && c.phasing.transition <= 0) return fail("voice " + c.id + ": continuous phasing needs a transition time");
+            if (c.phasing.mode == PhasingConfig::Mode::Continuous && c.phasing.direction < 0) {
+                const MusicalTime s = c.phasing.shift > 0 ? c.phasing.shift : c.stepLen;
+                if (c.phasing.transition <= (c.phasing.smooth ? 2 * s : s)) return fail("voice " + c.id + ": a backward drift needs a transition longer than " + std::string(c.phasing.smooth ? "twice " : "") + "the shift");
+            }
         }
         if (c.engine == EngineType::Isorhythm) {
             for (auto [id, idx] : {std::pair<const std::string*, int*>{&c.iso.colorFrom, &c.iso.colorFromIndex},
@@ -578,6 +582,32 @@ void Engine::deriveCanonPattern(Voice& v) {
 }
 
 // --- Phasing ---------------------------------------------------------------
+namespace {
+// Smooth phasing: the tempo difference follows a raised cosine (0 at both ends, greatest in the
+// middle). Cumulative displacement F(x) = x − sin(2πx)/2π, tabulated at 32 points in units of 2^-30,
+// so the result is identical on every platform. Each segment runs at a constant rate.
+constexpr int64_t kSmoothF[kSmoothSegments + 1] = {
+    0, 215190, 1711588, 5721166, 13379318, 25681221, 43443600, 67273334, 97544137, 134382198, 177661328,
+    227007813, 281814774, 341265486, 404364772, 469977238, 536870912, 603764586, 669377052, 732476338,
+    791927050, 846734011, 896080496, 939359626, 976197687, 1006468490, 1030298224, 1048060603, 1060362506,
+    1068020658, 1072030236, 1073526634, 1073741824};
+} // namespace
+
+// Sets the clock for segment k of a smooth transition; returns the time the segment ends.
+// The segments' displacements sum to exactly the shift.
+MusicalTime Engine::smoothSegment(Voice& v, int k) {
+    const PhasingConfig& pc = v.cfg.phasing;
+    const MusicalTime s = pc.shift > 0 ? pc.shift : v.cfg.stepLen;
+    const MusicalTime D = std::max<MusicalTime>(kTick * kSmoothSegments, pc.transition);
+    const int64_t rn = v.cfg.rateNum, rd = v.cfg.rateDen;
+    auto at = [&](int i) { return v.phaseT0 + static_cast<MusicalTime>(static_cast<i128>(D) * i / kSmoothSegments); };
+    auto gain = [&](int i) { return static_cast<MusicalTime>(static_cast<i128>(s) * kSmoothF[i] >> 30); };
+    const MusicalTime t0 = at(k), t1 = at(k + 1);
+    const MusicalTime L = t1 - t0, g = gain(k + 1) - gain(k);
+    v.clock.setRate(t0, L * rn + v.phaseDir * g * rd, L * rd);
+    return t1;
+}
+
 void Engine::phasingInit(Voice& v) {
     const PhasingConfig& pc = v.cfg.phasing;
     v.phaseNext = kNever;
@@ -595,6 +625,11 @@ void Engine::phasingBoundary(Voice& v, MusicalTime t) {
     const MusicalTime s = pc.shift > 0 ? pc.shift : v.cfg.stepLen;
     const int64_t rn = v.cfg.rateNum, rd = v.cfg.rateDen;
     for (int guard = 0; guard < 4; ++guard) {
+        if (v.phaseStage == 1 && pc.smooth && v.phaseSeg + 1 < kSmoothSegments) {   // next segment of a smooth transition
+            ++v.phaseSeg;
+            v.phaseNext = smoothSegment(v, v.phaseSeg);
+            return;
+        }
         if (v.phaseStage == 1) {                                  // a continuous transition ends
             v.clock.setRate(t, rn, rd);
             v.phaseStage = 0;
@@ -605,8 +640,13 @@ void Engine::phasingBoundary(Voice& v, MusicalTime t) {
             ++v.phaseDone;
         } else {                                                  // a continuous transition begins
             const MusicalTime D = std::max<MusicalTime>(kTick, pc.transition);
-            v.clock.setRate(t, D * rn + v.phaseDir * s * rd, D * rd);
             v.phaseStage = 1;
+            if (pc.smooth) {
+                v.phaseT0 = t; v.phaseSeg = 0;
+                v.phaseNext = smoothSegment(v, 0);
+                return;
+            }
+            v.clock.setRate(t, D * rn + v.phaseDir * s * rd, D * rd);
             v.phaseNext = t + D;
             return;
         }

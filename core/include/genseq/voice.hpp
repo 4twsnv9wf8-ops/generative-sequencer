@@ -125,6 +125,7 @@ struct IsorhythmConfig {
     int euclidPulses = -1, euclidSteps = 0, euclidRotation = 0;   // talea from E(k, n)
     int colorRotation = 0, taleaRotation = 0;
     FixedVector<uint8_t, kMaxSteps> accents;        // independent accent cycle (1 = accent)
+    bool accentsGraded = false;                     // accents hold velocities (1–127) instead of on/off
     std::string colorFrom, taleaFrom;               // follow another voice's pitch / rhythm layer
     int colorFromIndex = -1, taleaFromIndex = -1;   // resolved at prepare
 };
@@ -148,6 +149,7 @@ struct PendulumConfig {
     FixedVector<int16_t, 16> centerPath;   // centres visited in turn
     bool physicalTiming = false;    // notes lengthen toward the turning points
     int slowest = 3;                // longest note (steps) with physicalTiming
+    bool fullPeriod = true;         // envelope and centre motion count full periods (false: every return to the centre)
 };
 
 // Additive and subtractive processes on a phrase of elements (notes or rests).
@@ -198,6 +200,7 @@ struct PhasingConfig {
     MusicalTime hold = 0;            // master time between transitions
     MusicalTime start = 0;           // master time of the first transition
     int transitions = 1;             // transitions per excursion (Continue ignores it)
+    bool smooth = false;             // Continuous: ease into and out of the faster or slower tempo
 };
 
 enum class RegisterPolicy : uint8_t { KeepPosition, Rest, ReflectPosition, OctaveFold };
@@ -340,7 +343,9 @@ struct Voice {
     MusicalTime phaseNext = kNever;                // master time of the next phasing boundary
     int32_t phaseDone = 0;                         // transitions completed in this excursion
     uint8_t phaseStage = 0;                        // 0 holding, 1 in transition
-    int8_t phaseDir = 1;                           // current direction (+1 / −1)         // Step process: previous logical T-pitch (before shift / register)
+    int8_t phaseDir = 1;                           // current direction (+1 / −1)
+    uint8_t phaseSeg = 0;                          // smooth transition: current segment
+    MusicalTime phaseT0 = 0;                       // smooth transition: start time
     int heldPitch = -1;                    // UntilNext / Drone single held note bookkeeping
     uint32_t heldToken = 0;
 
