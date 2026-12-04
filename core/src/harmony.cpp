@@ -122,7 +122,12 @@ void applyChordSymbol(HarmonicContext& h, const ChordSymbol& c) {
     if (n == 0) return;
     const int d = floorMod(c.degree, n);
     auto iv = [&](int k) { return floorMod(h.scale.offset(d + k) - h.scale.offset(d), 12); };
-    bool diatonic = c.accidental == 0;
+    // An accidental is measured from the major scale, as is usual: bVI and bVII are the same chords
+    // in C major and C minor (A♭, B♭). If that lands on the scale's own degree, the accidental is moot.
+    static constexpr int kMajor[7] = {0, 2, 4, 5, 7, 9, 11};
+    int rootOffset = h.scale.offset(d) + c.accidental;
+    if (c.accidental != 0 && n == 7) rootOffset = kMajor[d] + c.accidental;
+    bool diatonic = floorMod(rootOffset - h.scale.offset(d), 12) == 0;
     if (diatonic && c.caseGiven && n == 7) {
         const int wantThird = c.mark == 1 || c.mark == 3 ? 3 : c.mark == 2 ? 4 : (c.upper ? 4 : 3);
         const int wantFifth = c.mark == 1 || c.mark == 3 ? 6 : c.mark == 2 ? 8 : 7;
@@ -151,7 +156,7 @@ void applyChordSymbol(HarmonicContext& h, const ChordSymbol& c) {
         case ChordShape::Quartal: s = PitchClassSet::of({0, 5, 10}); break;
         case ChordShape::Quartal4: s = PitchClassSet::of({0, 5, 10, 3}); break;
     }
-    setChromaticChord(h, h.tonic + h.scale.offset(d) + c.accidental, s);
+    setChromaticChord(h, h.tonic + rootOffset, s);
     h.chordRootDegree = static_cast<int8_t>(d);
 }
 
@@ -210,10 +215,59 @@ void enterItem(const HarmonyConfig& cfg, HarmonyState& st) {
 }
 } // namespace
 
+int32_t packChordSymbol(const ChordSymbol& c) {
+    return static_cast<int32_t>((c.degree & 7) | ((c.accidental + 2) & 7) << 3 | (c.caseGiven ? 1 : 0) << 6 | (c.upper ? 1 : 0) << 7 |
+                                (c.mark & 3) << 8 | (c.maj7 ? 1 : 0) << 10 | (static_cast<int>(c.shape) & 15) << 11);
+}
+ChordSymbol unpackChordSymbol(int32_t v) {
+    ChordSymbol c;
+    c.degree = static_cast<int8_t>(clampv(v & 7, 0, 6));
+    c.accidental = static_cast<int8_t>(((v >> 3) & 7) - 2);
+    c.caseGiven = (v >> 6) & 1;
+    c.upper = (v >> 7) & 1;
+    c.mark = static_cast<uint8_t>((v >> 8) & 3);
+    c.maj7 = (v >> 10) & 1;
+    c.shape = static_cast<ChordShape>(clampv((v >> 11) & 15, 0, static_cast<int>(ChordShape::Quartal4)));
+    return c;
+}
+
+int harmonyTension(const HarmonyConfig& cfg, const HarmonyState& st) {
+    return st.tensionPermille >= 0 ? st.tensionPermille : cfg.tensionPermille;
+}
+
+bool progressionStep(const HarmonyConfig& cfg, HarmonyState& st) {
+    if (cfg.items.empty()) return false;
+    int next = st.index + 1;
+    if (next >= static_cast<int>(cfg.items.size())) {
+        if (!cfg.loop) return false;
+        next = 0;
+        st.tonic = st.baseTonic; st.scaleIndex = st.baseScaleIndex;
+    }
+    st.index = next;
+    enterItem(cfg, st);
+    return true;
+}
+
+void harmonySelect(const HarmonyConfig& cfg, HarmonyState& st, const ChordSymbol& c, bool substitute) {
+    if (substitute && cfg.mode == HarmonyConfig::Mode::Progression) progressionStep(cfg, st);   // it takes the next chord's place
+    st.manual = true;
+    st.manualChord = packChordSymbol(c);
+    st.resolveNext = false;
+    if (cfg.mode == HarmonyConfig::Mode::Weighted || cfg.mode == HarmonyConfig::Mode::CommonTone ||
+        (cfg.mode == HarmonyConfig::Mode::Fifths && !cfg.fifthsKeys)) st.root = c.degree;   // generation continues from here
+}
+
 HarmonicContext harmonyContext(const HarmonyConfig& cfg, const HarmonyState& st) {
     using M = HarmonyConfig::Mode;
     HarmonicContext h = keyContext(st.tonic, st.scaleIndex);
     int8_t pedal = cfg.pedal;
+    if (st.manual) {                                    // chosen by hand, in the current key or mode
+        if (cfg.mode == HarmonyConfig::Mode::Relative && st.relative) h = relativeOf(h);
+        if (cfg.mode == HarmonyConfig::Mode::ModalDrift && !cfg.modes.empty()) h = keyContext(st.tonic, cfg.modes[static_cast<std::size_t>(st.drift)]);
+        applyChordSymbol(h, unpackChordSymbol(st.manualChord));
+        h.pedalDegree = pedal;
+        return h;
+    }
     switch (cfg.mode) {
         case M::Static:
             setDiatonicChord(h, 0, cfg.shape);
@@ -248,7 +302,8 @@ HarmonicContext harmonyContext(const HarmonyConfig& cfg, const HarmonyState& st)
     return h;
 }
 
-MusicalTime harmonyTakeDuration(const HarmonyConfig& cfg, HarmonyState& st, MusicalTime barLen) {
+namespace {
+MusicalTime writtenDuration(const HarmonyConfig& cfg, HarmonyState& st, MusicalTime barLen) {
     if (cfg.mode == HarmonyConfig::Mode::Progression && !cfg.items.empty()) {
         const MusicalTime d = cfg.items[static_cast<std::size_t>(st.index)].dur;
         if (d > 0) return d;
@@ -257,6 +312,15 @@ MusicalTime harmonyTakeDuration(const HarmonyConfig& cfg, HarmonyState& st, Musi
     const MusicalTime d = cfg.rhythm[static_cast<std::size_t>(st.rhythmIndex) % cfg.rhythm.size()];
     st.rhythmIndex = static_cast<int>((static_cast<std::size_t>(st.rhythmIndex) + 1) % cfg.rhythm.size());
     return std::max<MusicalTime>(kTick, d);
+}
+} // namespace
+
+MusicalTime harmonyTakeDuration(const HarmonyConfig& cfg, HarmonyState& st, MusicalTime barLen) {
+    const MusicalTime d = writtenDuration(cfg, st, barLen);
+    if (st.ratePermille == 1000 || st.ratePermille <= 0) return d;
+    const MusicalTime scaled = d * 1000 / st.ratePermille;
+    const MusicalTime beats = (scaled + kQuarter / 2) / kQuarter;     // rounded to whole beats
+    return std::max<MusicalTime>(kQuarter, beats * kQuarter);
 }
 
 void harmonyStart(const HarmonyConfig& cfg, HarmonyState& st, int tonic, int scaleIndex, Rng& rng) {
@@ -276,20 +340,20 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
     using M = HarmonyConfig::Mode;
     const HarmonicContext key = keyContext(st.tonic, st.scaleIndex);
     const int n = std::max<int>(1, key.scale.n);
+    const int tension = harmonyTension(cfg, st);
+    if (st.resolveNext) {                                // the end of a cadence: the tonic
+        ChordSymbol tonic;                               // a bare degree: the diatonic triad on I
+        harmonySelect(cfg, st, tonic, false);
+        if (cfg.mode == M::Progression && !cfg.items.empty()) { st.index = 0; st.tonic = st.baseTonic; st.scaleIndex = st.baseScaleIndex; }   // the progression starts again after the cadence
+        st.seventh = rng.chance(probFromPermille(tension));   // the same one draw per change
+        return true;
+    }
+    st.manual = false;                                   // a hand-chosen chord lasts one change
     switch (cfg.mode) {
         case M::Static: break;
-        case M::Progression: {
-            if (cfg.items.empty()) return false;
-            int next = st.index + 1;
-            if (next >= static_cast<int>(cfg.items.size())) {
-                if (!cfg.loop) return false;
-                next = 0;
-                st.tonic = st.baseTonic; st.scaleIndex = st.baseScaleIndex;
-            }
-            st.index = next;
-            enterItem(cfg, st);
+        case M::Progression:
+            if (!progressionStep(cfg, st)) return false;
             break;
-        }
         case M::Weighted: case M::CommonTone: {
             std::array<uint32_t, 12> w{};
             const int cur = floorMod(st.root, n);
@@ -302,6 +366,10 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
                     x = n == 7 ? cfg.weights[static_cast<std::size_t>(cur)][static_cast<std::size_t>(r)] : 10u;
                     x = x * (1000u + static_cast<uint64_t>(cfg.commonTonePermille) * static_cast<uint64_t>(ct)) / 1000u;
                 } else x = static_cast<uint64_t>(ct * ct) * 100u;
+                if (st.tensionPermille >= 0) {            // live tension: toward I, IV and V, or away from them
+                    const bool stable = r == 0 || r == 3 || r == 4;
+                    x = x * static_cast<uint64_t>(stable ? 1500 - st.tensionPermille : 500 + st.tensionPermille) / 1000u;
+                }
                 w[static_cast<std::size_t>(r)] = static_cast<uint32_t>(x);
                 total += static_cast<uint32_t>(x);
             }
@@ -330,7 +398,7 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
             break;
         }
     }
-    st.seventh = rng.chance(probFromPermille(cfg.tensionPermille));   // one draw per change, always
+    st.seventh = rng.chance(probFromPermille(tension));   // one draw per change, always
     return true;
 }
 

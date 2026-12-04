@@ -10,7 +10,7 @@ modal_drift_chorale d87dba68b9b7f4a8
 modal_pendulum ff95210beb2cfbdd
 nocturnal_bass e748c63588f9de80
 reich_phase 894c07f7d4c5b5a7
-species_counterpoint a992e202f1c589f5
+species_counterpoint d88eaaf2ec43f8e9
 tintinnabuli_duet 3c169bbccc168fe7
 tintinnabuli_harmony c8708483820e3136
 tintinnabuli_modes 7f718673cfc1b0c6

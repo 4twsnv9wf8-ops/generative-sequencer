@@ -1,0 +1,19 @@
+// A scripted performance of presets/functional_drift.json using every live harmony control:
+//   genseq-render presets/functional_drift.json --performance presets/performances/functional_drift_live.json
+[
+  { "bar": 9,  "do": "tension", "value": 0.9 },
+  { "bar": 16, "beat": 3, "do": "select", "chord": "bVI", "quantize": "bar" },
+  { "bar": 18, "beat": 2, "do": "select", "chord": "bVII", "quantize": "bar" },
+  { "bar": 20, "beat": 4, "do": "hold", "quantize": "bar" },
+  { "bar": 25, "do": "follow", "voice": "tm", "mode": "fixed" },
+  { "bar": 28, "beat": 2, "do": "resume", "quantize": "bar" },
+  { "bar": 33, "do": "rate", "value": 2 },
+  { "bar": 37, "do": "follow", "voice": "tm", "mode": "tones" },
+  { "bar": 41, "do": "rate", "value": 0.5 },
+  { "bar": 44, "beat": 3, "do": "key", "tonic": "B", "scale": "aeolian", "quantize": "phrase" },
+  { "bar": 57, "do": "tension", "value": 0.1 },
+  { "bar": 60, "do": "rate", "value": 1 },
+  { "bar": 64, "beat": 2, "do": "resolve", "quantize": "bar" },
+  { "bar": 72, "do": "key", "tonic": "E", "scale": "aeolian", "quantize": "chord" },
+  { "bar": 80, "do": "tension", "value": -1 }
+]

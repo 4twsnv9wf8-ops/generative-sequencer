@@ -313,6 +313,12 @@ int realize(const PitchRef& r, const HarmonicContext& authored, const HarmonicCo
         case RemapPolicy::ChordRelative: {
             // move with the chord root by the smaller way round (V from I is down a fourth, not up a fifth)
             const int n = std::max<int>(1, current.scale.n);
+            if (authored.scale.n != current.scale.n) {   // a scale of another size: move by the roots' interval, then to the nearest scale note
+                int semis = floorMod(chordRootPitchClass(current) - chordRootPitchClass(authored) - (current.tonic - authored.tonic), 12);
+                if (semis > 6) semis -= 12;
+                if (current.chordRootDegree == 0 && authored.chordRootDegree == 0) semis = 0;
+                return nearestScalePitch(realizeIn(r, authored, a.registerBase) + semis, current, a.prevDirection);
+            }
             int delta = floorMod(current.chordRootDegree - authored.chordRootDegree, n);
             if (delta > n / 2) delta -= n;
             PitchRef x = r;

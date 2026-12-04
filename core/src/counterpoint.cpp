@@ -94,12 +94,12 @@ int scoreAll(const CpRules& r, Strictness s, const CpState& st, const HarmonicCo
             if (p == q) mul(phraseStart ? 1000 : by(s, 0, 80, 200, 800));
             else if (d == 0) mul(phraseStart ? 2500 : 350);
             else if (d == 7) mul(phraseStart ? 2000 : 500);
-            else if (imperfectIv(d)) mul(phraseStart ? by(s, 300, 800, 800, 1000) : 1000);
+            else if (phraseStart) mul(0);                          // an opening: perfect consonances only
+            else if (imperfectIv(d)) mul(1000);
             else if (cpDissonant(p, q, std::min(p, q) == lowest)) {
                 dissonant = true;
                 const bool passing = st.prev >= 0 && !st.prevDissonant && std::abs(p - st.prev) >= 1 && std::abs(p - st.prev) <= 2;
-                if (phraseStart) mul(by(s, 0, 0, 0, 700));
-                else if (passing) mul(beat == CpBeat::Inner ? by(s, 400, 500, 600, 700)
+                if (passing) mul(beat == CpBeat::Inner ? by(s, 400, 500, 600, 700)
                                     : beat == CpBeat::Last ? by(s, 0, 300, 600, 700) : by(s, 0, 30, 250, 700));
                 else mul(by(s, 0, 0, 200, 700));
             } else mul(700);                                   // a fourth between upper voices

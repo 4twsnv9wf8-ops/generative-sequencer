@@ -34,6 +34,9 @@ struct ChordSymbol {
     bool maj7 = false;            // "maj7": a major seventh on a chromatic chord
 };
 bool parseChordSymbol(std::string_view s, ChordSymbol& out);
+// A chord symbol as one integer (for commands and saved state), and back.
+int32_t packChordSymbol(const ChordSymbol& c);
+ChordSymbol unpackChordSymbol(int32_t v);
 // Writes the chord into h; h's tonic and scale must already be set.
 void applyChordSymbol(HarmonicContext& h, const ChordSymbol& c);
 // Number of pitch classes shared by the diatonic triads (or shapes) on two roots.
@@ -68,6 +71,7 @@ struct HarmonyConfig {
     std::vector<int16_t> modes;                   // ModalDrift: scale indices, brightest first
     int stayPermille = 500;                       // ModalDrift: chance of staying at each change
     int8_t pedal = kNoPedal;                      // a pedal under every generated chord
+    int phraseBars = 4;                           // the phrase, for changes quantised to phrase boundaries
     bool active() const { return mode != Mode::Static || pedal != kNoPedal; }
     bool changesChords() const { return mode == Mode::Progression || mode == Mode::Weighted || mode == Mode::Fifths || mode == Mode::CommonTone; }
 };
@@ -85,15 +89,35 @@ struct HarmonyState {
     int tonic = 0, scaleIndex = 0;   // the current key (commands and progression key changes move it)
     int baseTonic = 0, baseScaleIndex = 0;
     MusicalTime next = kNever;    // master time of the next change
+    // live control
+    bool hold = false;            // the current chord holds until released
+    int tensionPermille = -1;     // live tension and resolution, 0–1000; −1: the scene's (no bias)
+    int ratePermille = 1000;      // speed of harmonic change (2000: twice as often)
+    bool manual = false;          // the current chord was chosen by hand
+    int32_t manualChord = 0;      // packed ChordSymbol
+    bool resolveNext = false;     // a cadence is under way: the next change goes to I
+    MusicalTime chordStart = 0, chordDur = 0;   // when the current chord began, and its scheduled length
 };
 
 // Context for the current state.
 HarmonicContext harmonyContext(const HarmonyConfig& cfg, const HarmonyState& st);
-// Duration of the segment that starts now (advances the rhythm counter).
+// Duration of the segment that starts now (advances the rhythm counter). With a live rate other
+// than 1, the duration is scaled and rounded to whole beats (at least one).
 MusicalTime harmonyTakeDuration(const HarmonyConfig& cfg, HarmonyState& st, MusicalTime barLen);
+// Live tension: with st.tensionPermille ≥ 0, the chance of a seventh, and in weighted and
+// common-tone modes a bias toward I, IV and V (low tension, resolution) or away from them (high).
+int harmonyTension(const HarmonyConfig& cfg, const HarmonyState& st);
+// Choose a chord by hand: it sounds until the next change. With substitute, it takes the place of
+// the progression's next chord, and the progression continues after it; generated progressions
+// continue from it.
+void harmonySelect(const HarmonyConfig& cfg, HarmonyState& st, const ChordSymbol& c, bool substitute = true);
+// Move a written progression to its next item (false at the end of one that does not loop).
+bool progressionStep(const HarmonyConfig& cfg, HarmonyState& st);
 // Reset to the start of the timeline in the given key.
 void harmonyStart(const HarmonyConfig& cfg, HarmonyState& st, int tonic, int scaleIndex, Rng& rng);
 // Move to the next harmony. Returns false when a non-looping progression has ended.
+// After a cadence (resolveNext) the next chord is I; after a hand-chosen chord a progression
+// continues where it was.
 bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng);
 
 // ---------------------------------------------------------------------------

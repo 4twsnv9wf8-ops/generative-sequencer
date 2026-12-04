@@ -19,6 +19,7 @@ See `presets/` for complete examples.
 | `voices` | (required) | Up to 16 voices |
 | `connections` | | `[{ "from": id, "to": id, "kind": "mutate" }]`: every note of `from` triggers one mutation in `to` at that voice's next step |
 | `harmony` | | A harmonic timeline (Phase 3; see below). Without it the key stays fixed and the "chord" is the tonic triad. |
+| `chordFollow` | "root" | How voices follow the harmony unless they say otherwise: `root`, `tones`, `key` or `fixed` (see below) |
 
 ## Harmony (spec §8)
 
@@ -40,14 +41,21 @@ The `harmony` block changes the chord, and optionally the key or mode, at harmon
 | `move` | "chord" | `fifths`: move the chord root within the key (`chord`) or the key itself (`key`) |
 | `modes` | lydian … phrygian | `modal-drift`: the modes in order, brightest first; the tonic stays and the mode moves one step at a time |
 | `stay` | 0.5 | `modal-drift`: chance of staying at each boundary |
+| `phrase` | 4 | Bars in a phrase, for live changes quantised to the phrase |
 
 `relative` alternates between the key and its relative major or minor. `common-tone` moves to a different diatonic chord that shares at least one tone with the current one, chosen at random.
 
-**Chord symbols.** Roman numerals take their quality from the scale: in C major `ii` is D minor, `V7` the dominant seventh, `viiø7` half-diminished. If the numeral's case or mark contradicts the scale, the chord is built as written: `iv` in a major key is the borrowed minor subdominant, `V` in a minor key the major dominant. An accidental (`bVII`, `#iv°`) does the same. Suffixes: `7`, `maj7`, `9`, `sus2`, `sus4`, `add9`, `6`, `°`, `ø`, `+`. Bare numbers (`"5"`) are diatonic degrees counted from 1.
+**Chord symbols.** Roman numerals take their quality from the scale: in C major `ii` is D minor, `V7` the dominant seventh, `viiø7` half-diminished. If the numeral's case or mark contradicts the scale, the chord is built as written: `iv` in a major key is the borrowed minor subdominant, `V` in a minor key the major dominant. An accidental (`bVII`, `#iv°`) does the same; accidentals are measured from the major scale, so `bVI` and `bVII` are A♭ and B♭ in both C major and C minor. Suffixes: `7`, `maj7`, `9`, `sus2`, `sus4`, `add9`, `6`, `°`, `ø`, `+`. Bare numbers (`"5"`) are diatonic degrees counted from 1.
 
-**Following the harmony.** Every voice with its own pattern follows the chord by default when the scene has a harmony (`"chordFollow": "auto"`). Its pattern moves with the chord root by the nearer way, so V from I is down a fourth, not up a fifth, and stays inside the voice's range by octaves. Voice fields:
-- `chordFollow`: `auto` \| `none` (only the key) \| `root` \| `tones` (as `root`, and chord tones are weighted up when pitches are chosen);
+**Following the harmony.** Each voice chooses how it follows the harmony. The scene's `chordFollow` is the default; a voice's own `chordFollow` overrides it, and the choice can be changed live.
+- `root` (default): the pattern moves with the chord root by the nearer way (V from I is down a fourth, not up a fifth) and stays inside the voice's range by octaves.
+- `tones`: as `root`, and chord tones are weighted up whenever pitches are chosen.
+- `key` (older name: `none`): follows key and scale changes only; the chord is ignored. Use it for an ostinato that should keep its shape over changing chords.
+- `fixed`: ignores the harmony entirely and keeps the voice's own tonic and scale, even through key changes. Use it for pedal tones and independent layers.
+- `auto` (voices only): the scene's default.
 - `chordToneWeight` (default 6): the multiplier for chord tones under `tones`.
+
+Voices whose pitches come from elsewhere (tintinnabuli T-voices, canons, chords, counterpoint) follow the key, or nothing with `fixed`. A strict tintinnabuli T-voice keeps its triad on the scene's tonic whatever the harmony does; `"triad": "chord"` (extended) makes it follow.
 
 ## Voice: common fields
 
@@ -183,7 +191,7 @@ See `docs/TINTINNABULI.md` for the rules themselves.
 - `position`: `auto` (above or below the primary source by register) \| `above` \| `below` \| `either`. `spacing` (semitones, default 19): wider distance from the sources is discouraged. `maxLeap` (default 12).
 - `chordTones` (default 2 with a harmony, 1 without): weight of the current chord's tones.
 - `choice` (0–1, default 0.7): 0 always takes the best-scoring note (the same line under any seed); 1 chooses in proportion to the scores.
-- `duration` (`source` \| `gate`), `timing` (`performed` \| `logical`), `velocity` (relative to the source), `phraseStart` (default true: open each source cycle on a perfect consonance).
+- `duration` (`source` \| `gate`), `timing` (`performed` \| `logical`), `velocity` (relative to the source), `opening`: where the line opens on a perfect consonance (octave, fifth or unison): `composition` (default; the first note only), `cycle` (the first note of every cycle of the primary source, or of the line's own rhythm), or `none`.
 
 **`phasing`** (spec §11): available on any clocked voice.
 - `mode`:

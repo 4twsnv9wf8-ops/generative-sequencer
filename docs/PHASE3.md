@@ -86,6 +86,13 @@ The spec asks not to claim comprehensive historical species counterpoint unless 
 
 It is a stylistic generator that keeps the main rules of two-voice writing, not a teaching tool that guarantees textbook exercises.
 
+## Phase 3.1: performance controls (v0.3.1)
+
+- **Counterpoint opening:** `opening` chooses where the line must open on a perfect consonance: `composition` (default, the first note only), `cycle`, or `none`. Where it applies it is enforced, not just preferred.
+- **Following the harmony:** global and per voice. `root` (default), `tones`, `key` (keeps its shape over changing chords) and `fixed` (keeps its own tonal centre through everything, for pedals and independent layers). It can be changed live. Making `root` the universal default changed no existing preset's output.
+- **Live harmony:** advance, select a chord, hold, resume, resolve (V7–I), tension, rate and key/scale, quantised to now, beat, bar, chord change or phrase. See `docs/LIVE_CONTROL.md`.
+- **Chord symbols:** accidentals are now measured from the major scale, as is conventional, so `bVII` in E minor is D, not C♯.
+
 ## Also fixed in this phase
 
 - A mutation of velocity drew two random numbers in one expression. C++ does not fix the order of those draws, so GCC and Clang could produce different music from the same seed. The draws are now sequenced, and GCC and Clang give identical results.

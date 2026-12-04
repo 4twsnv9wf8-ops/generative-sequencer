@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <map>
 #include <string>
 #include <vector>
@@ -23,12 +24,13 @@ static std::string noteName(int m) {
 static void usage() {
     std::fprintf(stderr,
         "usage: genseq-render scene.json [--minutes M | --bars N] [-o out.mid] [--log events.txt]\n"
-        "                     [--seed S] [--state state.json] [--window 1/96] [--ppq 960]\n");
+        "                     [--seed S] [--state state.json] [--window 1/96] [--ppq 960]\n"
+        "                     [--performance commands.json]\n");
 }
 
 int main(int argc, char** argv) {
     if (argc < 2) { usage(); return 2; }
-    std::string scenePath = argv[1], midOut, logOut, stateOut;
+    std::string scenePath = argv[1], midOut, logOut, stateOut, perfPath;
     double minutes = 2.0; int bars = 0; uint64_t seedOverride = 0; bool haveSeed = false;
     MusicalTime window = noteValue(1, 96);
     int ppq = 960;
@@ -42,6 +44,7 @@ int main(int argc, char** argv) {
         else if (a == "--seed") { seedOverride = std::strtoull(next(), nullptr, 0); haveSeed = true; }
         else if (a == "--state") stateOut = next();
         else if (a == "--ppq") ppq = std::atoi(next());
+        else if (a == "--performance") perfPath = next();
         else if (a == "--window") { if (!parseDuration(next(), window)) { std::fprintf(stderr, "bad --window\n"); return 2; } }
         else { usage(); return 2; }
     }
@@ -52,13 +55,25 @@ int main(int argc, char** argv) {
     Engine engine;
     if (!engine.prepare(scene, &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
 
+    std::vector<TimedCommand> perf;
+    if (!perfPath.empty()) {
+        std::ifstream pf(perfPath);
+        std::stringstream ss; ss << pf.rdbuf();
+        Json pj;
+        if (!pf || !Json::parse(ss.str(), pj, &err) || !parsePerformance(pj, engine, perf, &err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+    }
+    std::size_t nextCmd = 0;
     TempoMap tempo(scene.bpm);
     MusicalTime end = bars > 0 ? engine.barLength() * bars : tempo.musicalAt(minutes * 60.0);
     std::vector<OutEvent> all;
     static OutBuffer buf;
     for (MusicalTime t = 0; t < end;) {
-        t = std::min(end, t + window);
+        MusicalTime t1 = std::min(end, t + window);
+        if (nextCmd < perf.size()) t1 = std::min(t1, std::max(t, perf[nextCmd].at));
         buf.clear();
+        while (nextCmd < perf.size() && perf[nextCmd].at <= t) engine.apply(perf[nextCmd++].cmd, buf);
+        if (t1 == t) { all.insert(all.end(), buf.begin(), buf.end()); continue; }
+        t = t1;
         engine.render(t, buf);
         all.insert(all.end(), buf.begin(), buf.end());
     }

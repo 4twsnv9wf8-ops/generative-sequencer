@@ -218,7 +218,9 @@ struct CounterpointConfig {
     bool chordTonesGiven = false;
     bool durationSource = true;      // Against, ratio 1: last as long as the source note (else own gate)
     bool followPerformed = true;     // Against: follow the source's played timing
-    bool phraseStart = true;         // open each source phrase on a perfect consonance
+    // Where the line opens on a perfect consonance: the first note of the piece only (default),
+    // the first note of every cycle of the primary source (own rhythm: of its own rhythm), or nowhere.
+    enum class Opening : uint8_t { Composition, Cycle, None } opening = Opening::Composition;
     int velocityPermille = 1000;     // Against: relative to the source's velocity
 };
 
@@ -304,7 +306,9 @@ struct VoiceConfig {
     PhasingConfig phasing;
     ChordsConfig chords;
     CounterpointConfig cp;
-    int8_t chordFollow = -1;                        // −1 auto, 0 none, 1 chord root, 2 chord root and chord tones
+    int8_t chordFollow = -1;                        // as written: ChordFollow (−1 the scene's default)
+    int8_t followMode = 0;                          // resolved at load (and changed live): 0 key, 1 root, 2 tones, 3 fixed
+    RemapPolicy remapWritten = RemapPolicy::Auto;   // the remap policy as written, before following is resolved
     std::string streamId;                           // random-stream identity (copies share it)
     FixedVector<NoteException, 32> exceptions;
 };

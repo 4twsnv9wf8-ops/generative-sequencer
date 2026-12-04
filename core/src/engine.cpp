@@ -14,6 +14,11 @@ int Engine::voiceIndex(std::string_view id) const {
 }
 
 HarmonicContext Engine::voiceContext(const VoiceConfig& c) const {
+    if (c.followMode == static_cast<int8_t>(ChordFollow::Fixed)) {   // its own tonal centre, whatever the harmony does
+        HarmonicContext h = makeContext(c.tonicOverride >= 0 ? c.tonicOverride : scene_.tonic, c.scaleOverride.empty() ? scene_.scale : c.scaleOverride);
+        h.epoch = 0;
+        return h;
+    }
     HarmonicContext h = global_;
     if (c.tonicOverride >= 0 || !c.scaleOverride.empty()) {
         int tonic = c.tonicOverride >= 0 ? c.tonicOverride : global_.tonic;
@@ -36,6 +41,85 @@ const NoteException* findException(const VoiceConfig& c, uint32_t ordinal, Music
 }
 } // namespace
 
+void Engine::applyFollow(VoiceConfig& c, int mode) const {
+    mode = clampv(mode, 0, 3);
+    // voices whose pitches come from elsewhere (a source, the chord itself) follow the key, or nothing
+    if ((c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Canon || c.engine == EngineType::Chords ||
+         c.engine == EngineType::Counterpoint) && mode != 3) mode = 0;
+    c.followMode = static_cast<int8_t>(mode);
+    const bool chord = mode == 1 || mode == 2;
+    c.constraints.chordFollow = static_cast<uint8_t>(chord ? mode : 0);
+    c.remap = chord && c.remapWritten == RemapPolicy::Auto ? RemapPolicy::ChordRelative : c.remapWritten;
+}
+
+bool cmdHarmonySelect(std::string_view symbol, HarmonyQuantize q, Command& out) {
+    ChordSymbol c;
+    if (!parseChordSymbol(symbol, c)) return false;
+    out = {CommandType::HarmonySelect, -1, packChordSymbol(c), 0, static_cast<int32_t>(q)};
+    return true;
+}
+
+MusicalTime Engine::quantizeTime(int32_t q) const {
+    auto up = [&](MusicalTime grid) { return grid > 0 ? ceilDiv(now_, grid) * grid : now_; };
+    switch (static_cast<HarmonyQuantize>(q)) {
+        case HarmonyQuantize::Now: return now_;
+        case HarmonyQuantize::Beat: return up(kQuarter);
+        case HarmonyQuantize::Bar: return up(barLen_);
+        case HarmonyQuantize::Chord: return hstate_.next != kNever && hstate_.next >= now_ ? hstate_.next : up(barLen_);
+        case HarmonyQuantize::Phrase: return up(barLen_ * std::max(1, scene_.harmony.phraseBars));
+    }
+    return up(barLen_);
+}
+
+// Move to the next chord of the timeline (advance) or sound the state as it is (a chosen chord, a
+// key change), and schedule the change after it.
+void Engine::harmonyChange(MusicalTime t, bool advance) {
+    const HarmonyConfig& hc = scene_.harmony;
+    if (advance && !harmonyAdvance(hc, hstate_, hrng_)) { hstate_.next = kNever; return; }   // a progression that does not loop has ended
+    applyHarmony(harmonyContext(hc, hstate_), t);
+    hstate_.chordStart = t;
+    hstate_.chordDur = harmonyTakeDuration(hc, hstate_, barLen_);
+    hstate_.next = hstate_.hold || !hc.active() ? kNever : t + hstate_.chordDur;
+}
+
+void Engine::runHarmonyAction(const HarmonyAction& a, MusicalTime t) {
+    const HarmonyConfig& hc = scene_.harmony;
+    switch (a.kind) {
+        case CommandType::SetHarmony:                   // key or scale: the numerals continue in the new key
+            hstate_.tonic = hstate_.baseTonic = floorMod(a.a, 12);
+            hstate_.scaleIndex = hstate_.baseScaleIndex = a.b;
+            if (!(hc.active() && !hstate_.hold && hstate_.next == t)) applyHarmony(harmonyContext(hc, hstate_), t);
+            break;
+        case CommandType::HarmonyAdvance: harmonyChange(t, true); break;
+        case CommandType::HarmonySelect:
+            harmonySelect(hc, hstate_, unpackChordSymbol(a.a));
+            harmonyChange(t, false);
+            break;
+        case CommandType::HarmonyHold: hstate_.hold = true; hstate_.next = kNever; break;
+        case CommandType::HarmonyResume:
+            if (!hstate_.hold) break;
+            hstate_.hold = false;
+            if (hc.active()) hstate_.next = std::max(t, hstate_.chordStart + hstate_.chordDur);
+            break;
+        case CommandType::HarmonyResolve: {             // a cadence: V7 – I, or straight to I from the dominant
+            const HarmonicContext key = harmonyContext(HarmonyConfig{}, hstate_);
+            const int dominant = floorMod(key.tonic + key.scale.offset(4), 12);
+            ChordSymbol c;
+            if (chordRootPitchClass(global_) == dominant) {
+                harmonySelect(hc, hstate_, c, false);    // I
+                if (hc.mode == HarmonyConfig::Mode::Progression && !hc.items.empty()) hstate_.index = 0;   // and the progression starts again
+            } else {
+                parseChordSymbol("V7", c);
+                harmonySelect(hc, hstate_, c, false);
+                hstate_.resolveNext = true;
+            }
+            harmonyChange(t, false);
+            break;
+        }
+        default: break;
+    }
+}
+
 bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     auto fail = [&](std::string m) { if (error) *error = std::move(m); return false; };
     if (scene.voices.size() > static_cast<std::size_t>(kMaxVoices)) return fail("too many voices (max 16)");
@@ -55,12 +139,9 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
         if (c.stepLen <= 0 || c.rateNum <= 0 || c.rateDen <= 0) return fail("invalid step/rate in voice " + c.id);
         for (NoteException& x : c.exceptions)
             if (x.note <= 0) x.at = barLen_ * (x.bar - 1) + x.beatOffset;
-        // Following the harmony: "auto" follows the chord root whenever the scene has a harmonic timeline.
-        int follow = c.chordFollow >= 0 ? c.chordFollow : (scene_.harmony.active() ? 1 : 0);
-        if (c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Canon || c.engine == EngineType::Chords ||
-            c.engine == EngineType::Counterpoint) follow = 0;
-        c.constraints.chordFollow = static_cast<uint8_t>(follow);
-        if (follow > 0 && c.remap == RemapPolicy::Auto) c.remap = RemapPolicy::ChordRelative;
+        // Following the harmony: the voice's own choice, else the scene's default (the chord root).
+        c.remapWritten = c.remap;
+        applyFollow(c, c.chordFollow >= 0 ? c.chordFollow : scene_.chordFollow);
         if (c.engine == EngineType::Chords) {
             VoicingSpec& vs = c.chords.voicing;
             vs.low = c.constraints.low; vs.high = c.constraints.high;
@@ -177,13 +258,14 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
 void Engine::start() {
     global_ = makeContext(scene_.tonic, scene_.scale);
     hstate_ = HarmonyState{};
+    hactions_.clear();
+    hrng_ = Rng(scene_.seed, fnv1a64("harmony/timeline"));
+    harmonyStart(scene_.harmony, hstate_, scene_.tonic, global_.scaleIndex, hrng_);   // also without a timeline: live control
     if (scene_.harmony.active()) {
-        hrng_ = Rng(scene_.seed, fnv1a64("harmony/timeline"));
-        harmonyStart(scene_.harmony, hstate_, scene_.tonic, global_.scaleIndex, hrng_);
         global_ = harmonyContext(scene_.harmony, hstate_);
-        hstate_.next = harmonyTakeDuration(scene_.harmony, hstate_, barLen_);
+        hstate_.chordDur = harmonyTakeDuration(scene_.harmony, hstate_, barLen_);
+        hstate_.next = hstate_.chordDur;
     }
-    harmonyPending_ = false;
     now_ = 0;
     heap_.clear();
     owners_ = NoteOwnership{};
@@ -330,14 +412,16 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             for (const PitchRef& ref : ps.notes) {
                 ++noteIndex;
                 int m = realize(ref, pp.authored, v.ctx, ra);  // the rule's pitch: drives all state below
-                if (c.constraints.chordFollow && m >= 0) {      // following the chord root: stay in the voice's range
+                if (c.constraints.chordFollow && m >= 0 && pp.authored.chordRootDegree != v.ctx.chordRootDegree) {   // moved with the chord: stay in range
                     while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
                     while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
                 }
                 if (c.engine == EngineType::Counterpoint) {    // own rhythm: the pitch is chosen against the sources now
                     int src[kMaxCpSources];
                     for (int k = 0; k < c.cp.nSources; ++k) src[k] = v.cpSrc[static_cast<std::size_t>(k)];
-                    m = counterpointChoose(c.cp.rules, v.cp, v.ctx, src, c.cp.nSources, CpBeat::Strong, false, v.rChoice);
+                    const bool opening = (c.cp.opening == CounterpointConfig::Opening::Cycle && v.rpos == 0) ||
+                                         (c.cp.opening == CounterpointConfig::Opening::Composition && v.cp.prev < 0);
+                    m = counterpointChoose(c.cp.rules, v.cp, v.ctx, src, c.cp.nSources, CpBeat::Strong, opening, v.rChoice);
                 }
                 if (m < 0) continue;
                 MusicalTime noteOff = perfOff;
@@ -487,7 +571,8 @@ void Engine::counterpointInput(Voice& v) {
         const MusicalTime vt0 = v.clock.voiceTime(on0);
         const int ratio = clampv(cc.ratio, 1, 8);
         for (int r = 0; r < ratio; ++r) {
-            const bool phrase = r == 0 && cc.phraseStart && (e.flags & kEvPhraseStart);
+            const bool phrase = r == 0 && ((cc.opening == CounterpointConfig::Opening::Cycle && (e.flags & kEvPhraseStart)) ||
+                                           (cc.opening == CounterpointConfig::Opening::Composition && v.cp.prev < 0));
             int tp = counterpointChoose(cc.rules, v.cp, v.ctx, src, cc.nSources, r == 0 ? CpBeat::Strong : (r + 1 < ratio ? CpBeat::Inner : CpBeat::Last), phrase, v.rChoice);
             int vel = clampv(static_cast<int>(e.velocity) * cc.velocityPermille / 1000, 1, 127);
             if (const NoteException* ex = findException(v.cfg, ++v.eventCount, e.time)) {
@@ -603,24 +688,17 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
             const Voice& v = (*voices_)[static_cast<std::size_t>(i)];
             tn = std::min({tn, voiceNext(v), v.phaseNext});
         }
-        if (harmonyPending_) tn = std::min(tn, harmonyTime_);
+        for (const auto& a : hactions_) tn = std::min(tn, a.at);
         tn = std::min(tn, hstate_.next);
         if (tn >= t1) break;
-        const bool timeline = scene_.harmony.active();
-        if (harmonyPending_ && harmonyTime_ <= tn) {          // a key change from the interface
-            harmonyPending_ = false;
-            if (timeline) {
-                hstate_.tonic = hstate_.baseTonic = harmonyNext_.tonic;
-                hstate_.scaleIndex = hstate_.baseScaleIndex = harmonyNext_.scaleIndex;
-                if (hstate_.next != tn) applyHarmony(harmonyContext(scene_.harmony, hstate_), tn);
-            } else applyHarmony(harmonyNext_, tn);
+        if (!hactions_.empty()) {                               // commands from the interface whose time has come
+            FixedVector<HarmonyAction, 16> later;
+            FixedVector<HarmonyAction, 16> due;
+            for (const auto& a : hactions_) (a.at <= tn ? due : later).push_back(a);
+            hactions_ = later;
+            for (const auto& a : due) runHarmonyAction(a, tn);
         }
-        if (timeline && hstate_.next == tn) {                   // the next chord of the timeline
-            if (harmonyAdvance(scene_.harmony, hstate_, hrng_)) {
-                applyHarmony(harmonyContext(scene_.harmony, hstate_), tn);
-                hstate_.next = tn + harmonyTakeDuration(scene_.harmony, hstate_, barLen_);
-            } else hstate_.next = kNever;
-        }
+        if (!hstate_.hold && hstate_.next == tn) harmonyChange(tn, true);   // the next chord of the timeline
         bus_.clear();
         mutReqs_.clear();
         for (int i = 0; i < nVoices_; ++i) {                    // phasing acts before the voice steps
@@ -903,18 +981,27 @@ void Engine::panic(OutBuffer& out) {
 
 void Engine::apply(const Command& c, OutBuffer& out) {
     if (c.type == CommandType::Panic) { panic(out); return; }
-    if (c.type == CommandType::SetHarmony) {
-        const auto& lib = ScaleLibrary::builtin();
-        if (c.b < 0 || c.b >= lib.size()) return;
-        harmonyNext_ = makeContext(c.a, lib.at(c.b).key);
-        MusicalTime q = barLen_ * std::max(0, c.c);
-        harmonyTime_ = q > 0 ? ceilDiv(now_, q) * q : now_;
-        harmonyPending_ = true;
-        return;
+    switch (c.type) {
+        case CommandType::SetHarmony:
+            if (c.b < 0 || c.b >= ScaleLibrary::builtin().size()) return;
+            [[fallthrough]];
+        case CommandType::HarmonyAdvance: case CommandType::HarmonySelect: case CommandType::HarmonyHold:
+        case CommandType::HarmonyResume: case CommandType::HarmonyResolve:
+            if (hactions_.size() < hactions_.capacity()) hactions_.push_back({quantizeTime(c.c), c.type, c.a, c.b});
+            return;
+        case CommandType::HarmonyTension: hstate_.tensionPermille = c.a < 0 ? -1 : clampv(c.a, 0, 1000); return;
+        case CommandType::HarmonyRate: hstate_.ratePermille = clampv(c.a, 125, 8000); return;
+        default: break;
     }
     if (c.voice < 0 || c.voice >= nVoices_) return;
     Voice& v = (*voices_)[static_cast<std::size_t>(c.voice)];
     switch (c.type) {
+        case CommandType::SetChordFollow:
+            applyFollow(v.cfg, c.a);
+            v.ctx = voiceContext(v.cfg);
+            refreshHarmonyPattern(v);
+            if (v.cfg.engine == EngineType::Drone || v.cfg.engine == EngineType::Chords) updateDrone(v, now_);
+            break;
         case CommandType::MutateNow: ++v.pendingMutations; break;
         case CommandType::Undo: undoVoice(v); break;
         case CommandType::RestoreOriginal: restoreVoiceOriginal(v); break;

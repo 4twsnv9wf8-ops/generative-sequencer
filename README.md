@@ -28,6 +28,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Chords engine: exact voice leading in up to 8 parts, inversions, spacing, held common tones, per-voice rhythms | done |
 | Counterpoint engine: rule-weighted lines against up to 4 voices, four strictness levels, first/second/third species ratios or own rhythm (not full historical species counterpoint; see `docs/PHASE3.md`) | done |
 | Extended tintinnabuli: chord-following T-voice, random positions | done |
+| Live harmony: advance, select, hold, resume, resolve, tension, rate, key; quantised to now, beat, bar, chord or phrase; per-voice follow modes (root, tones, key, fixed). See `docs/LIVE_CONTROL.md` | done |
 | Humanisation, ratcheting, modulation, macros, CC generation | later phases (see the architecture plan) |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 

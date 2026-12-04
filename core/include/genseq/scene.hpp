@@ -15,6 +15,13 @@ bool loadSceneFile(const std::string& path, SceneConfig& out, Json* raw, std::st
 // Runtime state (exact continuation). Restores onto an engine prepared from
 // the same configuration.
 Json saveRuntimeState(const Engine& e);
+
+// A scripted performance: interface commands at given times, for rendering and tests.
+// [{ "bar": 9, "beat": 1, "do": "advance" | "select" | "hold" | "resume" | "resolve" | "tension" |
+//    "rate" | "key" | "follow", "quantize": "now" | "beat" | "bar" | "chord" | "phrase",
+//    "chord": "IV", "value": 0.8, "tonic": "D", "scale": "dorian", "voice": "id", "mode": "fixed" }]
+struct TimedCommand { MusicalTime at; Command cmd; };
+bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>& out, std::string* error);
 bool loadRuntimeState(Engine& e, const Json& j, std::string* error);
 
 // Parse "1/16", "1/8.", "1/8t", "3/16" → MusicalTime.

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "genseq/midi.hpp"
 #include "genseq/voice.hpp"
@@ -28,6 +29,7 @@ struct SceneConfig {
     std::vector<VoiceConfig> voices;
     std::vector<ConnectionConfig> connections;
     HarmonyConfig harmony;                                   // the harmonic timeline (Phase 3)
+    int8_t chordFollow = 1;                                  // default for voices (ChordFollow): the chord root
 };
 
 // What a dependent voice sees from its source (§9).
@@ -46,12 +48,53 @@ constexpr uint8_t kEvRest = 2;          // a rhythmic event that did not sound (
 
 enum class CommandType : uint8_t {
     MutateNow, Undo, RestoreOriginal, Capture, Recall, SetMute, SetLayerLock, SetStepLock,
-    SetHarmony, SetTuringKnob, SetTuringBitLock, SetEuclidPulses, TuringRotate, TuringInvert, Panic
+    SetHarmony, SetTuringKnob, SetTuringBitLock, SetEuclidPulses, TuringRotate, TuringInvert, Panic,
+    // live harmony (Phase 3.1): see the helpers below
+    HarmonyAdvance, HarmonySelect, HarmonyHold, HarmonyResume, HarmonyResolve, HarmonyTension, HarmonyRate,
+    SetChordFollow
+};
+// When a harmonic command takes effect.
+enum class HarmonyQuantize : int32_t {
+    Now = 0,        // at once
+    Bar = 1,        // the next bar line
+    Beat = 2,       // the next beat
+    Chord = 3,      // when the current chord would have changed anyway (else the next bar)
+    Phrase = 4      // the next phrase boundary (harmony.phrase bars, default 4)
+};
+// How a voice follows the harmony.
+enum class ChordFollow : int8_t {
+    Auto = -1,      // the scene's default
+    Key = 0,        // key and scale changes only; the chord is ignored
+    Root = 1,       // move with the chord root
+    Tones = 2,      // move with the root and favour chord tones
+    Fixed = 3       // ignore the harmony entirely: the voice keeps its own tonal centre and scale
 };
 struct Command {
     CommandType type;
     int8_t voice = -1;
     int32_t a = 0, b = 0, c = 0;   // meaning depends on type (see Engine::apply)
+};
+
+// Building commands for the interface. All harmonic actions are quantised; tension and rate act at once.
+inline Command cmdSetKey(int tonicPc, int scaleIndex, HarmonyQuantize q) { return {CommandType::SetHarmony, -1, tonicPc, scaleIndex, static_cast<int32_t>(q)}; }
+inline Command cmdHarmonyAdvance(HarmonyQuantize q) { return {CommandType::HarmonyAdvance, -1, 0, 0, static_cast<int32_t>(q)}; }
+inline Command cmdHarmonyHold(HarmonyQuantize q) { return {CommandType::HarmonyHold, -1, 0, 0, static_cast<int32_t>(q)}; }
+inline Command cmdHarmonyResume(HarmonyQuantize q) { return {CommandType::HarmonyResume, -1, 0, 0, static_cast<int32_t>(q)}; }
+inline Command cmdHarmonyResolve(HarmonyQuantize q) { return {CommandType::HarmonyResolve, -1, 0, 0, static_cast<int32_t>(q)}; }
+// 0 = resolution … 1 = tension; a negative value returns to the scene's own tension.
+inline Command cmdHarmonyTension(double t) { return {CommandType::HarmonyTension, -1, t < 0 ? -1 : static_cast<int32_t>(t * 1000 + 0.5), 0, 0}; }
+// 1 = as written, 2 = twice as often, 0.5 = half as often (0.125 … 8).
+inline Command cmdHarmonyRate(double r) { return {CommandType::HarmonyRate, -1, static_cast<int32_t>(r * 1000 + 0.5), 0, 0}; }
+inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
+// A chord symbol such as "IV", "ii7", "bVII", "V7"; false if it cannot be read.
+bool cmdHarmonySelect(std::string_view symbol, HarmonyQuantize q, Command& out);
+
+// A harmonic action waiting for its time.
+struct HarmonyAction {
+    MusicalTime at = 0;
+    CommandType kind = CommandType::HarmonyAdvance;
+    int32_t a = 0, b = 0;
+    bool operator==(const HarmonyAction&) const = default;
 };
 
 // Lock-free single-producer/single-consumer queue (interface → render thread).
@@ -104,6 +147,7 @@ public:
     int voiceIndex(std::string_view id) const;
     const HarmonicContext& harmony() const { return global_; }
     const HarmonyState& harmonyState() const { return hstate_; }
+    std::size_t pendingHarmonyActions() const { return hactions_.size(); }
     const SceneConfig& scene() const { return scene_; }
     const NoteOwnership& ownership() const { return owners_; }
     std::size_t pendingCount() const { return heap_.size(); }
@@ -130,6 +174,10 @@ private:
     MusicalTime smoothSegment(Voice& v, int k);
     // Phase 3
     void refreshHarmonyPattern(Voice& v);                  // chords / chord drones: voice the current chord
+    void harmonyChange(MusicalTime t, bool advance);       // move to the next (or the chosen) chord at t
+    void runHarmonyAction(const HarmonyAction& a, MusicalTime t);
+    MusicalTime quantizeTime(int32_t q) const;
+    void applyFollow(VoiceConfig& c, int mode) const;
 
     SceneConfig scene_;
     std::unique_ptr<std::array<Voice, kMaxVoices>> voices_;
@@ -137,11 +185,9 @@ private:
     std::array<int, kMaxVoices> topo_{};                    // evaluation order
     std::array<FixedVector<int8_t, kMaxVoices>, kMaxVoices> mutateTargets_{};
     HarmonicContext global_;
-    bool harmonyPending_ = false;
-    MusicalTime harmonyTime_ = 0;
-    HarmonicContext harmonyNext_;
     HarmonyState hstate_;
     Rng hrng_;
+    FixedVector<HarmonyAction, 16> hactions_;              // quantised harmonic commands, in arrival order
     MusicalTime now_ = 0;
     MusicalTime barLen_ = 0;
     PendingQueue heap_;

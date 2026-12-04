@@ -126,6 +126,11 @@ TEST_CASE("chords: roman numerals take their quality from the scale unless the n
     CHECK(chordOf("iv", 0, "major") == pcsOf({5, 8, 0}));                 // borrowed minor iv
     CHECK(!diatonic("iv", 0, "major"));
     CHECK(chordOf("bVII", 0, "major") == pcsOf({10, 2, 5}));
+    CHECK(chordOf("bVII", 4, "aeolian") == pcsOf({2, 6, 9}));            // D major in E minor: measured from the major scale
+    CHECK(chordOf("bVI", 4, "aeolian") == pcsOf({0, 4, 7}));
+    CHECK(diatonic("bVI", 4, "aeolian"));
+    CHECK(chordOf("bIII", 0, "major") == pcsOf({3, 7, 10}));
+    CHECK(chordOf("#iv°", 0, "major") == pcsOf({6, 9, 0}));
     CHECK(chordOf("V", 9, "aeolian") == pcsOf({4, 8, 11}));               // the major dominant in A minor
     CHECK(chordOf("V7", 9, "aeolian") == pcsOf({4, 8, 11, 2}));
     CHECK(chordOf("i", 9, "aeolian") == pcsOf({9, 0, 4}));
@@ -597,4 +602,216 @@ TEST_CASE("extended tintinnabuli: the T-voice can take its pitches from the curr
         { "id": "t", "engine": "tintinnabuli", "tintinnabuli": { "source": "m", "triad": "chord" } } ] })", &err));
     CHECK(!loads(R"({ "voices": [ { "id": "m", "engine": "steps", "pattern": { "pitch": [0], "rhythm": "x" } },
         { "id": "t", "engine": "tintinnabuli", "tintinnabuli": { "source": "m", "order": "random" } } ] })", &err));
+}
+
+TEST_CASE("counterpoint: the opening consonance applies to the piece, every cycle, or nowhere") {
+    const char* fixed = R"({ "id": "cf", "engine": "steps", "step": "1/2", "register": "D3", "pattern": { "pitch": [0, 2, 1, 0, 3, 2, 4], "rhythm": "x" } })";
+    auto perfectAtCycles = [&](const char* opening) {
+        int perfect = 0, starts = 0;
+        for (int seed = 1; seed <= 10; ++seed) {
+            auto ps = pairsOf(allOnsets(cpScene(std::string(R"({ "source": "cf", "opening": ")") + opening + "\" }", "", fixed, seed), 28 * kBar), 0, 1);
+            for (std::size_t i = 0; i < ps.size(); i += 7) {
+                ++starts;
+                const int d = std::abs(ps[i].line - ps[i].src) % 12;
+                perfect += d == 0 || d == 7;
+            }
+            const int d0 = std::abs(ps[0].line - ps[0].src) % 12;
+            if (std::string(opening) != "none") CHECK(d0 == 0 || d0 == 7);
+        }
+        return 1000 * perfect / starts;
+    };
+    const int cyc = perfectAtCycles("cycle"), comp = perfectAtCycles("composition");
+    perfectAtCycles("none");
+    std::printf("  perfect consonance at cycle starts: cycle %d, composition %d per mille\n", cyc, comp);
+    CHECK_EQ(cyc, 1000);
+    CHECK(comp < 900);
+    std::string err;
+    CHECK(!loads(cpScene(R"({ "source": "cf", "opening": "always" })"), &err));
+}
+
+// =========================================================================== following, globally and per voice
+TEST_CASE("following: root by default; key-only, fixed and per-voice choices; scene-wide default; live switch") {
+    const std::string voices = R"({ "id": "root", "engine": "steps", "step": "1/4", "register": "C4", "range": ["C3", "C6"], "pattern": { "pitch": [0], "rhythm": "x" } },
+        { "id": "key", "engine": "steps", "step": "1/4", "register": "C4", "range": ["C3", "C6"], "chordFollow": "key", "channel": 2, "pattern": { "pitch": [0], "rhythm": "x" } },
+        { "id": "fixed", "engine": "steps", "step": "1/4", "register": "C4", "range": ["C3", "C6"], "chordFollow": "fixed", "channel": 3, "pattern": { "pitch": [0], "rhythm": "x" } },
+        { "id": "pedal", "engine": "drone", "register": "C2", "chordFollow": "fixed", "channel": 4, "drone": { "mode": "tonic" } })";
+    const std::string s = scene(R"({ "progression": ["I", "IV"], "rhythm": "1 bars" })", voices);
+    SceneConfig sc = parse(s); Engine e; std::string err; REQUIRE(e.prepare(sc, &err));
+    static OutBuffer buf;
+    std::map<int, std::vector<int>> by;   // voice → onsets' pitches
+    auto run = [&](MusicalTime end) {
+        for (MusicalTime x = e.now(); x < end;) {
+            x = std::min(end, x + noteValue(1, 96)); buf.clear(); e.render(x, buf);
+            for (auto& ev : buf) if ((ev.status & 0xF0) == 0x90 && ev.d2 > 0) by[ev.voice].push_back(ev.d1);
+        }
+    };
+    run(2 * kBar - kQuarter / 2);
+    CHECK_EQ(by[0].front(), 60); CHECK_EQ(by[0].back(), 65);      // follows the root to IV
+    CHECK_EQ(by[1].back(), 60);                                    // key only: stays on C
+    CHECK_EQ(by[2].back(), 60);
+    e.apply(cmdSetKey(2, ScaleLibrary::builtin().indexOf("major"), HarmonyQuantize::Bar), buf);
+    by.clear();
+    run(3 * kBar - kQuarter / 2);                                  // bar 3: I of D
+    CHECK_EQ(by[0].back(), 62); CHECK_EQ(by[1].back(), 62);
+    CHECK_EQ(by[2].back(), 60);                                    // fixed: its own tonal centre
+    REQUIRE(by[3].size() <= 1u);
+    // the pedal drone never moved: one note, still sounding
+    e.apply(cmdChordFollow(2, ChordFollow::Root), buf);
+    by.clear();
+    run(4 * kBar - kQuarter / 2);                                  // IV of D: G
+    CHECK_EQ(by[2].back(), 67);
+    // a scene-wide default of "key", one voice choosing the root
+    std::string k = s; k.insert(1, R"( "chordFollow": "key", )");
+    {   const std::string from = R"("chordFollow": "key", "channel": 2)";
+        const std::size_t at = k.find(from);
+        REQUIRE(at != std::string::npos);
+        k.replace(at, from.size(), R"("chordFollow": "root", "channel": 2)"); }
+    REQUIRE(loads(k, &err));
+    auto on = onsets(k, 0, 2 * kBar);
+    REQUIRE(!on.empty());
+    CHECK_EQ(on.back().pitch, 60);                                 // the first voice now follows the key only
+    auto on2 = onsets(k, 1, 2 * kBar);
+    REQUIRE(!on2.empty());
+    CHECK_EQ(on2.back().pitch, 65);
+    CHECK(!loads(scene(R"({ "progression": ["I"] })", R"({ "id": "x", "engine": "steps", "chordFollow": "sideways", "pattern": { "pitch": [0], "rhythm": "x" } })"), &err));
+}
+
+// =========================================================================== live harmony
+namespace {
+struct Live {
+    Engine e;
+    OutBuffer buf;
+    explicit Live(const std::string& s) { SceneConfig sc = parse(s); std::string err; if (!e.prepare(sc, &err)) std::printf("  prepare: %s\n", err.c_str()); }
+    void to(MusicalTime t) { while (e.now() < t) { buf.clear(); e.render(std::min(t, e.now() + noteValue(1, 96)), buf); } }
+    int rootAt(MusicalTime t) { to(t + 1); return chordRootPitchClass(e.harmony()); }
+    void cmd(const Command& c) { e.apply(c, buf); }
+};
+const char* kProg = R"({ "progression": ["I", "IV", "V", "vi"], "rhythm": "4 bars" })";
+} // namespace
+
+TEST_CASE("live harmony: advance and select, at once or at the next beat, bar, chord change or phrase") {
+    {   Live l(scene(kProg));
+        l.to(kBar / 2);
+        l.cmd(cmdHarmonyAdvance(HarmonyQuantize::Bar));
+        CHECK_EQ(l.rootAt(kBar - 1), 0);
+        CHECK_EQ(l.rootAt(kBar), 5);                                // IV at the bar line
+        CHECK_EQ(l.rootAt(5 * kBar - 1), 5);                        // and it lasts its full four bars
+        CHECK_EQ(l.rootAt(5 * kBar), 7);
+    }
+    {   Live l(scene(kProg));
+        l.to(kQuarter + 5);
+        l.cmd(cmdHarmonyAdvance(HarmonyQuantize::Now));
+        CHECK_EQ(l.rootAt(kQuarter + 5), 5);
+        Command c; REQUIRE(cmdHarmonySelect("bVII", HarmonyQuantize::Beat, c));
+        l.cmd(c);
+        CHECK_EQ(l.rootAt(2 * kQuarter - 1), 5);
+        CHECK_EQ(l.rootAt(2 * kQuarter), 10);                       // B♭ on the next beat
+    }
+    {   Live l(scene(kProg));                                        // replace the scheduled change
+        l.to(kBar);
+        Command c; REQUIRE(cmdHarmonySelect("ii7", HarmonyQuantize::Chord, c));
+        l.cmd(c);
+        CHECK_EQ(l.rootAt(4 * kBar - 1), 0);
+        CHECK_EQ(l.rootAt(4 * kBar), 2);
+        CHECK_EQ(chordPitchClasses(l.e.harmony()).count(), 4);
+        CHECK_EQ(l.rootAt(8 * kBar), 7);                            // the progression continues: V
+    }
+    {   Live l(scene(R"({ "progression": ["I", "IV"], "rhythm": "16 bars", "phrase": 4 })"));
+        l.to(kBar + 3);
+        l.cmd(cmdHarmonyAdvance(HarmonyQuantize::Phrase));
+        CHECK_EQ(l.rootAt(4 * kBar - 1), 0);
+        CHECK_EQ(l.rootAt(4 * kBar), 5);
+    }
+    Command bad;
+    CHECK(!cmdHarmonySelect("Q7", HarmonyQuantize::Now, bad));
+}
+
+TEST_CASE("live harmony: hold, resume, resolve, rate and tension") {
+    {   Live l(scene(kProg));
+        l.to(kBar);
+        l.cmd(cmdHarmonyHold(HarmonyQuantize::Now));
+        CHECK_EQ(l.rootAt(12 * kBar), 0);                           // held through three scheduled changes
+        l.cmd(cmdHarmonyAdvance(HarmonyQuantize::Now));             // a manual change while held
+        CHECK_EQ(l.rootAt(12 * kBar + 1), 5);
+        CHECK_EQ(l.rootAt(20 * kBar), 5);
+        l.cmd(cmdHarmonyResume(HarmonyQuantize::Bar));              // the chord has lasted long enough: moves at the bar
+        CHECK_EQ(l.rootAt(21 * kBar - 1), 5);
+        CHECK_EQ(l.rootAt(21 * kBar), 7);
+        CHECK_EQ(l.rootAt(25 * kBar), 9);
+    }
+    {   Live l(scene(kProg));
+        l.to(kQuarter);
+        l.cmd(cmdHarmonyResolve(HarmonyQuantize::Bar));
+        CHECK_EQ(l.rootAt(kBar), 7);
+        CHECK(chordPitchClasses(l.e.harmony()) == pcsOf({7, 11, 2, 5}));   // V7
+        CHECK_EQ(l.rootAt(5 * kBar), 0);                            // then I
+        CHECK_EQ(l.rootAt(9 * kBar), 5);                            // and the progression carries on
+        l.to(10 * kBar);
+        l.cmd(cmdHarmonyAdvance(HarmonyQuantize::Now));             // now on V
+        l.cmd(cmdHarmonyResolve(HarmonyQuantize::Beat));
+        CHECK_EQ(l.rootAt(10 * kBar + kQuarter), 0);                // straight to I from the dominant
+    }
+    {   Live l(scene(kProg));
+        l.cmd(cmdHarmonyRate(2.0));
+        CHECK_EQ(l.rootAt(4 * kBar), 5);                            // the first chord was already scheduled
+        CHECK_EQ(l.rootAt(6 * kBar), 7);                            // then every two bars
+        CHECK_EQ(l.rootAt(8 * kBar), 9);
+        l.cmd(cmdHarmonyRate(0.5));
+        CHECK_EQ(l.rootAt(10 * kBar), 0);
+        CHECK_EQ(l.rootAt(17 * kBar), 0);                           // now eight bars
+        CHECK_EQ(l.rootAt(18 * kBar), 5);
+    }
+    auto stableShare = [&](double t, int* sevenths) {
+        Live l(scene(R"({ "mode": "weighted", "rhythm": "1 bars" })"));
+        l.cmd(cmdHarmonyTension(t));
+        int stable = 0; *sevenths = 0;
+        for (int b = 1; b <= 300; ++b) {
+            const int r = l.rootAt(b * kBar);
+            stable += r == 0 || r == 5 || r == 7;
+            *sevenths += chordPitchClasses(l.e.harmony()).count() == 4;
+        }
+        return stable;
+    };
+    int s0, s1;
+    const int calm = stableShare(0.0, &s0), tense = stableShare(1.0, &s1);
+    std::printf("  I/IV/V in 300 bars: resolution %d, tension %d; sevenths %d, %d\n", calm, tense, s0, s1);
+    CHECK(calm > tense + 60);
+    CHECK_EQ(s0, 0); CHECK_EQ(s1, 300);
+}
+
+TEST_CASE("live harmony: works without a timeline, and survives save and resume with actions waiting") {
+    {   Live l(scene(R"({ "mode": "static" })"));
+        Command c; REQUIRE(cmdHarmonySelect("vi", HarmonyQuantize::Bar, c));
+        l.to(kQuarter);
+        l.cmd(c);
+        CHECK_EQ(l.rootAt(kBar), 9);
+        l.cmd(cmdHarmonyAdvance(HarmonyQuantize::Now));            // back to the static tonic
+        CHECK_EQ(l.rootAt(kBar + 1), 0);
+    }
+    const std::string s = scene(R"({ "mode": "weighted", "rhythm": ["1 bars", "3 beats"] })",
+        R"({ "id": "c", "engine": "chords", "step": "1/8", "register": "C4", "chords": { "voices": 4 } },
+           { "id": "t", "engine": "turing", "step": "1/8", "register": "C5", "channel": 2, "chordFollow": "tones", "turing": { "length": 8, "knob": 0.5 } })");
+    auto script = [&](Engine& e, OutBuffer& b, MusicalTime t) {      // the same commands at the same times
+        if (t == 2 * kBar) { e.apply(cmdHarmonyTension(0.8), b); e.apply(cmdHarmonyRate(1.5), b); }
+        if (t == 3 * kBar + kQuarter) { Command c; cmdHarmonySelect("bVI", HarmonyQuantize::Phrase, c); e.apply(c, b); e.apply(cmdHarmonyHold(HarmonyQuantize::Phrase), b); }
+        if (t == 3 * kBar + 2 * kQuarter) e.apply(cmdChordFollow(1, ChordFollow::Fixed), b);
+        if (t == 11 * kBar) e.apply(cmdHarmonyResume(HarmonyQuantize::Bar), b);
+        if (t == 11 * kBar + kQuarter) e.apply(cmdHarmonyResolve(HarmonyQuantize::Chord), b);
+    };
+    auto runFrom = [&](Engine& e, MusicalTime from, MusicalTime end, std::vector<OutEvent>& outv) {
+        OutBuffer b;
+        for (MusicalTime t = from; t < end; t += kQuarter / 4) { script(e, b, t); b.clear(); e.render(t + kQuarter / 4, b); outv.insert(outv.end(), b.begin(), b.end()); }
+    };
+    SceneConfig sc = parse(s);
+    Engine a; std::string err; REQUIRE(a.prepare(sc, &err));
+    std::vector<OutEvent> head, tail, tail2;
+    const MusicalTime mid = 3 * kBar + 3 * kQuarter;                 // actions are waiting for the phrase
+    runFrom(a, 0, mid, head);
+    REQUIRE(a.pendingHarmonyActions() == 2u);
+    Json st = saveRuntimeState(a), re; REQUIRE(Json::parse(st.dump(), re, &err));
+    runFrom(a, mid, 24 * kBar, tail);
+    Engine b; REQUIRE(b.prepare(sc, &err)); REQUIRE(loadRuntimeState(b, re, &err));
+    runFrom(b, mid, 24 * kBar, tail2);
+    CHECK(!tail.empty());
+    CHECK(tail == tail2);
 }
