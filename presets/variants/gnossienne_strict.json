@@ -1,0 +1,7 @@
+{
+  // A variant: the Gnossienne with every chord fitted to the melody's collection
+  // (B♭ minor becomes B D♭ F). Only what differs from the preset is written here.
+  "basedOn": "../satie_gnossienne",
+  "name": "Gnossienne, strict fit",
+  "voices": [ { "id": "acc", "chords": { "fit": "strict" } } ]
+}

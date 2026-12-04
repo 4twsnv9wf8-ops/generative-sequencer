@@ -1,0 +1,7 @@
+{
+  // A variant: the Ogive with variation on. Statements may be transposed, restated in Aeolian or
+  // Mixolydian, augmented or reharmonized; the chant itself is unchanged.
+  "basedOn": "../satie_ogive",
+  "name": "Ogive, varied",
+  "voices": [ { "id": "chant", "motif": { "develop": 0.5 } } ]
+}

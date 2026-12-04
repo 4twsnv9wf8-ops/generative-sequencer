@@ -1557,11 +1557,185 @@ bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err) {
     return true;
 }
 
-bool loadSceneFile(const std::string& path, SceneConfig& out, Json* raw, std::string* err) {
+// ---------------------------------------------------------------------------
+// Variants, merge patches, adding voices (the preset browser)
+namespace {
+
+Json withoutKey(const Json& o, std::string_view key) {
+    Json r = Json::object();
+    for (const auto& [k, v] : o.members()) if (k != key) r.set(k, v);
+    return r;
+}
+std::string idOf(const Json& v) { const Json* id = v.get("id"); return id && id->isString() ? id->asString() : std::string(); }
+
+bool resolveDepth(const std::string& path, Json& out, std::string* err, int depth) {
+    if (depth > 4) { if (err) *err = path + ": \"basedOn\" nests more than four deep"; return false; }
     std::string text;
     if (!readFile(path, text)) { if (err) *err = "cannot read " + path; return false; }
     Json j;
     if (!Json::parse(text, j, err)) return false;
+    const Json* b = j.get("basedOn");
+    if (!b) { out = std::move(j); return true; }
+    if (!b->isString() || b->asString().empty()) { if (err) *err = path + ": \"basedOn\" must name a scene file"; return false; }
+    std::string dir;
+    const auto slash = path.find_last_of('/');
+    if (slash != std::string::npos) dir = path.substr(0, slash + 1);
+    std::string base = b->asString();
+    if (!base.empty() && base[0] == '/') dir.clear();
+    if (base.size() < 5 || base.compare(base.size() - 5, 5, ".json") != 0) base += ".json";
+    Json parent;
+    if (!resolveDepth(dir + base, parent, err, depth + 1)) return false;
+    out = mergePatch(parent, withoutKey(j, "basedOn"));
+    return true;
+}
+
+Json patchVoices(const Json& target, const Json& patch) {
+    if (!patch.isArray()) return patch;
+    Json r = Json::array();
+    if (target.isArray()) for (const auto& v : target.items()) {
+        const std::string id = idOf(v);
+        const Json* pv = nullptr;
+        for (const auto& q : patch.items()) if (!id.empty() && idOf(q) == id) pv = &q;
+        if (!pv) { r.push(v); continue; }
+        const Json* rm = pv->get("remove");
+        if (rm && rm->asBool()) continue;
+        r.push(mergePatch(v, *pv));
+    }
+    for (const auto& q : patch.items()) {
+        const std::string id = idOf(q);
+        bool known = false;
+        if (target.isArray()) for (const auto& v : target.items()) if (!id.empty() && idOf(v) == id) known = true;
+        const Json* rm = q.get("remove");
+        if (!known && !(rm && rm->asBool())) r.push(q);
+    }
+    return r;
+}
+
+bool sameJson(const Json& a, const Json& b) { return a.dump(0) == b.dump(0); }
+
+Json diffObjects(const Json& base, const Json& scene);
+Json diffVoices(const Json& base, const Json& scene) {
+    Json r = Json::array();
+    for (const auto& v : scene.items()) {
+        const std::string id = idOf(v);
+        const Json* bv = nullptr;
+        if (base.isArray()) for (const auto& q : base.items()) if (!id.empty() && idOf(q) == id) bv = &q;
+        if (!bv) { r.push(v); continue; }
+        if (sameJson(*bv, v)) continue;
+        Json d = diffObjects(*bv, v);
+        Json e = Json::object();
+        e.set("id", Json::string(id));
+        for (const auto& [k, x] : d.members()) if (k != "id") e.set(k, x);
+        r.push(std::move(e));
+    }
+    if (base.isArray()) for (const auto& q : base.items()) {
+        const std::string id = idOf(q);
+        bool kept = false;
+        for (const auto& v : scene.items()) if (idOf(v) == id) kept = true;
+        if (!kept && !id.empty()) { Json e = Json::object(); e.set("id", Json::string(id)); e.set("remove", Json::boolean(true)); r.push(std::move(e)); }
+    }
+    return r;
+}
+Json diffObjects(const Json& base, const Json& scene) {
+    Json r = Json::object();
+    for (const auto& [k, v] : scene.members()) {
+        const Json* b = base.get(k);
+        if (b && sameJson(*b, v)) continue;
+        if (b && k == "voices" && v.isArray()) { Json d = diffVoices(*b, v); if (d.size()) r.set(k, std::move(d)); continue; }
+        if (b && b->isObject() && v.isObject()) { r.set(k, diffObjects(*b, v)); continue; }
+        r.set(k, v);
+    }
+    for (const auto& [k, b] : base.members()) if (!scene.get(k)) r.set(k, Json::null());
+    return r;
+}
+
+Json renameStrings(const Json& j, const std::vector<std::pair<std::string, std::string>>& map) {
+    switch (j.type()) {
+        case Json::Type::String:
+            for (const auto& [a, b] : map) if (j.asString() == a) return Json::string(b);
+            return j;
+        case Json::Type::Array: { Json r = Json::array(); for (const auto& x : j.items()) r.push(renameStrings(x, map)); return r; }
+        case Json::Type::Object: { Json r = Json::object(); for (const auto& [k, x] : j.members()) r.set(k, renameStrings(x, map)); return r; }
+        default: return j;
+    }
+}
+
+} // namespace
+
+Json mergePatch(const Json& target, const Json& patch) {
+    if (!patch.isObject()) return patch;
+    Json r = target.isObject() ? target : Json::object();
+    for (const auto& [k, v] : patch.members()) {
+        if (v.isNull()) { r = withoutKey(r, k); continue; }
+        const Json* t = r.get(k);
+        if (k == "voices") r.set(k, patchVoices(t ? *t : Json::array(), v));
+        else r.set(k, mergePatch(t ? *t : Json::null(), v));
+    }
+    return r;
+}
+
+Json variantPatch(const Json& base, const Json& scene, const std::string& baseName) {
+    Json d = diffObjects(base, scene);
+    Json r = Json::object();
+    r.set("basedOn", Json::string(baseName));
+    for (const auto& [k, v] : d.members()) r.set(k, v);
+    return r;
+}
+
+bool addVoices(const Json& scene, const Json& other, Json& out, std::vector<std::string>* renamed, std::string* err) {
+    const Json* sv = scene.get("voices");
+    const Json* ov = other.get("voices");
+    const std::size_t ns = sv && sv->isArray() ? sv->size() : 0, no = ov && ov->isArray() ? ov->size() : 0;
+    if (ns + no > static_cast<std::size_t>(kMaxVoices)) {
+        if (err) *err = "adding " + std::to_string(no) + " voices to " + std::to_string(ns) + " would exceed " + std::to_string(kMaxVoices);
+        return false;
+    }
+    std::vector<std::string> taken;
+    std::vector<std::pair<int, int>> used;   // (port, channel 1–16)
+    auto portCh = [](const Json& v) {
+        const Json* p = v.get("port"); const Json* c = v.get("channel");
+        return std::pair<int, int>{p ? static_cast<int>(p->asInt()) : 0, c ? static_cast<int>(c->asInt()) : 1};
+    };
+    for (std::size_t i = 0; i < ns; ++i) { taken.push_back(idOf((*sv)[i])); used.push_back(portCh((*sv)[i])); }
+    std::vector<std::pair<std::string, std::string>> map;
+    for (std::size_t i = 0; i < no; ++i) {
+        const std::string id = idOf((*ov)[i]);
+        if (id.empty()) continue;
+        std::string nid = id;
+        for (int k = 2; std::find(taken.begin(), taken.end(), nid) != taken.end(); ++k) nid = id + std::to_string(k);
+        taken.push_back(nid);
+        if (nid != id) { map.emplace_back(id, nid); if (renamed) renamed->push_back(id + "→" + nid); }
+    }
+    out = scene;
+    Json voices = sv && sv->isArray() ? *sv : Json::array();
+    for (std::size_t i = 0; i < no; ++i) {
+        Json v = map.empty() ? (*ov)[i] : renameStrings((*ov)[i], map);
+        if (!map.empty()) {   // only the id and references are renamed: names and other strings stay
+            const Json* nm = (*ov)[i].get("name");
+            if (nm) v.set("name", *nm);
+        }
+        auto [port, ch] = portCh(v);
+        if (std::find(used.begin(), used.end(), std::pair<int, int>{port, ch}) != used.end()) {
+            int free = 0;
+            for (int c = 1; c <= 16 && !free; ++c) if (std::find(used.begin(), used.end(), std::pair<int, int>{port, c}) == used.end()) free = c;
+            if (free) {
+                if (renamed) renamed->push_back(idOf(v) + ": channel " + std::to_string(ch) + "→" + std::to_string(free));
+                v.set("channel", Json::integer(free));
+                ch = free;
+            }
+        }
+        used.emplace_back(port, ch);
+        voices.push(std::move(v));
+    }
+    out.set("voices", std::move(voices));
+    return true;
+}
+
+bool resolveSceneFile(const std::string& path, Json& out, std::string* err) { return resolveDepth(path, out, err, 0); }
+
+bool loadSceneFile(const std::string& path, SceneConfig& out, Json* raw, std::string* err) {
+    Json j;
+    if (!resolveSceneFile(path, j, err)) return false;
     if (raw) *raw = j;
     return parseScene(j, out, err);
 }

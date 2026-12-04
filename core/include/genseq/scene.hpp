@@ -10,7 +10,22 @@ constexpr int kSchemaVersion = 1;
 
 // Configuration (what the user built). Returns false with a message on error.
 bool parseScene(const Json& j, SceneConfig& out, std::string* error);
+// A scene file may be a variant of another: "basedOn": "satie_gnossienne" (a path relative to the
+// file, ".json" optional), and the rest of the file is a merge patch over that scene (mergePatch).
+// `raw` receives the resolved scene.
 bool loadSceneFile(const std::string& path, SceneConfig& out, Json* raw, std::string* error);
+bool resolveSceneFile(const std::string& path, Json& out, std::string* error);
+
+// Merge patch (RFC 7386) with one extension: "voices" arrays merge by voice id. A voice in the patch
+// with an id the target has is patched; a new id is appended; {"id": "x", "remove": true} deletes x.
+Json mergePatch(const Json& target, const Json& patch);
+// The patch that turns `base` into `scene`, with "basedOn": baseName: what a saved variant stores.
+Json variantPatch(const Json& base, const Json& scene, const std::string& baseName);
+// `scene` with the voices of `other` added (the preset browser's "Add voices"). The harmony, tempo and
+// everything else stay `scene`'s. An id already taken is renamed (mel → mel2), and references to it
+// inside the added voices follow; a MIDI channel already used on the same port moves to the lowest free
+// one. `renamed` (optional) lists "old→new" for each change. False when the voices would exceed 16.
+bool addVoices(const Json& scene, const Json& other, Json& out, std::vector<std::string>* renamed, std::string* error);
 
 // Runtime state (exact continuation). Restores onto an engine prepared from
 // the same configuration.

@@ -518,6 +518,22 @@ A performance (`genseq-render … --performance file.json`) can play input as we
 
 The interface pushes each incoming message into `Engine::input()` (a lock-free queue, safe from the MIDI thread) as `InputEvent { time, port, status, d1, d2 }`, with `time` the master (musical) time it arrived. `render` reads them in time order; a message stamped in the past takes effect at once. Played notes are passed through after `outputLatency()`, like everything else the engine sends.
 
+## Variants (the preset browser)
+
+A scene file may be written as a variant of another:
+
+```json
+{ "basedOn": "../satie_gnossienne", "name": "Gnossienne, strict fit",
+  "voices": [ { "id": "acc", "chords": { "fit": "strict" } } ] }
+```
+
+- `basedOn` is a path relative to the file; `.json` may be left off. A variant may itself be based on a variant, up to four deep.
+- The rest of the file is a merge patch (RFC 7386) over the base scene. Objects merge key by key, `null` removes a key, and anything else replaces it.
+- One extension: `voices` merge by voice `id`. A voice with an id the base has is patched, a new id is added, and `{ "id": "mel", "remove": true }` removes one.
+- `variantPatch(base, scene, name)` writes the smallest such file for an edited scene: what the interface stores under "Yours". Factory examples are in `presets/variants/`.
+
+`addVoices(scene, other, ...)` gives the preset browser's "Add voices": `scene` with `other`'s voices appended, keeping `scene`'s harmony, tempo and everything else. An id already taken is renamed (`mel` → `mel2`), and references to it inside the added voices follow (a chord voice fitting to `mel` now fits to `mel2`). A channel already used on the same port moves to the lowest free one. The changes are listed for the interface to show. More than 16 voices is refused. The app then moves to the result with a scene transition, so the voices already playing carry on untouched.
+
 ## Runtime state
 
 `genseq-render --state state.json` writes the engine's complete runtime state:
