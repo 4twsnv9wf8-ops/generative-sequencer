@@ -81,21 +81,21 @@ public final class MidiIO: @unchecked Sendable {
 
     /// Sends a batch from the engine. Each message becomes one MIDI 1.0 Universal MIDI Packet with its own timestamp.
     public func send(_ events: UnsafePointer<gs_midi>, count: Int) {
+        // A one-word packet takes 16 bytes of the list: 1,024 of them fit in 64 KB with room to spare.
         var packet = MIDIEventListInit(list, ._1_0)
+        var inList = 0
         for i in 0..<count {
-            let e = events[i]
-            let word: UInt32 = 0x2000_0000 | UInt32(e.port & 15) << 24 | UInt32(e.bytes.0) << 16 | UInt32(e.bytes.1) << 8 | (e.len > 2 ? UInt32(e.bytes.2) : 0)
-            var w = word
-            let next = MIDIEventListAdd(list, listSize, packet, HostClock.ticks(fromNs: e.host_ns), 1, &w)
-            if next == nil {                                  // full: send what there is and start again
+            if inList == 1024 {
                 deliver()
                 packet = MIDIEventListInit(list, ._1_0)
-                packet = MIDIEventListAdd(list, listSize, packet, HostClock.ticks(fromNs: e.host_ns), 1, &w)
-            } else {
-                packet = next!
+                inList = 0
             }
+            let e = events[i]
+            var w: UInt32 = 0x2000_0000 | UInt32(e.port & 15) << 24 | UInt32(e.bytes.0) << 16 | UInt32(e.bytes.1) << 8 | (e.len > 2 ? UInt32(e.bytes.2) : 0)
+            packet = MIDIEventListAdd(list, listSize, packet, HostClock.ticks(fromNs: e.host_ns), 1, &w)
+            inList += 1
         }
-        if list.pointee.numPackets > 0 { deliver() }
+        if inList > 0 { deliver() }
     }
 
     private func deliver() {

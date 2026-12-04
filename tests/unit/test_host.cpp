@@ -191,3 +191,33 @@ TEST_CASE("host: the C API") {
     gs_host_process(h, 900 * ms, sink, &got);
     gs_host_destroy(h);
 }
+
+#include <pthread.h>
+namespace {
+void* smallStackRun(void* p) {
+    auto* h = static_cast<EngineHost*>(p);
+    std::vector<Got> got;
+    got.reserve(100000);
+    h->process(0, sink, &got);
+    h->play();
+    for (uint64_t t = ms; t < 3000 * ms; t += 2 * ms) h->process(t, sink, &got);
+    h->send(Command{CommandType::SetMute, 0, 1, 0, 0});      // flushes a voice
+    h->stop();
+    h->process(3000 * ms, sink, &got);
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("host: play, render, mute and stop fit in a 512 KB thread stack (a Voice is close to a megabyte: never on the stack)") {
+    std::string err;
+    auto h = std::make_unique<EngineHost>();
+    REQUIRE(h->loadFile(std::string(GENSEQ_SOURCE_DIR) + "/presets/form_arc.json", &err));
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 512 * 1024);
+    pthread_t th;
+    REQUIRE(pthread_create(&th, &a, smallStackRun, h.get()) == 0);
+    pthread_join(th, nullptr);
+    pthread_attr_destroy(&a);
+    CHECK(true);
+}

@@ -22,7 +22,10 @@ struct ContentView: View {
             PlayerView()
         }
         .onChange(of: selected) { _, id in
-            if let p = presets.first(where: { $0.id == id }) { seq.load(url: p.url) }
+            if let p = presets.first(where: { $0.id == id }) {
+                seq.load(url: p.url)
+                if ProcessInfo.processInfo.arguments.contains("--autoplay") { seq.play() }   // for screenshots and tests
+            }
         }
         .onAppear {
             if selected == nil { selected = presets.first(where: { $0.id.hasSuffix("form_arc.json") })?.id ?? presets.first?.id }
@@ -168,7 +171,8 @@ struct MacroKnob: View {
         let value = dragValue ?? s.macros[index]
         VStack(spacing: 6) {
             ZStack {
-                Circle().stroke(Theme.line, lineWidth: 6)
+                Circle().trim(from: 0, to: 0.75).rotation(.degrees(135))
+                    .stroke(Theme.line, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 Circle().trim(from: 0, to: value * 0.75).rotation(.degrees(135))
                     .stroke(Theme.ink, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 laneRing(lane)

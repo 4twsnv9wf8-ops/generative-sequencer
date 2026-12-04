@@ -46,7 +46,7 @@ final class RenderThread: @unchecked Sendable {
         }
         t.name = "GenSeq render"
         t.qualityOfService = .userInteractive
-        t.stackSize = 1 << 20
+        t.stackSize = 1 << 23
         thread = t
         t.start()
     }
@@ -79,12 +79,18 @@ public struct EngineState: Sendable {
         public var state = State.empty
         public var position = 0.0          // 0 … 1 through the lane
         public var held = false
+        public init(state: State = .empty, position: Double = 0, held: Bool = false) {
+            self.state = state; self.position = position; self.held = held
+        }
     }
     public struct VoiceState: Sendable, Equatable {
         public var step: Int64 = 0
         public var notes: [UInt8] = []     // MIDI notes sounding now
         public var muted = false
         public var channel = 1
+        public init(step: Int64 = 0, notes: [UInt8] = [], muted: Bool = false, channel: Int = 1) {
+            self.step = step; self.notes = notes; self.muted = muted; self.channel = channel
+        }
     }
 
     init() {}

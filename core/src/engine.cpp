@@ -1,6 +1,7 @@
 // The render loop and voice graph (ARCHITECTURE §9.4, §12, §13).
 #include "genseq/engine.hpp"
 #include <algorithm>
+#include <memory>
 #include <numeric>
 
 namespace genseq {
@@ -664,7 +665,10 @@ void Engine::start() {
     for (int k = 0; k < nVoices_; ++k) {
         int i = topo_[static_cast<std::size_t>(k)];
         Voice& v = (*voices_)[static_cast<std::size_t>(i)];
-        v = Voice{};
+        // In place: a Voice is close to a megabyte, and `v = Voice{}` would build one on the stack first
+        // (an unoptimised build does), more than a real-time thread's stack holds.
+        std::destroy_at(&v);
+        std::construct_at(&v);
         v.cfg = scene_.voices[static_cast<std::size_t>(i)];
         v.index = i;
         v.topo = k;
@@ -2374,12 +2378,13 @@ void Engine::inputTrigger(const NoteTriggerConfig& n, bool on, OutBuffer& out) {
 }
 
 void Engine::flushVoice(Voice& v, OutBuffer& out) {
-    FixedVector<uint32_t, 2048> dropped;
+    auto& dropped = flushDropped_;                    // members, not locals: 72 KB is too much for a real-time stack
+    auto& offs = flushOffs_;
+    dropped.clear(); offs.clear();
     for (std::size_t i = 0; i < heap_.size(); ++i) {
         const auto& e = heap_.at(i);
         if (e.voice == v.index && e.kind == 2) dropped.push_back(e.token);
     }
-    FixedVector<PendingEvent, 2048> offs;
     heap_.removeIf([&](const PendingEvent& e) {
         if (e.voice != v.index) return false;
         if (e.kind == 0 && std::find(dropped.begin(), dropped.end(), e.token) == dropped.end()) offs.push_back(e);

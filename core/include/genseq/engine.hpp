@@ -501,6 +501,8 @@ private:
         bool held = false, moved = false;
     };
     std::array<AutoLaneRT, kMacroCount> auto_{};
+    FixedVector<uint32_t, 2048> flushDropped_;             // flushVoice's scratch
+    FixedVector<PendingEvent, 2048> flushOffs_;
     MusicalTime autoNext_ = kNever;
     void autoReset(MusicalTime t0);                         // the scene's written lanes, their loops from t0
     void autoStep(MusicalTime t);                          // recordings begin and end, lanes play
