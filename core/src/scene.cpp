@@ -1288,6 +1288,56 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     }
     if (auto* h = j.get("harmony")) { if (!parseHarmony(*h, sc, err)) return false; }
     if (!parseModulation(j.get("modulation"), j.get("macros"), sc, err)) return false;
+    if (auto* fo = j.get("form")) {                          // long-form development (docs/FORM.md)
+        auto fail = [&](const std::string& m) { if (err) *err = "form: " + m; return false; };
+        const Json* secs = fo->isArray() ? fo : fo->get("sections");
+        if (!secs || !secs->isArray() || secs->size() == 0) return fail("a list of sections, or { \"sections\": [...], \"end\": \"loop\" | \"hold\" | \"stop\" }");
+        if (fo->isObject()) {
+            const std::string end = gets(*fo, "end", "loop");
+            if (end == "loop") sc.form.end = FormConfig::End::Loop;
+            else if (end == "hold") sc.form.end = FormConfig::End::Hold;
+            else if (end == "stop") sc.form.end = FormConfig::End::Stop;
+            else return fail("end: loop | hold | stop");
+        }
+        for (const auto& x : secs->items()) {
+            if (!x.isObject()) return fail("each section is an object");
+            FormSection s;
+            s.name = gets(x, "name", std::to_string(sc.form.sections.size() + 1));
+            s.bars = geti(x, "bars", 8);
+            if (s.bars < 1 || s.bars > 4096) return fail("section '" + s.name + "': bars 1–4096");
+            if (auto* r = x.get("ramp")) {
+                if (!r->isNumber() || r->asInt() < 0) return fail("section '" + s.name + "': ramp is a number of bars (0: at once)");
+                s.rampBars = static_cast<int>(r->asInt());
+            }
+            if (auto* m = x.get("macros")) {
+                if (!m->isObject()) return fail("section '" + s.name + "': macros is an object, e.g. { \"density\": 0.3 }");
+                for (const auto& [name, val] : m->members()) {
+                    const int k = macroIndex(name);
+                    if (k < 0) return fail("section '" + s.name + "': unknown macro '" + name + "'");
+                    if (!val.isNumber()) return fail("section '" + s.name + "': macro " + name + ": 0 … 1");
+                    s.macros[static_cast<std::size_t>(k)] = static_cast<int16_t>(clampv(permille(val.asDouble()), 0, 1000));
+                }
+            }
+            auto ids = [&](const char* key, std::vector<std::string>& out) {
+                const Json* a = x.get(key);
+                if (!a) return true;
+                if (a->isString()) { out.push_back(a->asString()); return true; }
+                if (!a->isArray()) return false;
+                for (const auto& y : a->items()) { if (!y.isString()) return false; out.push_back(y.asString()); }
+                return true;
+            };
+            if (!ids("mute", s.muteIds) || !ids("unmute", s.unmuteIds)) return fail("section '" + s.name + "': mute / unmute: voice ids");
+            if (auto* k = x.get("key")) {
+                if (!k->isObject()) return fail("section '" + s.name + "': key is { \"tonic\": \"F\", \"scale\": \"lydian\" }");
+                int pc = sc.tonic;
+                if (auto* t = k->get("tonic")) { if (!t->isString() || !parsePitchClass(t->asString(), pc)) return fail("section '" + s.name + "': bad tonic"); }
+                const int si = ScaleLibrary::builtin().indexOf(gets(*k, "scale", sc.scale));
+                if (si < 0) return fail("section '" + s.name + "': unknown scale");
+                s.tonic = pc; s.scale = si;
+            }
+            sc.form.sections.push_back(std::move(s));
+        }
+    }
     if (auto* cl = j.get("cc")) {                            // controller output (Phase 5)
         auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
         if (!cl->isArray()) return fail("cc is a list of controller lanes");
@@ -2115,6 +2165,12 @@ Json EngineAccess::save(const Engine& e) {
     Json o = Json::object();
     o.set("schemaVersion", Json::integer(kSchemaVersion));
     o.set("now", Json::integer(e.now_));
+    if (e.scene_.form.active()) {
+        Json f = Json::array();
+        for (auto q : {static_cast<int64_t>(e.formSec_), static_cast<int64_t>(e.formPasses_), e.formT0_, e.formNext_, static_cast<int64_t>(e.formFree_), static_cast<int64_t>(e.formEnded_)}) f.push(Json::integer(q));
+        for (int k = 0; k < kMacroCount; ++k) f.push(Json::integer(e.formA_[static_cast<std::size_t>(k)]));
+        o.set("form", f);
+    }
     o.set("nextToken", Json::integer(e.nextToken_));
     o.set("seq", Json::integer(e.seq_));
     o.set("harmony", ctxJson(e.global_));
@@ -2390,6 +2446,13 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
     auto* vs = o.get("voices");
     if (!vs || vs->size() != static_cast<std::size_t>(e.nVoices_)) return fail("runtime state does not match this scene's voices");
     e.now_ = o.get("now") ? o.get("now")->asInt() : 0;
+    if (auto* f = o.get("form"); f && f->isArray() && f->size() == 6 + static_cast<std::size_t>(kMacroCount)) {
+        e.formSec_ = static_cast<int>((*f)[0].asInt()); e.formPasses_ = static_cast<int>((*f)[1].asInt());
+        e.formT0_ = (*f)[2].asInt(); e.formNext_ = (*f)[3].asInt();
+        e.formFree_ = static_cast<uint16_t>((*f)[4].asInt()); e.formEnded_ = (*f)[5].asInt() != 0;
+        if (e.formSec_ >= static_cast<int>(e.scene_.form.sections.size())) return fail("form state does not match the scene");
+        for (int k = 0; k < kMacroCount; ++k) e.formA_[static_cast<std::size_t>(k)] = static_cast<int>((*f)[6 + static_cast<std::size_t>(k)].asInt());
+    }
     e.nextToken_ = static_cast<uint32_t>(geti(o, "nextToken", 1));
     e.seq_ = static_cast<uint32_t>(o.get("seq") ? o.get("seq")->asInt() : 0);
     if (auto* h = o.get("harmony")) e.global_ = ctxFrom(*h);
@@ -2776,6 +2839,16 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
                 tc.cmd = cmdMarkov(v, MarkovOp::Learn, f, bars);
             } else if (d == "markovListen") tc.cmd = cmdMarkov(v, MarkovOp::Listen, getd(x, "value", 1) != 0 ? 1 : 0);
             else tc.cmd = cmdMarkov(v, d == "markovForget" ? MarkovOp::Forget : MarkovOp::Clear);
+        } else if (d == "form") {                        // go to a section of the long form at the next bar line
+            const Json* to = x.get("section");
+            int k = -1;
+            if (to && to->isNumber()) k = static_cast<int>(to->asInt()) - 1;
+            else if (to && to->isString()) {
+                const auto& secs = e.scene().form.sections;
+                for (std::size_t i = 0; i < secs.size(); ++i) if (secs[i].name == to->asString()) k = static_cast<int>(i);
+                if (k < 0) return fail("form: unknown section '" + to->asString() + "'");
+            }
+            tc.cmd = cmdFormGoto(k);
         } else if (d == "record") {                      // the last bars a voice sounded become a voice's pattern
             const int v = e.voiceIndex(gets(x, "voice", ""));
             if (v < 0) return fail("record needs a voice");

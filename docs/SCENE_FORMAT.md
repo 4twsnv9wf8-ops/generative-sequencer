@@ -526,6 +526,10 @@ A performance (`genseq-render … --performance file.json`) can play input as we
 
 The interface pushes each incoming message into `Engine::input()` (a lock-free queue, safe from the MIDI thread) as `InputEvent { time, port, status, d1, d2 }`, with `time` the master (musical) time it arrived. `render` reads them in time order; a message stamped in the past takes effect at once. Played notes are passed through after `outputLatency()`, like everything else the engine sends.
 
+## Scene: long form
+
+`form`: sections of a number of bars that move macros along a smooth curve (`macros`, `ramp`), `mute` / `unmute` voices, and change `key`. `end` is `loop`, `hold` or `stop`. A hand on a macro takes it from the form until the next section. See `docs/FORM.md`.
+
 ## Variants (the preset browser)
 
 A scene file may be written as a variant of another:

@@ -3,11 +3,12 @@ autonomous_chamber_ensemble 11539307f12b5810
 breathing_ensemble 8690cf37b73e1989
 breathing_night d23ceb558adba33a
 cellular_life_chords c8c6377a0480c383
-cellular_sierpinski d54983d438341833
+cellular_sierpinski aa6f139c799ec3e3
 chorale_progression f82e71dbfc4fbceb
 delay_ostinato 3d265dda84a04237
 echo_cascade 2c50fb744e6e5d63
 euclidean_counterpoint a2890ea25672fa4a
+form_arc 7028c6603fd9de48
 frahm_ostinato 8b86ad93416ee1d2
 functional_drift 88d19f5896b2cb5e
 glass_canon 24c1c5da4d746708

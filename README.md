@@ -2,7 +2,7 @@
 
 This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
-## Status: Markov chains, cellular automata, recording and preset variants complete; Satie addendum (Gravity, chromaticism, motifs, Satie modes) complete; Phase 5c (scene transitions) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`, `v0.5.0-phase5a`, `v0.5.1-phase5b`
+## Status: long form, Markov chains, cellular automata, recording and preset variants complete; Satie addendum (Gravity, chromaticism, motifs, Satie modes) complete; Phase 5c (scene transitions) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`, `v0.5.0-phase5a`, `v0.5.1-phase5b`
 
 | Area | State |
 |---|---|
@@ -41,6 +41,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Markov chains: pitch (order 1–2) and rhythm learned from written phrases, a MIDI file, or a voice as it plays (a live keyboard included); change and novelty; live learn, listen, forget. See `docs/MARKOV.md` | done |
 | Cellular automata: elementary (Wolfram rules, neighbourhood → degree) and Life-like grids (columns as chords); generations per cycle; reseeding when the world dies or repeats. See `docs/CELLULAR.md` | done |
 | Recording into pattern memory: what a voice sounded (a take, a live voice) becomes a step pattern with chords, ties and alterations; recall undoes it | done |
+| Long form: sections that move macros along a curve, bring voices in and out and change key; loop, hold or stop; the hand overrides a macro until the next section. See `docs/FORM.md` | done |
 | Preset variants (`basedOn` + merge patch), saving a variant, adding one scene's voices to another (`docs/SCENE_FORMAT.md`) | done |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 
@@ -49,7 +50,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 217 test cases
+./build/genseq-tests              # 220 test cases
 ```
 
 The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.

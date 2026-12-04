@@ -142,3 +142,6 @@ It is independent of Tension (the harmony's wish for instability) and Resolution
   - **Which voices.** Recording works on steps, Euclidean and extended Turing voices; the other engines rebuild their own patterns.
   - **In a performance:** `{ "bar": 9, "do": "record", "voice": "seq", "from": "kb", "bars": 2 }`.
 
+## Long form
+
+`cmdFormGoto(section)` starts a section of the scene's `form` at the next bar line (−1: the next one). A macro moved by hand is the hand's until the next section begins. In a performance: `{ "bar": 20, "do": "form", "section": "Peak" }`. See `docs/FORM.md`.

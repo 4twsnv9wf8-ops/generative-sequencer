@@ -149,7 +149,7 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
     "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony",
     "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli", "breathing_night",
     "satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive",
-    "markov_modal_line", "markov_answer", "cellular_sierpinski", "cellular_life_chords"};
+    "markov_modal_line", "markov_answer", "cellular_sierpinski", "cellular_life_chords", "form_arc"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }

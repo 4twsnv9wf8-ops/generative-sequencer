@@ -1,0 +1,12 @@
+{
+  // The Gnossienne in a long form: the melody alone with its chords, then more ornament and
+  // chromaticism, then a strict-collection middle where the chords fit the melody's notes, then the
+  // opening manner again with Resolution raised for the close. Based on the preset: only the form is new.
+  "basedOn": "../satie_gnossienne",
+  "name": "Gnossienne, long form",
+  "form": { "end": "hold", "sections": [
+    { "name": "Statement",  "bars": 16, "macros": { "tension": 0.45, "resolution": 0.5 }, "ramp": 0 },
+    { "name": "Colour",     "bars": 16, "macros": { "tension": 0.65, "evolution": 0.65, "resolution": 0.35 } },
+    { "name": "Withdrawal", "bars": 12, "macros": { "density": 0.35, "space": 0.75, "tension": 0.4 } },
+    { "name": "Close",      "bars": 12, "macros": { "density": 0.5, "space": 0.6, "tension": 0.3, "resolution": 0.95, "evolution": 0.3 } } ] }
+}

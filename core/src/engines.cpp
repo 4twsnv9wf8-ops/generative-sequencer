@@ -1456,11 +1456,16 @@ void cellWrite(Voice& v, Pattern& p) {
             const uint64_t row = v.caRows[0];
             if ((row >> i) & 1ull) {
                 const int n = (cellAt(row, i - 1, w, c.wrap) ? 4 : 0) | 2 | (cellAt(row, i + 1, w, c.wrap) ? 1 : 0);
-                PitchRef r; r.degree = static_cast<int16_t>(cellDegree(c, n)); s.notes.push_back(r);
+                PitchRef r; r.degree = static_cast<int16_t>(foldDegree(v, cellDegree(c, n))); s.notes.push_back(r);
             }
         } else {
             for (int r = 0; r < rows && static_cast<int>(s.notes.size()) < clampv(c.maxNotes, 1, kMaxChord); ++r)
-                if ((v.caRows[static_cast<std::size_t>(r)] >> i) & 1ull) { PitchRef pr; pr.degree = static_cast<int16_t>(cellDegree(c, r)); s.notes.push_back(pr); }
+                if ((v.caRows[static_cast<std::size_t>(r)] >> i) & 1ull) {
+                    PitchRef pr; pr.degree = static_cast<int16_t>(foldDegree(v, cellDegree(c, r)));
+                    bool dup = false;
+                    for (const auto& q : s.notes) dup |= q.degree == pr.degree;   // two rows folded onto one pitch sound once
+                    if (!dup) s.notes.push_back(pr);
+                }
         }
         if (!p.pitch.isLocked(i)) p.pitch.at(i) = s;
         if (!p.rhythm.isLocked(i)) p.rhythm.at(i) = {s.notes.empty() ? RhythmStep::Type::Rest : RhythmStep::Type::Trigger, 1};

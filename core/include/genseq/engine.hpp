@@ -111,6 +111,23 @@ struct ChromaticConfig {
     int budgetPermille = -1;          // the ensemble tension budget (−1: none)
 };
 
+// Long-form development (docs/FORM.md): the piece as a series of sections, each a number of bars,
+// moving the macros toward its own values, bringing voices in or out, and perhaps changing key.
+struct FormSection {
+    std::string name;
+    int bars = 8;
+    std::array<int16_t, kMacroCount> macros = [] { std::array<int16_t, kMacroCount> a{}; a.fill(-1); return a; }();   // −1: left as it is
+    int rampBars = -1;                       // bars to reach the section's values (−1: the whole section; 0: at once)
+    std::vector<std::string> muteIds, unmuteIds;
+    FixedVector<int8_t, kMaxVoices> mute, unmute;   // resolved at prepare
+    int tonic = -1, scale = -1;              // a key change at the section's start (−1: none)
+};
+struct FormConfig {
+    std::vector<FormSection> sections;
+    enum class End : uint8_t { Loop, Hold, Stop } end = End::Loop;   // after the last section: again, stay, or fall silent
+    bool active() const { return !sections.empty(); }
+};
+
 struct SceneConfig {
     int schemaVersion = 1;
     std::string name;
@@ -133,6 +150,7 @@ struct SceneConfig {
     struct Take { int voice = -1; MusicalTime period = 0; std::vector<TakeNote> notes; };
     std::vector<Take> takes;                                 // takes written in the scene: each voice plays its own from the start
     ChromaticConfig chromatic;                               // contextual chromaticism (Satie addendum)
+    FormConfig form;                                         // long-form development
 };
 
 // What a dependent voice sees from its source (§9).
@@ -169,6 +187,7 @@ enum class CommandType : uint8_t {
     Take,             // a > 0: loop the last a bars the voice sounded, from the next bar line; 0 release; −1 play the kept take again
     OrnamentCommit,   // a = 1: write the ornaments last heard into the pattern; 0: remove written ones (a snapshot is taken first)
     Markov,           // a = MarkovOp; b, c as below
+    FormGoto,         // a = section (0-based): it begins at the next bar line (−1: the next section)
     RecordPattern     // a = source voice (−1 the voice itself), b = bars: what it sounded, quantised to the voice's steps, as its pattern
 };
 // What a Markov command does.
@@ -228,6 +247,8 @@ inline Command cmdMarkov(int voice, MarkovOp op, int b = 0, int c = 0) { return 
 // Record into pattern memory: the last `bars` bars that `source` sounded (−1: the voice itself, e.g. a take
 // or what a live voice played) become this voice's pattern, quantised to its steps. Undo brings back the old one.
 inline Command cmdRecordPattern(int voice, int source, int bars) { return {CommandType::RecordPattern, static_cast<int8_t>(voice), source, bars, 0}; }
+// Long form: go to a section at the next bar line (−1: the next one).
+inline Command cmdFormGoto(int section) { return {CommandType::FormGoto, -1, section, 0, 0}; }
 inline Command cmdMotifReturn(int voice) { return {CommandType::RestoreOriginal, static_cast<int8_t>(voice), 0, 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
 // A macro, 0 … 1 (0.5 = the scene as written).
@@ -345,6 +366,9 @@ public:
     MusicalTime outputLatency() const { return latency_; }
     // Modulation: macro values (0 … 1000), and the routes the strictness guard refused (one line each).
     int macro(Macro m) const { return macros_[static_cast<std::size_t>(m)]; }
+    // Long-form position: the section playing (−1 none / not started), the bar within it, and whether the form has ended.
+    struct FormPosition { int section = -1; int bar = 0; int passes = 0; bool ended = false; };
+    FormPosition formPosition() const;
     // Harmonic Gravity in force for the scene (live, else as written): 0 … 1000, −1 off.
     int gravity() const { return sceneGravity(); }
     int chromaticism() const { return sceneChromatic(); }
@@ -434,6 +458,15 @@ private:
     std::array<FixedVector<uint8_t, kMaxModRoutes>, kMaxVoices> voiceRoutes_{};
     FixedVector<uint8_t, kMaxModRoutes> sceneRoutes_;
     std::array<int, kMacroCount> macros_{};
+    // Long-form development: the section playing, where it began, the macros as they were then, the macros
+    // a hand has moved since (the form lets go of them until the next section), and when the next begins.
+    int formSec_ = -1, formPasses_ = 0;
+    MusicalTime formT0_ = 0, formNext_ = kNever;
+    std::array<int, kMacroCount> formA_{};
+    uint16_t formFree_ = 0;
+    bool formEnded_ = false;
+    void formEnter(MusicalTime t, OutBuffer& out);
+    void formMacros(MusicalTime t);
     int gravityLive_ = -1;                          // live Harmonic Gravity; −1: the scene's
     int harmonicResLive_ = -1;                      // live harmonic resolution; −1: the scene's
     std::array<std::array<int, 2>, kMaxVoices> resLive_ = [] { std::array<std::array<int, 2>, kMaxVoices> a{}; for (auto& x : a) x = {-1, -1}; return a; }();

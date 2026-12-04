@@ -458,6 +458,11 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
         succ[static_cast<std::size_t>(from)].push_back(static_cast<int8_t>(to));
         ++indeg[static_cast<std::size_t>(to)];
     };
+    for (auto& sec : scene_.form.sections) {               // long form: the voices each section brings in or out
+        sec.mute.clear(); sec.unmute.clear();
+        for (const auto& id : sec.muteIds) { const int k = find(id); if (k < 0) return fail("form section '" + sec.name + "': unknown voice '" + id + "'"); sec.mute.push_back(static_cast<int8_t>(k)); }
+        for (const auto& id : sec.unmuteIds) { const int k = find(id); if (k < 0) return fail("form section '" + sec.name + "': unknown voice '" + id + "'"); sec.unmute.push_back(static_cast<int8_t>(k)); }
+    }
     for (int i = 0; i < nVoices_; ++i) {
         VoiceConfig& c = scene_.voices[static_cast<std::size_t>(i)];
         if (c.phasing.mode != PhasingConfig::Mode::None) {
@@ -628,6 +633,8 @@ void Engine::start() {
     owners_.policy = scene_.overlap;
     nextToken_ = 1; seq_ = 0;
     macros_ = scene_.mod.macros;
+    formSec_ = -1; formPasses_ = 0; formT0_ = 0; formFree_ = 0; formEnded_ = false;
+    formNext_ = scene_.form.active() ? 0 : kNever;
     envTrig_.fill(-1);
     occ_.fill(OccSlot{});
     occBase_ = 0;
@@ -1425,10 +1432,13 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
             default: break;
         }
         if (!cc_.empty()) tn = std::min(tn, ccNext());
+        tn = std::min(tn, formNext_);
         if (tn >= t1) break;
         bus_.clear();
         mutReqs_.clear();
         if (!inbox_.empty() && inbox_[0].time <= tn) processInput(tn, out);   // before anything else at this instant
+        if (formNext_ <= tn) formEnter(tn, out);                // long form: the next section begins
+        if (formSec_ >= 0) formMacros(tn);
         if (const int ph = txPhase_.load(std::memory_order_relaxed)) {           // a scene transition
             if (ph == 1 && tn >= txT0_) txBegin(tn);
             if (txPhase_.load(std::memory_order_relaxed) == 2 && tn >= txTs_) { txAdopt(tn, true); txPhase_.store(3, std::memory_order_relaxed); }
@@ -1898,6 +1908,8 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
         table.slot[static_cast<std::size_t>(i)] = j >= 0 ? voices_->slot[static_cast<std::size_t>(j)] : incoming_.slot[static_cast<std::size_t>(i)];
     }
     std::swap(scene_, n.scene_);                    // the scene left behind stays readable (eventVoice)
+    formSec_ = -1; formPasses_ = 0; formFree_ = 0; formEnded_ = false;   // the target scene's form starts here
+    formNext_ = scene_.form.active() ? t : kNever;
     *voices_ = table;
     nVoices_ = nNew;
     txOld_ = oldOf;
@@ -2023,6 +2035,54 @@ int sweepFromRate(int r) {
 }
 } // namespace
 
+// ---------------------------------------------------------------------------
+// Long-form development (docs/FORM.md)
+void Engine::formEnter(MusicalTime t, OutBuffer& out) {
+    const auto& f = scene_.form;
+    int next = formSec_ + 1;
+    if (next >= static_cast<int>(f.sections.size())) {
+        if (f.end == FormConfig::End::Loop) { next = 0; ++formPasses_; }
+        else {
+            formNext_ = kNever; formEnded_ = true;
+            if (f.end == FormConfig::End::Stop)
+                for (int i = 0; i < nVoices_; ++i) { Voice& v = (*voices_)[static_cast<std::size_t>(i)]; if (!v.cfg.muted) { flushVoice(v, out); v.cfg.muted = true; } }
+            return;   // Hold: the last section's values stay
+        }
+    }
+    const FormSection& s = f.sections[static_cast<std::size_t>(next)];
+    formSec_ = next; formT0_ = t; formA_ = macros_; formFree_ = 0;
+    formNext_ = t + barLen_ * std::max(1, s.bars);
+    for (auto i : s.mute) { Voice& v = (*voices_)[static_cast<std::size_t>(i)]; if (!v.cfg.muted) { flushVoice(v, out); v.cfg.muted = true; } }
+    for (auto i : s.unmute) (*voices_)[static_cast<std::size_t>(i)].cfg.muted = false;
+    if (s.tonic >= 0 && s.scale >= 0) {
+        const MusicalTime saved = now_;
+        now_ = t;
+        apply(cmdSetKey(s.tonic, s.scale, HarmonyQuantize::Now), out);
+        now_ = saved;
+    }
+}
+
+void Engine::formMacros(MusicalTime t) {
+    const FormSection& s = scene_.form.sections[static_cast<std::size_t>(formSec_)];
+    const MusicalTime ramp = s.rampBars < 0 ? barLen_ * std::max(1, s.bars) : barLen_ * s.rampBars;
+    // smooth: slow at both ends (3x² − 2x³), in permille
+    int x = ramp <= 0 ? 1000 : static_cast<int>(std::min<MusicalTime>(1000, (t - formT0_) * 1000 / ramp));
+    x = static_cast<int>(static_cast<int64_t>(x) * x * (3000 - 2 * x) / 1000000);
+    for (int k = 0; k < kMacroCount; ++k) {
+        const int b = s.macros[static_cast<std::size_t>(k)];
+        if (b < 0 || ((formFree_ >> k) & 1u)) continue;
+        const int a = formA_[static_cast<std::size_t>(k)];
+        macros_[static_cast<std::size_t>(k)] = a + (b - a) * x / 1000;
+    }
+}
+
+Engine::FormPosition Engine::formPosition() const {
+    FormPosition p;
+    p.section = formSec_; p.passes = formPasses_; p.ended = formEnded_;
+    if (formSec_ >= 0) p.bar = static_cast<int>(floorDiv(now_ - formT0_, barLen_));
+    return p;
+}
+
 void Engine::processInput(MusicalTime t, OutBuffer& out) {
     const MusicalTime saved = now_;
     now_ = t;                                          // pads' commands are quantised from this instant
@@ -2141,7 +2201,7 @@ int Engine::targetValue(InputTarget t, int arg) const {
 
 void Engine::setTarget(InputTarget t, int arg, int value) {
     switch (t) {
-        case InputTarget::Macro: macros_[static_cast<std::size_t>(arg)] = clampv(value, 0, 1000); break;
+        case InputTarget::Macro: macros_[static_cast<std::size_t>(arg)] = clampv(value, 0, 1000); formFree_ = static_cast<uint16_t>(formFree_ | (1u << arg)); break;
         case InputTarget::HarmonyTension: hstate_.tensionPermille = clampv(value, 0, 1000); break;
         case InputTarget::Gravity: gravityLive_ = clampv(value, 0, 1000); break;
         case InputTarget::Chromaticism: chromaticLive_ = clampv(value, 0, 1000); break;
@@ -2287,8 +2347,17 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             }
             return;
         }
+        case CommandType::FormGoto: {
+            const int n = static_cast<int>(scene_.form.sections.size());
+            if (!n || c.a >= n) return;
+            if (c.a >= 0) formSec_ = c.a - 1;                  // formEnter moves on by one
+            formEnded_ = false;
+            const MusicalTime b = floorDiv(now_, barLen_) * barLen_;
+            formNext_ = b == now_ ? now_ : b + barLen_;
+            return;
+        }
         case CommandType::SetMacro:
-            if (c.a >= 0 && c.a < kMacroCount) macros_[static_cast<std::size_t>(c.a)] = clampv(c.b, 0, 1000);
+            if (c.a >= 0 && c.a < kMacroCount) { macros_[static_cast<std::size_t>(c.a)] = clampv(c.b, 0, 1000); formFree_ = static_cast<uint16_t>(formFree_ | (1u << c.a)); }
             return;
         case CommandType::BeginTransition:
             if (next_ && txPhase_.load(std::memory_order_relaxed) == 0) {
