@@ -4,6 +4,7 @@
 // stored by value (no heap, no virtual dispatch in the real-time path). The
 // interfaces in ARCHITECTURE §7.2 describe the contract each one fulfils.
 #pragma once
+#include <bitset>
 #include <cstdint>
 #include <string>
 #include "genseq/pattern.hpp"
@@ -74,10 +75,16 @@ struct DroneConfig {
 };
 
 struct TintMelodyConfig {
-    enum class Mode : uint8_t { Expand, Ascend, Descend, Toward, Sequence } mode = Mode::Expand;
+    // AscendAway … AscendToward are the four melodic modes described by Hillier and
+    // implemented in Algo Pärt (mode1–mode4): a phrase of length n spans n scale steps
+    // and includes the centre once (n + 1 notes). Expand / Toward / Ascend / Descend
+    // are this engine's own conventions.
+    enum class Mode : uint8_t { Expand, Ascend, Descend, Toward, Sequence,
+                                AscendAway, DescendAway, DescendToward, AscendToward } mode = Mode::Expand;
+    FixedVector<Mode, 8> modeCycle;           // if non-empty: one mode per phrase, cycling (overrides mode)
     int center = 0;                           // scale degree
     int direction = 1;
-    bool alternate = true;                    // alternate direction each phrase
+    bool alternate = true;                    // alternate direction each phrase (Expand / Toward only)
     bool returnToCenter = true;
     FixedVector<uint8_t, 64> phraseLengths;   // default 1,2,3,4,5,6,7
     FixedVector<int16_t, kMaxSteps> sequence; // for Sequence mode
@@ -85,11 +92,19 @@ struct TintMelodyConfig {
 
 enum class RegisterPolicy : uint8_t { KeepPosition, Rest, ReflectPosition, OctaveFold };
 enum class TintDuration : uint8_t { Source, OwnGate, UntilNext };
+// Positions: a fixed position, or a cycling sequence of positions (Hillier's constant and
+// alternating positions). Step: the stepwise process reconstructed for Summa by Cornelissen
+// (Algo Pärt §4.2): move to a neighbouring triad note while staying at least in position p.
+enum class TintProcess : uint8_t { Positions, Step };
 struct TintConfig {
     std::string sourceId;
     int sourceIndex = -1;                          // resolved at load
     FixedVector<int8_t, 16> positions;             // e.g. {−1} or {+1, −1}
-    bool allowUnison = false;
+    bool allowUnison = false;                      // extension: counts m itself as rank ±1
+    int octaveShift = 0;                           // octaves added after rank selection (−4..4)
+    bool restOnOctave = false;                     // rest when the T-pitch has m's pitch class
+    bool phraseReset = false;                      // restart the position sequence at each M phrase
+    TintProcess process = TintProcess::Positions;
     RegisterPolicy registerPolicy = RegisterPolicy::KeepPosition;
     int triadTonic = -1;                           // −1 = scene tonic
     PitchClassSet triad = PitchClassSet::of({0, 4, 7});  // relative to triadTonic
@@ -129,6 +144,9 @@ struct VoiceConfig {
     TintConfig tint;
 };
 
+// "No T-pitch": the pitch-class set is empty, or no previous note in a process.
+constexpr int kNoTPitch = -100000;
+
 struct TuringFlip { int64_t step; int bit; };
 
 // Runtime state of one voice. Everything needed for exact continuation.
@@ -160,8 +178,12 @@ struct Voice {
     // Euclidean pending change (applied at cycle boundary)
     int pendingPulses = -1, pendingSteps = -1;
 
+    // Tintinnabuli melody: phrase starts by pitch-layer index (derived from config)
+    std::bitset<kMaxSteps> phraseStart;
+
     // Tintinnabuli transformer
     uint32_t tintCount = 0, tintPosIdx = 0;
+    int tintPrev = kNoTPitch;         // Step process: previous logical T-pitch (before shift / register)
     int heldPitch = -1;                    // UntilNext / Drone single held note bookkeeping
     uint32_t heldToken = 0;
 
@@ -177,11 +199,33 @@ struct Voice {
 
 // --- engine functions (engines.cpp) ---------------------------------------
 void euclidPattern(int pulses, int steps, int rotation, FixedVector<uint8_t, kMaxSteps>& out);
-// Tintinnabuli T-pitch: the |position|-th triad pitch above (+) or below (−) m.
-// Returns −1 if none exists in 0..127.
+// Tintinnabuli rank selection: the |position|-th pitch of the (absolute) pitch-class set
+// strictly above (+) or below (−) m; with allowUnison, m itself counts as rank ±1.
+// The result is a signed integer and may lie outside MIDI 0..127; it is validated only
+// at emission. Returns kNoTPitch only if the set is empty.
+int tintinnabuliRank(int m, PitchClassSet triadAbsolute, int position, bool allowUnison);
+// Convenience: tintinnabuliRank restricted to MIDI 0..127 (−1 outside).
 int tintinnabuliPitch(int m, PitchClassSet triadAbsolute, int position, bool allowUnison);
-int applyRegisterPolicy(int m, PitchClassSet triadAbs, int position, bool allowUnison, RegisterPolicy p,
-                        int low, int high, bool extended);
+
+// The complete emission rule of one T-note, in order:
+//   1. rank selection (signed)   2. + 12·octaveShift   3. optional octave-equivalence rest
+//   4. register policy for the voice range   5. validation against MIDI 0..127.
+struct TintRule {
+    PitchClassSet triad;               // absolute pitch classes
+    int position = -1;
+    bool allowUnison = false;
+    int octaveShift = 0;
+    bool restOnOctave = false;
+    RegisterPolicy policy = RegisterPolicy::KeepPosition;
+    int low = 0, high = 127;
+    bool extended = false;
+};
+int tintinnabuliEmit(int m, const TintRule& r);      // −1 = rest
+// Steps 2–5 for a logical T-pitch already chosen (by the Step process).
+int tintinnabuliEmitLogical(int m, int logicalT, const TintRule& r);
+// Step process (p = r.position): returns the next logical T-pitch, given the previous one
+// (kNoTPitch at the start, where it returns T_p(m)).
+int tintinnabuliStep(int m, int prevT, PitchClassSet triad, int position);
 
 void seedVoiceStreams(Voice& v, uint64_t sceneSeed);
 void generatePattern(Voice& v, MusicalTime barLen);       // establishes pattern memory

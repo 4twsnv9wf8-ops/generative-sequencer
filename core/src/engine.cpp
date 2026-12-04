@@ -194,12 +194,16 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             MusicalTime perfOff = hold ? kNever : v.clock.masterTimeOf(onV + durV) + c.microOffset;
             RealizeArgs ra{c.registerBase, c.remap, v.prevPitch, v.prevDir};
             bool first = true;
+            const int pidx = v.ppos % p.pitch.length;
+            const bool phraseStart = (c.engine == EngineType::TintMelody && !c.explicitLayers.hasPitch)
+                                         ? v.phraseStart.test(static_cast<std::size_t>(pidx)) : pidx == 0;
+            const uint8_t evFlags = phraseStart ? kEvPhraseStart : 0;
             if (hold) { v.droneHeld.clear(); v.droneTokens.clear(); }
             for (const PitchRef& ref : ps.notes) {
                 int m = realize(ref, p.authored, v.ctx, ra);
                 if (m < 0) continue;
                 int vel = clampv(static_cast<int>(vs.value), 1, 127);
-                bus_.push_back({t, perfOn, perfOff, static_cast<int16_t>(m), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0});
+                bus_.push_back({t, perfOn, perfOff, static_cast<int16_t>(m), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
                 if (!c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly)) {
                     uint32_t tok = schedule(v, m, vel, perfOn, perfOff);
                     if (hold) { v.droneHeld.push_back(static_cast<int8_t>(m)); v.droneTokens.push_back(tok); }
@@ -236,14 +240,30 @@ void Engine::runTransformer(Voice& v) {
     for (std::size_t i = 0; i < n; ++i) {
         const VoiceEvent e = bus_[i];
         if (e.voice != tc.sourceIndex || e.lineage >= kMaxLineage) continue;
+        if (tc.phraseReset && (e.flags & kEvPhraseStart)) { v.tintPosIdx = 0; v.tintPrev = kNoTPitch; }
         uint32_t k = v.tintCount++;
         if (tc.followEvery > 1 && (k % static_cast<uint32_t>(tc.followEvery)) != 0) continue;
+        // The position advances with every accepted M-note, before the register policy:
+        // a rest caused by the policy does not shift the alternation.
         int pos = tc.positions[v.tintPosIdx % tc.positions.size()];
         ++v.tintPosIdx;
         int tonic = tc.triadTonic >= 0 ? tc.triadTonic : global_.tonic;
-        PitchClassSet triad = tc.triad.transposed(tonic);
-        int tp = applyRegisterPolicy(e.pitch, triad, pos, tc.allowUnison, tc.registerPolicy,
-                                     v.cfg.constraints.low, v.cfg.constraints.high, tc.extended);
+        TintRule rule;
+        rule.triad = tc.triad.transposed(tonic);
+        rule.position = pos;
+        rule.allowUnison = tc.allowUnison;
+        rule.octaveShift = tc.octaveShift;
+        rule.restOnOctave = tc.restOnOctave;
+        rule.policy = tc.registerPolicy;
+        rule.low = v.cfg.constraints.low; rule.high = v.cfg.constraints.high;
+        rule.extended = tc.extended;
+        int tp;
+        if (tc.process == TintProcess::Step) {
+            v.tintPrev = tintinnabuliStep(e.pitch, v.tintPrev, rule.triad, pos);   // logical state, before shift / register
+            tp = tintinnabuliEmitLogical(e.pitch, v.tintPrev, rule);
+        } else {
+            tp = tintinnabuliEmit(e.pitch, rule);
+        }
         if (tp < 0) continue;
         MusicalTime on = tc.followPerformed ? e.perfTime : e.time;
         MusicalTime off = kNever;
@@ -254,7 +274,7 @@ void Engine::runTransformer(Voice& v) {
         }
         int vel = clampv(static_cast<int>(e.velocity) * tc.velocityPermille / 1000, 1, 127);
         bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
-                        static_cast<uint8_t>(e.lineage + 1)});
+                        static_cast<uint8_t>(e.lineage + 1), e.flags});
         if (v.cfg.muted) continue;
         if (untilNext && v.heldToken) { pushRelease(heap_, v, v.heldPitch, v.heldToken, on, seq_); v.heldToken = 0; }
         uint32_t tok = schedule(v, tp, vel, on, off);

@@ -1,4 +1,5 @@
 // Euclidean, Turing Machine and tintinnabuli rule tests.
+#include <vector>
 #include <string>
 #include "genseq/voice.hpp"
 #include "test.hpp"
@@ -153,45 +154,136 @@ TEST_CASE("turing: density gates trigger in proportion") {
 }
 
 // --------------------------------------------------------------------------- tintinnabuli
-TEST_CASE("tintinnabuli: worked examples on the A-minor triad") {
-    PitchClassSet am = PitchClassSet::of({0, 3, 7}).transposed(9);   // A C E
-    CHECK_EQ(tintinnabuliPitch(62, am, -1, false), 60);   // D4 → C4 (first inferior)
-    CHECK_EQ(tintinnabuliPitch(62, am, +1, false), 64);   // D4 → E4 (first superior)
-    CHECK_EQ(tintinnabuliPitch(64, am, -1, false), 60);   // E4 is a triad tone: unison excluded → C4
-    CHECK_EQ(tintinnabuliPitch(64, am, -1, true), 64);    // unison allowed → E4
-    CHECK_EQ(tintinnabuliPitch(64, am, +1, false), 69);   // E4 → A4
-    CHECK_EQ(tintinnabuliPitch(62, am, -2, false), 57);   // D4 → A3 (second inferior)
-    CHECK_EQ(tintinnabuliPitch(62, am, +3, false), 72);   // D4 → E4, A4, C5
-    CHECK_EQ(tintinnabuliPitch(1, am, -2, false), -1);    // nothing below MIDI 0
+static const PitchClassSet kAm = PitchClassSet::of({0, 3, 7}).transposed(9);
+static const PitchClassSet kC = PitchClassSet::of({0, 4, 7});
+
+static std::vector<int> tVoice(const std::vector<int>& melody, PitchClassSet tri, const std::vector<int>& positions) {
+    std::vector<int> out;
+    for (std::size_t i = 0; i < melody.size(); ++i)
+        out.push_back(tintinnabuliPitch(melody[i], tri, positions[i % positions.size()], false));
+    return out;
 }
 
-TEST_CASE("tintinnabuli: positional rule holds for every pitch, position and unison policy") {
+TEST_CASE("tintinnabuli: worked examples on the A-minor triad") {
+    CHECK_EQ(tintinnabuliPitch(62, kAm, -1, false), 60);   // D4 → C4 (first inferior)
+    CHECK_EQ(tintinnabuliPitch(62, kAm, +1, false), 64);   // D4 → E4 (first superior)
+    CHECK_EQ(tintinnabuliPitch(64, kAm, -1, false), 60);   // E4 is a triad tone: unison excluded → C4
+    CHECK_EQ(tintinnabuliPitch(64, kAm, -1, true), 64);    // unison counted (extension) → E4
+    CHECK_EQ(tintinnabuliPitch(64, kAm, +1, false), 69);   // E4 → A4
+    CHECK_EQ(tintinnabuliPitch(62, kAm, -2, false), 57);   // D4 → A3 (second inferior)
+    CHECK_EQ(tintinnabuliPitch(62, kAm, +3, false), 72);   // D4 → E4, A4, C5
+    CHECK_EQ(tintinnabuliPitch(1, kAm, -2, false), -1);    // below MIDI 0 …
+    CHECK_EQ(tintinnabuliRank(1, kAm, -2, false), -3);     // … but the rank itself is well defined (A−1)
+    CHECK_EQ(tintinnabuliRank(60, PitchClassSet{}, 1, false), kNoTPitch);
+}
+
+// Independent fixture: research briefing, table of A-minor test vectors (A natural minor M, A-minor triad T).
+TEST_CASE("tintinnabuli: briefing test vectors (A minor)") {
+    const std::vector<int> M = {69, 71, 72, 74, 76, 77, 79, 81};
+    CHECK(tVoice(M, kAm, {+1}) == (std::vector<int>{72, 72, 76, 76, 81, 81, 81, 84}));
+    CHECK(tVoice(M, kAm, {+2}) == (std::vector<int>{76, 76, 81, 81, 84, 84, 84, 88}));
+    CHECK(tVoice(M, kAm, {-1}) == (std::vector<int>{64, 69, 69, 72, 72, 76, 76, 76}));
+    CHECK(tVoice(M, kAm, {-2}) == (std::vector<int>{60, 64, 64, 69, 69, 72, 72, 72}));
+    CHECK(tVoice(M, kAm, {+1, -1}) == (std::vector<int>{72, 69, 76, 72, 81, 76, 81, 76}));
+    CHECK_EQ(tintinnabuliPitch(71, kAm, +3, false), 81);   // rank 3 (engine convention): B4 → A5 above …
+    CHECK_EQ(tintinnabuliPitch(71, kAm, -3, false), 60);   // … C4 below
+    CHECK_EQ(tintinnabuliPitch(69, kAm, +1, false), 72);   // exact triad-tone input: A4 → C5, E4
+    CHECK_EQ(tintinnabuliPitch(69, kAm, -1, false), 64);
+}
+
+// Independent fixture: Algo Pärt (tintinnabulipy, MIT), doctests and unit tests of
+// ConstantProcess and AlternatingProcess on C major / C-major triad, melody C4 D4 E4 F4 G4.
+TEST_CASE("tintinnabuli: Algo Pärt fixtures (C major)") {
+    const std::vector<int> M = {60, 62, 64, 65, 67};
+    CHECK(tVoice(M, kC, {+1}) == (std::vector<int>{64, 64, 67, 67, 72}));        // E4 E4 G4 G4 C5
+    CHECK(tVoice(M, kC, {+2}) == (std::vector<int>{67, 67, 72, 72, 76}));        // G4 G4 C5 C5 E5
+    CHECK(tVoice(M, kC, {-3}) == (std::vector<int>{48, 52, 52, 55, 55}));        // C3 E3 E3 G3 G3
+    CHECK(tVoice(M, kC, {+1, -1}) == (std::vector<int>{64, 60, 67, 64, 72}));    // E4 C4 G4 E4 C5
+    CHECK(tVoice(M, kC, {+2, -2}) == (std::vector<int>{67, 55, 72, 60, 76}));    // G4 G3 C5 C4 E5
+    CHECK(tVoice(M, kC, {-3, +3}) == (std::vector<int>{48, 72, 52, 76, 55}));    // C3 C5 E3 E5 G3
+}
+
+// Independent fixture: Algo Pärt StepProcess unit test (the stepwise process of Summa).
+TEST_CASE("tintinnabuli: stepwise process matches Algo Pärt fixtures") {
+    auto run = [](const std::vector<int>& M, int p, int t0) {
+        std::vector<int> out; int prev = t0;
+        for (int m : M) { prev = tintinnabuliStep(m, prev, kC, p); out.push_back(prev); }
+        return out;
+    };
+    const std::vector<int> M = {60, 62, 64, 65, 67};
+    CHECK(run(M, 1, kNoTPitch) == (std::vector<int>{64, 67, 72, 67, 72}));            // E4 G4 C5 G4 C5
+    // starting from position 2 (G4), then the process in position 1
+    std::vector<int> b = {67};
+    for (std::size_t i = 1; i < M.size(); ++i) b.push_back(tintinnabuliStep(M[i], b.back(), kC, 1));
+    CHECK(b == (std::vector<int>{67, 64, 67, 72, 76}));                               // G4 E4 G4 C5 E5
+    // invariants for a stepwise melody: always at least in position p, and moving to a neighbouring triad note
+    std::vector<int> walk;
+    for (int i = 0; i < 40; ++i) walk.push_back(60 + std::vector<int>{0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2}[static_cast<std::size_t>(i % 14)]);
+    for (int p : {1, 2, -1, -2}) {
+        auto t = run(walk, p, kNoTPitch);
+        for (std::size_t i = 0; i < t.size(); ++i) {
+            int bound = tintinnabuliRank(walk[i], kC, p, false);
+            CHECK(p > 0 ? t[i] >= bound : t[i] <= bound);
+            if (i) CHECK(t[i] == tintinnabuliRank(t[i - 1], kC, 1, false) || t[i] == tintinnabuliRank(t[i - 1], kC, -1, false));
+        }
+    }
+}
+
+TEST_CASE("tintinnabuli: positional rule holds for every pitch, position and transposition, including signed intermediates") {
     for (int tonic = 0; tonic < 12; ++tonic)
         for (auto q : {PitchClassSet::of({0, 4, 7}), PitchClassSet::of({0, 3, 7})}) {
             PitchClassSet tri = q.transposed(tonic);
             for (int m = 0; m < 128; ++m)
                 for (int pos : {-3, -2, -1, 1, 2, 3})
                     for (bool uni : {false, true}) {
-                        int t = tintinnabuliPitch(m, tri, pos, uni);
-                        if (t < 0) continue;
+                        int t = tintinnabuliRank(m, tri, pos, uni);   // may be < 0 or > 127
                         CHECK(tri.has(t));
-                        // exactly |pos|−1 triad pitches lie strictly between m and t (plus m itself when unison allowed)
+                        // exactly |pos|−1 triad pitches lie strictly between m and t (one fewer when m itself counted)
                         int lo = std::min(m, t), hi = std::max(m, t), between = 0;
                         for (int p = lo + 1; p < hi; ++p) between += tri.has(p);
                         int expect = std::abs(pos) - 1 - ((uni && tri.has(m) && t != m) ? 1 : 0);
                         CHECK_EQ(between, expect);
                         if (!uni) CHECK(t != m);
                         CHECK(pos > 0 ? t >= m : t <= m);
+                        // octave displacement is a separate step: it never changes the rank chosen
+                        for (int sh = -2; sh <= 2; ++sh) {
+                            TintRule r; r.triad = tri; r.position = pos; r.allowUnison = uni; r.octaveShift = sh;
+                            int want = t + 12 * sh;
+                            CHECK_EQ(tintinnabuliEmit(m, r), (want >= 0 && want <= 127) ? want : -1);
+                        }
                     }
         }
 }
 
+TEST_CASE("tintinnabuli: octave displacement, MIDI bounds and octave equivalence") {
+    TintRule r; r.triad = kAm;
+    r.position = -1; r.octaveShift = -1;
+    CHECK_EQ(tintinnabuliEmit(69, r), 52);              // A4: first inferior E4, an octave down → E3
+    r.position = -1; r.octaveShift = 1;
+    CHECK_EQ(tintinnabuliEmit(0, r), 9);                // below MIDI 0 (A−1 = −3) brought back by the shift
+    r.octaveShift = 0;
+    CHECK_EQ(tintinnabuliEmit(0, r), -1);               // without it the note cannot be sent: rest
+    r.position = 1;
+    CHECK_EQ(tintinnabuliEmit(127, r), -1);             // A9 = 129 does not exist in MIDI
+    r.octaveShift = -1;
+    CHECK_EQ(tintinnabuliEmit(127, r), 117);            // validated after the shift, not before
+    r.octaveShift = 0;
+    r.position = 3;
+    CHECK_EQ(tintinnabuliEmit(69, r), 81);              // A4, third superior = A5 (an octave)
+    r.restOnOctave = true;
+    CHECK_EQ(tintinnabuliEmit(69, r), -1);              // optional rule: rest rather than double at the octave
+    CHECK_EQ(tintinnabuliEmit(71, r), 81);              // B4 → C5 E5 A5: not an octave of B, unaffected
+}
+
 TEST_CASE("tintinnabuli: register policies are explicit") {
-    PitchClassSet cm = PitchClassSet::of({0, 4, 7});
+    TintRule r; r.triad = kC; r.position = 1; r.low = 48; r.high = 70;
     // m = G4 (67), +1 → C5 (72); register limited to ≤ 70
-    CHECK_EQ(applyRegisterPolicy(67, cm, 1, false, RegisterPolicy::KeepPosition, 48, 70, false), 72);
-    CHECK_EQ(applyRegisterPolicy(67, cm, 1, false, RegisterPolicy::Rest, 48, 70, false), -1);
-    CHECK_EQ(applyRegisterPolicy(67, cm, 1, false, RegisterPolicy::ReflectPosition, 48, 70, false), 64);
-    CHECK_EQ(applyRegisterPolicy(67, cm, 1, false, RegisterPolicy::OctaveFold, 48, 70, false), 72);  // not allowed in traditional mode
-    CHECK_EQ(applyRegisterPolicy(67, cm, 1, false, RegisterPolicy::OctaveFold, 48, 70, true), 60);
+    r.policy = RegisterPolicy::KeepPosition;    CHECK_EQ(tintinnabuliEmit(67, r), 72);
+    r.policy = RegisterPolicy::Rest;            CHECK_EQ(tintinnabuliEmit(67, r), -1);
+    r.policy = RegisterPolicy::ReflectPosition; CHECK_EQ(tintinnabuliEmit(67, r), 64);
+    r.policy = RegisterPolicy::OctaveFold;      CHECK_EQ(tintinnabuliEmit(67, r), 72);  // not allowed in strict mode
+    r.extended = true;                          CHECK_EQ(tintinnabuliEmit(67, r), 60);
+    // reflection uses the same octave shift
+    r.extended = false; r.policy = RegisterPolicy::ReflectPosition; r.octaveShift = -1; r.low = 40; r.high = 58;
+    CHECK_EQ(tintinnabuliEmit(67, r), 52);       // +1 = C5 − 12 = 60 > 58 → −1 = E4 − 12 = 52
 }

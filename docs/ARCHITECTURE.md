@@ -71,7 +71,7 @@ generative-sequencer/
 ├── CMakeLists.txt
 ├── docs/
 │   ├── ARCHITECTURE.md                 (this document)
-│   ├── TINTINNABULI.md                 (verified rule reference, written in Phase 1)
+│   ├── TINTINNABULI.md                 (rule reference; each rule tagged by evidence)
 │   └── SCALES.md                       (pitch-collection sources and conventions)
 ├── core/                               libgenseq, portable C++20
 │   ├── include/genseq/                 public headers
@@ -578,7 +578,11 @@ Retrigger options are none, every N bars, or on a harmonic change. With "on harm
 
 This is the most rule-sensitive component, so its rules are stated here exactly.
 
-> **Verification task, Phase 1, before any code:** confirm each rule below against the arvopart.ee articles linked in the specification and against Hillier, *Arvo Pärt* (OUP 1997). Record the citations in `docs/TINTINNABULI.md`. The rules below are my current understanding and are written so that every behaviour that might be contested can be configured.
+> **Status:** `docs/TINTINNABULI.md` is the authoritative reference. It tags each rule as source-supported, work-specific, engineering convention or unresolved, and cites the evidence. It supersedes the summary below where they differ. Since v0.2:
+> - ranks are signed integers, validated only at emission;
+> - octave displacement is a separate step after rank selection;
+> - `unison: allow` and ranks beyond ±3 are extensions;
+> - Hillier's four melodic modes and Summa's stepwise process are implemented.
 
 ### 8.1 Definitions
 

@@ -19,14 +19,14 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Scene files, runtime save and exact resume, Standard MIDI File export | done |
 | Command queue for the future interface | done |
 | Humanisation, ratcheting, modulation, macros, CC generation | later phases (see the architecture plan) |
-| Tintinnabuli rules checked against the Pärt sources | **open**: see `docs/TINTINNABULI.md` |
+| Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 
 ## Build and test
 
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 48 test cases
+./build/genseq-tests              # 58 test cases
 ```
 
 The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.

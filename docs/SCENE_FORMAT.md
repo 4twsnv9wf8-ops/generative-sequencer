@@ -53,14 +53,24 @@ See `presets/` for complete examples.
 
 **`drone`**: `mode`: `tonic` \| `tonic-fifth` \| `triad` \| `pedal` (with a `pedal` list of degrees). `retriggerBars` (0 = hold). `followHarmony` (common tones keep sounding through harmonic changes).
 
-**`melody`** (for `tintinnabuli-melody`): `mode`: `expand` \| `toward` \| `ascend` \| `descend` \| `sequence`. Also `center` (a degree), `direction` (±1), `alternate`, `returnToCenter`, `phrases` [lengths] and `sequence` [degrees].
+**`melody`** (for `tintinnabuli-melody`):
+- `mode`: `ascend-away` | `descend-away` | `descend-toward` | `ascend-toward` (Hillier's four modes; a phrase of length n has n + 1 notes, centre included), or the engine's own `expand` | `toward` | `ascend` | `descend` | `sequence`. An array of modes assigns one mode per phrase, cycling.
+- `center` (a degree).
+- `phrases` [lengths, 0–64].
+- `direction` (±1) and `alternate`: for `expand` and `toward` only.
+- `returnToCenter`.
+- `sequence` [degrees].
 
 **`tintinnabuli`**:
 - `source`: the M-voice's id.
-- `positions`: e.g. [-1] or [1, -1].
-- `triad`: `major` or `minor`. Any other quality requires `extended`.
-- `triadTonic`: default is the scene tonic.
-- `unison`: `exclude` or `allow`.
+- `positions`: e.g. [-1] or [1, -1]. Strict mode allows ±1 to ±3; `extended` allows up to ±8.
+- `process`: `positions` (default) or `step` (the stepwise process of Summa).
+- `alternation`: `continuous` (default) or `phrase` (restart at each M-phrase).
+- `octave`: an octave shift applied after the rank is chosen, −4 to 4.
+- `octaves`: `allow` (default) or `rest`. `rest` leaves out a T-note that doubles the M-note's pitch class.
+- `triad`: `major` or `minor`. Any other quality, or an array of pitch classes, requires `extended`.
+- `triadTonic`: default is the scene tonic, fixed when the scene is prepared.
+- `unison`: `exclude` (default). `allow` requires `extended`.
 - `register`: `keep`, `rest` or `reflect`; `fold` requires `extended`.
 - `followEvery`.
 - `duration`: `source`, `gate` or `until-next`.

@@ -60,40 +60,79 @@ void euclidPattern(int k, int n, int rotation, FixedVector<uint8_t, kMaxSteps>& 
 }
 
 // ---------------------------------------------------------------------------
-int tintinnabuliPitch(int m, PitchClassSet triad, int position, bool allowUnison) {
+int tintinnabuliRank(int m, PitchClassSet triad, int position, bool allowUnison) {
     if (position == 0) return m;
+    if (triad.mask == 0) return kNoTPitch;
     int need = position > 0 ? position : -position;
-    if (position > 0) {
-        for (int p = allowUnison ? m : m + 1; p <= 127; ++p)
-            if (triad.has(p) && --need == 0) return p;
-    } else {
-        for (int p = allowUnison ? m : m - 1; p >= 0; --p)
-            if (triad.has(p) && --need == 0) return p;
+    const int step = position > 0 ? 1 : -1;
+    // Each octave holds at least one member, so this ends within 12·need steps.
+    for (int p = allowUnison ? m : m + step;; p += step)
+        if (triad.has(p) && --need == 0) return p;
+}
+
+int tintinnabuliPitch(int m, PitchClassSet triad, int position, bool allowUnison) {
+    int t = tintinnabuliRank(m, triad, position, allowUnison);
+    return (t >= 0 && t <= 127) ? t : -1;
+}
+
+int tintinnabuliStep(int m, int prevT, PitchClassSet triad, int p) {
+    if (triad.mask == 0) return kNoTPitch;
+    if (prevT == kNoTPitch) return tintinnabuliRank(m, triad, p, false);
+    // Algo Pärt, StepProcess: for p ≥ 0 prefer the triad note below the previous one if it
+    // is still at least in position p above m, otherwise take the one above; mirrored for p < 0.
+    if (p >= 0) {
+        int down = tintinnabuliRank(prevT, triad, -1, false);
+        return down >= tintinnabuliRank(m, triad, p, false) ? down : tintinnabuliRank(prevT, triad, 1, false);
+    }
+    int up = tintinnabuliRank(prevT, triad, 1, false);
+    return up <= tintinnabuliRank(m, triad, p, false) ? up : tintinnabuliRank(prevT, triad, -1, false);
+}
+
+namespace {
+int shiftAndCheck(int m, int t, const TintRule& r) {
+    if (t == kNoTPitch) return kNoTPitch;
+    t += 12 * r.octaveShift;
+    if (r.restOnOctave && floorMod(t, 12) == floorMod(m, 12)) return kNoTPitch;
+    return t;
+}
+// Steps 1–3 of the emission rule for one position. kNoTPitch = rest.
+int tintCandidate(int m, const TintRule& r, int position) {
+    return shiftAndCheck(m, tintinnabuliRank(m, r.triad, position, r.allowUnison), r);
+}
+bool midiValid(int t) { return t >= 0 && t <= 127; }
+int registerStage(int m, int t, const TintRule& r);
+} // namespace
+
+int tintinnabuliEmit(int m, const TintRule& r) {
+    return registerStage(m, tintCandidate(m, r, r.position), r);
+}
+int tintinnabuliEmitLogical(int m, int logicalT, const TintRule& r) {
+    return registerStage(m, shiftAndCheck(m, logicalT, r), r);
+}
+
+namespace {
+int registerStage(int m, int t, const TintRule& r) {
+    if (t == kNoTPitch) return -1;
+    if (t >= r.low && t <= r.high && midiValid(t)) return t;
+    switch (r.policy) {
+        case RegisterPolicy::KeepPosition: return midiValid(t) ? t : -1;   // the correct pitch, if MIDI can carry it
+        case RegisterPolicy::Rest: return -1;
+        case RegisterPolicy::ReflectPosition: {
+            int x = tintCandidate(m, r, -r.position);
+            return (x != kNoTPitch && x >= r.low && x <= r.high && midiValid(x)) ? x : -1;
+        }
+        case RegisterPolicy::OctaveFold: {
+            if (!r.extended) return midiValid(t) ? t : -1;   // not permitted in strict mode
+            if (r.high - r.low >= 11) {
+                while (t > r.high) t -= 12;
+                while (t < r.low) t += 12;
+            }
+            return midiValid(t) ? t : -1;
+        }
     }
     return -1;
 }
-
-int applyRegisterPolicy(int m, PitchClassSet triad, int position, bool allowUnison, RegisterPolicy p,
-                        int low, int high, bool extended) {
-    int t = tintinnabuliPitch(m, triad, position, allowUnison);
-    if (t < 0) return -1;
-    if (t >= low && t <= high) return t;
-    switch (p) {
-        case RegisterPolicy::KeepPosition: return t;
-        case RegisterPolicy::Rest: return -1;
-        case RegisterPolicy::ReflectPosition: {
-            int r = tintinnabuliPitch(m, triad, -position, allowUnison);
-            return (r >= low && r <= high) ? r : -1;
-        }
-        case RegisterPolicy::OctaveFold: {
-            if (!extended) return t;                 // not permitted in traditional mode
-            while (t > high && t - 12 >= 0) t -= 12;
-            while (t < low && t + 12 <= 127) t += 12;
-            return t;
-        }
-    }
-    return t;
-}
+} // namespace
 
 // ---------------------------------------------------------------------------
 void seedVoiceStreams(Voice& v, uint64_t seed) {
@@ -293,36 +332,45 @@ void generatePattern(Voice& v, MusicalTime barLen) {
             break;
         }
         case EngineType::TintMelody: {
+            using Mode = TintMelodyConfig::Mode;
             const auto& m = c.melody;
             FixedVector<int16_t, kMaxSteps> seq;
-            if (m.mode == TintMelodyConfig::Mode::Sequence) {
+            v.phraseStart.reset();
+            auto push = [&](int d) { if (!seq.full()) seq.push_back(static_cast<int16_t>(d)); };
+            if (m.mode == Mode::Sequence && m.modeCycle.empty()) {
                 seq = m.sequence;
+                if (!seq.empty()) v.phraseStart.set(0);
             } else {
                 FixedVector<uint8_t, 64> phrases = m.phraseLengths;
                 if (phrases.empty()) for (int i = 1; i <= 7; ++i) phrases.push_back(static_cast<uint8_t>(i));
                 int dir = m.direction >= 0 ? 1 : -1;
-                for (auto len : phrases) {
-                    switch (m.mode) {
-                        case TintMelodyConfig::Mode::Expand:
-                            for (int s = 1; s <= len; ++s) seq.push_back(static_cast<int16_t>(m.center + dir * s));
-                            if (m.returnToCenter) seq.push_back(static_cast<int16_t>(m.center));
+                const int ctr = m.center;
+                for (std::size_t ph = 0; ph < phrases.size(); ++ph) {
+                    const int len = phrases[ph];
+                    const Mode mode = m.modeCycle.empty() ? m.mode : m.modeCycle[ph % m.modeCycle.size()];
+                    const std::size_t start = seq.size();
+                    switch (mode) {
+                        case Mode::Expand:
+                            for (int s = 1; s <= len; ++s) push(ctr + dir * s);
+                            if (m.returnToCenter) push(ctr);
                             break;
-                        case TintMelodyConfig::Mode::Ascend:
-                            for (int s = 0; s < len; ++s) seq.push_back(static_cast<int16_t>(m.center + s));
+                        case Mode::Toward:
+                            for (int s = len; s >= 1; --s) push(ctr + dir * s);
+                            push(ctr);
                             break;
-                        case TintMelodyConfig::Mode::Descend:
-                            for (int s = 0; s < len; ++s) seq.push_back(static_cast<int16_t>(m.center - s));
-                            break;
-                        case TintMelodyConfig::Mode::Toward:
-                            for (int s = len; s >= 1; --s) seq.push_back(static_cast<int16_t>(m.center + dir * s));
-                            seq.push_back(static_cast<int16_t>(m.center));
-                            break;
-                        case TintMelodyConfig::Mode::Sequence: break;
+                        case Mode::Ascend:  for (int s = 0; s < len; ++s) push(ctr + s); break;
+                        case Mode::Descend: for (int s = 0; s < len; ++s) push(ctr - s); break;
+                        case Mode::AscendAway:    for (int s = 0; s <= len; ++s) push(ctr + s); break;
+                        case Mode::DescendAway:   for (int s = 0; s <= len; ++s) push(ctr - s); break;
+                        case Mode::DescendToward: for (int s = len; s >= 0; --s) push(ctr + s); break;
+                        case Mode::AscendToward:  for (int s = len; s >= 0; --s) push(ctr - s); break;
+                        case Mode::Sequence: for (auto d : m.sequence) push(d); break;
                     }
+                    if (seq.size() > start && start < kMaxSteps) v.phraseStart.set(start);
                     if (m.alternate) dir = -dir;
                 }
             }
-            if (seq.empty()) seq.push_back(static_cast<int16_t>(m.center));
+            if (seq.empty()) { seq.push_back(static_cast<int16_t>(m.center)); v.phraseStart.set(0); }
             p.pitch.length = static_cast<uint16_t>(seq.size());
             for (std::size_t i = 0; i < seq.size(); ++i) p.pitch.steps[i] = PitchStep::single(seq[i]);
             p.rhythm.length = 1; p.rhythm.at(0) = {RhythmStep::Type::Trigger, 1};

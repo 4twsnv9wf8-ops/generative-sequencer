@@ -37,7 +37,9 @@ struct VoiceEvent {
     uint8_t velocity = 0;
     int8_t voice = -1;
     uint8_t lineage = 0;
+    uint8_t flags = 0;           // kEvPhraseStart
 };
+constexpr uint8_t kEvPhraseStart = 1;   // first note of an M-phrase (or of the source's pitch cycle)
 
 enum class CommandType : uint8_t {
     MutateNow, Undo, RestoreOriginal, Capture, Recall, SetMute, SetLayerLock, SetStepLock,

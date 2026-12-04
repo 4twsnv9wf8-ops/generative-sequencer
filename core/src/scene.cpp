@@ -233,18 +233,34 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
     }
     if (auto* m = j.get("melody")) {
         auto& mc = v.melody;
-        std::string mode = gets(*m, "mode", "expand");
-        if (mode == "expand") mc.mode = TintMelodyConfig::Mode::Expand;
-        else if (mode == "ascend") mc.mode = TintMelodyConfig::Mode::Ascend;
-        else if (mode == "descend") mc.mode = TintMelodyConfig::Mode::Descend;
-        else if (mode == "toward") mc.mode = TintMelodyConfig::Mode::Toward;
-        else if (mode == "sequence") mc.mode = TintMelodyConfig::Mode::Sequence;
-        else return c.fail("melody.mode must be expand|ascend|descend|toward|sequence");
+        auto modeOf = [](const std::string& n, TintMelodyConfig::Mode& out) {
+            using M = TintMelodyConfig::Mode;
+            static const std::pair<const char*, M> names[] = {
+                {"expand", M::Expand}, {"toward", M::Toward}, {"ascend", M::Ascend}, {"descend", M::Descend},
+                {"sequence", M::Sequence}, {"ascend-away", M::AscendAway}, {"descend-away", M::DescendAway},
+                {"descend-toward", M::DescendToward}, {"ascend-toward", M::AscendToward}};
+            for (const auto& [k, val] : names) if (n == k) { out = val; return true; }
+            return false;
+        };
+        static const char* kModeErr = "melody.mode must be ascend-away|descend-away|descend-toward|ascend-toward|"
+                                      "expand|toward|ascend|descend|sequence, or an array of these (one per phrase)";
+        if (auto* md = m->get("mode")) {
+            if (md->isArray()) {
+                for (const auto& x : md->items()) {
+                    TintMelodyConfig::Mode mm;
+                    if (!x.isString() || !modeOf(x.asString(), mm)) return c.fail(kModeErr);
+                    if (mc.modeCycle.full()) return c.fail("melody.mode: at most 8 modes in a cycle");
+                    mc.modeCycle.push_back(mm);
+                }
+                if (mc.modeCycle.empty()) return c.fail(kModeErr);
+                mc.mode = mc.modeCycle[0];
+            } else if (!md->isString() || !modeOf(md->asString(), mc.mode)) return c.fail(kModeErr);
+        }
         mc.center = geti(*m, "center", 0);
         mc.direction = geti(*m, "direction", 1) >= 0 ? 1 : -1;
         mc.alternate = getb(*m, "alternate", true);
         mc.returnToCenter = getb(*m, "returnToCenter", true);
-        if (auto* p = m->get("phrases")) for (const auto& x : p->items()) mc.phraseLengths.push_back(static_cast<uint8_t>(clampv(static_cast<int>(x.asInt()), 1, 64)));
+        if (auto* p = m->get("phrases")) for (const auto& x : p->items()) mc.phraseLengths.push_back(static_cast<uint8_t>(clampv(static_cast<int>(x.asInt()), 0, 64)));
         if (auto* s = m->get("sequence")) for (const auto& x : s->items()) mc.sequence.push_back(static_cast<int16_t>(x.asInt()));
     }
     if (auto* t = j.get("tintinnabuli")) {
@@ -254,12 +270,28 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         tc.extended = getb(*t, "extended", false);
         if (auto* p = t->get("positions")) for (const auto& x : p->items()) {
             int k = static_cast<int>(x.asInt());
-            if (k == 0 || k < -3 || k > 3) return c.fail("tintinnabuli positions must be ±1, ±2 or ±3");
+            const int lim = tc.extended ? 8 : 3;
+            if (k == 0 || k < -lim || k > lim)
+                return c.fail(tc.extended ? "tintinnabuli positions must be ±1 … ±8"
+                                          : "tintinnabuli positions must be ±1, ±2 or ±3 (wider ranks need \"extended\": true)");
             tc.positions.push_back(static_cast<int8_t>(k));
         }
         std::string un = gets(*t, "unison", "exclude");
         if (un != "exclude" && un != "allow") return c.fail("tintinnabuli.unison must be exclude|allow");
         tc.allowUnison = un == "allow";
+        if (tc.allowUnison && !tc.extended) return c.fail("unison \"allow\" counts the M-pitch as a position; it requires \"extended\": true");
+        tc.octaveShift = geti(*t, "octave", 0);
+        if (tc.octaveShift < -4 || tc.octaveShift > 4) return c.fail("tintinnabuli.octave must be −4 … 4");
+        std::string oc = gets(*t, "octaves", "allow");
+        if (oc != "allow" && oc != "rest") return c.fail("tintinnabuli.octaves must be allow|rest");
+        tc.restOnOctave = oc == "rest";
+        std::string alt = gets(*t, "alternation", "continuous");
+        if (alt != "continuous" && alt != "phrase") return c.fail("tintinnabuli.alternation must be continuous|phrase");
+        tc.phraseReset = alt == "phrase";
+        std::string pr = gets(*t, "process", "positions");
+        if (pr == "positions") tc.process = TintProcess::Positions;
+        else if (pr == "step") tc.process = TintProcess::Step;
+        else return c.fail("tintinnabuli.process must be positions|step");
         std::string reg = gets(*t, "register", "keep");
         if (reg == "keep") tc.registerPolicy = RegisterPolicy::KeepPosition;
         else if (reg == "rest") tc.registerPolicy = RegisterPolicy::Rest;
@@ -560,7 +592,7 @@ Json EngineAccess::save(const Engine& e) {
         x.set("flips", fl);
         x.set("pendingPulses", Json::integer(v.pendingPulses));
         Json tint = Json::array();
-        for (int64_t val : {static_cast<int64_t>(v.tintCount), static_cast<int64_t>(v.tintPosIdx), static_cast<int64_t>(v.heldPitch), static_cast<int64_t>(v.heldToken)}) tint.push(Json::integer(val));
+        for (int64_t val : {static_cast<int64_t>(v.tintCount), static_cast<int64_t>(v.tintPosIdx), static_cast<int64_t>(v.heldPitch), static_cast<int64_t>(v.heldToken), static_cast<int64_t>(v.tintPrev)}) tint.push(Json::integer(val));
         x.set("tint", tint);
         Json dh = Json::array();
         for (std::size_t k = 0; k < v.droneHeld.size(); ++k) { Json d = Json::array(); d.push(Json::integer(v.droneHeld[k])); d.push(Json::integer(v.droneTokens[k])); dh.push(d); }
@@ -654,9 +686,10 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         v.flips.clear();
         if (auto* f = x.get("flips")) for (const auto& a : f->items()) v.flips.push({a[0].asInt(), static_cast<int>(a[1].asInt())});
         v.pendingPulses = geti(x, "pendingPulses", -1);
-        if (auto* t = x.get("tint"); t && t->size() == 4) {
+        if (auto* t = x.get("tint"); t && t->size() >= 4) {
             v.tintCount = static_cast<uint32_t>((*t)[0].asInt()); v.tintPosIdx = static_cast<uint32_t>((*t)[1].asInt());
             v.heldPitch = static_cast<int>((*t)[2].asInt()); v.heldToken = static_cast<uint32_t>((*t)[3].asInt());
+            if (t->size() > 4) v.tintPrev = static_cast<int>((*t)[4].asInt());
         }
         v.droneHeld.clear(); v.droneTokens.clear();
         if (auto* d = x.get("droneHeld")) for (const auto& a : d->items()) { v.droneHeld.push_back(static_cast<int8_t>(a[0].asInt())); v.droneTokens.push_back(static_cast<uint32_t>(a[1].asInt())); }

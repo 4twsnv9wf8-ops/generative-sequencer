@@ -7,7 +7,9 @@
 
 using namespace genseq;
 
-static const char* kPresets[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet"};
+static const char* kPresets[] = {"frahm_ostinato", "nocturnal_bass", "tintinnabuli_duet", "tintinnabuli_quartet", "tintinnabuli_modes"};
+
+static PitchClassSet kAmTriad() { return PitchClassSet::of({0, 3, 7}).transposed(9); }
 
 static SceneConfig loadPreset(const std::string& name) {
     SceneConfig sc; std::string err;
@@ -194,18 +196,135 @@ TEST_CASE("engine: graph rejects immediate cycles and unknown sources") {
 }
 
 TEST_CASE("scene: traditional tintinnabuli refuses non-traditional settings") {
+    auto refused = [](const char* tint) {
+        std::string err, text = std::string(R"({ "voices": [ { "id": "m", "engine": "tintinnabuli-melody" },
+            { "id": "t", "engine": "tintinnabuli", "tintinnabuli": { "source": "m", )") + tint + " } } ] }";
+        parseText(text.c_str(), &err);
+        return err.find("extended") != std::string::npos;
+    };
+    CHECK(refused(R"("register": "fold")"));
+    CHECK(refused(R"("unison": "allow")"));
+    CHECK(refused(R"("positions": [4])"));
+    CHECK(refused(R"("triad": "sus4")"));
+    CHECK(refused(R"("triad": [0, 4, 7, 10])"));
     std::string err;
     parseText(R"({ "voices": [ { "id": "m", "engine": "tintinnabuli-melody" },
-        { "id": "t", "engine": "tintinnabuli", "tintinnabuli": { "source": "m", "register": "fold" } } ] })", &err);
-    CHECK(err.find("extended") != std::string::npos);
-    err.clear();
-    parseText(R"({ "voices": [ { "id": "m", "engine": "tintinnabuli-melody" },
-        { "id": "t", "engine": "tintinnabuli", "tintinnabuli": { "source": "m", "triad": "sus4" } } ] })", &err);
-    CHECK(err.find("extended") != std::string::npos);
-    err.clear();
-    parseText(R"({ "voices": [ { "id": "m", "engine": "tintinnabuli-melody" },
-        { "id": "t", "engine": "tintinnabuli", "tintinnabuli": { "source": "m", "triad": "sus4", "extended": true } } ] })", &err);
+        { "id": "t", "engine": "tintinnabuli", "tintinnabuli": { "source": "m", "extended": true, "unison": "allow", "positions": [4] } } ] })", &err);
     CHECK(err.empty());
+}
+
+// Note-ons per voice, in time order.
+static std::vector<std::vector<int>> notesByVoice(const SceneConfig& sc, MusicalTime end, int nVoices) {
+    std::vector<std::vector<int>> out(static_cast<std::size_t>(nVoices));
+    for (const auto& e : renderScene(sc, end))
+        if ((e.status & 0xF0) == 0x90 && e.voice >= 0 && e.voice < nVoices) out[static_cast<std::size_t>(e.voice)].push_back(e.d1);
+    return out;
+}
+static std::string melodyScene(const char* melody, const char* tint = nullptr, const char* scale = "aeolian") {
+    std::string s = std::string(R"({ "tonic": "A", "scale": ")") + scale + R"(", "tempo": 120, "voices": [
+        { "id": "m", "engine": "tintinnabuli-melody", "step": "1/4", "register": "A4", "range": ["C3", "C7"],
+          "gate": 0.9, "melody": )" + melody + " }";
+    if (tint) s += std::string(R"(, { "id": "t", "engine": "tintinnabuli", "register": "A3", "range": ["C1", "C8"], "tintinnabuli": )") + tint + " }";
+    for (std::size_t at; (at = s.find(R"({ "source": "m")")) != std::string::npos;)   // every T-voice here uses the A-minor triad
+        s.replace(at, 15, R"({ "triad": "minor", "source": "m")");
+    return s + " ] }";
+}
+
+TEST_CASE("tintinnabuli melody: the four modes include the centre once (Hillier; Algo Pärt mode1–4)") {
+    auto first = [](const char* mode, std::size_t n) {
+        std::string m = std::string(R"({ "mode": ")") + mode + R"(", "center": 0, "phrases": [3] })";
+        auto v = notesByVoice(parseText(melodyScene(m.c_str()).c_str()), kQuarter * static_cast<MusicalTime>(n), 1)[0];
+        return std::vector<int>(v.begin(), v.begin() + static_cast<long>(std::min(n, v.size())));
+    };
+    CHECK(first("ascend-away", 4) == (std::vector<int>{69, 71, 72, 74}));      // A4 B4 C5 D5
+    CHECK(first("descend-away", 4) == (std::vector<int>{69, 67, 65, 64}));     // A4 G4 F4 E4
+    CHECK(first("descend-toward", 4) == (std::vector<int>{74, 72, 71, 69}));   // D5 C5 B4 A4
+    CHECK(first("ascend-toward", 4) == (std::vector<int>{64, 65, 67, 69}));    // E4 F4 G4 A4
+    // a mode per phrase, cycling; phrase length 0 is the centre alone
+    auto v = notesByVoice(parseText(melodyScene(
+        R"({ "mode": ["ascend-away", "descend-toward"], "center": 0, "phrases": [1, 2, 0] })").c_str()), kQuarter * 8, 1)[0];
+    REQUIRE(v.size() >= 7);
+    CHECK((std::vector<int>(v.begin(), v.begin() + 7)) == (std::vector<int>{69, 71, 72, 71, 69, 69, 69}));
+}
+
+TEST_CASE("tintinnabuli: alternation runs on continuously or restarts with each M-phrase") {
+    // M: ascend-away, phrases [2, 1] → A4 B4 C5 | A4 B4 (then repeats); T alternates +1, −1.
+    const char* mel = R"({ "mode": "ascend-away", "center": 0, "phrases": [2, 1] })";
+    auto cont = notesByVoice(parseText(melodyScene(mel, R"({ "source": "m", "positions": [1, -1] })").c_str()), kQuarter * 5, 2);
+    auto phr = notesByVoice(parseText(melodyScene(mel, R"({ "source": "m", "positions": [1, -1], "alternation": "phrase" })").c_str()), kQuarter * 5, 2);
+    CHECK(cont[0] == (std::vector<int>{69, 71, 72, 69, 71}));
+    CHECK(cont[1] == (std::vector<int>{72, 69, 76, 64, 72}));     // +1 −1 +1 −1 +1
+    CHECK(phr[1] == (std::vector<int>{72, 69, 76, 72, 69}));      // +1 −1 +1 | +1 −1
+}
+
+TEST_CASE("tintinnabuli: rests, register rests and a second T-voice do not disturb the alternation") {
+    // M rhythm with rests: alternation counts M-notes, not steps.
+    const char* mel = R"({ "mode": "sequence", "sequence": [0, 1, 2, 3] }, "pattern": { "rhythm": "x.xx.x" })";
+    auto a = notesByVoice(parseText(melodyScene(mel, R"({ "source": "m", "positions": [1, -1] })").c_str()), kQuarter * 6, 2);
+    CHECK(a[0] == (std::vector<int>{69, 71, 72, 74}));
+    CHECK(a[1] == (std::vector<int>{72, 69, 76, 72}));
+    // the register policy rests a note but the position still advances with the M-note
+    std::string narrow = melodyScene(mel, R"({ "source": "m", "positions": [1, -1], "register": "rest" })");
+    const std::string wide = R"("range": ["C1", "C8"])";
+    narrow.replace(narrow.find(wide), wide.size(), R"("range": ["C1", "C5"])");
+    auto b = notesByVoice(parseText(narrow.c_str()), kQuarter * 6, 2);
+    CHECK(b[1] == (std::vector<int>{72, 69, 72}));                // 76 (> C5) rests; the next note is still −1
+    // a second T-voice on the same M keeps its own counter and leaves the first untouched
+    std::string two = melodyScene(mel, R"({ "source": "m", "positions": [1, -1] })");
+    two.insert(two.rfind(" ] }"), R"(, { "id": "u", "engine": "tintinnabuli", "range": ["C1", "C8"], "tintinnabuli": { "triad": "minor", "source": "m", "positions": [-2, 2, 2] } })");
+    auto c = notesByVoice(parseText(two.c_str()), kQuarter * 6, 3);
+    CHECK(c[1] == a[1]);
+    CHECK(c[2] == (std::vector<int>{60, 76, 81, 69}));            // −2 +2 +2 −2
+}
+
+TEST_CASE("tintinnabuli: stepwise process in a scene, and it survives save/resume") {
+    std::string text = melodyScene(R"({ "mode": "sequence", "sequence": [-7, -6, -5, -4, -3, -2, -1, 0, -1, -2, -3, -4, -5, -6] })",
+                                   R"({ "source": "m", "positions": [2], "process": "step" })");
+    SceneConfig sc = parseText(text.c_str());
+    auto v = notesByVoice(sc, kQuarter * 40, 2);
+    REQUIRE(v[0].size() == v[1].size());
+    int prev = kNoTPitch;
+    for (std::size_t i = 0; i < v[0].size(); ++i) {
+        prev = tintinnabuliStep(v[0][i], prev, kAmTriad(), 2);
+        CHECK_EQ(v[1][i], prev);
+    }
+    Engine a; std::string err; REQUIRE(a.prepare(sc, &err));
+    renderRange(a, kQuarter * 13, noteValue(1, 96));
+    Json st = saveRuntimeState(a);
+    auto tail = renderRange(a, kQuarter * 40, noteValue(1, 96));
+    Engine b; REQUIRE(b.prepare(sc, &err)); REQUIRE(loadRuntimeState(b, st, &err));
+    CHECK(tail == renderRange(b, kQuarter * 40, noteValue(1, 96)));
+}
+
+TEST_CASE("tintinnabuli: harmonic changes move M but never the strict T-triad") {
+    SceneConfig sc = parseText(melodyScene(R"({ "mode": "expand", "center": 2, "phrases": [1, 2, 3, 4] })",
+                                           R"({ "source": "m", "positions": [1, -1] })").c_str());
+    Engine e; std::string err; REQUIRE(e.prepare(sc, &err));
+    auto ev = renderRange(e, kQuarter * 8, noteValue(1, 96));
+    OutBuffer out;
+    e.apply({CommandType::SetHarmony, -1, 0, ScaleLibrary::builtin().indexOf("major"), 1}, out);   // → C major
+    auto ev2 = renderRange(e, kQuarter * 4 * 8, noteValue(1, 96));
+    ev.insert(ev.end(), ev2.begin(), ev2.end());
+    std::vector<int> m, t;
+    for (const auto& x : ev) if ((x.status & 0xF0) == 0x90) (x.voice == 0 ? m : t).push_back(x.d1);
+    REQUIRE(m.size() == t.size());
+    for (std::size_t i = 0; i < m.size(); ++i)
+        CHECK_EQ(t[i], tintinnabuliPitch(m[i], kAmTriad(), i % 2 ? -1 : 1, false));
+}
+
+TEST_CASE("tintinnabuli: the M collection is independent of the triad (Fratres-style)") {
+    // M in A phrygian-dominant (with C#), T on the A-minor triad: the T-voice never takes C#.
+    SceneConfig sc = parseText(melodyScene(R"({ "mode": "expand", "center": 0, "phrases": [1, 2, 3, 4, 5, 6, 7] })",
+                                           R"({ "source": "m", "positions": [-1, 1] })", "phrygian-dominant").c_str());
+    auto v = notesByVoice(sc, kQuarter * 48, 2);
+    bool sawCSharp = false;
+    REQUIRE(v[0].size() == v[1].size());
+    for (std::size_t i = 0; i < v[0].size(); ++i) {
+        sawCSharp |= v[0][i] % 12 == 1;
+        CHECK_EQ(v[1][i], tintinnabuliPitch(v[0][i], kAmTriad(), i % 2 ? 1 : -1, false));
+        CHECK(kAmTriad().has(v[1][i]));
+    }
+    CHECK(sawCSharp);
 }
 
 TEST_CASE("scene: clear errors for malformed files") {

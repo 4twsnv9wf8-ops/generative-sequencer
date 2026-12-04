@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "Tintinnabuli Modes",
+  // The four melodic modes (ascending away, descending away, descending toward,
+  // ascending toward), one per phrase, each including the centre A4 once.
+  // Phrase lengths expand and contract 1 2 3 4 3 2 1.
+  // T-voice: first superior / first inferior alternating, restarting with each phrase,
+  // displaced an octave down. Strictly deterministic.
+  "seed": "0x5eed0005",
+  "tempo": 56,
+  "tonic": "A",
+  "scale": "aeolian",
+  "voices": [
+    {
+      "id": "m", "name": "M-voice", "engine": "tintinnabuli-melody",
+      "port": 0, "channel": 1, "step": "1/4", "register": "A4", "range": ["C4", "C6"],
+      "velocity": [60, 70], "gate": 0.95,
+      "melody": { "mode": ["ascend-away", "descend-away", "descend-toward", "ascend-toward"],
+                  "center": 0, "phrases": [1, 2, 3, 4, 3, 2, 1] },
+      "pattern": { "rhythm": "xx-x" }
+    },
+    {
+      "id": "t", "name": "T-voice", "engine": "tintinnabuli",
+      "port": 0, "channel": 2, "range": ["A2", "A4"],
+      "tintinnabuli": { "source": "m", "positions": [1, -1], "alternation": "phrase", "octave": -1,
+                        "triad": "minor", "triadTonic": "A", "duration": "source", "velocity": 0.8 }
+    }
+  ]
+}
