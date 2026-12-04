@@ -9,6 +9,8 @@ const char* toString(EngineType t) {
     switch (t) {
         case EngineType::Steps: return "steps";
         case EngineType::Turing: return "turing";
+        case EngineType::Markov: return "markov";
+        case EngineType::Cellular: return "cellular";
         case EngineType::Euclidean: return "euclidean";
         case EngineType::Drone: return "drone";
         case EngineType::TintMelody: return "tintinnabuli-melody";
@@ -26,7 +28,7 @@ const char* toString(EngineType t) {
     return "steps";
 }
 bool parseEngineType(std::string_view s, EngineType& out) {
-    for (int i = 0; i <= static_cast<int>(EngineType::Motif); ++i) {
+    for (int i = 0; i <= static_cast<int>(EngineType::Cellular); ++i) {
         auto t = static_cast<EngineType>(i);
         if (s == toString(t)) { out = t; return true; }
     }
@@ -163,6 +165,8 @@ void seedVoiceStreams(Voice& v, uint64_t seed) {
     v.rOrn = Rng(seed, streamId(u, "perform/ornament"));
     v.rFit = Rng(seed, streamId(u, "generate/fit"));
     v.rMotif = Rng(seed, streamId(u, "compose/motif"));
+    v.rMarkov = Rng(seed, streamId(u, "compose/markov"));
+    v.rCell = Rng(seed, streamId(u, "compose/cellular"));
     v.motifPhrase = 0; v.motifLastOp = -1; v.motifReturn = false; v.motifAway = 0;
     v.ornPrev = -1; v.ornEpoch = -1; v.ornTargetAt = kNever; v.ornTargetPitch = -1;
 }
@@ -425,6 +429,12 @@ void motifBuildInto(Voice& v, const MotifSeq& m, int silence, Pattern& p, int le
 }
 
 } // namespace
+
+namespace {
+int markovLen(const VoiceConfig& c);
+void markovEventInto(Voice& v, Pattern& p, int idx, MarkovHist& h, Rng& r);
+int cellWidth(const CellularConfig& c);
+}
 
 void generatePattern(Voice& v, MusicalTime barLen) {
     const VoiceConfig& c = v.cfg;
@@ -704,6 +714,20 @@ void generatePattern(Voice& v, MusicalTime barLen) {
             }
             break;
         }
+        case EngineType::Markov: {
+            markovTrain(v);
+            const int len = markovLen(c);
+            p.pitch.length = p.rhythm.length = static_cast<uint16_t>(len);
+            p.pitch.advance = AdvanceMode::PerStep;
+            for (int i = 0; i < len; ++i) markovEventInto(v, p, i, v.mkGen, v.rGen);
+            v.mkGen.reset();
+            generateVelocityWalk(p, c, len, v.rGen);
+            break;
+        }
+        case EngineType::Cellular:
+            cellularStart(v, p);
+            generateVelocityWalk(p, c, cellWidth(c.cell), v.rGen);
+            break;
         case EngineType::Tintinnabuli: case EngineType::Echo: case EngineType::Live:
             break;   // a transformer: no own pattern beyond defaults
     }
@@ -1253,6 +1277,290 @@ void motifAdvance(Voice& v) {
     Pattern& p = v.mem.currentMutable();
     motifBuildInto(v, phrase, motifSilence(v), p);
     v.rpos = v.ppos = v.vpos = v.apos = v.prpos = 0;
+}
+
+
+// ---------------------------------------------------------------------------
+// Markov chains (docs/MARKOV.md)
+namespace {
+int markovLen(const VoiceConfig& c) { return clampv(c.markov.length, 1, kMaxSteps); }
+MusicalTime masterStep(const Voice& v) {
+    return std::max<MusicalTime>(1, v.cfg.stepLen * v.clock.rateDen / std::max<int64_t>(1, v.clock.rateNum));
+}
+int degreeOfMidi(const Voice& v, int midi) {
+    const int d = degreeOfPitch(nearestScalePitch(midi, v.ctx, 0), v.ctx, v.cfg.registerBase);
+    return d == INT16_MIN ? 0 : d;
+}
+// Octaves that bring a pitch nearest the middle of the voice's range.
+int octavesToward(const Voice& v, int midi) {
+    const int centre = (v.cfg.constraints.low + v.cfg.constraints.high) / 2;
+    return static_cast<int>(floorDiv(centre - midi + 6, 12));
+}
+// A degree folded by octaves into the voice's range.
+int foldDegree(const Voice& v, int deg) {
+    const int n = std::max<int>(1, v.ctx.scale.n);
+    auto pitchOf = [&](int d) { PitchRef r; r.degree = static_cast<int16_t>(d); return realizeIn(r, v.ctx, v.cfg.registerBase); };
+    for (int k = 0; k < 8 && pitchOf(deg) > v.cfg.constraints.high; ++k) deg -= n;
+    for (int k = 0; k < 8 && pitchOf(deg) < v.cfg.constraints.low; ++k) deg += n;
+    return deg;
+}
+// One event drawn from the model (rhythm, then pitch), written at `idx`; the history follows it.
+void markovEventInto(Voice& v, Pattern& p, int idx, MarkovHist& h, Rng& r) {
+    const MarkovConfig& m = v.cfg.markov;
+    int rs = markovDraw(v.mk.rhythm, m.rhythmOrder, h.r1, h.r2, r);
+    if (rs < 0) rs = markovRhythmState(false, 1);              // nothing learned: a note a step long
+    const bool rest = markovRhythmRest(rs);
+    const int steps = markovRhythmSteps(rs);
+    const bool novel = r.chance(probFromPermille(m.noveltyPermille));   // one draw always
+    int deg = 0;
+    if (!rest) {
+        const int ps = markovDraw(v.mk.pitch, m.order, h.p1, h.p2, r);
+        if (ps >= 0 && !novel) deg = foldDegree(v, markovDegree(ps));
+        else {                                                  // the voice's own weighted choice, near the last note
+            const int prev = h.p2 >= 0 ? realizeIn(PitchRef{PitchRef::Kind::ScaleDegree, static_cast<int16_t>(markovDegree(h.p2))}, v.ctx, v.cfg.registerBase) : -1;
+            const PitchRef ref = choosePitch(v.ctx, v.cfg.registerBase, v.cfg.weights, v.cfg.constraints, prev, 0, r);
+            deg = ref.kind == PitchRef::Kind::ScaleDegree ? ref.degree : degreeOfMidi(v, ref.degree);
+        }
+    }
+    if (!p.rhythm.isLocked(idx)) p.rhythm.at(idx) = {rest ? RhythmStep::Type::Rest : RhythmStep::Type::Trigger, static_cast<uint16_t>(steps)};
+    if (!rest && !p.pitch.isLocked(idx)) p.pitch.at(idx) = PitchStep::single(deg);
+    // the history follows what the pattern now holds (a locked step included)
+    const RhythmStep& rr = p.rhythm.at(idx);
+    const bool restNow = rr.type != RhythmStep::Type::Trigger;
+    h.r1 = h.r2; h.r2 = static_cast<int8_t>(markovRhythmState(restNow, std::max<int>(1, rr.duration)));
+    if (!restNow && !p.pitch.at(idx).notes.empty()) { h.p1 = h.p2; h.p2 = static_cast<int8_t>(markovPitchState(p.pitch.at(idx).notes[0].degree)); }
+}
+} // namespace
+
+void markovTrain(Voice& v) {
+    v.mk.clear();
+    v.mkGen.reset(); v.mkHear.reset();
+    MarkovHist h;
+    int shift = 0;                                              // MIDI material: moved by octaves into the voice's register
+    {
+        int64_t sum = 0, n = 0;
+        for (const auto& e : v.cfg.markov.corpus) if (e.midi && !e.rest) { sum += e.pitch; ++n; }
+        if (n) shift = 12 * octavesToward(v, static_cast<int>(sum / n));
+    }
+    for (const auto& e : v.cfg.markov.corpus) {
+        if (e.start) h.reset();
+        v.mk.learn(h, e.rest, e.midi ? degreeOfMidi(v, e.pitch + shift) : e.pitch, e.steps);
+    }
+    v.mkShift = 0; v.mkShiftSet = false;
+    v.mkSeen = -1;
+    v.mkPend = TakeNote{}; v.mkPend.len = -2;
+    v.mkListening = v.cfg.markov.learnFrom >= 0 && v.cfg.markov.listen;
+}
+
+void markovClock(Voice& v) {
+    Pattern& p = v.mem.currentMutable();
+    const int idx = v.rpos % std::max<int>(1, p.rhythm.length);
+    const bool fresh = v.rMarkov.chance(probFromPermille(v.cfg.markov.changePermille));   // one draw always
+    if (fresh) { markovEventInto(v, p, idx, v.mkGen, v.rMarkov); return; }
+    const RhythmStep& rr = p.rhythm.at(idx);                    // kept: the history follows the loop
+    const bool rest = rr.type != RhythmStep::Type::Trigger;
+    v.mkGen.r1 = v.mkGen.r2; v.mkGen.r2 = static_cast<int8_t>(markovRhythmState(rest, std::max<int>(1, rr.duration)));
+    if (!rest && !p.pitch.at(idx).notes.empty()) { v.mkGen.p1 = v.mkGen.p2; v.mkGen.p2 = static_cast<int8_t>(markovPitchState(p.pitch.at(idx).notes[0].degree)); }
+}
+
+void markovHear(Voice& v, const Voice& src, MusicalTime from, MusicalTime upTo, bool live) {
+    const MusicalTime step = masterStep(v), chordGap = std::max<MusicalTime>(1, step / 4);
+    const MusicalTime breakGap = step * 4 * kMarkovMaxSteps;    // a silence this long ends a phrase
+    MarkovHist local;
+    MarkovHist& h = live ? v.mkHear : local;
+    TakeNote pend = live ? v.mkPend : TakeNote{0, -2, 0, 0, 0};
+    MusicalTime seen = live ? v.mkSeen : from - 1;
+    auto steps = [&](MusicalTime x) { return static_cast<int>((x + step / 2) / step); };
+    // The first note heard sets the octaves the source is moved by (so a melody played high is answered in this voice's register).
+    int8_t shiftLocal = 0; bool setLocal = false;
+    int8_t& shift = live ? v.mkShift : shiftLocal;
+    bool& shiftSet = live ? v.mkShiftSet : setLocal;
+    auto degreeHeard = [&](int pitch) {
+        if (!shiftSet) { shift = static_cast<int8_t>(octavesToward(v, pitch)); shiftSet = true; }
+        return degreeOfMidi(v, pitch + 12 * shift);
+    };
+    auto finish = [&](const TakeNote& a, MusicalTime nextOn) {   // a's note and the rest after it
+        const MusicalTime ioi = nextOn - a.on;
+        if (ioi >= breakGap) {
+            v.mk.learn(h, false, degreeHeard(a.pitch), std::max(1, steps(a.len < 0 ? step : a.len)));
+            h.reset();
+            return;
+        }
+        const int total = std::max(1, steps(ioi));
+        const int note = a.len < 0 ? total : clampv(steps(std::min(a.len, ioi)), 1, total);
+        v.mk.learn(h, false, degreeHeard(a.pitch), note);
+        if (total - note >= 1) v.mk.learn(h, true, 0, total - note);
+    };
+    for (std::size_t i = 0; i < src.heard.size(); ++i) {
+        const TakeNote& n = src.heard[i];
+        if (n.on <= seen || n.on < from || n.on >= upTo) continue;
+        seen = n.on;
+        if (pend.len != -2 && n.on - pend.on < chordGap) {      // the same onset: keep the top note
+            if (n.pitch > pend.pitch) { pend.pitch = n.pitch; pend.len = n.len; }
+            continue;
+        }
+        if (pend.len != -2) finish(pend, n.on);
+        pend = n;
+    }
+    if (live) { v.mkPend = pend; v.mkSeen = seen; }
+    else if (pend.len != -2) { v.mk.learn(h, false, degreeHeard(pend.pitch), std::max(1, steps(pend.len < 0 ? step : pend.len))); }
+}
+
+// ---------------------------------------------------------------------------
+// Cellular automata (docs/CELLULAR.md)
+namespace {
+uint64_t cellMask(int w) { return w >= 64 ? ~0ull : ((1ull << w) - 1); }
+bool cellAt(uint64_t row, int i, int w, bool wrap) {
+    if (i < 0 || i >= w) { if (!wrap) return false; i = floorMod(i, w); }
+    return (row >> i) & 1ull;
+}
+uint64_t elementaryNext(uint64_t row, int w, int rule, bool wrap) {
+    uint64_t out = 0;
+    for (int i = 0; i < w; ++i) {
+        const int n = (cellAt(row, i - 1, w, wrap) ? 4 : 0) | (cellAt(row, i, w, wrap) ? 2 : 0) | (cellAt(row, i + 1, w, wrap) ? 1 : 0);
+        if ((rule >> n) & 1) out |= 1ull << i;
+    }
+    return out;
+}
+int cellRows(const CellularConfig& c) { return c.kind == CellularConfig::Kind::Life ? clampv(c.rows, 1, kMaxCellRows) : 1; }
+int cellWidth(const CellularConfig& c) { return clampv(c.width, 1, std::min(64, kMaxSteps)); }
+uint64_t cellHash(const Voice& v) {
+    uint64_t hsh = 1469598103934665603ull;
+    for (int r = 0; r < cellRows(v.cfg.cell); ++r) hsh = (hsh ^ v.caRows[static_cast<std::size_t>(r)]) * 1099511628211ull;
+    return hsh;
+}
+void cellSeed(Voice& v, bool random) {
+    const CellularConfig& c = v.cfg.cell;
+    const int w = cellWidth(c), rows = cellRows(c);
+    v.caRows.fill(0);
+    for (int r = 0; r < rows; ++r) {
+        uint64_t bits = 0;
+        if (random) { for (int i = 0; i < w; ++i) if (v.rCell.chance(probFromPermille(c.densityPermille))) bits |= 1ull << i; }
+        else if (c.start == CellularConfig::Start::Written) bits = c.written[static_cast<std::size_t>(r)] & cellMask(w);
+        else if (r == rows / 2) bits = 1ull << (w / 2);         // centre: one live cell
+        v.caRows[static_cast<std::size_t>(r)] = bits;
+    }
+    v.caSeen.clear();
+    v.caSeen.push(cellHash(v));
+}
+int cellDegree(const CellularConfig& c, int k) {
+    if (!c.degrees.empty()) return c.degrees[static_cast<std::size_t>(k % static_cast<int>(c.degrees.size()))];
+    return c.kind == CellularConfig::Kind::Life ? 2 * k : k;    // life: rows a third apart; elementary: neighbourhood = degree
+}
+void cellWrite(Voice& v, Pattern& p) {
+    const CellularConfig& c = v.cfg.cell;
+    const int w = cellWidth(c), rows = cellRows(c);
+    for (int i = 0; i < w; ++i) {
+        PitchStep s;
+        if (c.kind == CellularConfig::Kind::Elementary) {
+            const uint64_t row = v.caRows[0];
+            if ((row >> i) & 1ull) {
+                const int n = (cellAt(row, i - 1, w, c.wrap) ? 4 : 0) | 2 | (cellAt(row, i + 1, w, c.wrap) ? 1 : 0);
+                PitchRef r; r.degree = static_cast<int16_t>(cellDegree(c, n)); s.notes.push_back(r);
+            }
+        } else {
+            for (int r = 0; r < rows && static_cast<int>(s.notes.size()) < clampv(c.maxNotes, 1, kMaxChord); ++r)
+                if ((v.caRows[static_cast<std::size_t>(r)] >> i) & 1ull) { PitchRef pr; pr.degree = static_cast<int16_t>(cellDegree(c, r)); s.notes.push_back(pr); }
+        }
+        if (!p.pitch.isLocked(i)) p.pitch.at(i) = s;
+        if (!p.rhythm.isLocked(i)) p.rhythm.at(i) = {s.notes.empty() ? RhythmStep::Type::Rest : RhythmStep::Type::Trigger, 1};
+    }
+}
+} // namespace
+
+void cellularStart(Voice& v, Pattern& p) {
+    const CellularConfig& c = v.cfg.cell;
+    v.caGen = 0; v.caReseeds = 0;
+    cellSeed(v, c.start == CellularConfig::Start::Random);
+    p.pitch.length = p.rhythm.length = static_cast<uint16_t>(cellWidth(c));
+    p.pitch.advance = AdvanceMode::PerStep;
+    cellWrite(v, p);
+}
+
+void cellularAdvance(Voice& v) {
+    const CellularConfig& c = v.cfg.cell;
+    const int w = cellWidth(c), rows = cellRows(c);
+    if (c.kind == CellularConfig::Kind::Elementary) v.caRows[0] = elementaryNext(v.caRows[0], w, clampv(c.rule, 0, 255), c.wrap);
+    else {
+        std::array<uint64_t, kMaxCellRows> next{};
+        for (int r = 0; r < rows; ++r)
+            for (int i = 0; i < w; ++i) {
+                int n = 0;
+                for (int dr = -1; dr <= 1; ++dr)
+                    for (int di = -1; di <= 1; ++di) {
+                        if (!dr && !di) continue;
+                        int rr = r + dr;
+                        if (rr < 0 || rr >= rows) { if (!c.wrap) continue; rr = floorMod(rr, rows); }
+                        n += cellAt(v.caRows[static_cast<std::size_t>(rr)], i + di, w, c.wrap) ? 1 : 0;
+                    }
+                const bool alive = (v.caRows[static_cast<std::size_t>(r)] >> i) & 1ull;
+                if (alive ? ((c.survive >> n) & 1u) : ((c.birth >> n) & 1u)) next[static_cast<std::size_t>(r)] |= 1ull << i;
+            }
+        v.caRows = next;
+    }
+    ++v.caGen;
+    bool dead = true;
+    for (int r = 0; r < rows; ++r) if (v.caRows[static_cast<std::size_t>(r)]) dead = false;
+    const uint64_t hsh = cellHash(v);
+    bool repeat = false;
+    for (std::size_t k = 0; k < v.caSeen.size(); ++k) if (v.caSeen[k] == hsh) repeat = true;
+    if (c.reseed && (dead || repeat)) { cellSeed(v, true); ++v.caReseeds; }
+    else v.caSeen.push(hsh);
+    cellWrite(v, v.mem.currentMutable());
+}
+
+
+// ---------------------------------------------------------------------------
+// Recording into pattern memory: notes become steps (onset → trigger, its length → ties, chords kept).
+bool recordPatternWindow(Voice& v, const FixedVector<TakeNote, kMaxTake>& notes, MusicalTime w0, MusicalTime w1) {
+    const MusicalTime step = masterStep(v);
+    const int n = static_cast<int>(std::min<MusicalTime>(kMaxSteps, std::max<MusicalTime>(1, (w1 - w0 + step / 2) / step)));
+    v.mem.capture();                                             // the pattern before, kept as a snapshot
+    Pattern p = v.mem.current();
+    p.authored = v.ctx;
+    p.pitch.length = 0;
+    p.pitch.advance = AdvanceMode::PerTrigger;
+    p.rhythm.length = p.velocity.length = p.artic.length = static_cast<uint16_t>(n);
+    p.velocity.advance = p.artic.advance = AdvanceMode::PerStep;
+    p.prob.length = 1; p.prob.at(0).threshold = kProbOne;
+    p.pitch.locks = LockMask{}; p.rhythm.locks = LockMask{}; p.pitch.locked = p.rhythm.locked = false;
+    for (int i = 0; i < n; ++i) { p.rhythm.at(i) = {RhythmStep::Type::Rest, 1}; p.velocity.at(i) = {static_cast<uint8_t>((v.cfg.velLow + v.cfg.velHigh) / 2), false}; p.artic.at(i).gatePermille = 900; }
+    std::array<int, kMaxSteps> endStep{};                        // the last step each onset's note covers
+    bool any = false;
+    for (const auto& x : notes) {
+        if (x.on < w0 - step / 2 || x.on >= w1 - step / 2) continue;
+        const int k = static_cast<int>((x.on - w0 + step / 2) / step);
+        if (k < 0 || k >= n) continue;
+        int deg = 0, rem = 0;
+        degreeWithRemainder(x.pitch, v.ctx, v.cfg.registerBase, deg, rem);
+        PitchRef r; r.degree = static_cast<int16_t>(deg); r.alteration = static_cast<int8_t>(rem);
+        const MusicalTime len = x.len < 0 ? step : x.len;
+        const int span = std::max(1, static_cast<int>((len + step / 2) / step));
+        if (p.rhythm.at(k).type == RhythmStep::Type::Trigger) {   // a chord: another note at the same step
+            if (!p.pitch.steps[static_cast<std::size_t>(p.pitch.length - 1)].notes.full()) p.pitch.steps[static_cast<std::size_t>(p.pitch.length - 1)].notes.push_back(r);
+            endStep[static_cast<std::size_t>(k)] = std::max(endStep[static_cast<std::size_t>(k)], std::min(n - 1, k + span - 1));
+            continue;
+        }
+        if (p.pitch.length >= kMaxSteps) break;
+        PitchStep ps; ps.notes.push_back(r);
+        p.pitch.steps[p.pitch.length++] = ps;
+        p.rhythm.at(k) = {RhythmStep::Type::Trigger, 1};
+        p.velocity.at(k) = {x.vel, false};
+        endStep[static_cast<std::size_t>(k)] = std::min(n - 1, k + span - 1);
+        const int64_t g = len * 1000 / (static_cast<int64_t>(step) * span);
+        p.artic.at(k).gatePermille = static_cast<uint16_t>(clampv<int64_t>(g, 20, 1000));
+        any = true;
+    }
+    if (!any) return false;
+    // ties: a note's later steps, unless a new onset arrives first
+    for (int k = 0; k < n; ++k) {
+        if (p.rhythm.at(k).type != RhythmStep::Type::Trigger) continue;
+        for (int j = k + 1; j <= endStep[static_cast<std::size_t>(k)] && p.rhythm.at(j).type == RhythmStep::Type::Rest; ++j) p.rhythm.at(j).type = RhythmStep::Type::Tie;
+    }
+    if (p.pitch.length == 0) p.pitch.length = 1;
+    v.mem.currentMutable() = p;
+    v.rpos = v.ppos = v.vpos = v.apos = v.prpos = 0;
+    return true;
 }
 
 } // namespace genseq

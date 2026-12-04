@@ -12,6 +12,7 @@
 #include "genseq/pattern.hpp"
 #include "genseq/ornament.hpp"
 #include "genseq/motif.hpp"
+#include "genseq/markov.hpp"
 #include "genseq/pitch.hpp"
 #include "genseq/random.hpp"
 #include "genseq/time.hpp"
@@ -23,7 +24,8 @@ constexpr int kMaxPorts = 8;
 using VoiceUuid = uint64_t;
 
 enum class EngineType : uint8_t { Steps, Turing, Euclidean, Drone, TintMelody, Tintinnabuli,
-                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint, Echo, Live, Motif };
+                                  Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint, Echo, Live, Motif,
+                                  Markov, Cellular };
 const char* toString(EngineType t);
 bool parseEngineType(std::string_view s, EngineType& out);
 
@@ -334,6 +336,40 @@ struct RatchetConfig {
 
 // A take: notes as they sounded, at the engine's full time resolution (performed onsets and lengths,
 // ornaments and humanisation included). `on` is from the take's start, or a master time while heard.
+// Markov chains (docs/MARKOV.md): learned from written phrases, a MIDI file, or another voice as it plays.
+struct MarkovConfig {
+    int order = 2;                         // pitch: 1 or 2 notes of context
+    int rhythmOrder = 1;                   // rhythm: 1 or 2 lengths of context
+    int length = 16;                       // events kept in the pattern (what loops when change < 1)
+    int changePermille = 1000;             // chance each event is drawn afresh (0: the pattern loops, as a locked Turing Machine)
+    int noveltyPermille = 0;               // chance a note is chosen by the voice's own weights instead of the chain
+    FixedVector<MarkovEvent, kMarkovCorpus> corpus;   // written phrases and MIDI-file material, learned at the start
+    std::string learnFromId;               // another voice to learn from as it plays (a live voice: what is played)
+    int8_t learnFrom = -1;
+    bool listen = true;                    // with a source: learning from the start (live: markovListen)
+};
+
+// Cellular automata (docs/CELLULAR.md). Elementary: a row of cells, one per step; a live cell plays,
+// and its neighbourhood (left, self, right: 0–7) picks the degree. Life: a grid, steps across and pitch
+// rows up; each live cell in a column sounds its row's degree. A generation passes every `every` cycles.
+constexpr int kMaxCellRows = 16;
+struct CellularConfig {
+    enum class Kind : uint8_t { Elementary, Life } kind = Kind::Elementary;
+    int rule = 90;                          // elementary: Wolfram's rule number, 0–255
+    uint16_t birth = 1u << 3;               // life: neighbour counts that bring a cell to life (B3) …
+    uint16_t survive = (1u << 2) | (1u << 3);   // … and that keep one alive (S23)
+    int width = 16;                         // cells across = steps (1–64)
+    int rows = 8;                           // life: pitch rows (1–16)
+    enum class Start : uint8_t { Centre, Random, Written } start = Start::Centre;
+    int densityPermille = 350;              // a random start: the share of cells alive
+    std::array<uint64_t, kMaxCellRows> written{};   // a written start, one bit per cell (row 0 the lowest)
+    bool wrap = true;                       // the edges join (else cells beyond them are dead)
+    int every = 1;                          // cycles per generation
+    FixedVector<int16_t, kMaxCellRows> degrees;   // elementary: degree per neighbourhood 0–7; life: per row (default: thirds up)
+    int maxNotes = 3;                       // life: notes sounding at once in a column (the lowest rows first)
+    bool reseed = true;                     // a generation that dies out or repeats an earlier one starts afresh (random)
+};
+
 struct TakeNote { MusicalTime on = 0, len = -1; uint32_t token = 0; uint8_t pitch = 0, vel = 0; };
 constexpr int kMaxTake = 256;
 
@@ -377,6 +413,8 @@ struct VoiceConfig {
     PendulumConfig pend;
     AdditiveConfig add;
     MotifConfig motif;
+    MarkovConfig markov;
+    CellularConfig cell;
     CanonConfig canon;
     PhasingConfig phasing;
     ChordsConfig chords;
@@ -500,6 +538,22 @@ struct Voice {
     FixedVector<int8_t, kMaxMotif> motifHarm, motifVariantHarm;   // reharmonization: per note, the chord root below it (0, −2, −4 degrees); empty as written
     bool motifReturn = false;                      // return to the original at the next phrase (live)
 
+    // Markov: the model, the generation's history, and listening to a source
+    MarkovModel mk;
+    MarkovHist mkGen, mkHear;
+    Rng rMarkov;
+    MusicalTime mkSeen = -1;                       // the latest source onset taken in
+    TakeNote mkPend{};                             // the source note waiting for its successor (len −2: none)
+    int8_t mkShift = 0;                            // octaves added to what is heard, set by the first note, so it lands in this voice's register
+    bool mkShiftSet = false;
+    bool mkListening = false;
+
+    // Cellular automaton: the current generation (one bit per cell) and its recent history
+    std::array<uint64_t, kMaxCellRows> caRows{};   // elementary: row 0; life: one row per pitch row
+    RingBuffer<uint64_t, 16> caSeen;               // hashes of recent generations (to notice a cycle)
+    uint32_t caGen = 0, caReseeds = 0;
+    Rng rCell;
+
     // Canon (Events mode)
     FixedVector<VoiceEventLite, 256> canonPending; // sorted by onset
     RingBuffer<int16_t, 64> canonHistory;          // recent source pitches (event offset)
@@ -605,6 +659,17 @@ void pendulumClock(Voice& v);                              // next pendulum note
 void additiveRebuild(Voice& v);                            // stage counts → layers
 void additiveAdvance(Voice& v);                            // next stage
 void motifAdvance(Voice& v);                               // the next phrase: the motif, or one development of it
+void markovTrain(Voice& v);                                // the written / file material → the model; histories reset
+void markovClock(Voice& v);                                // the event at this step: drawn afresh (by chance) or kept
+// Takes in a source voice's notes with onsets in [from, upTo): each note's pitch (top note of a chord),
+// length and the rest after it, measured in this voice's steps. With `live`, continues from where it left off.
+void markovHear(Voice& v, const Voice& src, MusicalTime from, MusicalTime upTo, bool live);
+void cellularStart(Voice& v, Pattern& p);                   // the first generation (written, centre or random) → p
+void cellularAdvance(Voice& v);
+// Record into pattern memory: the notes with onsets in [w0, w1) become the voice's pattern on its own step grid
+// (onsets → triggers, lengths → ties and gates, same-step notes → chords, pitches → degrees with alterations).
+// The pattern before is kept as a snapshot (recall brings it back). Play positions restart. False if no notes.
+bool recordPatternWindow(Voice& v, const FixedVector<TakeNote, kMaxTake>& notes, MusicalTime w0, MusicalTime w1);                            // the next generation → the layers
 bool skipStepSilently(Voice& v);                           // advance play positions by one rhythm step
 bool rewindStep(Voice& v);                                 // move play positions back one rhythm step
 int diatonicShift(int midi, int steps, const HarmonicContext& ctx, int registerBase);

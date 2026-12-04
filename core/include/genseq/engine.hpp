@@ -167,7 +167,16 @@ enum class CommandType : uint8_t {
     SetMotifLock,     // a motif voice: a = 1 locked (never developed), 0 free
     SetResolution,    // a = part (0 melodic, 1 harmonic, 2 ornamental), b = permille or −1 the scene's; voice −1 every voice
     Take,             // a > 0: loop the last a bars the voice sounded, from the next bar line; 0 release; −1 play the kept take again
-    OrnamentCommit    // a = 1: write the ornaments last heard into the pattern; 0: remove written ones (a snapshot is taken first)
+    OrnamentCommit,   // a = 1: write the ornaments last heard into the pattern; 0: remove written ones (a snapshot is taken first)
+    Markov,           // a = MarkovOp; b, c as below
+    RecordPattern     // a = source voice (−1 the voice itself), b = bars: what it sounded, quantised to the voice's steps, as its pattern
+};
+// What a Markov command does.
+enum class MarkovOp : int32_t {
+    Forget = 0,       // back to what the scene taught it (written phrases, a MIDI file)
+    Clear = 1,        // forget everything, the scene's material included
+    Learn = 2,        // b = voice, c = bars: learn what that voice sounded in the last c bars, now
+    Listen = 3        // b = 1: keep learning from the scene's source voice from now on; 0: stop
 };
 // When a harmonic command takes effect.
 enum class HarmonyQuantize : int32_t {
@@ -215,6 +224,10 @@ inline Command cmdResolution(ResolutionPart p, double value, int voice = -1) {
 // line (the voice's own generation runs on silently). 0 releases it; −1 plays the kept take again.
 inline Command cmdTake(int voice, int bars) { return {CommandType::Take, static_cast<int8_t>(voice), bars, 0, 0}; }
 inline Command cmdOrnamentCommit(int voice, bool commit) { return {CommandType::OrnamentCommit, static_cast<int8_t>(voice), commit ? 1 : 0, 0, 0}; }
+inline Command cmdMarkov(int voice, MarkovOp op, int b = 0, int c = 0) { return {CommandType::Markov, static_cast<int8_t>(voice), static_cast<int32_t>(op), b, c}; }
+// Record into pattern memory: the last `bars` bars that `source` sounded (−1: the voice itself, e.g. a take
+// or what a live voice played) become this voice's pattern, quantised to its steps. Undo brings back the old one.
+inline Command cmdRecordPattern(int voice, int source, int bars) { return {CommandType::RecordPattern, static_cast<int8_t>(voice), source, bars, 0}; }
 inline Command cmdMotifReturn(int voice) { return {CommandType::RestoreOriginal, static_cast<int8_t>(voice), 0, 0, 0}; }
 inline Command cmdChordFollow(int voice, ChordFollow f) { return {CommandType::SetChordFollow, static_cast<int8_t>(voice), static_cast<int32_t>(f), 0, 0}; }
 // A macro, 0 … 1 (0.5 = the scene as written).

@@ -1023,6 +1023,8 @@ Each milestone ends with tests passing and `.mid` renders you can listen to.
 
 **Status (v0.5.2):** Phase 5 is done: controller output (5a), live MIDI input with CC learn (5b) and scene transitions (5c). Next is the Apple layer (Phase 6), which needs a Mac.
 
+**Status (v0.6.0):** The Satie addendum and the items moved out of Phase 4 are done: Markov chains (`docs/MARKOV.md`), cellular automata (`docs/CELLULAR.md`), recording into pattern memory and learning from live input (`docs/LIVE_CONTROL.md`), and preset variants. Long-form development processes remain; the Apple layer still needs a Mac.
+
 Phase 1 reserves the interfaces needed by Phases 2–5: `Transformer`, `Process`, `ParamDesc.applyAt`, the delay `OccupancyMap` hook and `InputEvent`. Later phases therefore only add modules and never restructure the engine.
 
 ---

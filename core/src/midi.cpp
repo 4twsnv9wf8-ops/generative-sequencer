@@ -1,3 +1,5 @@
+#include <string>
+#include <array>
 #include "genseq/midi.hpp"
 #include <algorithm>
 #include <cmath>
@@ -212,6 +214,94 @@ std::vector<uint8_t> writeSmfByVoice(const std::vector<OutEvent>& events, const 
     }
     if (tracks.back().events.empty()) tracks.pop_back();
     return writeSmf(tracks, tempo, ppq, beatsPerBar);
+}
+
+// ---------------------------------------------------------------------------
+// Standard MIDI File reader
+bool readSmf(const std::vector<uint8_t>& b, SmfData& out, std::string* err) {
+    auto fail = [&](const char* m) { if (err) *err = std::string("MIDI file: ") + m; return false; };
+    std::size_t i = 0;
+    auto u32 = [&](std::size_t at) { return (uint32_t(b[at]) << 24) | (uint32_t(b[at + 1]) << 16) | (uint32_t(b[at + 2]) << 8) | uint32_t(b[at + 3]); };
+    auto u16 = [&](std::size_t at) { return static_cast<uint16_t>((b[at] << 8) | b[at + 1]); };
+    if (b.size() < 14 || b[0] != 'M' || b[1] != 'T' || b[2] != 'h' || b[3] != 'd') return fail("not a Standard MIDI File");
+    const uint32_t hl = u32(4);
+    if (hl < 6 || 8 + hl > b.size()) return fail("bad header");
+    const uint16_t ntr = u16(10), div = u16(12);
+    if (div & 0x8000) return fail("SMPTE time is not supported; save the file with ticks per quarter note");
+    out = SmfData{};
+    out.ppq = div ? div : 480;
+    i = 8 + hl;
+    for (int t = 0; t < ntr && i + 8 <= b.size(); ++t) {
+        if (!(b[i] == 'M' && b[i + 1] == 'T' && b[i + 2] == 'r' && b[i + 3] == 'k')) {   // skip an unknown chunk
+            const uint32_t l = u32(i + 4); i += 8 + l; --t; continue;
+        }
+        const uint32_t len = u32(i + 4);
+        std::size_t p = i + 8;
+        const std::size_t end = std::min<std::size_t>(b.size(), p + len);
+        int64_t tick = 0;
+        uint8_t status = 0;
+        std::array<std::array<int64_t, 128>, 16> onAt; for (auto& c : onAt) c.fill(-1);
+        std::array<std::array<uint8_t, 128>, 16> velAt{};
+        auto varlen = [&](uint32_t& v) { v = 0; for (int k = 0; k < 4 && p < end; ++k) { const uint8_t c = b[p++]; v = (v << 7) | (c & 0x7F); if (!(c & 0x80)) return true; } return false; };
+        while (p < end) {
+            uint32_t dt; if (!varlen(dt)) return fail("bad delta time");
+            tick += dt;
+            if (p >= end) break;
+            uint8_t c = b[p];
+            if (c & 0x80) { status = c; ++p; }
+            else if (!status) return fail("running status without a status byte");
+            if (status == 0xFF) {                                     // meta event
+                if (p >= end) break;
+                ++p; uint32_t l; if (!varlen(l)) return fail("bad meta length");
+                p += l; status = 0; continue;
+            }
+            if (status == 0xF0 || status == 0xF7) { uint32_t l; if (!varlen(l)) return fail("bad sysex length"); p += l; status = 0; continue; }
+            const uint8_t hi = status & 0xF0, ch = status & 0x0F;
+            const int nData = (hi == 0xC0 || hi == 0xD0) ? 1 : 2;
+            if (p + static_cast<std::size_t>(nData) > end) break;
+            const uint8_t d1 = b[p], d2 = nData == 2 ? b[p + 1] : 0;
+            p += static_cast<std::size_t>(nData);
+            const bool on = hi == 0x90 && d2 > 0, off = hi == 0x80 || (hi == 0x90 && d2 == 0);
+            if (on || off) {
+                auto& st = onAt[ch][d1 & 0x7F];
+                if (st >= 0) { out.notes.push_back({st, std::max<int64_t>(1, tick - st), static_cast<uint8_t>(d1 & 0x7F), velAt[ch][d1 & 0x7F], static_cast<uint8_t>(ch + 1), static_cast<int16_t>(t)}); st = -1; }
+                if (on) { st = tick; velAt[ch][d1 & 0x7F] = d2; }
+            }
+        }
+        for (int ch = 0; ch < 16; ++ch) for (int n = 0; n < 128; ++n)   // notes never released: to the end of the track
+            if (onAt[ch][n] >= 0) out.notes.push_back({onAt[ch][n], std::max<int64_t>(1, tick - onAt[ch][n]), static_cast<uint8_t>(n), velAt[ch][n], static_cast<uint8_t>(ch + 1), static_cast<int16_t>(t)});
+        ++out.tracks;
+        i = i + 8 + len;
+    }
+    std::stable_sort(out.notes.begin(), out.notes.end(), [](const SmfNote& a, const SmfNote& c) { return a.on < c.on; });
+    return true;
+}
+
+std::vector<std::vector<std::pair<int, int64_t>>> smfTopLine(const SmfData& d, int track, int channel, int64_t breakTicks) {
+    std::vector<SmfNote> top;
+    const int64_t same = std::max(1, d.ppq / 16);
+    for (const auto& n : d.notes) {
+        if (track >= 0 && n.track != track) continue;
+        if (channel >= 1 && n.channel != channel) continue;
+        if (!top.empty() && n.on - top.back().on < same) { if (n.pitch > top.back().pitch) { top.back().pitch = n.pitch; top.back().len = n.len; } continue; }
+        top.push_back(n);
+    }
+    std::vector<std::vector<std::pair<int, int64_t>>> out;
+    std::vector<std::pair<int, int64_t>> cur;
+    for (std::size_t k = 0; k < top.size(); ++k) {
+        const SmfNote& n = top[k];
+        const int64_t ioi = k + 1 < top.size() ? top[k + 1].on - n.on : n.len;
+        if (ioi > breakTicks + n.len) {                               // a long silence: the phrase ends here
+            cur.emplace_back(n.pitch, n.len);
+            out.push_back(std::move(cur)); cur.clear();
+            continue;
+        }
+        const int64_t len = std::min(n.len, ioi);
+        cur.emplace_back(n.pitch, len);
+        if (ioi - len >= same * 2) cur.emplace_back(-1, ioi - len);
+    }
+    if (!cur.empty()) out.push_back(std::move(cur));
+    return out;
 }
 
 } // namespace genseq

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "name": "Cellular: Life Chords",
+  // Conway's Game of Life on a grid 16 steps wide and 7 pitch rows high, the rows a third apart in
+  // F lydian. Each column sounds the live cells in it as a chord (at most three notes). A generation
+  // passes every second cycle, so each pattern is heard twice. When the world dies out or falls into
+  // a cycle it starts afresh, so the texture breathes: crowded, thinning, sparse, new.
+  "seed": 1970,
+  "tempo": 92,
+  "tonic": "F",
+  "scale": "lydian",
+  "voices": [
+    { "id": "life", "name": "Life", "engine": "cellular", "port": 0, "channel": 1, "step": "1/8", "mono": false,
+      "register": "F3", "range": ["C3", "C6"], "velocity": [48, 70], "gate": 0.9,
+      "humanize": { "timing": 6, "velocity": 5 },
+      "cellular": { "type": "life", "lifeRule": "B3/S23", "width": 16, "rows": 7, "every": 2, "start": "random",
+                    "density": 0.3, "maxNotes": 3 } },
+    { "id": "bass", "name": "Bass", "engine": "drone", "port": 0, "channel": 2,
+      "register": "F1", "range": ["C1", "C3"], "velocity": [52, 52], "drone": { "mode": "tonic-fifth", "retriggerBars": 4 } }
+  ]
+}

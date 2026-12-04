@@ -2,7 +2,7 @@
 
 This is the platform-independent C++20 engine for the generative MIDI instrument described in `docs/ARCHITECTURE.md`. It contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
-## Status: Satie addendum (Gravity, chromaticism, motifs, Satie modes) complete; Phase 5c (scene transitions) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`, `v0.5.0-phase5a`, `v0.5.1-phase5b`
+## Status: Markov chains, cellular automata, recording and preset variants complete; Satie addendum (Gravity, chromaticism, motifs, Satie modes) complete; Phase 5c (scene transitions) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`, `v0.5.0-phase5a`, `v0.5.1-phase5b`
 
 | Area | State |
 |---|---|
@@ -38,7 +38,10 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 | Live MIDI input: live voices followed by tintinnabuli, counterpoint, canon and echo voices; chords and keys from the keyboard; controller bindings with soft takeover; CC learn; pads and pedal. See `docs/PHASE5.md` | done |
 | Scene transitions: voices paired by id; performance values interpolated along a curve; structure switched at each voice's own cycle; voices only in one scene fade out or in; identical voices play on untouched; exact resume mid-transition. See `docs/PHASE5.md` | done |
 | Satie addendum: Harmonic Gravity; contextual chromaticism (target-first ornaments, six modes, tension budget); motif engine (memory, eight developments, return, lock, answering chords); Gymnopédie, Gnossienne, Sarabande and Ogive presets; acceptance renders; motif forms, intros and textures; stable extensions; calibration against the source reference pack (`docs/SATIE_CALIBRATION.md`). See `docs/SATIE.md` | done |
-| Recording into pattern memory, Markov, cellular automata | later phases (see the architecture plan) |
+| Markov chains: pitch (order 1–2) and rhythm learned from written phrases, a MIDI file, or a voice as it plays (a live keyboard included); change and novelty; live learn, listen, forget. See `docs/MARKOV.md` | done |
+| Cellular automata: elementary (Wolfram rules, neighbourhood → degree) and Life-like grids (columns as chords); generations per cycle; reseeding when the world dies or repeats. See `docs/CELLULAR.md` | done |
+| Recording into pattern memory: what a voice sounded (a take, a live voice) becomes a step pattern with chords, ties and alterations; recall undoes it | done |
+| Preset variants (`basedOn` + merge patch), saving a variant, adding one scene's voices to another (`docs/SCENE_FORMAT.md`) | done |
 | Tintinnabuli rules classified by evidence (source-supported, work-specific, engine convention, unresolved), with independent fixtures from the research briefing and Algo Pärt | done; open historical questions listed in `docs/TINTINNABULI.md` |
 
 ## Build and test
@@ -46,7 +49,7 @@ This is the platform-independent C++20 engine for the generative MIDI instrument
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 205 test cases
+./build/genseq-tests              # 217 test cases
 ```
 
 The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.
@@ -83,7 +86,7 @@ tools/render-audio/    preview synthesiser: .mid → .m4a / .wav
 tools/satie/           Satie measurements: metrics (render logs), score_profile (MIDI / MusicXML scores and renders), acceptance renders
 tests/unit/            test suite; tests/golden/ holds reference hashes of preset output
 presets/               factory scenes
-docs/                  ARCHITECTURE, SCENE_FORMAT, SCALES, TINTINNABULI, PHASE2
+docs/                  ARCHITECTURE, SCENE_FORMAT, SCALES, TINTINNABULI, PHASE2–5, SATIE, MARKOV, CELLULAR, LIVE_CONTROL
 ```
 
 When an intentional change alters what a preset generates, run `GENSEQ_UPDATE_GOLDEN=1 ./build/genseq-tests golden` to accept the new reference output.

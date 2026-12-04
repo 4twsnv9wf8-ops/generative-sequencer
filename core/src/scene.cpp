@@ -754,6 +754,118 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         ac.subtractReverse = so == "reverse";
     } else if (v.engine == EngineType::Additive) return c.fail("engine 'additive' requires an \"additive\" block");
 
+    if (auto* mk = j.get("markov")) {
+        auto& m = v.markov;
+        if (!mk->isObject()) return c.fail("markov: an object");
+        m.order = geti(*mk, "order", 2);
+        m.rhythmOrder = geti(*mk, "rhythmOrder", 1);
+        if (m.order < 1 || m.order > 2 || m.rhythmOrder < 1 || m.rhythmOrder > 2) return c.fail("markov.order / rhythmOrder: 1 or 2");
+        m.length = geti(*mk, "length", 16);
+        if (m.length < 1 || m.length > kMaxSteps) return c.fail("markov.length: 1–" + std::to_string(kMaxSteps) + " events");
+        m.changePermille = clampv(permille(getd(*mk, "change", 1.0)), 0, 1000);
+        m.noveltyPermille = clampv(permille(getd(*mk, "novelty", 0.0)), 0, 1000);
+        if (auto* f = mk->get("from")) {
+            if (!f->isString() || f->asString().empty()) return c.fail("markov.from: a voice id");
+            m.learnFromId = f->asString();
+        }
+        if (auto* li = mk->get("listen")) m.listen = li->asBool(true);
+        if (auto* le = mk->get("learn")) {
+            // Phrases: { "notes": [degrees, null for a rest], "durations": [steps or note values] }, or MIDI-file
+            // material as the loader writes it: { "midi": [pitches, null], "ticks": [lengths], "ppq": n }.
+            if (!le->isArray()) return c.fail("markov.learn: a list of phrases");
+            for (const auto& ph : le->items()) {
+                const Json* no = ph.get("notes");
+                const Json* mi = ph.get("midi");
+                const Json& ns = no ? *no : (mi ? *mi : Json::null());
+                if (!ns.isArray() || ns.size() == 0) return c.fail("markov.learn: each phrase has \"notes\" (scale degrees, null a rest) or \"midi\"");
+                const Json* du = ph.get(mi ? "ticks" : "durations");
+                if (du && (!du->isArray() || du->size() != ns.size())) return c.fail(mi ? "markov.learn.ticks: one per note" : "markov.learn.durations: one per note");
+                const int ppq = geti(ph, "ppq", 480);
+                if (mi && ppq < 1) return c.fail("markov.learn.ppq: ticks per quarter note");
+                for (std::size_t k = 0; k < ns.size(); ++k) {
+                    MarkovEvent e;
+                    e.start = k == 0;
+                    e.midi = mi != nullptr;
+                    if (ns[k].isNull()) e.rest = true;
+                    else if (ns[k].isNumber()) e.pitch = static_cast<int16_t>(clampv(static_cast<int>(ns[k].asInt()), mi ? 0 : -42, mi ? 127 : 42));
+                    else if (ns[k].isString()) { int midi; if (!parseNoteName(ns[k].asString(), midi)) return c.fail("markov.learn: bad note name '" + ns[k].asString() + "'"); e.pitch = static_cast<int16_t>(midi); e.midi = true; }
+                    else return c.fail("markov.learn: notes are degrees, note names or null");
+                    int n = 1;
+                    if (du && mi) {
+                        const MusicalTime t = static_cast<MusicalTime>((*du)[k].asInt()) * kQuarter / ppq;
+                        n = static_cast<int>((t + v.stepLen / 2) / v.stepLen);
+                        if (n < 1) n = 1;
+                    } else if (du && !stepsOf((*du)[k], n)) return c.fail("markov.learn.durations: steps or note values, whole numbers of steps");
+                    e.steps = static_cast<uint8_t>(clampv(n, 1, kMarkovMaxSteps));
+                    if (!m.corpus.push_back(e)) return c.fail("markov.learn: at most " + std::to_string(kMarkovCorpus) + " notes and rests in all");
+                }
+            }
+        }
+    } else if (v.engine == EngineType::Markov) {
+        // no block: an empty model (the voice's own weighted choice until it learns something)
+    }
+
+    if (auto* ce = j.get("cellular")) {
+        auto& cc = v.cell;
+        if (!ce->isObject()) return c.fail("cellular: an object");
+        if (auto* k = ce->get("type")) {
+            if (k->asString() == "elementary") cc.kind = CellularConfig::Kind::Elementary;
+            else if (k->asString() == "life") cc.kind = CellularConfig::Kind::Life;
+            else return c.fail("cellular.type: \"elementary\" or \"life\"");
+        }
+        cc.rule = geti(*ce, "rule", 90);
+        if (cc.rule < 0 || cc.rule > 255) return c.fail("cellular.rule: 0–255 (Wolfram's numbering)");
+        if (auto* r = ce->get("lifeRule")) {
+            // "B3/S23": counts of live neighbours that give birth, and that let a cell survive
+            if (!r->isString()) return c.fail("cellular.lifeRule: e.g. \"B3/S23\"");
+            const std::string rs = r->asString();
+            uint16_t b = 0, sv = 0; uint16_t* cur = nullptr;
+            for (char ch : rs) {
+                if (ch == 'B' || ch == 'b') cur = &b;
+                else if (ch == 'S' || ch == 's') cur = &sv;
+                else if (ch >= '0' && ch <= '8' && cur) *cur = static_cast<uint16_t>(*cur | (1u << (ch - '0')));
+                else if (ch != '/' && ch != ' ') return c.fail("cellular.lifeRule: e.g. \"B3/S23\"");
+            }
+            cc.birth = b; cc.survive = sv;
+        }
+        cc.width = geti(*ce, "width", 16);
+        if (cc.width < 1 || cc.width > std::min(64, kMaxSteps)) return c.fail("cellular.width: 1–64 cells");
+        cc.rows = geti(*ce, "rows", 8);
+        if (cc.rows < 1 || cc.rows > kMaxCellRows) return c.fail("cellular.rows: 1–16");
+        cc.every = geti(*ce, "every", 1);
+        if (cc.every < 1 || cc.every > 64) return c.fail("cellular.every: 1–64 cycles per generation");
+        cc.maxNotes = geti(*ce, "maxNotes", 3);
+        if (cc.maxNotes < 1 || cc.maxNotes > kMaxChord) return c.fail("cellular.maxNotes: 1–8");
+        if (auto* w = ce->get("wrap")) cc.wrap = w->asBool(true);
+        if (auto* r = ce->get("reseed")) cc.reseed = r->asBool(true);
+        cc.densityPermille = clampv(permille(getd(*ce, "density", 0.35)), 0, 1000);
+        if (auto* st = ce->get("start")) {
+            if (st->isString() && st->asString() == "centre") cc.start = CellularConfig::Start::Centre;
+            else if (st->isString() && st->asString() == "random") cc.start = CellularConfig::Start::Random;
+            else if (st->isString() || st->isArray()) {
+                // written: "..x..x.." for one row, or a list of such rows (the first the lowest)
+                cc.start = CellularConfig::Start::Written;
+                FixedVector<std::string, kMaxCellRows> rows;
+                if (st->isString()) rows.push_back(st->asString());
+                else for (const auto& x : st->items()) { if (!x.isString() || !rows.push_back(x.asString())) return c.fail("cellular.start: up to 16 rows of x and ."); }
+                for (std::size_t r = 0; r < rows.size(); ++r) {
+                    uint64_t bits = 0;
+                    if (rows[r].size() > 64) return c.fail("cellular.start: at most 64 cells a row");
+                    for (std::size_t i = 0; i < rows[r].size(); ++i) {
+                        const char ch = rows[r][i];
+                        if (ch == 'x' || ch == 'X' || ch == '1') bits |= 1ull << i;
+                        else if (ch != '.' && ch != '-' && ch != '0') return c.fail("cellular.start: cells are x (alive) or . (dead)");
+                    }
+                    cc.written[r] = bits;
+                }
+            } else return c.fail("cellular.start: \"centre\", \"random\", or rows of x and .");
+        }
+        if (auto* d = ce->get("degrees")) {
+            if (!d->isArray() || d->size() == 0 || d->size() > kMaxCellRows) return c.fail("cellular.degrees: 1–16 scale degrees");
+            for (const auto& x : d->items()) cc.degrees.push_back(static_cast<int16_t>(clampv(static_cast<int>(x.asInt()), -42, 42)));
+        }
+    }
+
     if (auto* mo = j.get("motif")) {
         auto& mc = v.motif;
         FixedVector<uint16_t, kMaxMotif> durs;
@@ -1568,18 +1680,59 @@ Json withoutKey(const Json& o, std::string_view key) {
 }
 std::string idOf(const Json& v) { const Json* id = v.get("id"); return id && id->isString() ? id->asString() : std::string(); }
 
+// A Markov voice's "learnFile": the MIDI file's top line, written into the scene as "learn" phrases.
+bool inlineLearnFiles(Json& j, const std::string& dir, std::string* err) {
+    const Json* vs = j.get("voices");
+    if (!vs || !vs->isArray()) return true;
+    Json voices = Json::array();
+    bool changed = false;
+    for (const auto& v : vs->items()) {
+        const Json* mk = v.get("markov");
+        const Json* lf = mk ? mk->get("learnFile") : nullptr;
+        if (!lf) { voices.push(v); continue; }
+        std::string file; int track = -1, channel = -1;
+        if (lf->isString()) file = lf->asString();
+        else if (lf->isObject() && lf->get("file") && lf->get("file")->isString()) {
+            file = lf->get("file")->asString();
+            track = geti(*lf, "track", -1); channel = geti(*lf, "channel", -1);
+        } else { if (err) *err = "markov.learnFile: a MIDI file, or { \"file\", \"track\", \"channel\" }"; return false; }
+        const std::string full = (!file.empty() && file[0] == '/') ? file : dir + file;
+        std::string bytes;
+        if (!readFile(full, bytes)) { if (err) *err = "markov.learnFile: cannot read " + full; return false; }
+        SmfData d;
+        if (!readSmf(std::vector<uint8_t>(bytes.begin(), bytes.end()), d, err)) { if (err) *err = full + ": " + *err; return false; }
+        const auto phrases = smfTopLine(d, track, channel, static_cast<int64_t>(d.ppq) * 8);
+        if (phrases.empty()) { if (err) *err = "markov.learnFile: no notes in " + full + (track >= 0 || channel >= 0 ? " (on that track / channel)" : ""); return false; }
+        Json learn = mk->get("learn") && mk->get("learn")->isArray() ? *mk->get("learn") : Json::array();
+        for (const auto& ph : phrases) {
+            Json midi = Json::array(), ticks = Json::array();
+            for (const auto& [pitch, t] : ph) { midi.push(pitch < 0 ? Json::null() : Json::integer(pitch)); ticks.push(Json::integer(t)); }
+            Json o = Json::object(); o.set("midi", midi); o.set("ticks", ticks); o.set("ppq", Json::integer(d.ppq));
+            learn.push(o);
+        }
+        Json m2 = withoutKey(*mk, "learnFile");
+        m2.set("learn", learn);
+        Json v2 = v; v2.set("markov", m2);
+        voices.push(v2);
+        changed = true;
+    }
+    if (changed) j.set("voices", voices);
+    return true;
+}
+
 bool resolveDepth(const std::string& path, Json& out, std::string* err, int depth) {
     if (depth > 4) { if (err) *err = path + ": \"basedOn\" nests more than four deep"; return false; }
     std::string text;
     if (!readFile(path, text)) { if (err) *err = "cannot read " + path; return false; }
     Json j;
     if (!Json::parse(text, j, err)) return false;
-    const Json* b = j.get("basedOn");
-    if (!b) { out = std::move(j); return true; }
-    if (!b->isString() || b->asString().empty()) { if (err) *err = path + ": \"basedOn\" must name a scene file"; return false; }
     std::string dir;
     const auto slash = path.find_last_of('/');
     if (slash != std::string::npos) dir = path.substr(0, slash + 1);
+    if (!inlineLearnFiles(j, dir, err)) return false;
+    const Json* b = j.get("basedOn");
+    if (!b) { out = std::move(j); return true; }
+    if (!b->isString() || b->asString().empty()) { if (err) *err = path + ": \"basedOn\" must name a scene file"; return false; }
     std::string base = b->asString();
     if (!base.empty() && base[0] == '/') dir.clear();
     if (base.size() < 5 || base.compare(base.size() - 5, 5, ".json") != 0) base += ".json";
@@ -2116,6 +2269,34 @@ Json EngineAccess::save(const Engine& e) {
                 if (!v.motifVariantHarm.empty()) mo.set("variantHarm", harm(v.motifVariantHarm));
                 p2.set("motif", mo);
             }
+            if (v.cfg.engine == EngineType::Markov) {
+                auto table = [](const MarkovTable& t) {
+                    Json a = Json::array();
+                    for (const auto& r : t.rows) {
+                        Json row = Json::array();
+                        row.push(Json::integer(r.ctx));
+                        for (int k = 0; k < kMarkovStates; ++k) if (r.n[static_cast<std::size_t>(k)]) { row.push(Json::integer(k)); row.push(Json::integer(r.n[static_cast<std::size_t>(k)])); }
+                        a.push(row);
+                    }
+                    return a;
+                };
+                auto hist = [](const MarkovHist& h) { return ints({h.p1, h.p2, h.r1, h.r2}); };
+                Json mk = Json::object();
+                mk.set("state", ints({static_cast<int64_t>(v.rMarkov.counter()), v.mkSeen, v.mkListening ? 1 : 0, v.cfg.markov.changePermille, static_cast<int64_t>(v.mk.learned)}));
+                mk.set("gen", hist(v.mkGen)); mk.set("hear", hist(v.mkHear));
+                mk.set("pend", ints({v.mkPend.on, v.mkPend.len, v.mkPend.pitch, v.mkPend.vel, v.mkShift, v.mkShiftSet ? 1 : 0}));
+                mk.set("pitch", table(v.mk.pitch)); mk.set("rhythm", table(v.mk.rhythm));
+                p2.set("markov", mk);
+            }
+            if (v.cfg.engine == EngineType::Cellular) {
+                Json ca = Json::object();
+                ca.set("state", ints({static_cast<int64_t>(v.rCell.counter()), v.caGen, v.caReseeds}));
+                Json rows = Json::array(), seen = Json::array();
+                for (int r = 0; r < kMaxCellRows; ++r) rows.push(Json::integer(static_cast<int64_t>(v.caRows[static_cast<std::size_t>(r)])));
+                for (std::size_t k = 0; k < v.caSeen.size(); ++k) seen.push(Json::integer(static_cast<int64_t>(v.caSeen[k])));
+                ca.set("rows", rows); ca.set("seen", seen);
+                p2.set("cellular", ca);
+            }
             p2.set("phasing", ints({v.phaseNext, v.phaseDone, v.phaseStage, v.phaseDir, v.phaseSeg, v.phaseT0}));
             {   // takes: what was heard (to capture from), the captured take, and where it is playing
                 auto note = [&](const TakeNote& n) { return ints({n.on, n.len, static_cast<int64_t>(n.token), n.pitch, n.vel}); };
@@ -2406,6 +2587,41 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
                 v.motifSlot = static_cast<int8_t>(clampv(static_cast<int>(geti(*mo, "slot", 0)), 0, std::max(0, static_cast<int>(v.motifOrig.size()) - 1)));
             }
             v.heard.clear(); v.take.clear(); v.takePeriod = v.takeStart = 0; v.takeCycle = 0; v.takeNext = 0; v.takePlaying = false;
+            if (auto* mk = p2->get("markov")) {
+                auto table = [](const Json* a, MarkovTable& t) {
+                    t.clear();
+                    if (a) for (const auto& row : a->items()) {
+                        if (row.size() < 1 || t.rows.full()) continue;
+                        MarkovRow r; r.ctx = static_cast<uint16_t>(row[0].asInt());
+                        for (std::size_t k = 1; k + 1 < row.size(); k += 2) {
+                            const int i = static_cast<int>(row[k].asInt());
+                            if (i < 0 || i >= kMarkovStates) continue;
+                            r.n[static_cast<std::size_t>(i)] = static_cast<uint16_t>(row[k + 1].asInt());
+                            r.total += r.n[static_cast<std::size_t>(i)];
+                        }
+                        t.rows.push_back(r);
+                    }
+                };
+                auto hist = [](const Json* a, MarkovHist& h) {
+                    if (a && a->size() == 4) { h.p1 = static_cast<int8_t>((*a)[0].asInt()); h.p2 = static_cast<int8_t>((*a)[1].asInt()); h.r1 = static_cast<int8_t>((*a)[2].asInt()); h.r2 = static_cast<int8_t>((*a)[3].asInt()); }
+                };
+                if (auto* st = mk->get("state"); st && st->size() == 5) {
+                    v.rMarkov.setCounter(static_cast<uint64_t>((*st)[0].asInt())); v.mkSeen = (*st)[1].asInt(); v.mkListening = (*st)[2].asInt() != 0;
+                    v.cfg.markov.changePermille = static_cast<int>((*st)[3].asInt()); v.mk.learned = static_cast<uint32_t>((*st)[4].asInt());
+                }
+                hist(mk->get("gen"), v.mkGen); hist(mk->get("hear"), v.mkHear);
+                if (auto* pe = mk->get("pend"); pe && pe->size() == 6) {
+                    v.mkPend.on = (*pe)[0].asInt(); v.mkPend.len = (*pe)[1].asInt(); v.mkPend.pitch = static_cast<uint8_t>((*pe)[2].asInt()); v.mkPend.vel = static_cast<uint8_t>((*pe)[3].asInt());
+                    v.mkShift = static_cast<int8_t>((*pe)[4].asInt()); v.mkShiftSet = (*pe)[5].asInt() != 0;
+                }
+                table(mk->get("pitch"), v.mk.pitch); table(mk->get("rhythm"), v.mk.rhythm);
+            }
+            if (auto* ca = p2->get("cellular")) {
+                if (auto* st = ca->get("state"); st && st->size() == 3) { v.rCell.setCounter(static_cast<uint64_t>((*st)[0].asInt())); v.caGen = static_cast<uint32_t>((*st)[1].asInt()); v.caReseeds = static_cast<uint32_t>((*st)[2].asInt()); }
+                if (auto* rs = ca->get("rows")) for (std::size_t r = 0; r < rs->size() && r < static_cast<std::size_t>(kMaxCellRows); ++r) v.caRows[r] = static_cast<uint64_t>((*rs)[r].asInt());
+                v.caSeen.clear();
+                if (auto* se = ca->get("seen")) for (const auto& x : se->items()) v.caSeen.push(static_cast<uint64_t>(x.asInt()));
+            }
             if (auto* tk = p2->get("take")) {
                 auto note = [](const Json& a) { TakeNote n; if (a.size() == 5) { n.on = a[0].asInt(); n.len = a[1].asInt(); n.token = static_cast<uint32_t>(a[2].asInt()); n.pitch = static_cast<uint8_t>(a[3].asInt()); n.vel = static_cast<uint8_t>(a[4].asInt()); } return n; };
                 if (auto* h = tk->get("heard")) for (const auto& a : h->items()) v.heard.push(note(a));
@@ -2548,6 +2764,27 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
             const int bars = static_cast<int>(geti(x, "bars", 1));
             if (d == "take" && (bars < 1 || bars > 64)) return fail("take: bars 1–64");
             tc.cmd = cmdTake(v, d == "take" ? bars : d == "takeRelease" ? 0 : -1);
+        } else if (d == "markovForget" || d == "markovClear" || d == "markovLearn" || d == "markovListen") {
+            // forget what was learned since the start; forget everything; learn the last bars of a voice now; listen on/off
+            const int v = e.voiceIndex(gets(x, "voice", ""));
+            if (v < 0) return fail(d + " needs a voice");
+            if (d == "markovLearn") {
+                const int f = e.voiceIndex(gets(x, "from", ""));
+                if (f < 0) return fail("markovLearn needs \"from\": a voice");
+                const int bars = static_cast<int>(geti(x, "bars", 4));
+                if (bars < 1 || bars > 64) return fail("markovLearn: bars 1–64");
+                tc.cmd = cmdMarkov(v, MarkovOp::Learn, f, bars);
+            } else if (d == "markovListen") tc.cmd = cmdMarkov(v, MarkovOp::Listen, getd(x, "value", 1) != 0 ? 1 : 0);
+            else tc.cmd = cmdMarkov(v, d == "markovForget" ? MarkovOp::Forget : MarkovOp::Clear);
+        } else if (d == "record") {                      // the last bars a voice sounded become a voice's pattern
+            const int v = e.voiceIndex(gets(x, "voice", ""));
+            if (v < 0) return fail("record needs a voice");
+            const std::string from = gets(x, "from", "");
+            const int f = from.empty() ? -1 : e.voiceIndex(from);
+            if (!from.empty() && f < 0) return fail("record: unknown voice '" + from + "'");
+            const int bars = static_cast<int>(geti(x, "bars", 2));
+            if (bars < 1 || bars > 64) return fail("record: bars 1–64");
+            tc.cmd = cmdRecordPattern(v, f, bars);
         } else if (d == "ornamentCommit" || d == "ornamentFree") {
             const int v = e.voiceIndex(gets(x, "voice", ""));
             if (v < 0) return fail(d + " needs a voice");

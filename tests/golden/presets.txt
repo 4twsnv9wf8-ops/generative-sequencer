@@ -2,6 +2,8 @@ additive_motion 8c39715b3b02af25
 autonomous_chamber_ensemble 11539307f12b5810
 breathing_ensemble 8690cf37b73e1989
 breathing_night d23ceb558adba33a
+cellular_life_chords c8c6377a0480c383
+cellular_sierpinski d54983d438341833
 chorale_progression f82e71dbfc4fbceb
 delay_ostinato 3d265dda84a04237
 echo_cascade 2c50fb744e6e5d63
@@ -11,6 +13,8 @@ functional_drift 88d19f5896b2cb5e
 glass_canon 24c1c5da4d746708
 isorhythmic_study 3f62fe49c2b928b0
 live_tintinnabuli c3e59fc614f1ed45
+markov_answer b54cb93fbc8a1f77
+markov_modal_line 495ef067e4831d49
 modal_drift_chorale d87dba68b9b7f4a8
 modal_pendulum ff95210beb2cfbdd
 nocturnal_bass e748c63588f9de80

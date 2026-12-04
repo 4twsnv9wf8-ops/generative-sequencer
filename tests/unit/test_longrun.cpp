@@ -81,6 +81,34 @@ TEST_CASE("realtime: render and commands do not allocate") {
     CHECK_EQ(gAllocs.load(), 0);
 }
 
+TEST_CASE("realtime: Markov listening and commands, cellular generations and recording do not allocate") {
+    Json j; std::string err;
+    REQUIRE(Json::parse(R"({ "seed": 8, "tempo": 120, "voices": [
+        { "id": "src", "engine": "steps", "step": "1/8", "steps": { "density": 0.8 } },
+        { "id": "mk", "engine": "markov", "channel": 2, "step": "1/16", "markov": { "from": "src", "learn": [ { "notes": [0, 2, 4], "durations": [1, 2, 1] } ] } },
+        { "id": "life", "engine": "cellular", "channel": 3, "step": "1/16", "mono": false, "cellular": { "type": "life", "start": "random", "rows": 8 } },
+        { "id": "rule", "engine": "cellular", "channel": 4, "step": "1/16", "cellular": { "rule": 30, "start": "random" } },
+        { "id": "rec", "engine": "steps", "channel": 5, "step": "1/16" } ] })", j, &err));
+    SceneConfig sc; REQUIRE(parseScene(j, sc, &err));
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    static OutBuffer out;
+    gAllocs = 0; gCount = true;
+    for (MusicalTime t = 0; t < 24 * e.barLength();) {
+        t += noteValue(1, 96);
+        out.clear();
+        e.drainCommands(out);
+        e.render(t, out);
+        if (t % (4 * e.barLength()) == 0) {
+            e.commands().push(cmdMarkov(1, MarkovOp::Learn, 0, 2));
+            e.commands().push(cmdMarkov(1, MarkovOp::Forget));
+            e.commands().push(cmdMarkov(1, MarkovOp::Listen, t % (8 * e.barLength()) == 0 ? 0 : 1));
+            e.commands().push(cmdRecordPattern(4, 0, 2));
+        }
+    }
+    gCount = false;
+    CHECK_EQ(gAllocs.load(), 0);
+}
+
 TEST_CASE("long run: 60 simulated minutes stay bounded and release every note") {
     Json j; std::string err;
     REQUIRE(Json::parse(kEnsemble, j, &err));
@@ -120,7 +148,8 @@ TEST_CASE("golden: preset output is unchanged (set GENSEQ_UPDATE_GOLDEN=1 to acc
     "reich_phase", "additive_motion", "isorhythmic_study", "glass_canon", "modal_pendulum", "euclidean_counterpoint", "autonomous_chamber_ensemble",
     "chorale_progression", "functional_drift", "species_counterpoint", "modal_drift_chorale", "tintinnabuli_harmony",
     "delay_ostinato", "echo_cascade", "breathing_ensemble", "live_tintinnabuli", "breathing_night",
-    "satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive"};
+    "satie_gymnopedie", "satie_gnossienne", "satie_sarabande", "satie_ogive",
+    "markov_modal_line", "markov_answer", "cellular_sierpinski", "cellular_life_chords"};
     std::string path = std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/presets.txt";
     std::map<std::string, std::string> stored;
     { std::ifstream f(path); std::string n, h; while (f >> n >> h) stored[n] = h; }

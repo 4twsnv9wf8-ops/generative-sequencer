@@ -112,4 +112,13 @@ std::vector<uint8_t> writeSmf(const std::vector<SmfTrack>& tracks, const TempoMa
 std::vector<uint8_t> writeSmfByVoice(const std::vector<OutEvent>& events, const std::vector<std::string>& voiceNames,
                                      const TempoMap& tempo, int ppq = 960, int beatsPerBar = 0);
 
+// Reading a Standard MIDI File (format 0 or 1) for learning material (not real-time).
+struct SmfNote { int64_t on = 0, len = 0; uint8_t pitch = 0, vel = 0, channel = 0; int16_t track = 0; };
+struct SmfData { int ppq = 480; std::vector<SmfNote> notes; int tracks = 0; };
+bool readSmf(const std::vector<uint8_t>& bytes, SmfData& out, std::string* error);
+// The top line of a file's notes: at each onset the highest note (onsets within ppq/16 count as one),
+// as (pitch, ticks) pairs with rests (pitch −1) between notes; a silence longer than `breakTicks` ends a phrase.
+// `track` −1 takes every track; `channel` −1 every channel (else 1–16).
+std::vector<std::vector<std::pair<int, int64_t>>> smfTopLine(const SmfData& d, int track, int channel, int64_t breakTicks);
+
 } // namespace genseq

@@ -26,6 +26,7 @@ add_library(genseq
   core/src/engine.cpp
   core/src/ornament.cpp
   core/src/motif.cpp
+  core/src/markov.cpp
   core/src/json.cpp
   core/src/scene.cpp)
 target_include_directories(genseq PUBLIC core/include)

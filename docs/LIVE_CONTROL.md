@@ -131,3 +131,14 @@ The macros reach motif voices:
 In a performance: `{ "bar": 17, "do": "gravity", "value": 0.15 }`. On a controller: `"to": "gravity"`, or learned with `cmdLearnCc(InputTarget::Gravity, 0)`.
 
 It is independent of Tension (the harmony's wish for instability) and Resolution (a line's wish to land). Example: begin strong; lower Gravity with no chromaticism to hear diatonic ambiguity; raise it again to come home. See `docs/SATIE.md`.
+
+## Markov voices and recording
+
+- **Markov.** `cmdMarkov(voice, MarkovOp::Learn, from, bars)` learns what another voice sounded in the last bars. `Listen` (1/0) starts or stops learning from the scene's source voice. `Forget` returns to the scene's material, and `Clear` forgets everything. In a performance: `"markovLearn"` (`"from"`, `"bars"`), `"markovListen"` (`"value"`), `"markovForget"`, `"markovClear"`. See `docs/MARKOV.md`.
+- **Record into pattern memory.** `cmdRecordPattern(voice, source, bars)` turns the last `bars` bars that `source` sounded (−1: the voice itself) into the voice's own step pattern. It starts at the next bar line.
+  - **Conversion.** Onsets become triggers on the voice's step grid, lengths become ties and gates, notes on the same step become chords, and pitches become degrees, with alterations for notes outside the scale.
+  - **A take.** A voice playing a take records the take, and the take is released.
+  - **Undo.** The previous pattern is kept as a snapshot; Recall (`cmdRecall(voice, 0)`) brings it back.
+  - **Which voices.** Recording works on steps, Euclidean and extended Turing voices; the other engines rebuild their own patterns.
+  - **In a performance:** `{ "bar": 9, "do": "record", "voice": "seq", "from": "kb", "bars": 2 }`.
+

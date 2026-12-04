@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "Markov: Answer",
+  // Play a melody above middle C (channel 1, heard as played). The answering voice (channel 2) listens
+  // and learns which note follows which, and how long you hold them; it starts with nothing but the
+  // scale, and within a few phrases it plays lines in your manner, an octave lower. "markovForget"
+  // returns it to nothing; "markovListen" 0 stops it learning, so it keeps the style it has.
+  // Hear it without a keyboard:
+  //   genseq-render presets/markov_answer.json --performance presets/performances/markov_answer_player.json
+  "seed": 3141,
+  "tempo": 76,
+  "tonic": "A",
+  "scale": "aeolian",
+  "harmony": { "progression": ["i", "VI", "iv", "v"], "rhythm": "2 bars" },
+  "voices": [
+    { "id": "kb", "name": "Keyboard", "engine": "live", "port": 0, "channel": 1, "live": { "range": ["C4", "C7"] } },
+    { "id": "answer", "name": "Answer", "engine": "markov", "port": 0, "channel": 2, "step": "1/8",
+      "register": "A3", "range": ["E3", "E5"], "velocity": [52, 70], "gate": 0.9, "chordFollow": "key",
+      "markov": { "order": 2, "from": "kb", "novelty": 0.05, "length": 16 } },
+    { "id": "pad", "name": "Pad", "engine": "chords", "port": 0, "channel": 3,
+      "register": "C4", "range": ["E3", "E4"], "velocity": [36, 42], "chords": { "voices": 3, "spacing": "close", "bass": "none" } },
+    { "id": "bass", "name": "Bass", "engine": "drone", "port": 0, "channel": 4,
+      "register": "A1", "range": ["E1", "D2"], "velocity": [54, 54], "drone": { "mode": "bass" } }
+  ]
+}

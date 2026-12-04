@@ -254,6 +254,14 @@ Notes are kept in the voice's range by octave. Modulation targets: `development`
 - Displacement is exact: the drift is integer arithmetic on the voice clock, so after n transitions the voice is exactly n × `shift` ahead, with no accumulated error.
 
 
+### `markov` (Markov chains)
+
+Learns pitch (scale degrees, order 1 or 2) and rhythm (note and rest lengths) from `learn` phrases, a `learnFile` (MIDI) and/or a voice it listens to (`from`). It then generates with the same tendencies. The keys are `order`, `rhythmOrder`, `change`, `novelty`, `length`, `learn`, `learnFile`, `from` and `listen`; see `docs/MARKOV.md`.
+
+### `cellular` (cellular automata)
+
+`type` is `elementary` (one row, Wolfram `rule` 0–255; the neighbourhood picks the degree) or `life` (a grid of `rows` pitch rows, `lifeRule` such as `"B3/S23"`; columns sound as chords up to `maxNotes`). The other keys are `width`, `every`, `start` (`centre`, `random` with `density`, or rows of `x`/`.`), `degrees`, `wrap` and `reseed`; see `docs/CELLULAR.md`.
+
 ### `echo` (MIDI echo, Phase 4)
 
 Real repeated notes of another voice, on this voice's own port and channel. Echo notes are marked; tintinnabuli, canon, counterpoint and other echo voices ignore them unless told otherwise.

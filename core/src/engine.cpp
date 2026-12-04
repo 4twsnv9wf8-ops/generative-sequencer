@@ -127,7 +127,8 @@ int modApplies(const VoiceConfig& c, ParamId p, const char*& why) {
         case ParamId::DelayAware: return !transformer && (c.aware.densityPermille > 0 || c.aware.pitch) ? 1 : 0;
         case ParamId::EchoFeedback: return c.engine == EngineType::Echo ? 1 : 0;
         case ParamId::Chromaticism: return c.orn.enabled ? 1 : 0;
-        case ParamId::Development: case ParamId::Silence: case ParamId::PhraseLength: return c.engine == EngineType::Motif ? 1 : 0;
+        case ParamId::Development: return c.engine == EngineType::Motif || c.engine == EngineType::Markov ? 1 : 0;   // Markov: change
+        case ParamId::Silence: case ParamId::PhraseLength: return c.engine == EngineType::Motif ? 1 : 0;
         case ParamId::OrnamentRate: case ParamId::OrnamentResolution: return c.orn.enabled ? 1 : 0;
         case ParamId::MelodicResolution: return transformer || c.engine == EngineType::Chords ? 0 : 1;
         case ParamId::ChordTension: return c.engine == EngineType::Chords ? 1 : 0;
@@ -336,7 +337,10 @@ void Engine::modulate(Voice& v, MusicalTime t) {
     if (has(ParamId::CpChoice)) c.cp.rules.choicePermille = val(ParamId::CpChoice, b.choice);
     if (has(ParamId::DelayAware)) c.aware.densityPermille = val(ParamId::DelayAware, b.aware);
     if (has(ParamId::EchoFeedback)) c.echo.feedbackPermille = val(ParamId::EchoFeedback, b.echoFeedback);
-    if (atPattern && has(ParamId::Development)) c.motif.developPermille = val(ParamId::Development, b.develop);
+    if (atPattern && has(ParamId::Development)) {
+        if (c.engine == EngineType::Markov) c.markov.changePermille = val(ParamId::Development, b.develop);
+        else c.motif.developPermille = val(ParamId::Development, b.develop);
+    }
     if (atPattern && has(ParamId::Silence)) c.motif.silencePermille = val(ParamId::Silence, b.silence);
     if (atPattern && has(ParamId::PhraseLength)) c.motif.phrasePermille = val(ParamId::PhraseLength, b.phrase);
     if (has(ParamId::OrnamentRate)) c.orn.ratePermille = val(ParamId::OrnamentRate, b.ornRate);
@@ -493,6 +497,12 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
             } else if (c.canon.delay == 0) {
                 edge(s, i);                  // simultaneous imitation: evaluated after its source
             }                                // delayed imitation: no ordering needed, cycles allowed
+        }
+        if (!c.markov.learnFromId.empty()) {
+            const int s = find(c.markov.learnFromId);
+            if (s < 0) return fail("markov voice " + c.id + ": from: unknown voice '" + c.markov.learnFromId + "'");
+            if (s == i) return fail("markov voice " + c.id + ": from: a voice cannot learn from itself");
+            c.markov.learnFrom = static_cast<int8_t>(s);
         }
         if (c.engine == EngineType::Chords && !c.chords.fitVoiceId.empty()) {
             const int s = find(c.chords.fitVoiceId);
@@ -659,7 +669,7 @@ void Engine::start() {
             v.mb = ModBase{c.densityPermille, c.velOffset, c.gateScale, c.swingPermille, c.human.scalePermille,
                            c.turing.knob, c.euclid.pulses, c.octave, static_cast<int>(c.cp.rules.strictness), c.cp.rules.choicePermille,
                            c.aware.densityPermille, c.echo.feedbackPermille, c.ratchet.prob, c.mutation.prob};
-            v.mb.develop = c.motif.developPermille; v.mb.silence = c.motif.silencePermille;
+            v.mb.develop = c.engine == EngineType::Markov ? c.markov.changePermille : c.motif.developPermille; v.mb.silence = c.motif.silencePermille;
             v.mb.ornRate = c.orn.ratePermille; v.mb.ornRes = static_cast<int>(c.orn.resolution); v.mb.resolution = c.constraints.resolutionPermille;
             v.mb.phrase = c.motif.phrasePermille; v.mb.chordTension = c.chords.tensionPermille;
             applyResolutionLive(v);
@@ -826,6 +836,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
         }
         if (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Pattern && c.canon.live) deriveCanonPattern(v);
         if (c.engine == EngineType::Motif) motifAdvance(v);     // the phrase and its silence have sounded
+        if (c.engine == EngineType::Cellular && v.cycles % std::max(1, c.cell.every) == 0) cellularAdvance(v);
     }
     bool due = false;
     switch (c.mutation.every) {
@@ -847,6 +858,11 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
 
     if (c.engine == EngineType::Turing && !c.turing.extended) turingClock(v);
     if (c.engine == EngineType::Pendulum) pendulumClock(v);
+    if (c.engine == EngineType::Markov) {
+        if (v.mkListening && c.markov.learnFrom >= 0)            // what the source has played so far
+            markovHear(v, (*voices_)[static_cast<std::size_t>(c.markov.learnFrom)], 0, t, true);
+        markovClock(v);
+    }
 
     const Pattern& p = v.mem.current();
     // Isorhythm may take its talea and/or color from another voice's current layers.
@@ -2316,6 +2332,42 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::Undo: undoVoice(v); break;
         case CommandType::RestoreOriginal: restoreVoiceOriginal(v); break;
         case CommandType::SetMotifLock: v.cfg.motif.locked = c.a != 0; break;
+        case CommandType::Markov: {
+            if (v.cfg.engine != EngineType::Markov) break;
+            switch (static_cast<MarkovOp>(c.a)) {
+                case MarkovOp::Forget: { const MusicalTime seen = v.mkSeen; const bool l = v.mkListening; markovTrain(v); v.mkSeen = seen; v.mkListening = l; break; }
+                case MarkovOp::Clear: v.mk.clear(); v.mkGen.reset(); v.mkHear.reset(); v.mkPend = TakeNote{}; v.mkPend.len = -2; break;
+                case MarkovOp::Learn:
+                    if (c.b >= 0 && c.b < nVoices_ && c.b != v.index)
+                        markovHear(v, (*voices_)[static_cast<std::size_t>(c.b)], now_ - barLen_ * std::clamp(c.c, 1, 64), now_, false);
+                    break;
+                case MarkovOp::Listen:
+                    if (v.cfg.markov.learnFrom < 0) break;
+                    if (c.b && !v.mkListening) { v.mkSeen = now_ - 1; v.mkHear.reset(); v.mkPend = TakeNote{}; v.mkPend.len = -2; }
+                    v.mkListening = c.b != 0;
+                    break;
+            }
+            break;
+        }
+        case CommandType::RecordPattern: {
+            // Only voices that play a stored pattern take a recording (the others rebuild theirs).
+            const EngineType et = v.cfg.engine;
+            if (!(et == EngineType::Steps || et == EngineType::Euclidean || (et == EngineType::Turing && v.cfg.turing.extended))) break;
+            const Voice& src = c.a < 0 || c.a >= nVoices_ ? v : (*voices_)[static_cast<std::size_t>(c.a)];
+            const MusicalTime b = floorDiv(now_, barLen_) * barLen_, period = barLen_ * std::clamp(c.b, 1, 64);
+            static FixedVector<TakeNote, kMaxTake> notes;         // real-time thread only: no allocation
+            notes.clear();
+            if (&src == &v && v.takePlaying && v.takePeriod > 0) {   // the voice is playing a take: record that
+                for (const auto& n : v.take) { TakeNote x = n; x.on += b - v.takePeriod; notes.push_back(x); }
+                recordPatternWindow(v, notes, b - v.takePeriod, b);
+                v.takePlaying = false;
+            } else {
+                for (std::size_t i = 0; i < src.heard.size(); ++i) notes.push_back(src.heard[i]);
+                recordPatternWindow(v, notes, b - period, b);
+            }
+            v.nextVoiceTime = v.clock.voiceTime(b + (now_ == b ? 0 : barLen_));   // starts at the next bar line
+            break;
+        }
         case CommandType::OrnamentCommit: {
             // Commit: the ornament (or its absence) last heard at each step is written into the pattern.
             // Free: written ornaments are removed. Either way the pattern before is kept as a snapshot.
