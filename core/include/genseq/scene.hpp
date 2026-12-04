@@ -42,6 +42,9 @@ struct VoiceLiveState {
     bool caMoved = false; int caRows = 0, caWidth = 0;       // the cellular generation now (cellular.start)
     std::array<uint64_t, kMaxCellRows> ca{};
     bool mkMoved = false; MarkovModel mk;                    // what the Markov chain has learned (markov.model)
+    bool known = false;                                      // read from the voice (else: leave the definition's take alone)
+    bool takeOn = false; MusicalTime takePeriod = 0, barLen = 0;   // a take playing in the voice's place (take)
+    FixedVector<TakeNote, kMaxTake> take;
 };
 Json withLiveState(const Json& voice, const VoiceLiveState& st);
 

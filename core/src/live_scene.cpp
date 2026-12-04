@@ -250,6 +250,19 @@ Json withLiveState(const Json& voice, const VoiceLiveState& st) {
         m.set("learned", Json::integer(static_cast<int64_t>(st.mk.learned)));
         v = setIn(v, "markov", "model", m);
     }
+    if (st.known) {                                  // the take playing in the voice's place, or none
+        Json out = Json::object();
+        for (const auto& [k, x] : v.members()) if (k != "take") out.set(k, x);
+        if (st.takeOn && st.barLen > 0 && st.takePeriod % st.barLen == 0) {
+            Json t = Json::object(), ns = Json::array();
+            t.set("bars", Json::integer(st.takePeriod / st.barLen));
+            auto ticks = [](MusicalTime x) { return x % kTick == 0 ? Json::integer(x / kTick) : Json::number(static_cast<double>(x) / static_cast<double>(kTick)); };
+            for (const auto& n : st.take) { Json a = Json::array(); a.push(ticks(n.on)); a.push(ticks(std::max<MusicalTime>(1, n.len))); a.push(Json::integer(n.pitch)); a.push(Json::integer(n.vel)); ns.push(a); }
+            t.set("notes", ns);
+            out.set("take", t);
+        }
+        v = out;
+    }
     return v;
 }
 

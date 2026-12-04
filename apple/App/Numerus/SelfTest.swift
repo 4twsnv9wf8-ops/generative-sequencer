@@ -108,6 +108,15 @@ enum SelfTest {
         let again = app.current.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
         check(again.contains("\"form\"") && again.contains("\"octave\": 1"), "the file has the form and the octave")
 
+        // 9b. a take playing is saved as the voice's take
+        seq.take(0, bars: 1)
+        await until(6) { seq.state.voices.first?.take == 2 }
+        check(seq.state.voices.first?.take == 2, "a take playing")
+        check(app.save(as: "Selftest A", replace: true), "saved with the take")
+        let withTake = app.current.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
+        check(withTake.contains("\"take\""), "the file has the take")
+        seq.take(0, bars: 0)
+
         // 10. a new scene from one voice, in E♭ minor at 72
         if let line = catalog.first(where: { $0.engine == "tintinnabuli" && !$0.follows.isEmpty }) {
             let minor = Sequencer.scales.first { $0.name.lowercased().contains("natural minor") }?.index ?? 0

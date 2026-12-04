@@ -717,6 +717,44 @@ TEST_CASE("scene files: a rhythm step can be several steps long (\"x*3\"), plays
     CHECK(!parseScene(bad, sc, &why));
 }
 
+TEST_CASE("save: a take playing in a voice's place is written as its take, and plays again from the file; released, it is gone") {
+    const char* base = R"({ "seed": 4, "tempo": 120, "tonic": "C", "scale": "major",
+        "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8", "steps": { "density": 0.7 } } ] })";
+    auto sink = [](void*, const gs_midi*, int) {};
+    char err[256];
+    gs_host* h = gs_host_create();
+    REQUIRE(gs_host_load_json(h, base, err, 256) == 1);
+    gs_host_play(h);
+    uint64_t ns = 1'000'000;
+    auto run = [&](gs_host* x, double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(x, ns, sink, nullptr); };
+    run(h, 4.5);
+    REQUIRE(gs_host_voice_take(h, 0, 2) == 1);
+    run(h, 2.0);
+    gs_snapshot s{}; gs_host_snapshot(h, &s);
+    REQUIRE(s.voices[0].take == 2);
+    char* saved = gs_host_scene_with_live(h, base, "With take", err, 256);
+    REQUIRE(saved != nullptr);
+    Json j; REQUIRE(Json::parse(saved, j));
+    const Json* tk = j.get("voices")->items()[0].get("take");
+    REQUIRE(tk != nullptr);
+    CHECK_EQ(tk->get("bars")->asInt(), 2);
+    CHECK(tk->get("notes")->size() > 2);
+    gs_host* r = gs_host_create();
+    REQUIRE(gs_host_load_json(r, saved, err, 256) == 1);
+    gs_host_play(r); run(r, 0.5);
+    gs_snapshot s2{}; gs_host_snapshot(r, &s2);
+    CHECK_EQ(s2.voices[0].take, 2);                      // the file plays the take from the start
+    const std::string withTake = saved;
+    gs_free(saved);
+    gs_host_voice_take(h, 0, 0); run(h, 2.0);           // released: saved without it
+    char* again = gs_host_scene_with_live(h, withTake.c_str(), "No take", err, 256);   // from the file with it
+    REQUIRE(again != nullptr);
+    Json j2; REQUIRE(Json::parse(again, j2));
+    CHECK(j2.get("voices")->items()[0].get("take") == nullptr);
+    gs_free(again);
+    gs_host_destroy(h); gs_host_destroy(r);
+}
+
 TEST_CASE("host: an edited scene takes over at the bar line without stopping; untouched voices play on note for note") {
     const char* base = R"({ "seed": 9, "tempo": 120, "tonic": "D", "scale": "dorian",
         "form": { "sections": [ { "name": "A", "bars": 2 }, { "name": "B", "bars": 4 }, { "name": "C", "bars": 2 } ] },

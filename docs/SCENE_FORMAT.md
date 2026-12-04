@@ -261,7 +261,7 @@ Learns pitch (scale degrees, order 1 or 2) and rhythm (note and rest lengths) fr
 
 `model` is what a chain had learned, as Save writes it: `{ "pitch": [[context, [[state, count], …]], …], "rhythm": […], "learned": n }`. With it the voice starts knowing exactly that, and `learn` and `learnFile` are not taught again (Forget returns to the model).
 
-**Save and what a voice has become.** Saving a scene from the app writes a voice's state where it has moved since the scene loaded: a step pattern's layers (`pattern`), a Turing register (`turing.initial`), a cellular generation (`cellular.start`) and a Markov model (`markov.model`). Untouched voices are left to the seed.
+**Save and what a voice has become.** Saving a scene from the app writes a voice's state where it has moved since the scene loaded: a step pattern's layers (`pattern`), a Turing register (`turing.initial`), a cellular generation (`cellular.start`), a Markov model (`markov.model`), and a take playing in the voice's place (`take`, played from the start when the file opens; a released take is left out). Untouched voices are left to the seed.
 
 ### `cellular` (cellular automata)
 

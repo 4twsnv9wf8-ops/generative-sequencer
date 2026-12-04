@@ -172,6 +172,7 @@ void EngineHost::answerPattern() {
     if (w < 0 || patDone_.load(std::memory_order_relaxed) == w || !eng_) return;
     const int v = w & 31;
     patChanged_ = false;
+    patLive_.known = false;
     if (v < eng_->voiceCount()) {
         const Voice& voice = eng_->voice(v);
         patCopy_ = voice.mem.current();              // plain arrays: no allocation
@@ -187,6 +188,11 @@ void EngineHost::answerPattern() {
         st.ca = voice.caRows;
         st.mkMoved = voice.cfg.engine == EngineType::Markov && voice.mk.learned != voice.mkTrained;
         if (st.mkMoved) st.mk = voice.mk;            // fixed-size tables: no allocation
+        st.known = true;
+        st.takeOn = voice.takePlaying && voice.takePeriod > 0;
+        st.takePeriod = voice.takePeriod; st.barLen = eng_->barLength();
+        st.take.clear();
+        if (st.takeOn) for (const auto& n : voice.take) st.take.push_back(n);
     }
     patDone_.store(w, std::memory_order_release);
 }
