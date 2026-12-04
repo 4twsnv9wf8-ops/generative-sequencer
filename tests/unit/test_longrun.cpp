@@ -163,6 +163,31 @@ TEST_CASE("realtime: the host's process, commands, input, tempo changes and snap
     CHECK_EQ(snap.late_events, 0u);
 }
 
+TEST_CASE("realtime: play and stop do not allocate, whatever the scene holds (names, written material, Markov corpora)") {
+    const uint64_t ms = 1'000'000;
+    for (const char* name : {"markov_answer", "satie_gnossienne", "form_arc", "glass_canon", "chorale_progression", "cellular_life_chords"}) {
+        auto h = std::make_unique<EngineHost>();
+        std::string err;
+        REQUIRE(h->loadFile(std::string(GENSEQ_SOURCE_DIR) + "/presets/" + name + ".json", &err));
+        h->process(0, nullSink, nullptr);
+        h->play();                                       // the first start: settings take their capacity
+        for (uint64_t t = ms; t < 400 * ms; t += 3 * ms) h->process(t, nullSink, nullptr);
+        h->stop();
+        h->process(400 * ms, nullSink, nullptr);
+        gAllocs = 0; gCount = true;
+        for (int k = 0; k < 3; ++k) {
+            const uint64_t t0 = (1000 + 1000 * k) * ms;
+            h->play();
+            for (uint64_t t = t0; t < t0 + 600 * ms; t += 3 * ms) h->process(t, nullSink, nullptr);
+            h->stop();
+            h->process(t0 + 600 * ms, nullSink, nullptr);
+        }
+        gCount = false;
+        if (gAllocs.load()) std::printf("  %s: %ld allocations\n", name, gAllocs.load());
+        CHECK_EQ(gAllocs.load(), 0);
+    }
+}
+
 TEST_CASE("long run: 60 simulated minutes stay bounded and release every note") {
     Json j; std::string err;
     REQUIRE(Json::parse(kEnsemble, j, &err));

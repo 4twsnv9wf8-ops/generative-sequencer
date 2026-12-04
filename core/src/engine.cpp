@@ -667,8 +667,12 @@ void Engine::start() {
         Voice& v = (*voices_)[static_cast<std::size_t>(i)];
         // In place: a Voice is close to a megabyte, and `v = Voice{}` would build one on the stack first
         // (an unoptimised build does), more than a real-time thread's stack holds.
+        // The settings are kept across the reset so that copying the scene's back in reuses their strings' and
+        // lists' capacity: after the first start, starting again (Play, on the real-time thread) allocates nothing.
+        VoiceConfig keep = std::move(v.cfg);
         std::destroy_at(&v);
         std::construct_at(&v);
+        v.cfg = std::move(keep);
         v.cfg = scene_.voices[static_cast<std::size_t>(i)];
         v.index = i;
         v.topo = k;
