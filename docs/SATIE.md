@@ -13,7 +13,7 @@ The addendum asks for its sources to be reviewed before coding: IMSLP scores, an
 1. **Harmonic Gravity**: done (this step).
 2. **Contextual chromaticism**: done (see below).
 3. **Motif memory and development**, and the four modes: done (see below).
-4. **Interface**: warm ivory, graphite and oxide; Gravity, Chromaticism, Tension and Resolution on the main page; Harmony and Composition pages.
+4. **Interface**: mockups done in the design canvas (warm ivory, graphite and oxide); the app itself comes with Phase 6.
 
 Each step leaves the engine unchanged when the new feature is off. The golden renders of every existing preset are checked on each commit.
 
@@ -337,5 +337,5 @@ The interface will put these under those names (task: interface).
 ## Still to come
 
 - Committing ornaments into a pattern as a mutation (a sub-step pattern format).
-- The interface: warm ivory, graphite and oxide; Gravity, Chromaticism, Tension and Resolution on the main page; Harmony and Composition pages.
+- The interface itself (Phase 6, Apple layer). Mockups exist in the design canvas: Home with Gravity, Chromaticism, Tension and Resolution; a Harmony page (timeline, the Gravity stability ladder, chromatic modes, resolution, tension budget); a Composition page (motif memory, developments, the seven character controls). Tension and Resolution are drawn as two controls; in the engine the harmony has one tension axis (0 resolution … 1 tension), and melodic resolution is a per-voice weight, so a single live Resolution control still needs to be defined.
 - The reference sources were not reachable from here. Once they have been read, the mode defaults should be checked against the scores.
