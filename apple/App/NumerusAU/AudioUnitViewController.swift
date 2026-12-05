@@ -1,0 +1,126 @@
+import CoreAudioKit
+import SwiftUI
+import GenSeqKit
+
+/// The plug-in's factory and view: a list of the scenes, and what is playing.
+public final class AudioUnitViewController: AUViewController, AUAudioUnitFactory {
+    private var audioUnit: NumerusAudioUnit?
+
+    nonisolated public func createAudioUnit(with componentDescription: AudioComponentDescription) throws -> AUAudioUnit {
+        let au = try NumerusAudioUnit(componentDescription: componentDescription, options: [])
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.audioUnit = au
+                self?.show()
+            }
+        }
+        return au
+    }
+
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        preferredContentSize = CGSize(width: 520, height: 420)
+        show()
+    }
+
+    private func show() {
+        guard isViewLoaded, children.isEmpty, let au = audioUnit else { return }
+        let host = UIHostingController(rootView: PluginView(model: PluginModel(au: au)))
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+}
+
+@MainActor
+final class PluginModel: ObservableObject {
+    struct Scene: Identifiable, Hashable { let id: String; let url: URL; let name: String }
+    let au: NumerusAudioUnit
+    let scenes: [Scene]
+    @Published var state = PluginEngine.State()
+    @Published var sceneName = ""
+    @Published var message: String?
+    private var timer: Timer?
+
+    init(au: NumerusAudioUnit) {
+        self.au = au
+        scenes = PluginModel.bundled()
+        sceneName = au.engine.sceneName
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+    }
+
+    deinit { timer?.invalidate() }
+
+    private func poll() {
+        state = au.engine.state()
+        sceneName = au.engine.sceneName
+    }
+
+    func choose(_ s: Scene, tries: Int = 20) {
+        switch au.engine.load(url: s.url, playing: state.playing) {
+        case .loaded: message = nil; sceneName = au.engine.sceneName
+        case .waiting:
+            guard tries > 0 else { message = "The last change is still arriving"; return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { MainActor.assumeIsolated { self.choose(s, tries: tries - 1) } }
+        case .failed(let e): message = e
+        }
+    }
+
+    /// The scenes in the plug-in's presets folder, by name (performances, which are not scenes, left out).
+    static func bundled() -> [Scene] {
+        guard let root = Bundle.main.url(forResource: "presets", withExtension: nil),
+              let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return [] }
+        var out: [Scene] = []
+        for case let url as URL in walker where url.pathExtension == "json" {
+            let rel = url.path.replacingOccurrences(of: root.path + "/", with: "")
+            if rel.contains("performances/") { continue }
+            let json = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let name = json?["name"] as? String ?? url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: " ")
+            out.append(Scene(id: rel, url: url, name: name))
+        }
+        return out.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+    }
+}
+
+struct PluginView: View {
+    @ObservedObject var model: PluginModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text("Numerus").font(.system(size: 22, weight: .semibold, design: .serif))
+                Text(model.sceneName).font(.system(size: 17)).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Text(model.state.playing
+                     ? String(format: "%d·%d  %.0f BPM", model.state.bar + 1, Int(model.state.beat) + 1, model.state.bpm)
+                     : (model.au.hostLeads ? "waiting for the host to play" : "stopped"))
+                    .font(.system(size: 15).monospacedDigit()).foregroundStyle(.secondary)
+                if !model.au.hostLeads {
+                    Button(model.state.playing ? "Stop" : "Play") {
+                        if model.state.playing { model.au.engine.stop() } else { model.au.engine.play() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(16)
+            if let m = model.message {
+                Text(m).font(.system(size: 13)).foregroundStyle(.red).padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            Divider()
+            List(model.scenes) { s in
+                Button { model.choose(s) } label: {
+                    HStack {
+                        Text(s.name)
+                        Spacer()
+                        if s.name == model.sceneName { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+            .listStyle(.plain)
+        }
+    }
+}

@@ -1,3 +1,5 @@
+import AVFoundation
+import AudioToolbox
 import Foundation
 import GenSeqKit
 
@@ -155,6 +157,50 @@ enum SelfTest {
         check(rt.count == 5 && rt[0].len == 3 && rt[3].len == 2 && RhythmText.text(rt) == "x*3.x-*2 3", "rhythm steps with lengths (\(RhythmText.text(rt)))")
 
         seq.stop()
+
+        // 12. the plug-in: registered, loaded (out of process), playing on a host's beat through its MIDI output
+        func fourCC(_ s: String) -> FourCharCode { s.utf8.reduce(0) { $0 << 8 | FourCharCode($1) } }
+        let desc = AudioComponentDescription(componentType: kAudioUnitType_MIDIProcessor, componentSubType: fourCC("nmrs"),
+                                             componentManufacturer: fourCC("Nmrs"), componentFlags: 0, componentFlagsMask: 0)
+        let found = AVAudioUnitComponentManager.shared().components(matching: desc)
+        check(!found.isEmpty, "the plug-in is registered (\(found.map(\.name)))")
+        do {
+            let au = try await AUAudioUnit.instantiate(with: desc, options: [])
+            final class Got: @unchecked Sendable { var messages = 0, ons = 0, firstOn: AUEventSampleTime = -1; let lock = NSLock() }
+            final class Beat: @unchecked Sendable { var beat = 0.0 }
+            let got = Got(), clock = Beat()
+            au.midiOutputEventBlock = { at, _, len, bytes in
+                got.lock.lock()
+                got.messages += 1
+                if len == 3 && bytes[0] & 0xF0 == 0x90 && bytes[2] > 0 { got.ons += 1; if got.firstOn < 0 { got.firstOn = at } }
+                got.lock.unlock()
+                return noErr
+            }
+            au.musicalContextBlock = { tempo, _, _, beat, _, _ in tempo?.pointee = 120; beat?.pointee = clock.beat; return true }
+            au.transportStateBlock = { flags, _, _, _ in flags?.pointee = .moving; return true }
+            try au.allocateRenderResources()
+            let frames: AUAudioFrameCount = 512, sr = au.outputBusses[0].format.sampleRate
+            let buf = AVAudioPCMBuffer(pcmFormat: au.outputBusses[0].format, frameCapacity: frames)!
+            buf.frameLength = frames
+            let render = au.renderBlock
+            var ts = AudioTimeStamp()
+            ts.mFlags = .sampleTimeValid
+            ts.mSampleTime = 4800                           // the host plays from beat 0.2: the plug-in starts at beat 4
+            for _ in 0..<500 {
+                clock.beat = ts.mSampleTime / sr * 2
+                var flags = AudioUnitRenderActionFlags()
+                _ = render(&flags, &ts, frames, 0, buf.mutableAudioBufferList, nil)
+                ts.mSampleTime += Double(frames)
+            }
+            await wait(0.5)
+            au.deallocateRenderResources()
+            got.lock.lock()
+            let ons = got.ons, messages = got.messages, first = got.firstOn
+            got.lock.unlock()
+            check(ons > 4, "the plug-in played \(ons) notes through the host's MIDI output (\(messages) messages)")
+            check(abs(Double(first) - 4 * sr / 2) <= sr * 0.03, "its first note at the host's bar line (sample \(first), expected \(Int(4 * sr / 2)))")
+        } catch { check(false, "the plug-in: \(error)") }
+
         print("SELFTEST DONE \(failures) failures")
     }
 }

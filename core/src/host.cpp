@@ -555,6 +555,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
             eng_->start();
             reapply();
             anchorNs_ = at; anchorT_ = rendered_ = 0;
+            if (blockBeat_) originBeat_ += static_cast<double>(cutAt_) / static_cast<double>(kQuarter);   // the host's beat where the new 0 is
             clockNext_ = 0;
             ++generation_; adoptSeen_ = eng_->adoptions();
             cutAt_ = -1;

@@ -24,6 +24,11 @@
 		A10000000000000000000013 /* PerformanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* PerformanceView.swift */; };
 		A10000000000000000000014 /* ScenesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* ScenesView.swift */; };
 		A10000000000000000000030 /* NumerusUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030 /* NumerusUITests.swift */; };
+		B10000000000000000000001 /* NumerusAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* NumerusAudioUnit.swift */; };
+		B10000000000000000000002 /* AudioUnitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* AudioUnitViewController.swift */; };
+		B10000000000000000000003 /* presets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* presets */; };
+		B10000000000000000000004 /* GenSeqKit in Frameworks */ = {isa = PBXBuildFile; productRef = B80000000000000000000001 /* GenSeqKit */; };
+		B10000000000000000000005 /* NumerusAU.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004 /* NumerusAU.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -46,6 +51,10 @@
 		A20000000000000000000014 /* ScenesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenesView.swift; sourceTree = "<group>"; };
 		A20000000000000000000030 /* NumerusUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumerusUITests.swift; sourceTree = "<group>"; };
 		A20000000000000000000031 /* NumerusUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NumerusUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000001 /* NumerusAudioUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumerusAudioUnit.swift; sourceTree = "<group>"; };
+		B20000000000000000000002 /* AudioUnitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioUnitViewController.swift; sourceTree = "<group>"; };
+		B20000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B20000000000000000000004 /* NumerusAU.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NumerusAU.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -64,7 +73,29 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B30000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000004 /* GenSeqKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B30000000000000000000004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B10000000000000000000005 /* NumerusAU.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXContainerItemProxy section */
 		AD0000000000000000000001 /* PBXContainerItemProxy */ = {
@@ -73,6 +104,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = A50000000000000000000001;
 			remoteInfo = Numerus;
+		};
+		BD0000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A60000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B50000000000000000000001;
+			remoteInfo = NumerusAU;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -83,6 +121,7 @@
 				A40000000000000000000002 /* Numerus */,
 				A20000000000000000000005 /* presets */,
 				A40000000000000000000004 /* NumerusUITests */,
+				B40000000000000000000001 /* NumerusAU */,
 				A40000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -114,6 +153,7 @@
 			children = (
 				A20000000000000000000006 /* Numerus.app */,
 				A20000000000000000000031 /* NumerusUITests.xctest */,
+				B20000000000000000000004 /* NumerusAU.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -126,6 +166,16 @@
 			path = NumerusUITests;
 			sourceTree = "<group>";
 		};
+		B40000000000000000000001 /* NumerusAU */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000001 /* NumerusAudioUnit.swift */,
+				B20000000000000000000002 /* AudioUnitViewController.swift */,
+				B20000000000000000000003 /* Info.plist */,
+			);
+			path = NumerusAU;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -136,10 +186,12 @@
 				A30000000000000000000001 /* Sources */,
 				A30000000000000000000002 /* Frameworks */,
 				A30000000000000000000003 /* Resources */,
+				B30000000000000000000004 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				BC0000000000000000000001 /* PBXTargetDependency */,
 			);
 			name = Numerus;
 			packageProductDependencies = (
@@ -165,6 +217,26 @@
 			productName = NumerusUITests;
 			productReference = A20000000000000000000031 /* NumerusUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		B50000000000000000000001 /* NumerusAU */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B70000000000000000000001 /* Build configuration list for PBXNativeTarget "NumerusAU" */;
+			buildPhases = (
+				B30000000000000000000001 /* Sources */,
+				B30000000000000000000002 /* Frameworks */,
+				B30000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NumerusAU;
+			packageProductDependencies = (
+				B80000000000000000000001 /* GenSeqKit */,
+			);
+			productName = NumerusAU;
+			productReference = B20000000000000000000004 /* NumerusAU.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -194,6 +266,7 @@
 			targets = (
 				A50000000000000000000001 /* Numerus */,
 				A50000000000000000000002 /* NumerusUITests */,
+				B50000000000000000000001 /* NumerusAU */,
 			);
 		};
 /* End PBXProject section */
@@ -205,6 +278,14 @@
 			files = (
 				A10000000000000000000004 /* presets in Resources */,
 				A10000000000000000000015 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B30000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000003 /* presets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -239,6 +320,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B30000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000001 /* NumerusAudioUnit.swift in Sources */,
+				B10000000000000000000002 /* AudioUnitViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -246,6 +336,11 @@
 			isa = PBXTargetDependency;
 			target = A50000000000000000000001 /* Numerus */;
 			targetProxy = AD0000000000000000000001 /* PBXContainerItemProxy */;
+		};
+		BC0000000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B50000000000000000000001 /* NumerusAU */;
+			targetProxy = BD0000000000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -370,6 +465,50 @@
 			};
 			name = Release;
 		};
+		BB0000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NumerusAU/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = studio.numerus.Numerus.AU;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		BB0000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NumerusAU/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = studio.numerus.Numerus.AU;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -400,6 +539,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		B70000000000000000000001 /* Build configuration list for PBXNativeTarget "NumerusAU" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB0000000000000000000001 /* Debug */,
+				BB0000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -411,6 +559,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		A80000000000000000000001 /* GenSeqKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GenSeqKit;
+		};
+		B80000000000000000000001 /* GenSeqKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GenSeqKit;
 		};

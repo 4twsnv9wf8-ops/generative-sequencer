@@ -953,6 +953,25 @@ TEST_CASE("plug-in blocks: the host's transport and beat drive the music, events
     run(1.0, true);
     REQUIRE(!g.ons.empty());
     CHECK(std::llabs(g.ons[0] - loopAt) <= 1);
+    // a change of meter cuts at the next bar line: the music keeps to the host's beat after it
+    const char* three = R"({ "tempo": 100, "beatsPerBar": 3, "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8",
+        "steps": { "density": 1 }, "humanize": { "timing": 0 } } ] })";
+    REQUIRE(gs_host_change_json(h, three, -1, err, 256) == 1);
+    g.ons.clear();
+    const int64_t cutFrom = sample; const double cutBeat = beat;
+    run(3.0, true);
+    gs_host_snapshot(h, &s);
+    CHECK_EQ(s.beats_per_bar, 3);
+    REQUIRE(g.ons.size() > 6);
+    bool kept = true;
+    for (int64_t on : g.ons) {
+        const double bt = cutBeat + static_cast<double>(on - cutFrom) / sr * 90 / 60;
+        if (std::abs(bt * 2 - std::round(bt * 2)) * 60 / 90 / 2 * sr > 1.5) kept = false;
+    }
+    CHECK(kept);
+    bool unbroken = true;                               // and without starting again: an eighth after every eighth
+    for (std::size_t i = 1; i < g.ons.size(); ++i) if (std::llabs(g.ons[i] - g.ons[i - 1] - 16000) > 1) unbroken = false;
+    CHECK(unbroken);
     // the transport stops: every note off, nothing more
     const std::size_t offsBefore = g.offs.size();
     run(0.2, false);
