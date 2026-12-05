@@ -136,6 +136,14 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 6))
         stillPlaying()
 
+        // record a few bars, stop: the recording is offered to share
+        tap("Record")
+        XCTAssertTrue(button("Stop recording").waitForExistence(timeout: 3))
+        sleep(4)
+        tap("Stop recording")
+        XCTAssertTrue(app.buttons["Share…"].waitForExistence(timeout: 5), "no recording to share")
+        tap("Done")
+
         // save as a new scene, under a name; it becomes the scene shown
         beginning("Save…").tap()
         let field = app.alerts.textFields.firstMatch
