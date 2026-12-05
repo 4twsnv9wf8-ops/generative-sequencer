@@ -2,6 +2,8 @@
 
 Numerus is a generative MIDI instrument for iPad (`docs/ARCHITECTURE.md`). This repository holds its platform-independent C++20 engine, `genseq`, and the Apple layer: the app, and a player for the Mac (`docs/APPLE.md`). The engine itself contains no interface code and no Apple-specific code. It builds and runs its tests on Linux, macOS, and later the iPad app and dedicated hardware.
 
+![The Performance page on iPad, scene "An Arc"](docs/screenshots/performance.jpg)
+
 ## Status: automation, long form, Markov chains, cellular automata, recording and preset variants complete; Satie addendum (Gravity, chromaticism, motifs, Satie modes) complete; Phase 5c (scene transitions) complete; earlier phases tagged `v0.1.0-phase1`, `v0.2.1-phase2`, `v0.3.1-phase3`, `v0.4.0-phase4`, `v0.5.0-phase5a`, `v0.5.1-phase5b`
 
 | Area | State |
