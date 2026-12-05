@@ -16,6 +16,7 @@
 #include "genseq/pitch.hpp"
 #include "genseq/random.hpp"
 #include "genseq/time.hpp"
+#include "genseq/variation.hpp"
 
 namespace genseq {
 
@@ -606,6 +607,9 @@ struct Voice {
     MusicalTime phaseT0 = 0;                       // smooth transition: start time
     int heldPitch = -1;                    // UntilNext / Drone single held note bookkeeping
     uint32_t heldToken = 0;
+
+    // Variation (docs/VARIATION.md): the musician's history, slots and a request waiting for its moment
+    VarState var;
 
     // Drone
     FixedVector<int8_t, kMaxChord> droneHeld;

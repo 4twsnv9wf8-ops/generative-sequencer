@@ -835,6 +835,19 @@ MusicalTime ratchetAt(MusicalTime span, int r, int n, RatchetSpacing sp) {
 }
 } // namespace
 
+void Engine::landVariation(Voice& v) {
+    VarState& s = v.var;
+    s.pending = false;
+    const bool changed = s.pendingMem ? varyMemory(v, static_cast<VaryMemOp>(s.pendingA), s.pendingB)
+                                      : varyVoice(v, unpackVary(s.pendingA, s.pendingB, s.pendingC), barLen_);
+    if (!changed) return;
+    for (int i = 0; i < nVoices_; ++i) {                     // a canon that copies this voice's pattern copies it again
+        Voice& d = (*voices_)[static_cast<std::size_t>(i)];
+        if (&d != &v && d.cfg.engine == EngineType::Canon && d.cfg.canon.mode == CanonConfig::Mode::Pattern && d.cfg.canon.sourceIndex == v.index)
+            deriveCanonPattern(d);
+    }
+}
+
 void Engine::stepVoice(Voice& v, MusicalTime t) {
     modulate(v, t);
     const VoiceConfig& c = v.cfg;
@@ -862,6 +875,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
         if (c.engine == EngineType::Motif) motifAdvance(v);     // the phrase and its silence have sounded
         if (c.engine == EngineType::Cellular && v.cycles % std::max(1, c.cell.every) == 0) cellularAdvance(v);
     }
+    if (v.var.pending && (v.var.pendingCycle ? v.cycleWrapped : t >= v.var.pendingAt)) landVariation(v);
     bool due = false;
     switch (c.mutation.every) {
         case MutationBoundary::Never: case MutationBoundary::External: break;
@@ -876,7 +890,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
     v.cycleWrapped = false;
     if (due) {
         bool pass = v.rMutWhen.chance(c.mutation.prob);           // always one draw when due
-        if (pass && v.mutationsThisCycle < c.mutation.maxPerCycle) { mutateVoice(v); ++v.mutationsThisCycle; }
+        if (pass && !v.var.freeze && v.mutationsThisCycle < c.mutation.maxPerCycle) { mutateVoice(v); ++v.mutationsThisCycle; }
     }
     for (; v.pendingMutations > 0; --v.pendingMutations) mutateVoice(v);
 
@@ -2640,6 +2654,29 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             break;
         }
         case CommandType::Capture: v.mem.capture(); break;
+        case CommandType::Vary: case CommandType::VaryMemory: {
+            const bool mem = c.type == CommandType::VaryMemory;
+            const auto op = static_cast<VaryMemOp>(c.a);
+            if (mem && op != VaryMemOp::Undo && op != VaryMemOp::Redo && op != VaryMemOp::Original && op != VaryMemOp::Recall) {
+                varyMemory(v, op, c.b);                         // store, reference, freeze: at once
+                break;
+            }
+            if (!voiceVaries(v)) break;
+            const VaryWhen w = mem ? static_cast<VaryWhen>(clampv(c.c, 0, 4)) : unpackVaryWhen(c.a);
+            VarState& s = v.var;                                // a newer request replaces one still waiting
+            s.pending = true; s.pendingMem = mem;
+            s.pendingA = c.a; s.pendingB = c.b; s.pendingC = c.c;
+            s.pendingCycle = w == VaryWhen::Cycle;
+            s.pendingAt = 0;
+            switch (w) {
+                case VaryWhen::Step: s.pendingAt = quantizeTime(static_cast<int32_t>(HarmonyQuantize::Now)); break;
+                case VaryWhen::Beat: s.pendingAt = quantizeTime(static_cast<int32_t>(HarmonyQuantize::Beat)); break;
+                case VaryWhen::Bar: s.pendingAt = quantizeTime(static_cast<int32_t>(HarmonyQuantize::Bar)); break;
+                case VaryWhen::Phrase: s.pendingAt = quantizeTime(static_cast<int32_t>(HarmonyQuantize::Phrase)); break;
+                case VaryWhen::Cycle: s.pendingAt = kNever; break;
+            }
+            break;
+        }
         case CommandType::Take: {
             if (c.a == 0) { v.takePlaying = false; break; }
             const MusicalTime bar = barLen_;

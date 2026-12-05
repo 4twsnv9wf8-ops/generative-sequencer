@@ -44,6 +44,13 @@ typedef struct {
     int16_t turing_knob;         /* −1000 … 1000 */
     uint16_t undo;               /* pattern changes that can be undone */
     int16_t density, octave, velocity, length, swing;   /* as gs_host_voice_set sets them */
+    uint8_t varies;              /* 1: the voice takes variations (gs_host_voice_vary) */
+    uint8_t var_undo, var_redo;  /* variations that can be undone, redone */
+    uint8_t var_pending;         /* 1: a variation (or recall) waits for its moment */
+    uint8_t var_slots;           /* bit n: slot n holds a pattern */
+    uint8_t var_frozen;          /* 1: the voice's own evolution is frozen */
+    uint8_t var_reference;       /* 1: variations start from the kept reference */
+    uint32_t var_applied;        /* variations landed */
 } gs_voice_state;
 
 /* A note starting or ending, as it sounds: for drawing what the voices play. */
@@ -187,7 +194,15 @@ int gs_host_mute(gs_host* h, int voice, int muted);
 const char* gs_engine_name(int engine);
 int gs_host_voice_set(gs_host* h, int voice, int what, int value);   /* 0 density 0…2000 (1000 as written), 1 octave −3…3, 2 velocity −64…64, 3 length 100…2000, 4 swing 500…750 */
 int gs_host_voice_pattern(gs_host* h, int voice, int op);            /* 0 mutate now, 1 undo, 2 back to the original */
-int gs_host_voice_lock(gs_host* h, int voice, int layer, int on);    /* layer 0 pitch, 1 rhythm, 2 velocity */
+int gs_host_voice_lock(gs_host* h, int voice, int layer, int on);
+/* Variation (docs/VARIATION.md). op: 0 vary, 1 regenerate, 2 rotate, 3 reverse, 4 invert, 5 transpose, 6 simplify,
+   7 elaborate, 8 displace accents. targets: bit 0 pitch, 1 rhythm, 2 velocity, 3 gate, 4 octave, 5 probability.
+   extent: 0 one, 1 a few, 2 half, 3 most, 4 all. intensity 0 … 1000. amount: steps (rotate, accents) or degrees
+   (transpose); 0 chosen by intensity. when: 0 next step, 1 next beat, 2 next bar, 3 the voice's next cycle, 4 next phrase. */
+int gs_host_voice_vary(gs_host* h, int voice, int op, int targets, int extent, int intensity, int amount, int when);
+/* op: 0 undo, 1 redo, 2 back to the original, 3 store in slot b, 4 recall slot b, 5 reference on (b = 1) or off,
+   6 freeze evolution on (b = 1) or off. Undo, redo, original and recall land at `when` (as above). */
+int gs_host_voice_vary_memory(gs_host* h, int voice, int op, int b, int when);    /* layer 0 pitch, 1 rhythm, 2 velocity */
 int gs_host_voice_follow(gs_host* h, int voice, int mode);           /* 0 key, 1 root, 2 tones, 3 fixed */
 int gs_host_voice_take(gs_host* h, int voice, int bars);             /* > 0 loop the last bars it played, 0 release, −1 play the kept take again */
 int gs_host_voice_record(gs_host* h, int voice, int source, int bars);   /* what source (−1 itself) played in the last bars becomes its pattern */

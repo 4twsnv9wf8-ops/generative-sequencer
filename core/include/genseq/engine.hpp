@@ -204,7 +204,9 @@ enum class CommandType : uint8_t {
     AutoLane,         // a = macro (−1: every macro), b = AutoOp
     RecordPattern,    // a = source voice (−1 the voice itself), b = bars: what it sounded, quantised to the voice's steps, as its pattern
     MacroMod,         // a = macro (−1: every macro), b = shape | (depth + 1000) << 8, c = period in 1/96 of a quarter (0: off)
-    SetVoicePerf      // a voice's performance value, beneath its modulation: a = VoicePerf, b = value
+    SetVoicePerf,     // a voice's performance value, beneath its modulation: a = VoicePerf, b = value
+    Vary,             // a = packVary(spec, when), b = intensity, c = amount (docs/VARIATION.md)
+    VaryMemory        // a = VaryMemOp, b = slot or on/off, c = VaryWhen (undo, redo, original, recall)
 };
 // The performance values a voice can be set to live (the ranges are the modulation's).
 enum class VoicePerf : int32_t {
@@ -265,6 +267,10 @@ inline Command cmdResolution(ResolutionPart p, double value, int voice = -1) {
 }
 // Capture a take: the last `bars` bars the voice sounded, exactly, looped in its place from the next bar
 // line (the voice's own generation runs on silently). 0 releases it; −1 plays the kept take again.
+inline Command cmdVary(int voice, const VarySpec& s, VaryWhen w) { return {CommandType::Vary, static_cast<int8_t>(voice), packVary(s, w), s.intensity, s.amount}; }
+inline Command cmdVaryMemory(int voice, VaryMemOp op, int b = 0, VaryWhen w = VaryWhen::Step) {
+    return {CommandType::VaryMemory, static_cast<int8_t>(voice), static_cast<int32_t>(op), b, static_cast<int32_t>(w)};
+}
 inline Command cmdTake(int voice, int bars) { return {CommandType::Take, static_cast<int8_t>(voice), bars, 0, 0}; }
 inline Command cmdOrnamentCommit(int voice, bool commit) { return {CommandType::OrnamentCommit, static_cast<int8_t>(voice), commit ? 1 : 0, 0, 0}; }
 inline Command cmdMarkov(int voice, MarkovOp op, int b = 0, int c = 0) { return {CommandType::Markov, static_cast<int8_t>(voice), static_cast<int32_t>(op), b, c}; }
@@ -440,6 +446,7 @@ public:
 private:
     friend struct EngineAccess;
     void stepVoice(Voice& v, MusicalTime t);
+    void landVariation(Voice& v);                          // a variation (or a recall) whose moment has come
     void runTransformer(Voice& v);
     void counterpointInput(Voice& v);
     uint32_t schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalTime off);

@@ -140,6 +140,7 @@ void EngineHost::remember(const Command& c) {
             case CommandType::SetEuclidPulses: slot = 8; break;
             case CommandType::SetMotifLock: slot = 9; break;
             case CommandType::SetLayerLock: if (c.a >= 0 && c.a < 3) slot = 10 + c.a; break;
+            case CommandType::VaryMemory: if (c.a == static_cast<int32_t>(VaryMemOp::Freeze)) slot = 13; break;
             default: break;
         }
         if (slot < 0) return;
@@ -700,6 +701,13 @@ void EngineHost::publish(uint64_t nowNs) {
         o.euclid_steps = static_cast<uint8_t>(std::clamp(v.cfg.euclid.steps, 0, 255));
         o.turing_knob = static_cast<int16_t>(v.mb.knob);
         o.undo = static_cast<uint16_t>(std::min<std::size_t>(v.mem.historySize(), 65535));
+        o.varies = genseq::voiceVaries(v) ? 1 : 0;
+        o.var_undo = static_cast<uint8_t>(v.var.undoN); o.var_redo = static_cast<uint8_t>(v.var.redoN);
+        o.var_pending = v.var.pending ? 1 : 0;
+        o.var_slots = v.var.slotMask;
+        o.var_frozen = v.var.freeze ? 1 : 0;
+        o.var_reference = v.var.hasReference ? 1 : 0;
+        o.var_applied = v.var.applied;
         o.density = static_cast<int16_t>(v.mb.density); o.octave = static_cast<int16_t>(v.mb.octave);
         o.velocity = static_cast<int16_t>(v.mb.velOffset); o.length = static_cast<int16_t>(v.mb.gateScale);
         o.swing = static_cast<int16_t>(v.mb.swing);
@@ -833,6 +841,21 @@ int gs_host_voice_pattern(gs_host* h, int v, int op) {
         case 2: return voiceCmd(h, T::RestoreOriginal, v);
         default: return 0;
     }
+}
+int gs_host_voice_vary(gs_host* h, int v, int op, int targets, int extent, int intensity, int amount, int when) {
+    if (op < 0 || op >= genseq::kVaryOps || extent < 0 || extent > 4 || when < 0 || when > 4 || (targets & ~genseq::VaryAll)) return 0;
+    genseq::VarySpec s;
+    s.op = static_cast<genseq::VaryOp>(op);
+    s.targets = static_cast<uint8_t>(targets);
+    s.extent = static_cast<genseq::VaryExtent>(extent);
+    s.intensity = std::clamp(intensity, 0, 1000);
+    s.amount = std::clamp(amount, -64, 64);
+    const genseq::Command c = genseq::cmdVary(v, s, static_cast<genseq::VaryWhen>(when));
+    return voiceCmd(h, c.type, v, c.a, c.b, c.c);
+}
+int gs_host_voice_vary_memory(gs_host* h, int v, int op, int b, int when) {
+    if (op < 0 || op > 6 || when < 0 || when > 4) return 0;
+    return voiceCmd(h, genseq::CommandType::VaryMemory, v, op, b, when);
 }
 int gs_host_voice_lock(gs_host* h, int v, int layer, int on) {
     if (layer < 0 || layer > 2) return 0;

@@ -167,6 +167,7 @@ void seedVoiceStreams(Voice& v, uint64_t seed) {
     v.rMotif = Rng(seed, streamId(u, "compose/motif"));
     v.rMarkov = Rng(seed, streamId(u, "compose/markov"));
     v.rCell = Rng(seed, streamId(u, "compose/cellular"));
+    v.var.rVary = Rng(seed, streamId(u, "compose/vary"));
     v.motifPhrase = 0; v.motifLastOp = -1; v.motifReturn = false; v.motifAway = 0;
     v.ornPrev = -1; v.ornEpoch = -1; v.ornTargetAt = kNever; v.ornTargetPitch = -1;
 }
@@ -733,6 +734,7 @@ void generatePattern(Voice& v, MusicalTime barLen) {
     }
     applyExplicit(p, c.explicitLayers);
     v.mem.establish(p);
+    varyReset(v);
 }
 
 void turingClock(Voice& v) {
@@ -743,6 +745,7 @@ void turingClock(Voice& v) {
     // Bit lock (register level): the bit entering at this cycle position never flips,
     // except for the deterministic Möbius inversion at knob −1.
     if ((v.cfg.turing.bitLocks >> idx) & 1ull) flip = (pf == kProbOne);
+    if (v.var.freeze) flip = (pf == kProbOne);        // evolution frozen: the register loops as it is
     if (flip && pf != 0 && pf != kProbOne) v.flips.push({v.stepIndex, -1});   // inserted at bit 0 after this shift
     v.reg = turingShift(v.reg, len, flip);
     // Step lock (pattern level): a locked step keeps its note / gate while the register evolves.
