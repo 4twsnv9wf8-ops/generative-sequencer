@@ -7,5 +7,10 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- Recordings (MIDI files) are kept in Documents, which the Files app shows under Numerus. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>

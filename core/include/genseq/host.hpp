@@ -5,6 +5,7 @@
 // retroactive. Floating point is used only for this conversion.
 #pragma once
 #include <atomic>
+#include <memory>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -58,6 +59,11 @@ public:
 
     // Interface thread: the latest snapshot; true if newer than the last read.
     bool snapshot(gs_snapshot& out);
+
+    // Recording (docs/APPLE.md): what was sent, from a bar line, as a MIDI file.
+    void record(bool on);
+    std::vector<uint8_t> recordingSmf() const;
+    struct RecEvent { uint64_t ns; uint8_t kind, port, status, d1, d2; int8_t voice; uint16_t beats; double bpm; };   // kind 0 MIDI, 1 tempo, 2 meter
 
     // Conversions at the current anchor (real-time thread; exposed for tests).
     MusicalTime musicalAt(uint64_t ns) const;
@@ -135,6 +141,18 @@ private:
     EngineType patEngine_ = EngineType::Steps;
     VoiceLiveState patLive_;
     void answerPattern();
+
+    // recording: a buffer made by the interface before it is switched on, filled by the real-time thread
+    static constexpr std::size_t kRecCap = 1u << 19;
+    std::unique_ptr<RecEvent[]> rec_;
+    std::atomic<RecEvent*> recBuf_{nullptr};
+    std::atomic<bool> recOn_{false};
+    std::atomic<uint32_t> recN_{0};
+    std::atomic<uint8_t> recState_{0};           // as gs_snapshot.recording
+    uint64_t recZeroNs_ = 0;
+    double recBpm_ = 0; int recBeats_ = 0;       // real-time thread: the tempo and meter last written
+    void recPush(const RecEvent& r);
+    void recTick(uint64_t nowNs);                // real-time thread: start at the bar line, mark tempo and meter
 
     void emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx);
     void flush(gs_sink sink, void* ctx);

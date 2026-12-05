@@ -57,6 +57,7 @@ private struct Header: View {
 
     @State private var saving = false
     @State private var saveName = ""
+    @State private var recordedFile: RecordedFile?
 
     var body: some View {
         let s = seq.state
@@ -92,6 +93,21 @@ private struct Header: View {
             }
             Spacer(minLength: 24)
             HStack(alignment: .bottom, spacing: 30) {
+                Button {
+                    if s.recording == .off { seq.record(true) }
+                    else { seq.record(false); recordedFile = app.keepRecording() }
+                } label: {
+                    ZStack {
+                        Rectangle().strokeBorder(s.recording == .off ? c.rule : c.accent, lineWidth: 1.5)
+                        Circle().fill(s.recording == .on || s.recording == .full ? c.accent : Color.clear)
+                            .overlay(Circle().strokeBorder(c.accent, lineWidth: 1.5)).frame(width: 18, height: 18)
+                            .opacity(s.recording == .waiting ? 0.5 : 1)
+                    }
+                    .frame(width: 56, height: 56)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(s.recording == .off ? "Record" : "Stop recording")
+                .accessibilityValue(s.recording == .waiting ? "from the next bar line" : s.recording == .off ? "" : "\(s.recorded) messages")
                 Button { s.playing ? seq.stop() : seq.play() } label: {
                     ZStack {
                         Rectangle().fill(s.playing ? c.ink : Color.clear)
@@ -116,6 +132,7 @@ private struct Header: View {
                 }
             }
         }
+        .sheet(item: $recordedFile) { f in RecordingSheet(file: f).themed(c) }
         .alert("Save the scene", isPresented: $saving) {
             TextField("Name", text: $saveName)
             if preset?.mine == true {
@@ -440,5 +457,32 @@ enum Screenshot {
         let a = ProcessInfo.processInfo.arguments
         guard let i = a.firstIndex(of: "--show"), i + 1 < a.count else { return false }
         return a[i + 1] == name
+    }
+}
+
+struct RecordedFile: Identifiable { let url: URL; var id: URL { url } }
+
+/// A recording just made: where it is, and sharing it (to a DAW, Files, AirDrop).
+struct RecordingSheet: View {
+    let file: RecordedFile
+    @Environment(\.palette) private var c
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(file.url.deletingPathExtension().lastPathComponent).font(Typeface.title(26)).foregroundStyle(c.ink)
+                Text("A MIDI file: a track for each voice, with the tempo and the meter, from the bar line where recording began. It is kept in Files › On My iPad › Numerus › Recordings.")
+                    .font(Typeface.text(15)).foregroundStyle(c.quiet)
+                ShareLink(item: file.url) { Text("Share…").frame(maxWidth: .infinity) }
+                    .buttonStyle(OutlineButtonStyle()).padding(.top, 8)
+                Spacer()
+            }
+            .padding(28)
+            .background(c.ground)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.font(Typeface.text(16, .semibold)) } }
+        }
+        .tint(c.accent)
+        .presentationDetents([.medium])
     }
 }

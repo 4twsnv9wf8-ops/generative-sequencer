@@ -1,4 +1,5 @@
 #include "genseq/host.hpp"
+#include <cmath>
 #include <chrono>
 #include <cstring>
 #include <thread>
@@ -175,8 +176,140 @@ void EngineHost::emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx
     m.len = kind == 0xC0 || kind == 0xD0 ? 2 : 3;
     if (nBatch_ == static_cast<int>(batch_.size())) flush(sink, ctx);
     batch_[static_cast<std::size_t>(nBatch_++)] = m;
+    if (recState_.load(std::memory_order_relaxed) == 2 && ns >= recZeroNs_)
+        recPush({ns, 0, e.port, e.status, e.d1, e.d2, e.voice, 0, 0.0});
     if ((kind == 0x90 || kind == 0x80) && e.voice >= 0 && e.voice < kMaxVoices && !shown_.full())
         shown_.push_back({ns, e.voice, e.d1, kind == 0x90 && e.d2 > 0});
+}
+
+void EngineHost::recPush(const RecEvent& r) {
+    RecEvent* b = recBuf_.load(std::memory_order_acquire);
+    const uint32_t n = recN_.load(std::memory_order_relaxed);
+    if (!b || n >= kRecCap) { recState_.store(3, std::memory_order_release); return; }
+    b[n] = r;
+    recN_.store(n + 1, std::memory_order_release);
+}
+
+void EngineHost::recTick(uint64_t nowNs) {
+    const bool on = recOn_.load(std::memory_order_acquire);
+    const uint8_t st = recState_.load(std::memory_order_relaxed);
+    if (!on) { if (st == 1 || st == 2) recState_.store(0, std::memory_order_release); return; }
+    if (st == 0 || st == 3 || !playing_ || !eng_) return;
+    if (st == 1) {                                   // the next bar line from what is heard now
+        const MusicalTime b = eng_->barLength(), t = std::max<MusicalTime>(0, musicalAt(nowNs));
+        const MusicalTime bar = (t + b - 1) / b * b;
+        recZeroNs_ = hostAt(bar);
+        recBpm_ = bpm_; recBeats_ = eng_->scene().beatsPerBar;
+        recPush({recZeroNs_, 1, 0, 0, 0, 0, -1, 0, bpm_});
+        recPush({recZeroNs_, 2, 0, 0, 0, 0, -1, static_cast<uint16_t>(recBeats_), 0.0});
+        recState_.store(2, std::memory_order_release);
+        return;
+    }
+    if (bpm_ != recBpm_) { recBpm_ = bpm_; recPush({std::max(recZeroNs_, hostAt(anchorT_)), 1, 0, 0, 0, 0, -1, 0, bpm_}); }
+    if (eng_->scene().beatsPerBar != recBeats_) { recBeats_ = eng_->scene().beatsPerBar; recPush({std::max(recZeroNs_, anchorNs_), 2, 0, 0, 0, 0, -1, static_cast<uint16_t>(recBeats_), 0.0}); }
+}
+
+void EngineHost::record(bool on) {
+    if (on) {
+        recOn_.store(false, std::memory_order_release);
+        recState_.store(0, std::memory_order_release);
+        if (inProcess_.load(std::memory_order_acquire)) std::this_thread::sleep_for(std::chrono::milliseconds(3));   // a push under way finishes
+        if (!rec_) { rec_.reset(new RecEvent[kRecCap]); recBuf_.store(rec_.get(), std::memory_order_release); }
+        recN_.store(0, std::memory_order_release);
+        recState_.store(1, std::memory_order_release);
+        recOn_.store(true, std::memory_order_release);
+    } else {
+        recOn_.store(false, std::memory_order_release);
+        uint8_t st = recState_.load(std::memory_order_acquire);
+        if (st == 1 || st == 2) recState_.store(0, std::memory_order_release);
+    }
+}
+
+std::vector<uint8_t> EngineHost::recordingSmf() const {
+    const RecEvent* b = recBuf_.load(std::memory_order_acquire);
+    const uint32_t n = recN_.load(std::memory_order_acquire);
+    if (!b || n == 0) return {};
+    std::vector<RecEvent> ev(b, b + n);
+    std::stable_sort(ev.begin(), ev.end(), [](const RecEvent& x, const RecEvent& y) { return x.ns < y.ns; });
+    const uint64_t zero = ev.front().ns;
+    constexpr int kPpq = 480;
+    // ticks from nanoseconds, through the tempo changes
+    struct Seg { uint64_t ns; double tick, bpm; };
+    std::vector<Seg> segs;
+    for (const auto& e : ev) if (e.kind == 1) {
+        if (segs.empty()) { segs.push_back({e.ns, 0.0, e.bpm}); continue; }
+        const Seg& l = segs.back();
+        segs.push_back({e.ns, l.tick + static_cast<double>(e.ns - l.ns) * l.bpm * kPpq / 60e9, e.bpm});
+    }
+    if (segs.empty()) segs.push_back({zero, 0.0, 120.0});
+    auto tickAt = [&](uint64_t ns) {
+        std::size_t i = 0;
+        while (i + 1 < segs.size() && segs[i + 1].ns <= ns) ++i;
+        const Seg& s = segs[i];
+        const double t = s.tick + (static_cast<double>(ns) - static_cast<double>(s.ns)) * s.bpm * kPpq / 60e9;
+        return static_cast<uint32_t>(std::max<long long>(0, std::llround(t)));
+    };
+    // a track per voice (in the order first heard), and one for messages of no voice
+    std::vector<int> voices;
+    for (const auto& e : ev) if (e.kind == 0 && std::find(voices.begin(), voices.end(), e.voice) == voices.end()) voices.push_back(e.voice);
+    auto vlq = [](std::vector<uint8_t>& o, uint32_t v) {
+        uint8_t tmp[5]; int k = 0;
+        tmp[k++] = v & 0x7F;
+        while (v >>= 7) tmp[k++] = static_cast<uint8_t>((v & 0x7F) | 0x80);
+        while (k) o.push_back(tmp[--k]);
+    };
+    auto be32 = [](std::vector<uint8_t>& o, uint32_t v) { for (int s = 24; s >= 0; s -= 8) o.push_back(static_cast<uint8_t>(v >> s)); };
+    std::vector<uint8_t> out = {'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 1};
+    const auto nTracks = static_cast<uint16_t>(1 + voices.size());
+    out.push_back(static_cast<uint8_t>(nTracks >> 8)); out.push_back(static_cast<uint8_t>(nTracks));
+    out.push_back(kPpq >> 8); out.push_back(kPpq & 0xFF);
+    auto track = [&](const std::vector<uint8_t>& body) {
+        out.insert(out.end(), {'M', 'T', 'r', 'k'});
+        be32(out, static_cast<uint32_t>(body.size()));
+        out.insert(out.end(), body.begin(), body.end());
+    };
+    auto meta = [&](std::vector<uint8_t>& o, uint32_t& last, uint32_t tick, uint8_t type, const std::vector<uint8_t>& data) {
+        vlq(o, tick - last); last = tick;
+        o.push_back(0xFF); o.push_back(type); vlq(o, static_cast<uint32_t>(data.size()));
+        o.insert(o.end(), data.begin(), data.end());
+    };
+    {   // the conductor: name, tempo, meter
+        std::vector<uint8_t> t; uint32_t last = 0;
+        meta(t, last, 0, 0x03, std::vector<uint8_t>(name_.begin(), name_.end()));
+        for (const auto& e : ev) {
+            if (e.kind == 1) {
+                const auto us = static_cast<uint32_t>(std::llround(60e6 / std::max(1.0, e.bpm)));
+                meta(t, last, tickAt(e.ns), 0x51, {static_cast<uint8_t>(us >> 16), static_cast<uint8_t>(us >> 8), static_cast<uint8_t>(us)});
+            } else if (e.kind == 2) {
+                meta(t, last, tickAt(e.ns), 0x58, {static_cast<uint8_t>(std::clamp<int>(e.beats, 1, 255)), 2, 24, 8});
+            }
+        }
+        meta(t, last, last, 0x2F, {});
+        track(t);
+    }
+    const uint32_t end = tickAt(ev.back().ns);
+    for (int v : voices) {
+        std::vector<uint8_t> t; uint32_t last = 0;
+        const std::string nm = v >= 0 && v < static_cast<int>(names_.size()) ? names_[static_cast<std::size_t>(v)] : (v < 0 ? std::string("Other") : "Voice " + std::to_string(v % kMaxVoices + 1));
+        meta(t, last, 0, 0x03, std::vector<uint8_t>(nm.begin(), nm.end()));
+        std::array<uint16_t, 16 * 128> on{};                     // notes sounding, by channel and key
+        for (const auto& e : ev) {
+            if (e.kind != 0 || e.voice != v) continue;
+            const uint8_t kind = e.status & 0xF0;
+            const uint32_t tk = tickAt(e.ns);
+            vlq(t, tk - last); last = tk;
+            t.push_back(e.status); t.push_back(e.d1);
+            if (kind != 0xC0 && kind != 0xD0) t.push_back(e.d2);
+            const std::size_t k = static_cast<std::size_t>(e.status & 15) * 128 + (e.d1 & 127);
+            if (kind == 0x90 && e.d2 > 0) ++on[k];
+            else if ((kind == 0x80 || kind == 0x90) && on[k]) --on[k];
+        }
+        for (std::size_t k = 0; k < on.size(); ++k)
+            for (; on[k]; --on[k]) { vlq(t, end - last); last = end; t.push_back(static_cast<uint8_t>(0x80 | (k / 128))); t.push_back(static_cast<uint8_t>(k % 128)); t.push_back(0); }
+        meta(t, last, last, 0x2F, {});
+        track(t);
+    }
+    return out;
 }
 
 void EngineHost::answerPattern() {
@@ -307,6 +440,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
             changing_.store(false, std::memory_order_release);
         }
     }
+    recTick(nowNs);
     if (playing_) {
         const uint64_t horizon = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         MusicalTime t1 = musicalAt(horizon) + eng_->outputLatency();
@@ -377,6 +511,8 @@ void EngineHost::publish(uint64_t nowNs) {
     s.harmony_hold = e.harmonyState().hold ? 1 : 0;
     s.harmony_moves = e.scene().harmony.active() ? 1 : 0;
     s.scene_generation = generation_;
+    s.recording = recState_.load(std::memory_order_relaxed);
+    s.recorded = recN_.load(std::memory_order_relaxed);
     std::memcpy(s.note_log, log_.data(), sizeof(s.note_log));
     const auto f = e.formPosition();
     s.form_section = f.section; s.form_bar = f.bar; s.form_passes = f.passes; s.form_ended = f.ended;
@@ -610,4 +746,17 @@ int gs_host_change_json(gs_host* h, const char* json, int form_section, char* er
     genseq::Json j; genseq::SceneConfig sc; std::string e;
     if (!json || !genseq::Json::parse(json, j, &e) || !genseq::parseScene(j, sc, &e)) return report(false, e, err, len);
     return report(h->h.change(sc, form_section, &e), e, err, len);
+}
+
+int gs_host_record(gs_host* h, int on) { if (!h) return 0; h->h.record(on != 0); return 1; }
+unsigned char* gs_host_record_smf(gs_host* h, int* length) {
+    if (length) *length = 0;
+    if (!h) return nullptr;
+    const std::vector<uint8_t> f = h->h.recordingSmf();
+    if (f.empty()) return nullptr;
+    auto* r = static_cast<unsigned char*>(std::malloc(f.size()));
+    if (!r) return nullptr;
+    std::memcpy(r, f.data(), f.size());
+    if (length) *length = static_cast<int>(f.size());
+    return r;
 }

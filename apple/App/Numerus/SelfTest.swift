@@ -123,6 +123,19 @@ enum SelfTest {
         await until(6) { seq.state.beatsPerBar == 3 }
         check(seq.state.playing && seq.state.beatsPerBar == 3, "playing on in 3 (\(seq.state.beatsPerBar), playing \(seq.state.playing))")
 
+        // 9d. a recording: from the bar line, kept as a MIDI file
+        if !seq.state.playing { seq.play(); await wait(0.5) }
+        seq.record(true)
+        await until(4) { seq.state.recording == .on }
+        check(seq.state.recording == .on, "recording from the bar line")
+        await wait(3)
+        seq.record(false)
+        if let f = app.keepRecording(), let d = try? Data(contentsOf: f.url) {
+            let tracks = d.count > 12 ? Int(d[10]) << 8 | Int(d[11]) : 0
+            check(d.starts(with: Array("MThd".utf8)) && tracks >= 2, "a MIDI file of \(d.count) bytes, \(tracks) tracks")
+            try? FileManager.default.removeItem(at: f.url)
+        } else { check(false, "the recording kept as a file") }
+
         // 10. a new scene from one voice, in E♭ minor at 72
         if let line = catalog.first(where: { $0.engine == "tintinnabuli" && !$0.follows.isEmpty }) {
             let minor = Sequencer.scales.first { $0.name.lowercased().contains("natural minor") }?.index ?? 0

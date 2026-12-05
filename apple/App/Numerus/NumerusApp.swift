@@ -128,6 +128,19 @@ final class AppModel: ObservableObject {
     }
 
     /// The scene as it was before the last change, playing on.
+    /// The recording just stopped, written to Documents/Recordings as a MIDI file named for the scene and the time.
+    func keepRecording() -> RecordedFile? {
+        guard let seq = sequencer else { return nil }
+        guard let data = seq.recordingMIDI() else { message = "Nothing was recorded"; return nil }
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Recordings", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let name = (current?.title ?? seq.sceneName).replacingOccurrences(of: "/", with: "-")
+        let url = dir.appendingPathComponent("\(name) \(f.string(from: Date())).mid")
+        do { try data.write(to: url) } catch { message = "The recording could not be written"; return nil }
+        return RecordedFile(url: url)
+    }
+
     func undoEdit() {
         guard let seq = sequencer, let before = undoStack.popLast() else { return }
         if seq.replace(json: before, goTo: nil) { message = "Undone"; edited = true }

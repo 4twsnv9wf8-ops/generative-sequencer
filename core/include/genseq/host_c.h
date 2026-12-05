@@ -90,6 +90,8 @@ typedef struct {
     uint8_t harmony_hold;                      /* the chord is held until resumed */
     uint8_t harmony_moves;                     /* the scene has a harmonic timeline (chords change by themselves) */
     uint32_t scene_generation;                 /* moves on when a scene loaded or changed is the one playing */
+    uint8_t recording;                         /* 0 off, 1 waiting for the bar line (or play), 2 recording, 3 full */
+    uint32_t recorded;                         /* events recorded so far */
 } gs_snapshot;
 
 gs_host* gs_host_create(void);
@@ -101,6 +103,13 @@ int gs_host_load_json(gs_host* h, const char* json, char* err, int err_len);
  * before play straight on; the form stays in its section (form_section −1) or goes to one. Another number of
  * beats per bar starts the scene afresh at that bar line instead, at the tempo playing, with the hand's
  * macros and controls kept. Stopped: a load. 0 with `err` if refused (the last change still arriving). */
+/* Recording what is played, as a Standard MIDI File. On: from the next bar line (or from play), every message
+ * sent, with tempo and meter. Off: stops; the recording is kept until the next one starts. */
+int gs_host_record(gs_host* h, int on);
+/* The recording as a type 1 MIDI file: a conductor track (tempo, meter) and a track per voice, named. Notes
+ * still sounding end at the last event. NULL if nothing was recorded. Free with gs_free. */
+unsigned char* gs_host_record_smf(gs_host* h, int* length);
+
 int gs_host_change_json(gs_host* h, const char* json, int form_section, char* err, int len);
 int gs_host_load_file(gs_host* h, const char* path, char* err, int err_len);
 const char* gs_host_scene_name(const gs_host* h);

@@ -793,6 +793,80 @@ TEST_CASE("save: a motif that has drifted is written as it stands; the file star
     gs_host_destroy(h);
 }
 
+TEST_CASE("recording: from the next bar line, a MIDI file with a conductor and a named track per voice") {
+    const char* scene = R"({ "name": "Rec", "seed": 2, "tempo": 120, "tonic": "C", "scale": "major", "voices": [
+        { "id": "a", "name": "Upper", "engine": "steps", "channel": 1, "step": "1/8", "steps": { "density": 1 }, "humanize": { "timing": 0 } },
+        { "id": "b", "name": "Lower", "engine": "steps", "channel": 2, "step": "1/4", "steps": { "density": 1 }, "humanize": { "timing": 0 } } ] })";
+    auto sink = [](void*, const gs_midi*, int) {};
+    char err[256];
+    gs_host* h = gs_host_create();
+    REQUIRE(gs_host_load_json(h, scene, err, 256) == 1);
+    int len = 0;
+    CHECK(gs_host_record_smf(h, &len) == nullptr);      // nothing yet
+    gs_host_play(h);
+    uint64_t ns = 1'000'000;
+    auto run = [&](double sec) { for (uint64_t end = ns + static_cast<uint64_t>(sec * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, sink, nullptr); };
+    run(0.7);                                           // into the first bar
+    gs_host_record(h, 1);
+    run(0.05);
+    gs_snapshot s{}; gs_host_snapshot(h, &s);
+    CHECK_EQ(s.recording, 2);
+    run(3.0);
+    gs_host_set_tempo(h, 90);
+    run(3.0);
+    gs_host_record(h, 0);
+    run(0.5);
+    gs_host_snapshot(h, &s);
+    CHECK_EQ(s.recording, 0);
+    CHECK(s.recorded > 20);
+    unsigned char* f = gs_host_record_smf(h, &len);
+    REQUIRE(f != nullptr);
+    std::vector<uint8_t> b(f, f + len);
+    gs_free(reinterpret_cast<char*>(f));
+    REQUIRE(len > 14);
+    CHECK(b[0] == 'M' && b[1] == 'T' && b[2] == 'h' && b[3] == 'd');
+    CHECK_EQ(b[9], 1);                                  // type 1
+    CHECK_EQ((b[10] << 8) | b[11], 3);                  // conductor, Upper, Lower
+    // read the tracks
+    std::size_t at = 14;
+    int tempos = 0, metres = 0, onsOff = 0;
+    std::vector<std::string> names;
+    bool aligned = true, balanced = true;
+    for (int tr = 0; tr < 3; ++tr) {
+        REQUIRE(at + 8 <= b.size());
+        REQUIRE(b[at] == 'M' && b[at + 1] == 'T' && b[at + 2] == 'r' && b[at + 3] == 'k');
+        const std::size_t n = (b[at + 4] << 24) | (b[at + 5] << 16) | (b[at + 6] << 8) | b[at + 7];
+        std::size_t i = at + 8; const std::size_t endTr = i + n;
+        REQUIRE(endTr <= b.size());
+        uint32_t tick = 0; int sounding = 0;
+        auto vlq = [&]() { uint32_t v = 0; uint8_t c; do { c = b[i++]; v = (v << 7) | (c & 0x7F); } while (c & 0x80); return v; };
+        while (i < endTr) {
+            tick += vlq();
+            const uint8_t st = b[i++];
+            if (st == 0xFF) {
+                const uint8_t type = b[i++]; const uint32_t l = vlq();
+                if (type == 0x03) names.emplace_back(reinterpret_cast<const char*>(&b[i]), l);
+                if (type == 0x51) ++tempos;
+                if (type == 0x58) ++metres;
+                i += l;
+            } else {
+                const uint8_t d1 = b[i++], d2 = b[i++]; (void)d1;
+                if ((st & 0xF0) == 0x90 && d2 > 0) { ++sounding; ++onsOff; if (tr == 2 && tick % 480 != 0) aligned = false; }
+                else if ((st & 0xF0) == 0x80 || (st & 0xF0) == 0x90) --sounding;
+            }
+        }
+        if (sounding != 0) balanced = false;
+        at = endTr;
+    }
+    CHECK(names.size() == 3 && names[0] == "Rec" && names[1] == "Upper" && names[2] == "Lower");
+    CHECK_EQ(tempos, 2);                                // 120, then 90
+    CHECK_EQ(metres, 1);
+    CHECK(onsOff > 20);
+    CHECK(aligned);                                     // the quarter-note voice on the beats: bar-aligned from the start
+    CHECK(balanced);                                    // every note ends
+    gs_host_destroy(h);
+}
+
 TEST_CASE("host: an edited scene takes over at the bar line without stopping; untouched voices play on note for note") {
     const char* base = R"({ "seed": 9, "tempo": 120, "tonic": "D", "scale": "dorian",
         "form": { "sections": [ { "name": "A", "bars": 2 }, { "name": "B", "bars": 4 }, { "name": "C", "bars": 2 } ] },

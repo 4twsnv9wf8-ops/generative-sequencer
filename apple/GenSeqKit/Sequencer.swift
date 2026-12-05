@@ -95,6 +95,10 @@ public struct EngineState: Sendable {
     public var sceneTonic = 0, sceneScale = 0
     public var harmonyHold = false
     public var harmonyMoves = false
+    /// Recording what is played: off, waiting for the bar line, recording, or full; and the messages so far.
+    public enum Recording: Int { case off = 0, waiting = 1, on = 2, full = 3 }
+    public var recording = Recording.off
+    public var recorded = 0
     /// Moves on when a scene loaded or changed is the one playing.
     public var sceneGeneration: UInt32 = 0
 
@@ -197,6 +201,8 @@ public struct EngineState: Sendable {
         harmonyHold = s.harmony_hold != 0
         harmonyMoves = s.harmony_moves != 0
         sceneGeneration = s.scene_generation
+        recording = Recording(rawValue: Int(s.recording)) ?? .off
+        recorded = Int(s.recorded)
     }
 }
 
@@ -486,6 +492,15 @@ public final class Sequencer: ObservableObject {
     public func lock(_ v: Int, layer: Int, _ on: Bool) { gs_host_voice_lock(host, Int32(v), Int32(layer), on ? 1 : 0) }
     public func follow(_ v: Int, _ mode: Int) { gs_host_voice_follow(host, Int32(v), Int32(mode)) }
     /// bars > 0: loop the last bars it played; 0 release; −1 play the kept take again.
+    /// Recording: on from the next bar line (or from play); off keeps it until the next one.
+    public func record(_ on: Bool) { gs_host_record(host, on ? 1 : 0) }
+    /// The last recording as a MIDI file (type 1: a conductor track and a track per voice), nil if empty.
+    public func recordingMIDI() -> Data? {
+        var n: Int32 = 0
+        guard let p = gs_host_record_smf(host, &n), n > 0 else { return nil }
+        defer { gs_free(UnsafeMutableRawPointer(p).assumingMemoryBound(to: CChar.self)) }
+        return Data(bytes: p, count: Int(n))
+    }
     public func take(_ v: Int, bars: Int) { gs_host_voice_take(host, Int32(v), Int32(bars)) }
     public func recordPattern(_ v: Int, from source: Int?, bars: Int) { gs_host_voice_record(host, Int32(v), Int32(source ?? -1), Int32(bars)) }
     public func turingKnob(_ v: Int, _ x: Double) { gs_host_voice_turing(host, Int32(v), 0, Int32((x * 1000).rounded())) }
