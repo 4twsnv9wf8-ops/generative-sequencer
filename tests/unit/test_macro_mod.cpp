@@ -1,5 +1,6 @@
 // Macro modulation: an LFO or random modulator on each macro, on top of where it is set.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1083,6 +1084,44 @@ TEST_CASE("plug-in blocks: started mid-song, the music is what the song has ther
     }
     CHECK(compared > 20);
     CHECK_EQ(same, compared);
+}
+
+TEST_CASE("a change of meter: the old scene plays nothing of the bar after its last (no note cut short)") {
+    struct Ev { uint64_t ns; uint8_t ch, note; bool on; };
+    static std::vector<Ev> evs;
+    auto sink = [](void*, const gs_midi* ev, int n) {
+        for (int i = 0; i < n; ++i) {
+            const uint8_t k = ev[i].bytes[0] & 0xF0;
+            if (k == 0x90 || k == 0x80) evs.push_back({ev[i].host_ns, static_cast<uint8_t>(ev[i].bytes[0] & 15), ev[i].bytes[1], k == 0x90 && ev[i].bytes[2] > 0});
+        }
+    };
+    int blips = 0, cuts = 0;
+    for (int seed = 1; seed <= 40; ++seed) {
+        char a[512], b[512];
+        std::snprintf(a, sizeof a, R"({ "seed": %d, "tempo": 120, "tonic": "C", "scale": "major-pentatonic", "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8", "steps": { "density": 1 }, "humanize": { "timing": 40 } } ] })", seed);
+        std::snprintf(b, sizeof b, R"({ "seed": %d, "beatsPerBar": 3, "tempo": 120, "tonic": "C", "scale": "major-pentatonic", "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8", "steps": { "density": 1 }, "humanize": { "timing": 40 } } ] })", seed + 100);
+        evs.clear();
+        char err[256];
+        gs_host* h = gs_host_create();
+        REQUIRE(gs_host_load_json(h, a, err, 256) == 1);
+        gs_host_play(h);
+        uint64_t ns = 1'000'000;
+        auto run = [&](double sec) { for (uint64_t end = ns + static_cast<uint64_t>(sec * 1e9); ns < end; ns += 1'000'000) gs_host_process(h, ns, sink, nullptr); };
+        run(1.3);
+        if (gs_host_change_json(h, b, -1, err, 256) == 1) ++cuts;
+        run(2.5);
+        gs_host_destroy(h);
+        std::stable_sort(evs.begin(), evs.end(), [](const Ev& x, const Ev& y) { return x.ns < y.ns; });
+        std::array<uint64_t, 128> onAt{};
+        for (const Ev& e : evs) {
+            if (e.ch != 0) continue;
+            if (e.on) onAt[e.note] = e.ns;
+            else if (onAt[e.note] && e.ns - onAt[e.note] < 60'000'000) { ++blips; onAt[e.note] = 0; }   // an eighth's note ends after ~250 ms
+            else onAt[e.note] = 0;
+        }
+    }
+    CHECK_EQ(cuts, 40);
+    CHECK_EQ(blips, 0);
 }
 
 TEST_CASE("recording: from the next bar line, a MIDI file with a conductor and a named track per voice") {

@@ -359,6 +359,9 @@ public:
     void start();
     // Render all events with performed time < t1. Real-time safe.
     void render(MusicalTime t1, OutBuffer& out);
+    // What is already scheduled before t1, without generating anything more: for a scene ending at a bar line,
+    // its last notes (humanised late, or echoes) out, and nothing of the bar after it.
+    void drain(MusicalTime t1, OutBuffer& out);
     // Stop: releases every owned note at the current time.
     void stop(OutBuffer& out);
     void panic(OutBuffer& out);

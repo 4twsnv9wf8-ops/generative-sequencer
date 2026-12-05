@@ -569,7 +569,8 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         if (cutAt_ < 0) { const MusicalTime b = eng_->barLength(); cutAt_ = (rendered_ + b - 1) / b * b; }
         const MusicalTime cutEnd = cutAt_ + eng_->outputLatency();   // render time runs a latency ahead of heard time
         if (rendered_ >= cutEnd && !retired_.load(std::memory_order_acquire)) {   // the bar line: the old scene ends here
-            if (cutEnd > eng_->now()) eng_->render(cutEnd, buf_);
+            if (cutAt_ > eng_->now()) eng_->render(cutAt_, buf_);   // the old scene's notes before the bar line…
+            eng_->drain(cutEnd, buf_);                            // …out, late ones too; none of the bar after
             clocksTo(cutAt_, nowNs, sink, ctx);           // the old scene's clocks, to the bar line
             eng_->stop(buf_);
             for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
@@ -597,7 +598,10 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         MusicalTime t1 = musicalAt(horizon) + eng_->outputLatency();
         if (cutAt_ >= 0) t1 = std::min(t1, cutAt_ + eng_->outputLatency());   // the old scene: everything heard before its last bar line
         if (t1 > rendered_) {
-            eng_->render(t1, buf_);
+            if (cutAt_ >= 0 && t1 > cutAt_) {            // generated to the bar line, and what it scheduled out: not the next bar
+                if (cutAt_ > eng_->now()) eng_->render(cutAt_, buf_);
+                eng_->drain(t1, buf_);
+            } else eng_->render(t1, buf_);
             rendered_ = t1;
         }
         clocksTo(rendered_ - eng_->outputLatency(), nowNs, sink, ctx);   // as heard: the notes are delayed by the latency

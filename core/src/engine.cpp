@@ -1520,6 +1520,11 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
     if (t1 > now_) now_ = t1;
 }
 
+void Engine::drain(MusicalTime t1, OutBuffer& out) {
+    while (!heap_.empty() && heap_.top().time < t1) owners_.process(heap_.pop(), out);
+    if (t1 > now_) now_ = t1;
+}
+
 MusicalTime Engine::voiceNext(const Voice& v) const {
     if (v.cfg.engine == EngineType::Echo) return v.canonPending.empty() ? kNever : v.canonPending[0].on;
     if (v.cfg.engine == EngineType::Tintinnabuli || v.cfg.engine == EngineType::Live) return kNever;
