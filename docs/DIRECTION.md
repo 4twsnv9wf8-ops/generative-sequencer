@@ -5,7 +5,8 @@ the git tag `checkpoint-before-collaborative`.
 
 Sources: the briefs *From generator to instrument* (01–07), *Musical seeds & collaborative architecture*, and the
 notes that followed them (three responsibilities, constrained unpredictability, continuous processes, harmonic
-authority, ensemble relationships, continuous expressive control, simplicity).
+authority, ensemble relationships, continuous expressive control, simplicity), and the clarification on
+compositional techniques (Reich, Glass, Pärt, Frahm, independent cycles, delay).
 
 ---
 
@@ -23,7 +24,20 @@ and which results to keep. Numerus has three responsibilities. They are not nece
 |---|---|---|
 | **Composer** | Discover, generate and establish ideas. | **Generate** (one touch), **Record** (a keyboard or the pattern editor), **Discover** (capture from something playing). **More like this**, **Keep**. |
 | **Arranger** | Develop and harmonize ideas, and relate them to one another. | Techniques such as imitate, harmonize, counter and phase. Directions such as *keep the rhythm, change the melody*. The library of ideas. |
-| **Conductor** | Direct performance and development in real time. | Directives at musical boundaries. One *movement* continuum per voice. A few continuous gestures with audible meaning. |
+| **Conductor** | Direct performance and development in real time. | Directives at musical boundaries. Process transport: start, hold, advance, reverse, faster, slower, return. One *movement* continuum per voice. A few continuous gestures with audible meaning. |
+
+### Character, material, technique
+
+These are three separate things, and the architecture keeps them apart.
+
+| | What it is | Examples | Where it acts |
+|---|---|---|---|
+| **Character** | The expressive qualities of the music. | Contemplative, driving, sparse, bright, dark, tender. | It shapes how material is generated, and how directions and movement choose among valid options. It never selects a technique. |
+| **Material** | The notes. | Motifs, melodies, rhythms, ostinati, bass figures, chord progressions, harmonic ideas. | The library. It is stable until you change it. |
+| **Technique** | A compositional process applied to material, invoked deliberately by name. | Reich phasing, Glass canon and interlock, additive and subtractive processes, rests replaced by notes, independent pitch and rhythm cycles, Pärt's tintinnabuli, Frahm-style ostinato. | Voices and the conductor. |
+
+A technique is never something you stumble upon through Generate, Develop or More like this. You choose it, set it
+up, start it and direct it. Generate makes material. Character colours material. A technique is a process you invoke.
 
 ### Principles
 
@@ -44,6 +58,12 @@ and which results to keep. Numerus has three responsibilities. They are not nece
    tempo. Abstract algorithmic properties such as Memory, Complexity or Evolution go.
 7. **Aggressive consolidation.** It is better to have a few exceptionally musical, flexible techniques than many
    superficially different algorithms. Nothing is kept because work went into it.
+8. **The core compositional techniques are requirements, not candidates for removal.** Consolidation may change how
+   they are implemented: as techniques and processes rather than engines. It must not remove any of their
+   capabilities (§2.2).
+9. **A process does not rewrite material.** Phasing, canon, additive growth and cycle offsets change the
+   relationship between voices, or how much of a phrase sounds. The kept phrase itself stays as it is. A process
+   moves only when it is running or you move it, and it can always be held, reversed or returned.
 
 ---
 
@@ -77,20 +97,83 @@ Its foundations already exist:
 description from birth. Recorded and captured phrases get one by **analysis**: their contour, cell, vocabulary, key
 and possible chords. Analysis is new work, and it carries more risk than anything else on the Arranger side.
 
-### 2.2 Voices: material through a technique
+### 2.2 Voices, techniques and processes
 
-A **voice** plays one phrase from the library, or follows another voice, through one **technique**. It also has a
+A **voice** plays material from the library, or follows another voice, through one **technique**. It also has a
 **movement** setting and an output (MIDI port and channel).
 
-The consolidated techniques are below. Each is an existing engine or a merger of several.
+Some techniques are **static**. They have a fixed relationship to their material: harmonize it, answer it, play it
+in counterpoint. Others are **processes**. They have a position that moves over time: a phase offset, a stage of
+growth, a point in a cycle. Every process is driven by the conductor in the same way (§2.2.2).
 
-| Technique | What it does | Built from |
+#### 2.2.1 The core techniques
+
+They are listed below. Each preserves the existing capability in full, and adds live control where it is missing.
+
+| Technique | Capabilities that must be preserved or added | Built from (existing) |
 |---|---|---|
-| **Play** | The phrase as kept. Options: separate pitch and rhythm cycle lengths (isorhythm), a phase or rate relation to another voice, additive or subtractive presentation over time, gradual augmentation. | Steps, Isorhythm, phasing clock, Additive (add and subtract only), Canon pattern mode (scaling) |
-| **Imitate** | Another voice's material at a delay, interval or inversion, in retrograde, augmented, or as decaying repeats. *Answer* and *follow* use it. | Canon, Echo |
-| **Harmonize** | Under or around a melody: tintinnabuli (T-voice), voice-led chords, pedal or bass. | Tintinnabuli, Chords, Drone |
-| **Counter** | A complementary line against a melody. | Counterpoint |
-| **Rhythm** | Gives a melody a new rhythm (Euclidean or a rhythmic cell). It is used by directions and by Generate, not as a voice. | Euclidean |
+| **Play** (exact) | Material as kept. Rate, register, dynamics. | Steps, explicit layers |
+| **Phase** (Reich) | A duplicate of the material, displaced against the original. **Continuous** (a slightly different tempo, linear or eased) or **discrete** (jumps by whole steps). Settings: rate of displacement, shift per stage, hold time at each stage, direction, number of stages. Afterwards it stabilizes, continues, returns or cycles. **Live, new:** start, hold the current relationship, advance or reverse one stage by hand, faster, slower, return to unison. | Phasing clock (continuous, smooth and discrete), `copyOf` |
+| **Canon / interlock** (Glass) | Imitation with an adjustable time offset (in steps, beats or events). Interval (diatonic or chromatic), transposition, inversion (diatonic or chromatic, about an axis), retrograde, augmentation and diminution (any ratio), partial imitation (which notes are imitated), range handling. Interlocking: two voices sharing one cell, offset so their notes fill each other's rests. **Live, new:** change offset, interval or ratio at a boundary; hold; return. | Canon (event and pattern modes), Echo |
+| **Additive / subtractive** (Glass) | Material grown or reduced element by element. Order (from the start, the end, the centre, a written list, at random, or by chance). Process (add, subtract, add then subtract, subtract then add). Repetitions per stage, elements per stage, minimum size, loop. **Live, new:** start, hold at any stage, advance or reverse one stage, repetitions between stages, return to the full or empty phrase. | Additive (Expand, Extend) |
+| **Rests into notes** (Reich) | The full time span of the material is kept, with notes revealed in place of rests, or rests filled with copies of earlier notes. This builds a pattern up from silence, or dissolves one back into it, under the same live control as additive. | Additive (Reveal, Fill) |
+| **Independent cycles** (isorhythm) | Pitch cycle (color) and rhythm cycle (talea) of independent lengths. Either may come from another voice's material. Rotation of each, an accent cycle of its own (on/off or graded), Euclidean taleas. **Live, new:** rotate either cycle, change its length, hold or realign. | Isorhythm |
+| **Tintinnabuli** (Pärt) | M-voice (from material, or one of the melodic modes) and T-voice. Positions (fixed or alternating), superior and inferior, the stepwise process, octave and unison policy, register policy, the T-triad or the current chord, phrase reset, durations. | Tintinnabuli, TintMelody modes |
+| **Ostinato** (Frahm) | See §2.2.3. | Turing (locked), Euclidean accents, Drone pedal, a new ostinato builder |
+| **Harmonize** | Voice-led chords, pedal and bass under a melody, collection fit. | Chords, Drone |
+| **Counter** | A complementary line against one or more voices. Species ratio, own rhythm or against, opening. | Counterpoint |
+| **Delay as structure** | See §2.2.4. | Delay model, delay awareness, MIDI echo |
+
+These techniques combine freely, because they act on shared material. For example: a recorded motif, duplicated
+into a second voice with *Phase*, a third voice harmonizing the first with *Tintinnabuli*, and the whole played
+through a dotted-eighth delay that the voices leave room for.
+
+#### 2.2.2 Directing a process
+
+Every process has the same small set of controls. They appear only where they make sense.
+
+| Control | Meaning | Applies to |
+|---|---|---|
+| **Start** / **Stop** | The process moves, or stands still where it is. | All processes |
+| **Hold** | Stays at the current stage or relationship indefinitely: the "interesting intermediate state". | All |
+| **Advance** / **Back** | One stage forward or back by hand, at the next boundary. | Discrete phase, additive and subtractive, rests into notes, cycle rotation |
+| **Faster** / **Slower** | Rate of displacement, or repetitions per stage. | Continuous phase, additive, rests into notes |
+| **Return** | Back to the starting relationship (unison, full or empty phrase, aligned cycles), at a boundary or gradually. | All |
+| **Reverse** | Runs the process the other way from where it stands. | Phase, additive and subtractive, rests into notes |
+
+A process's position (phase offset, stage, cycle rotation) is part of the voice's state. It is saved with the piece
+and undone with its own history, separate from the material's. Directing a process never changes the material, and
+a direction on the material never resets the process. Changes land at the next step, beat, bar or cycle, as
+Variation's do.
+
+#### 2.2.3 Ostinato (Frahm)
+
+This is a technique in its own right, because it is not just repetition. It combines:
+- strong rhythmic identity: a cell of 8–16 steps, with meaningful **accents** (an independent accent cycle) and
+  gate shape;
+- a **limited vocabulary**: root, fifth, octave, perhaps one colour tone;
+- **octave displacement**, as a pattern of its own (which notes jump an octave);
+- **pedal tones**: a held or repeated bass under the figure, or the figure turning around a pedal;
+- **arpeggiated forms** on the current chord;
+- **very slow development**: one note or one accent changing after many repetitions, by Movement (*Restrained*) or by
+  your direction, then returning.
+
+It is built from the locked Turing register (a cell of fixed bits), Euclidean accent patterns, the Drone pedal, and a
+new **ostinato builder**. The builder generates and edits the five components above separately, so each can be
+directed separately: *same notes, new accents*, *move the octave jumps*, *add the pedal*. The `frahm_ostinato` and
+`delay_ostinato` scenes are the reference for how it should sound.
+
+#### 2.2.4 Delay as structure
+
+In this music the delay is part of the rhythm. The capability is **kept and promoted** from an abstract feature to a
+technique:
+- the scene describes the external delay (time as a note value or in milliseconds, feedback, level);
+- voices can leave room for its predicted echoes (density) and step off pitches that would clash with old echoes;
+- MIDI echo voices play real, controllable repeats inside the sequencer (time, count, feedback, transposition per
+  repeat).
+
+**New:** delay time chosen musically, as a dotted eighth, a triplet quarter or a phase-like near-miss, as part of
+setting up an ostinato or a phase.
 
 ### 2.3 Generators become sources of seeds
 
@@ -104,9 +187,15 @@ Generators stop playing continuously. They produce a phrase when you press **Gen
 | Euclidean | Rhythmic cells. |
 | Markov (later) | *More like this*, trained only on phrases you kept. |
 
-A **Character** sets most constraints at once with good defaults: material type, length, vocabulary, register,
-density and rests. The defaults matter: one touch must already sound considered. Generate's success depends on the
-quality of these seeds more than on anything else.
+Generate takes two independent choices:
+- **what to make**: the material type, such as a motif, an ostinato, a bass figure, a rhythmic figure or a
+  progression;
+- **a Character**: the expressive qualities, such as contemplative, driving or sparse. Each sets vocabulary, register,
+  density and rests with good defaults.
+
+The defaults matter: one touch must already sound considered. Generate's success depends on the quality of these
+seeds more than on anything else. Generate never selects a technique. You apply phasing, a canon or an additive
+process to the result deliberately.
 
 ### 2.4 Directions: phrase → phrase
 
@@ -166,7 +255,7 @@ Ambiguity is kept until you choose.
 ### 2.7 Ensemble relationships (later; designed for now)
 
 A voice can relate to another voice:
-- **follow**: Imitate, or the same rhythm;
+- **follow**: Canon, or the same rhythm;
 - **support**: Harmonize, or bass under it;
 - **contrast**: fills the other voice's rests, with opposite contour;
 - **withdraw**: thins out while the other is active;
@@ -226,8 +315,8 @@ engine, the scene format and the presets). It stays recoverable from the checkpo
 | MIDI controller bindings and note pads (actions) | **Adapt** | Gestures and directives from hardware. The Turing-knob and mutate actions go. |
 | Humanize | **Keep** | Performance quality, invisible. |
 | Ratchets | **Remove** | Superficial. It doesn't serve authorship. |
-| External-delay awareness, MIDI-delay unit model | **Remove** | Niche and abstract. An external delay still works as before. |
-| Controller-output lanes driven by modulation sources | **Remove** | Depend on modulation, which goes. |
+| External-delay model and delay awareness (density, stale-echo pitch) | **Keep**: promoted | Delay is part of the rhythmic structure of this music. It becomes the *Delay as structure* technique (§2.2.4). |
+| Controller-output lanes driven by modulation sources | **Remove** | Depend on modulation, which goes. CC output from gestures may return. |
 | Per-note exceptions in scenes | **Remove** | Superseded by editing phrases directly. |
 | Scene transitions | **Remove** for now | A scene becomes a piece rather than a preset to switch between. Could return. |
 
@@ -236,25 +325,29 @@ engine, the scene format and the presets). It stays recoverable from the checkpo
 | Engine | Verdict | New role |
 |---|---|---|
 | Steps | **Adapt** | *Play*: the core technique. |
-| Isorhythm | **Adapt**: merged | An option of *Play* (separate pitch and rhythm cycles). |
-| Phasing (voice clock) | **Keep** as a process | An option of *Play*: phase relation to another voice. |
-| Additive | **Adapt**: merged, reduced | An option of *Play*: add and subtract over time. The order and fill modes go. |
-| Canon | **Keep** as *Imitate* | Answer, follow, delayed or inverted imitation. |
-| Echo | **Adapt**: merged | Decaying repeats, an option of *Imitate*. |
-| Tintinnabuli | **Keep** in *Harmonize* | The T-voice under or over any phrase. |
+| Phasing (voice clock: continuous, smooth, discrete) | **Keep**: core | *Phase*. Live transport is added (§2.2.2). |
+| Canon (event and pattern modes; interval, inversion, retrograde, augmentation and diminution, partial imitation) | **Keep**: core | *Canon / interlock*. Interlocking is added explicitly, along with live changes of offset, interval and ratio. |
+| Additive (Expand, Extend, Reveal, Fill; every order and process) | **Keep**: core | *Additive / subtractive* and *Rests into notes*. Live transport is added. **Correction:** the first draft dropped the order and fill modes, but Reveal and Fill are Reich's rest replacement and stay. |
+| Isorhythm | **Keep**: core | *Independent cycles*. Live rotation, length and realignment are added. |
+| Tintinnabuli (T-voice) | **Keep**: core | *Tintinnabuli*. |
+| Tintinnabuli melody modes | **Keep**: core | The M-voice side of *Tintinnabuli*, and contour archetypes for Generate. |
+| Turing (locked register) | **Adapt** | The cell inside *Ostinato*, and a seed source. It is no longer a free-running random voice. |
+| Euclidean | **Adapt** | Taleas for *Independent cycles*, accent patterns for *Ostinato*, rhythmic cells for Generate. |
+| Drone | **Adapt**: merged | Pedal and bass in *Harmonize* and *Ostinato*. |
+| Echo (MIDI echo) | **Keep** | Part of *Delay as structure*. Decaying repeats also serve *Canon*. |
 | Chords | **Keep** in *Harmonize* | Voice-led chords. |
-| Drone | **Adapt**: merged | Pedal and bass, an option of *Harmonize*. |
 | Counterpoint | **Keep** as *Counter* | A complementary line. |
 | Motif (Satie) | **Adapt**: split | Its developments become the Develop, Answer and Reharmonize directions. Its generation becomes a seed source. Its A A′ B forms inform the library. It is no longer a voice type. |
-| Tintinnabuli melody modes | **Adapt** | Contour archetypes for Generate. Not a voice type. |
-| Turing | **Adapt** | A seed source (ostinati). Not a voice type. |
-| Euclidean | **Adapt** | Rhythmic cells, for Generate and for *new rhythm* directions. Not a voice type. |
-| Markov | **Adapt, deferred** | *More like this* trained on kept phrases. It is not in the prototype. Removed if it doesn't prove itself. |
-| Pendulum | **Remove** | One contour archetype survives in Generate. The engine adds nothing beyond that. |
+| Markov | **Adapt, deferred** | *More like this*, trained on kept phrases. It is not in the prototype. Removed if it doesn't prove itself. |
+| Pendulum | **Remove** | One contour archetype survives in Generate. The engine adds nothing the core techniques need. |
 | Cellular automata | **Remove** | Arbitrary output, with no collaborative role. |
 
-The result is four techniques (*Play*, *Imitate*, *Harmonize*, *Counter*), one *Rhythm* operation and one *Generate*,
-instead of 17 engine types.
+The result is a set of named techniques that act on shared material, and that you invoke and direct deliberately:
+- **Processes:** Phase, Canon/interlock, Additive/subtractive, Rests into notes, Independent cycles.
+- **Static techniques:** Play, Tintinnabuli, Ostinato, Harmonize, Counter, Delay as structure.
+
+Three engine types go: Pendulum, Cellular, and Motif as a voice type. Every technique of Reich, Glass, Pärt and Frahm
+in the requirements survives with its full capability.
 
 ### 3.3 Harmony
 
@@ -293,15 +386,16 @@ instead of 17 engine types.
 
 ### 3.6 Presets, tools, documents
 
-- **Presets** (34 scenes, 3 variants, 5 performances): **remove** almost all of them. Keep about five as sources for
-  Discover and as demonstrations of the techniques:
-  - Glass Canon: Imitate.
-  - Tintinnabuli duet: Harmonize.
+- **Presets** (34 scenes, 3 variants, 5 performances): **remove** most of them. Keep one reference scene per core
+  technique, rewritten in the new format as demonstrations and Discover sources:
+  - Reich phase: Phase.
+  - Glass Canon: Canon and interlock.
+  - Additive motion: Additive and subtractive, and rests into notes.
+  - Isorhythmic study: Independent cycles.
+  - Tintinnabuli duet: Tintinnabuli.
+  - Frahm Ostinato and Delay ostinato: Ostinato, Delay as structure.
   - Species counterpoint: Counter.
-  - Reich phase: Play with phase.
-  - Gymnopédie: Motif and harmony.
-
-  They will be rewritten in the new format.
+  - Gymnopédie: harmony and Gravity.
 - **Tools:**
   - **Keep** `genseq-render` and `render-audio` for offline listening tests.
   - **Keep** `tools/satie` metrics only if they evaluate seeds and directions. Otherwise remove them.
@@ -345,9 +439,14 @@ Two voices. Everything stays still unless directed.
 1. **Generate** a phrase with one touch, using a Character with defaults. **More like this** and **Keep**. Or
    **Record** one from a keyboard, bar-aligned, with a chosen length and light quantizing. Both give the same phrase.
 2. Voice 1 plays it exactly (*Play*).
-3. **Accompany**: voice 2 is *Harmonize* (tintinnabuli or chords), *Counter*, or *Imitate*.
+3. **Accompany**: voice 2 is *Tintinnabuli*, *Harmonize* (chords), *Counter*, or *Canon* (a simple answer at an offset).
 4. Directives on either voice, at the next bar: **Develop**, **Simplify**, **Answer**, **Hold**, **Undo**, **Keep**.
 5. The library holds what you kept. You can return to an earlier phrase.
+
+The prototype does not include the process techniques, but its voice model is the one they need: a voice is
+material plus a technique plus a process position. Whether *duplicate into another voice and start Phase* fits
+naturally is a test of the prototype's architecture. The first process technique to follow it is **Phase**, then
+**Additive**.
 
 **Out of scope** for the prototype:
 - movement other than Still;
@@ -370,9 +469,12 @@ The prototype is judged by the brief's own measures:
 
 ## 6. Open questions for you
 
-1. **Characters:** which four to six should Generate start with? Some suggestions: *Contemplative*, *Ostinato*,
-   *Bass*, *Chorale*, *Sparse*, *Pulse*. Each fixes material type, length, vocabulary and density.
+1. **Characters:** which four to six should Generate start with? Some suggestions: *Contemplative*, *Driving*,
+   *Sparse*, *Bright*, *Dark*, *Tender*. These are expressive qualities. Material type (motif, ostinato, bass figure,
+   progression) is a separate choice.
 2. **Keyboard recording:** should a recording be quantized to the grid, or kept as played with the timing feel
    preserved?
 3. **Presets:** are those five the right ones to keep, or should every preset go?
 4. **Form and automation:** do they go now, or wait until arrangement in the new model is designed?
+5. **Order after the prototype:** I propose Phase first, then Additive and rests into notes, then Ostinato, then
+   Independent cycles. Does that match your priorities?
