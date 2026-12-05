@@ -1163,6 +1163,7 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         std::string curve = gets(*ph, "curve", "linear");
         if (curve != "linear" && curve != "smooth") return c.fail("phasing.curve must be linear|smooth");
         pc.smooth = curve == "smooth";
+        pc.manual = getb(*ph, "manual", false);
         std::string after = gets(*ph, "after", "stabilize");
         using A = PhasingConfig::After;
         if (after == "stabilize") pc.after = A::Stabilize;

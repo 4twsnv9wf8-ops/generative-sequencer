@@ -246,6 +246,7 @@ struct PhasingConfig {
     MusicalTime start = 0;           // master time of the first transition
     int transitions = 1;             // transitions per excursion (Continue ignores it)
     bool smooth = false;             // Continuous: ease into and out of the faster or slower tempo
+    bool manual = false;             // directed live: nothing moves until asked (PhaseOp)
 };
 
 enum class RegisterPolicy : uint8_t { KeepPosition, Rest, ReflectPosition, OctaveFold };
@@ -605,6 +606,10 @@ struct Voice {
     int8_t phaseDir = 1;                           // current direction (+1 / −1)
     uint8_t phaseSeg = 0;                          // smooth transition: current segment
     MusicalTime phaseT0 = 0;                       // smooth transition: start time
+    VoiceClock phaseRef;                           // the clock as it would run unphased: the offset is measured against it
+    int32_t phaseSkips = 0;                        // whole steps skipped (+) or played again (−) by discrete phasing
+    bool phaseAuto = false;                        // transitions follow one another by themselves
+    bool phaseReturn = false;                      // a glide back into alignment is under way
     int heldPitch = -1;                    // UntilNext / Drone single held note bookkeeping
     uint32_t heldToken = 0;
 

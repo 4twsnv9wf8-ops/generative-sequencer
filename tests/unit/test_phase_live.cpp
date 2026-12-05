@@ -1,0 +1,120 @@
+// Phasing directed live (docs/DIRECTION.md §2.2): one step ahead by a glide or at once, held mid-way, going by
+// itself, reversed, returned to alignment; a new phrase keeps the voice's place in the process.
+#include <cmath>
+#include <vector>
+#include "genseq/host_c.h"
+#include "test.hpp"
+
+namespace {
+struct Ev { uint64_t ns; int ch, note; };
+void evs(void* ctx, const gs_midi* ev, int n) {
+    auto* v = static_cast<std::vector<Ev>*>(ctx);
+    for (int i = 0; i < n; ++i) if ((ev[i].bytes[0] & 0xF0) == 0x90 && ev[i].bytes[2] > 0) v->push_back({ev[i].host_ns, ev[i].bytes[0] & 0x0F, ev[i].bytes[1]});
+}
+gs_phrase quarters(int degree) {
+    gs_phrase p{};
+    p.length = 4 * GS_PHRASE_TPQ; p.bar = 4 * GS_PHRASE_TPQ;
+    for (int i = 0; i < 4; ++i) p.notes[p.count++] = {static_cast<int16_t>(degree + (i == 0 ? 2 : 0)), 0, 90, 600, GS_PHRASE_TPQ * i, GS_PHRASE_TPQ / 2};
+    return p;
+}
+constexpr int kPhase = 7;
+} // namespace
+
+TEST_CASE("phase, directed live: a step by a glide or at once, hold, go, reverse, return; a new phrase keeps its place") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    REQUIRE(gs_host_load_file(h, GENSEQ_SOURCE_DIR "/presets/compose.json", err, 256) == 1);
+    std::vector<Ev> got;
+    uint64_t ns = 1'000'000;
+    auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, evs, &got); };
+    auto offset = [&] { gs_snapshot s{}; gs_host_snapshot(h, &s); return s.voices[kPhase].phase_offset; };
+    auto state = [&] { gs_snapshot s{}; gs_host_snapshot(h, &s); return int(s.voices[kPhase].phase_state); };
+    const double bar = 3.0, step = bar / 16;                          // 80 bpm, 4/4
+    run(0.05);
+    gs_phrase p = quarters(0);
+    REQUIRE(gs_host_voice_set_phrase(h, 0, &p, 2) == 1);
+    REQUIRE(gs_host_voice_set_phrase(h, kPhase, &p, 2) == 1);
+    gs_host_mute(h, 1, 1); gs_host_mute(h, kPhase, 0);
+    gs_host_play(h);
+    run(bar);
+    CHECK(std::abs(offset()) < 1e-9);
+    CHECK_EQ(state(), 0);                                              // nothing moves until asked
+
+    // in unison: every note of the first voice has its copy at the same moment
+    auto lead = [&](double from) {                                     // how far the copy's onsets lead the first voice's (s)
+        double sum = 0; int n = 0;
+        for (const auto& a : got) {
+            if (a.ch != 0 || static_cast<double>(a.ns) / 1e9 < from + 0.5) continue;   // its copy may lead it out of the window
+            double best = 1e9;
+            for (const auto& b : got) if (b.ch == 1 && b.note == a.note) { const double d = (static_cast<double>(a.ns) - static_cast<double>(b.ns)) / 1e9; if (std::abs(d) < std::abs(best)) best = d; }
+            if (best < 1e8) { sum += best; ++n; }
+        }
+        return n ? sum / n : 1e9;
+    };
+    got.clear(); run(bar);
+    CHECK(std::abs(lead(0)) < 0.002);
+
+    // one step ahead, by a glide over a bar
+    REQUIRE(gs_host_voice_phase(h, kPhase, 6, 4 * 96) == 1);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 2, 0) == 1);
+    run(bar / 2);
+    CHECK(state() == 1);
+    CHECK(offset() > 0.1); CHECK(offset() < 0.9);
+    run(bar);
+    CHECK(std::abs(offset() - 1.0) < 1e-6);
+    CHECK_EQ(state(), 0);
+    got.clear(); run(2 * bar);
+    const double t0 = static_cast<double>(ns) / 1e9 - 2 * bar;
+ CHECK(std::abs(lead(t0) - step) < 0.003);                        // a sixteenth ahead
+
+    // at once (discrete), then the new phrase on both voices keeps the place
+    REQUIRE(gs_host_voice_phase(h, kPhase, 5, 1) == 1);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 2, 0) == 1);
+    run(0.05);
+    CHECK(std::abs(offset() - 2.0) < 1e-6);
+    gs_phrase q = quarters(4);
+    REQUIRE(gs_host_voice_set_phrase(h, 0, &q, 2) == 1);
+    REQUIRE(gs_host_voice_set_phrase(h, kPhase, &q, 2) == 1);
+    run(bar + 0.1);
+    got.clear(); run(2 * bar);
+    const double t1 = static_cast<double>(ns) / 1e9 - 2 * bar;
+    CHECK(std::abs(lead(t1) - 2 * step) < 0.003);
+
+    // return: the discrete step at once, the glided one glided back
+    REQUIRE(gs_host_voice_phase(h, kPhase, 4, 0) == 1);
+    run(0.05);
+    CHECK(std::abs(offset() - 1.0) < 0.05);                            // in discrete mode the whole steps go at once…
+    REQUIRE(gs_host_voice_phase(h, kPhase, 5, 0) == 1);                // …continuous: the rest glides
+    REQUIRE(gs_host_voice_phase(h, kPhase, 4, 0) == 1);
+    run(0.1);
+    CHECK_EQ(state(), 3);
+    run(2 * bar);
+    CHECK(std::abs(offset()) < 1e-6);
+    got.clear(); run(2 * bar);
+    const double t2 = static_cast<double>(ns) / 1e9 - 2 * bar;
+    CHECK(std::abs(lead(t2)) < 0.003);
+
+    // by itself: transitions of a bar with a bar's hold; hold stops it mid-way and it stays there
+    REQUIRE(gs_host_voice_phase(h, kPhase, 7, 4 * 96) == 1);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 0, 0) == 1);
+    run(4.5 * bar);
+    CHECK_EQ(state(), 2);
+    CHECK(offset() > 1.2);
+    run(0.3);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 1, 0) == 1);
+    run(0.05);
+    const double held = offset();
+    run(2 * bar);
+    CHECK(std::abs(offset() - held) < 1e-9);
+    CHECK_EQ(state(), 0);
+
+    // reverse: going by itself, behind
+    REQUIRE(gs_host_voice_phase(h, kPhase, 8, 0) == 1);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 0, 0) == 1);
+    run(4 * bar);
+    CHECK(offset() < held - 0.5);
+    { gs_snapshot s{}; gs_host_snapshot(h, &s); CHECK_EQ(int(s.voices[kPhase].phase_direction), -1); }
+
+    gs_host_stop(h); run(0.1);
+    gs_host_destroy(h);
+}

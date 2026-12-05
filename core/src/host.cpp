@@ -738,6 +738,12 @@ void EngineHost::publish(uint64_t nowNs) {
         o.var_lanes = genseq::varyLanes(v);
         o.var_serial = v.var.serial;
         o.var_at = !v.var.pending ? -1.0 : (v.var.pendingCycle ? -2.0 : static_cast<double>(v.var.pendingAt) / static_cast<double>(genseq::kQuarter));
+        o.phase_offset = eng_->phaseOffsetSteps(v);
+        o.phase_state = static_cast<uint8_t>(v.phaseReturn ? 3 : (v.phaseNext == genseq::kNever && v.phaseStage == 0) ? 0 : (v.phaseAuto ? 2 : 1));
+        o.phase_mode = static_cast<uint8_t>(v.cfg.phasing.mode);
+        o.phase_direction = static_cast<int8_t>(v.cfg.phasing.direction >= 0 ? 1 : -1);
+        o.phase_transition = static_cast<double>(v.cfg.phasing.transition) / static_cast<double>(genseq::kQuarter);
+        o.phase_hold = static_cast<double>(v.cfg.phasing.hold) / static_cast<double>(genseq::kQuarter);
         o.density = static_cast<int16_t>(v.mb.density); o.octave = static_cast<int16_t>(v.mb.octave);
         o.velocity = static_cast<int16_t>(v.mb.velOffset); o.length = static_cast<int16_t>(v.mb.gateScale);
         o.swing = static_cast<int16_t>(v.mb.swing);
@@ -980,6 +986,10 @@ int gs_host_voice_get_phrase(gs_host* h, int v, gs_phrase* out) {
     return ok ? 1 : 0;
 }
 
+int gs_host_voice_phase(gs_host* h, int v, int op, int value) {
+    if (op < 0 || op > static_cast<int>(genseq::PhaseOp::Reverse)) return 0;
+    return voiceCmd(h, genseq::CommandType::PhaseControl, v, op, value);
+}
 int gs_host_voice_record(gs_host* h, int v, int source, int bars) { return voiceCmd(h, genseq::CommandType::RecordPattern, v, source, std::clamp(bars, 1, 64)); }
 int gs_host_voice_turing(gs_host* h, int v, int op, int value) {
     using T = genseq::CommandType;

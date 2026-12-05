@@ -206,7 +206,8 @@ enum class CommandType : uint8_t {
     MacroMod,         // a = macro (−1: every macro), b = shape | (depth + 1000) << 8, c = period in 1/96 of a quarter (0: off)
     SetVoicePerf,     // a voice's performance value, beneath its modulation: a = VoicePerf, b = value
     Vary,             // a = packVary(spec, when), b = intensity, c = amount (docs/VARIATION.md)
-    VaryMemory        // a = VaryMemOp, b = slot or on/off, c = VaryWhen (undo, redo, original, recall)
+    VaryMemory,       // a = VaryMemOp, b = slot or on/off, c = VaryWhen (undo, redo, original, recall)
+    PhaseControl      // a = PhaseOp, b = value (docs/DIRECTION.md §2.2: a phasing voice directed live)
 };
 // The performance values a voice can be set to live (the ranges are the modulation's).
 enum class VoicePerf : int32_t {
@@ -269,6 +270,12 @@ inline Command cmdResolution(ResolutionPart p, double value, int voice = -1) {
 // Capture a take: the last `bars` bars the voice sounded, exactly, looped in its place from the next bar
 // line (the voice's own generation runs on silently). 0 releases it; −1 plays the kept take again.
 inline Command cmdVary(int voice, const VarySpec& s, VaryWhen w) { return {CommandType::Vary, static_cast<int8_t>(voice), packVary(s, w), s.intensity, 0}; }
+// Directing a phasing voice. Go: transitions follow by themselves; Hold: it stays where it is (mid-way included);
+// Forward / Back: one transition ahead or behind, then it holds; Return: back into alignment (a glide when
+// continuous, at once when discrete); Mode: b = 0 continuous, 1 discrete; Transition / HoldTime: b in 1/96 of a
+// quarter; Reverse: the other direction.
+enum class PhaseOp : int32_t { Go = 0, Hold, Forward, Back, Return, Mode, Transition, HoldTime, Reverse };
+
 inline Command cmdVaryMemory(int voice, VaryMemOp op, int b = 0, VaryWhen w = VaryWhen::Step) {
     return {CommandType::VaryMemory, static_cast<int8_t>(voice), static_cast<int32_t>(op), b, static_cast<int32_t>(w)};
 }
@@ -470,6 +477,11 @@ private:
     void canonEmitDue(Voice& v, MusicalTime t);
     void phasingInit(Voice& v);
     void phasingBoundary(Voice& v, MusicalTime t);
+    void phaseControl(Voice& v, PhaseOp op, int32_t value, MusicalTime t);
+public:
+    // How far a phasing voice is from its unphased self, in its own steps (+ ahead).
+    double phaseOffsetSteps(const Voice& v) const;
+private:
     MusicalTime smoothSegment(Voice& v, int k);
     // Phase 3
     void refreshHarmonyPattern(Voice& v);                  // chords / chord drones: voice the current chord

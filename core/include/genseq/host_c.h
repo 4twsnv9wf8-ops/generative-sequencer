@@ -56,6 +56,11 @@ typedef struct {
     uint8_t var_lanes;           /* the lanes a variation may change (bits as gs_host_voice_vary's targets) */
     uint32_t var_serial;         /* variations asked for (each has its own random stream) */
     double var_at;               /* when the waiting variation lands, in beats; −1 none, −2 at the voice's next cycle */
+    double phase_offset;         /* a phasing voice: how far from alignment, in its steps (+ ahead) */
+    uint8_t phase_state;         /* 0 still, 1 moving (one step asked for), 2 moving by itself, 3 gliding back */
+    uint8_t phase_mode;          /* 0 none, 1 continuous, 2 discrete */
+    int8_t phase_direction;      /* +1 ahead, −1 behind */
+    double phase_transition, phase_hold;   /* beats */
 } gs_voice_state;
 
 /* A note starting or ending, as it sounds: for drawing what the voices play. */
@@ -218,6 +223,10 @@ int gs_host_voice_pulses(gs_host* h, int voice, int pulses);         /* a Euclid
 int gs_host_voice_motif_lock(gs_host* h, int voice, int on);
 int gs_host_voice_markov(gs_host* h, int voice, int op, int b, int c);   /* 0 forget what it learned since the scene, 1 clear, 2 learn voice b's last c bars, 3 listen b = 1/0 */
 int gs_host_command(gs_host* h, int type, int voice, int32_t a, int32_t b, int32_t c);   /* any engine Command */
+/* Directing a phasing voice. op: 0 go (by itself), 1 hold (where it is), 2 one step ahead, 3 one step behind,
+ * 4 return to alignment, 5 mode (value 0 continuous, 1 discrete), 6 transition length, 7 hold length (value in
+ * 1/96 of a quarter), 8 reverse. At once. */
+int gs_host_voice_phase(gs_host* h, int voice, int op, int value);
 
 /* Phrases (docs/DIRECTION.md): a short line that a voice plays exactly. Degrees are scale degrees from the voice's
  * tonic (7 = an octave in a seven-note scale); at, len, length and bar in ticks, GS_PHRASE_TPQ to the quarter note. */

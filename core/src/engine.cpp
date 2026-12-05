@@ -844,8 +844,18 @@ MusicalTime ratchetAt(MusicalTime span, int r, int n, RatchetSpacing sp) {
 void Engine::landVariation(Voice& v, MusicalTime t) {
     VarState& s = v.var;
     s.pending = false;
+    const bool phrase = s.pendingMem && static_cast<VaryMemOp>(s.pendingA) == VaryMemOp::Phrase;
     const bool changed = s.pendingMem ? varyMemory(v, static_cast<VaryMemOp>(s.pendingA), s.pendingB)
                                       : varyVoice(v, unpackVary(s.pendingA, s.pendingB), barLen_, t);
+    if (phrase) {
+        // The phrase begins at the moment asked for, in the time the voice would keep unphased. A phasing voice is
+        // ahead (or behind) of that by its drift and its skipped steps: it starts as far into the phrase.
+        int64_t k = v.phaseSkips;
+        if (!s.pendingCycle && s.pendingAt != kNever && v.cfg.stepLen > 0)
+            k += floorDiv(v.nextVoiceTime - v.phaseRef.voiceTime(s.pendingAt), v.cfg.stepLen);
+        for (int64_t i = 0; i < k; ++i) skipStepSilently(v);
+        for (int64_t i = 0; i < -k; ++i) rewindStep(v);
+    }
     if (!changed) return;
     for (int i = 0; i < nVoices_; ++i) {                     // a canon that copies this voice's pattern copies it again
         Voice& d = (*voices_)[static_cast<std::size_t>(i)];
@@ -1789,19 +1799,103 @@ MusicalTime Engine::smoothSegment(Voice& v, int k) {
 void Engine::phasingInit(Voice& v) {
     const PhasingConfig& pc = v.cfg.phasing;
     v.phaseNext = kNever;
+    v.phaseRef = v.clock;
+    v.phaseSkips = 0;
+    v.phaseReturn = false;
+    v.phaseAuto = !pc.manual;
     if (pc.mode == PhasingConfig::Mode::None) return;
     for (int i = 0; i < pc.offsetSteps; ++i) skipStepSilently(v);
     for (int i = 0; i < -pc.offsetSteps; ++i) rewindStep(v);
+    v.phaseSkips = pc.offsetSteps;
     v.phaseDir = static_cast<int8_t>(pc.direction >= 0 ? 1 : -1);
     v.phaseDone = 0;
     v.phaseStage = 0;
-    v.phaseNext = pc.start;
+    v.phaseNext = pc.manual ? kNever : pc.start;
+}
+
+double Engine::phaseOffsetSteps(const Voice& v) const {
+    const MusicalTime drift = v.clock.voiceTime(now_) - v.phaseRef.voiceTime(now_);
+    const MusicalTime step = std::max<MusicalTime>(1, v.cfg.stepLen);
+    return static_cast<double>(drift) / static_cast<double>(step) + v.phaseSkips;
+}
+
+void Engine::phaseControl(Voice& v, PhaseOp op, int32_t value, MusicalTime t) {
+    PhasingConfig& pc = v.cfg.phasing;
+    const int64_t rn = v.cfg.rateNum, rd = v.cfg.rateDen;
+    const MusicalTime step = std::max<MusicalTime>(1, v.cfg.stepLen);
+    auto settle = [&] {                                       // the tempo back to its own, where it is now
+        if (v.phaseStage == 1) { v.clock.setRate(t, rn, rd); v.phaseStage = 0; }
+        v.phaseReturn = false;
+        v.phaseNext = kNever;
+    };
+    auto ensureMode = [&] { if (pc.mode == PhasingConfig::Mode::None) pc.mode = PhasingConfig::Mode::Continuous; };
+    switch (op) {
+        case PhaseOp::Go:
+            ensureMode();
+            v.phaseAuto = true;
+            if (v.phaseReturn) settle();
+            if (v.phaseStage == 0) { v.phaseDir = static_cast<int8_t>(pc.direction >= 0 ? 1 : -1); v.phaseDone = 0; v.phaseNext = t; }
+            break;
+        case PhaseOp::Hold:
+            v.phaseAuto = false;
+            settle();
+            break;
+        case PhaseOp::Forward: case PhaseOp::Back:
+            ensureMode();
+            v.phaseAuto = false;
+            settle();
+            v.phaseDir = static_cast<int8_t>(op == PhaseOp::Forward ? 1 : -1);
+            v.phaseNext = t;
+            break;
+        case PhaseOp::Return: {
+            v.phaseAuto = false;
+            settle();
+            const MusicalTime drift = v.clock.voiceTime(t) - v.phaseRef.voiceTime(t);
+            if (pc.mode == PhasingConfig::Mode::Discrete || drift == 0) {   // whole steps: at once
+                for (; v.phaseSkips > 0; --v.phaseSkips) rewindStep(v);
+                for (; v.phaseSkips < 0; ++v.phaseSkips) skipStepSilently(v);
+            }
+            const MusicalTime off = v.clock.voiceTime(t) - v.phaseRef.voiceTime(t) + v.phaseSkips * step;
+            if (off == 0) break;
+            // a glide at the drift's own pace: as long as a transition takes for each step to undo
+            const MusicalTime per = std::max<MusicalTime>(kQuarter, pc.transition);
+            MusicalTime D = static_cast<MusicalTime>(static_cast<i128>(per) * (off < 0 ? -off : off) / step);
+            D = std::max<MusicalTime>({D, kQuarter, 2 * (off < 0 ? -off : off) * rd / std::max<int64_t>(1, rn) + 1});
+            v.clock.setRate(t, D * rn - off * rd, D * rd);
+            v.phaseStage = 1;
+            v.phaseReturn = true;
+            v.phaseNext = t + D;
+            break;
+        }
+        case PhaseOp::Mode: {
+            const bool moving = v.phaseAuto;
+            settle();
+            pc.mode = value ? PhasingConfig::Mode::Discrete : PhasingConfig::Mode::Continuous;
+            if (moving) v.phaseNext = t;
+            break;
+        }
+        case PhaseOp::Transition: pc.transition = clampv<MusicalTime>(static_cast<MusicalTime>(value) * kQuarter / 96, kQuarter / 4, 256 * kQuarter); break;
+        case PhaseOp::HoldTime: pc.hold = clampv<MusicalTime>(static_cast<MusicalTime>(value) * kQuarter / 96, 0, 256 * kQuarter); break;
+        case PhaseOp::Reverse: {
+            pc.direction = pc.direction >= 0 ? -1 : 1;
+            const bool moving = v.phaseStage == 1 && !v.phaseReturn;
+            if (moving) settle();
+            v.phaseDir = static_cast<int8_t>(pc.direction);
+            if (moving && v.phaseAuto) v.phaseNext = t;
+            break;
+        }
+    }
 }
 
 void Engine::phasingBoundary(Voice& v, MusicalTime t) {
     const PhasingConfig& pc = v.cfg.phasing;
     const MusicalTime s = pc.shift > 0 ? pc.shift : v.cfg.stepLen;
     const int64_t rn = v.cfg.rateNum, rd = v.cfg.rateDen;
+    if (v.phaseReturn) {                                          // back in alignment: it stays there
+        v.clock.setRate(t, rn, rd);
+        v.phaseStage = 0; v.phaseReturn = false; v.phaseNext = kNever;
+        return;
+    }
     for (int guard = 0; guard < 4; ++guard) {
         if (v.phaseStage == 1 && pc.smooth && v.phaseSeg + 1 < kSmoothSegments) {   // next segment of a smooth transition
             ++v.phaseSeg;
@@ -1815,6 +1909,7 @@ void Engine::phasingBoundary(Voice& v, MusicalTime t) {
         } else if (pc.mode == PhasingConfig::Mode::Discrete) {    // an instant displacement
             const int64_t steps = std::max<int64_t>(1, s / v.cfg.stepLen);
             for (int64_t i = 0; i < steps; ++i) { if (v.phaseDir > 0) skipStepSilently(v); else rewindStep(v); }
+            v.phaseSkips += static_cast<int32_t>(v.phaseDir > 0 ? steps : -steps);
             ++v.phaseDone;
         } else {                                                  // a continuous transition begins
             const MusicalTime D = std::max<MusicalTime>(kTick, pc.transition);
@@ -1829,6 +1924,7 @@ void Engine::phasingBoundary(Voice& v, MusicalTime t) {
             return;
         }
         // a transition has completed: what next?
+        if (!v.phaseAuto) { v.phaseNext = kNever; return; }       // one step asked for, and taken
         if (pc.after != PhasingConfig::After::Continue && v.phaseDone >= std::max(1, pc.transitions)) {
             const bool outward = v.phaseDir == (pc.direction >= 0 ? 1 : -1);
             if (pc.after == PhasingConfig::After::Stabilize || (pc.after == PhasingConfig::After::Return && !outward)) {
@@ -2704,6 +2800,9 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             }
             break;
         }
+        case CommandType::PhaseControl:
+            phaseControl(v, static_cast<PhaseOp>(clampv(c.a, 0, static_cast<int32_t>(PhaseOp::Reverse))), c.b, now_);
+            break;
         case CommandType::Take: {
             if (c.a == 0) { v.takePlaying = false; break; }
             const MusicalTime bar = barLen_;
