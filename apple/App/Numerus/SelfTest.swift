@@ -202,17 +202,23 @@ enum SelfTest {
             // the voices as a session gives them back: both muted, and after a bar or two, silence
             var st = au.fullState ?? [:]
             check(st["numerus.voices"] is [[Double]], "the session keeps the voices' settings")
-            st["numerus.voices"] = [[1, 1, 0], [1, 1, 0]]
-            au.fullState = st
-            for i in 0..<600 {
-                if i == 300 { got.lock.lock(); got.ons = 0; got.lock.unlock() }
-                clock.beat = ts.mSampleTime / sr * 2
-                var flags = AudioUnitRenderActionFlags()
-                _ = render(&flags, &ts, frames, 0, buf.mutableAudioBufferList, nil)
-                ts.mSampleTime += Double(frames)
+            func restore(_ muted: Double) async -> Int {   // the voices set from a session, then the notes after a bar or two
+                st["numerus.voices"] = [[muted, 1, 0], [muted, 1, 0]]
+                au.fullState = st
+                for i in 0..<600 {
+                    if i == 300 { got.lock.lock(); got.ons = 0; got.lock.unlock() }
+                    clock.beat = ts.mSampleTime / sr * 2
+                    var flags = AudioUnitRenderActionFlags()
+                    _ = render(&flags, &ts, frames, 0, buf.mutableAudioBufferList, nil)
+                    ts.mSampleTime += Double(frames)
+                }
+                await wait(0.5)
+                got.lock.lock(); defer { got.lock.unlock() }
+                return got.ons
             }
-            await wait(0.5)
-            got.lock.lock(); let after = got.ons; got.lock.unlock()
+            let playingOn = await restore(0)
+            check(playingOn > 4, "a session restored while playing: it plays on (\(playingOn) notes)")
+            let after = await restore(1)
             check(after == 0, "muted from the session: silent (\(after) notes)")
             let params = au.parameterTree?.allParameters ?? []
             check(params.count == 9, "nine macro parameters for the host (\(params.map(\.displayName)))")
