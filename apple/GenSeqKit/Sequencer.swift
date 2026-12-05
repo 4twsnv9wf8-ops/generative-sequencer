@@ -96,7 +96,7 @@ public struct EngineState: Sendable {
     public var harmonyHold = false
     public var harmonyMoves = false
     /// Recording what is played: off, waiting for the bar line, recording, or full; and the messages so far.
-    public enum Recording: Int { case off = 0, waiting = 1, on = 2, full = 3 }
+    public enum Recording: Int, Sendable { case off = 0, waiting = 1, on = 2, full = 3 }
     public var recording = Recording.off
     public var recorded = 0
     /// Moves on when a scene loaded or changed is the one playing.
