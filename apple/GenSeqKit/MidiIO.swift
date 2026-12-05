@@ -91,7 +91,9 @@ public final class MidiIO: @unchecked Sendable {
                 inList = 0
             }
             let e = events[i]
-            var w: UInt32 = 0x2000_0000 | UInt32(e.port & 15) << 24 | UInt32(e.bytes.0) << 16 | UInt32(e.bytes.1) << 8 | (e.len > 2 ? UInt32(e.bytes.2) : 0)
+            // message type 2 (MIDI 1.0 channel voice); system messages (clock, start, stop) are type 1
+            let type: UInt32 = e.bytes.0 >= 0xF0 ? 0x1000_0000 : 0x2000_0000
+            var w: UInt32 = type | UInt32(e.port & 15) << 24 | UInt32(e.bytes.0) << 16 | (e.len > 1 ? UInt32(e.bytes.1) << 8 : 0) | (e.len > 2 ? UInt32(e.bytes.2) : 0)
             packet = MIDIEventListAdd(list, listSize, packet, HostClock.ticks(fromNs: e.host_ns), 1, &w)
             inList += 1
         }

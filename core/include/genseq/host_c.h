@@ -103,6 +103,10 @@ int gs_host_load_json(gs_host* h, const char* json, char* err, int err_len);
  * before play straight on; the form stays in its section (form_section −1) or goes to one. Another number of
  * beats per bar starts the scene afresh at that bar line instead, at the tempo playing, with the hand's
  * macros and controls kept. Stopped: a load. 0 with `err` if refused (the last change still arriving). */
+/* MIDI clock out: 24 clocks a quarter note, Start on play and Stop on stop, on every port, in time with the
+ * notes as heard. Off by default. */
+void gs_host_clock_out(gs_host* h, int on);
+
 /* Recording what is played, as a Standard MIDI File. On: from the next bar line (or from play), every message
  * sent, with tempo and meter. Off: stops; the recording is kept until the next one starts. */
 int gs_host_record(gs_host* h, int on);

@@ -793,6 +793,47 @@ TEST_CASE("save: a motif that has drifted is written as it stands; the file star
     gs_host_destroy(h);
 }
 
+TEST_CASE("MIDI clock out: Start, 24 clocks a quarter in time at each tempo, Stop") {
+    const char* scene = R"({ "tempo": 120, "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8" } ] })";
+    static std::vector<std::pair<uint8_t, uint64_t>> sys;
+    auto sink = [](void*, const gs_midi* ev, int n) { for (int i = 0; i < n; ++i) if (ev[i].bytes[0] >= 0xF8 || ev[i].bytes[0] == 0xFA || ev[i].bytes[0] == 0xFC) sys.push_back({ev[i].bytes[0], ev[i].host_ns}); };
+    char err[256];
+    gs_host* h = gs_host_create();
+    REQUIRE(gs_host_load_json(h, scene, err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    auto run = [&](double sec) { for (uint64_t end = ns + static_cast<uint64_t>(sec * 1e9); ns < end; ns += 1'000'000) gs_host_process(h, ns, sink, nullptr); };
+    gs_host_play(h); run(1.0);
+    CHECK(sys.empty());                                 // off by default
+    gs_host_stop(h); run(0.1);
+    gs_host_clock_out(h, 1);
+    gs_host_play(h); run(2.0);
+    REQUIRE(sys.size() > 10);
+    CHECK_EQ(sys[0].first, 0xFA);
+    CHECK_EQ(sys[1].first, 0xF8);
+    CHECK(sys[1].second == sys[0].second);              // the first clock with Start
+    std::size_t clocks = 0; bool even = true;
+    for (std::size_t i = 2; i < sys.size(); ++i) {
+        if (sys[i].first != 0xF8) continue;
+        ++clocks;
+        const int64_t d = static_cast<int64_t>(sys[i].second - sys[i - 1].second);
+        if (d < 20'800'000 || d > 20'870'000) even = false;   // 60 s / 120 / 24 = 20.83 ms
+    }
+    CHECK(even);
+    CHECK(clocks >= 80 && clocks <= 96);                // about 4 beats in 2 s, less the lookahead
+    sys.clear();
+    gs_host_set_tempo(h, 90); run(2.0);
+    bool slower = true;
+    for (std::size_t i = 6; i < sys.size(); ++i) {
+        const int64_t d = static_cast<int64_t>(sys[i].second - sys[i - 1].second);
+        if (d < 27'740'000 || d > 27'820'000) slower = false;   // 27.78 ms at 90
+    }
+    CHECK(sys.size() > 50 && slower);
+    gs_host_stop(h); run(0.1);
+    REQUIRE(!sys.empty());
+    CHECK_EQ(sys.back().first, 0xFC);
+    gs_host_destroy(h);
+}
+
 TEST_CASE("recording: from the next bar line, a MIDI file with a conductor and a named track per voice") {
     const char* scene = R"({ "name": "Rec", "seed": 2, "tempo": 120, "tonic": "C", "scale": "major", "voices": [
         { "id": "a", "name": "Upper", "engine": "steps", "channel": 1, "step": "1/8", "steps": { "density": 1 }, "humanize": { "timing": 0 } },

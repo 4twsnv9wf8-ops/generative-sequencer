@@ -61,6 +61,8 @@ swift build -c release
 - It plays to the virtual source "Numerus" and to the destinations chosen in the MIDI menu (network sessions and USB devices appear there).
 - The audio background mode is on (`Info.plist`): iOS allows a virtual MIDI source only with it, and it keeps the sequencer playing when the app is in the background.
 
+**MIDI clock out:** "Send MIDI clock" in the MIDI menu (remembered) sends 24 clocks a quarter note to every destination and the virtual source, with Start on play and Stop on stop, in time with the notes as heard; a tempo change moves the clock with it, and a change of meter keeps it running. `gs_host_clock_out` is the C API.
+
 **Recording:** the round button beside Play records everything sent, from the next bar line (or from Play), until it is pressed again. The recording becomes a type 1 MIDI file: a conductor track with the tempo and meter (and their changes) and a named track per voice, notes still sounding ended. Files go to Documents/Recordings, shown in Files under Numerus, and the app offers each one to share. The host records into a buffer made before recording starts (about half a million messages), so the real-time thread allocates nothing; `gs_host_record` and `gs_host_record_smf` are the C API.
 
 **Testing the app** (on a Mac, with an iPad simulator; `<sim>` is its id from `xcrun simctl list devices`):
@@ -69,5 +71,5 @@ swift build -c release
 
 ## Not yet
 
-- **Clock sync:** MIDI clock out and in, and Ableton Link.
+- **Clock sync:** following an outside clock (MIDI clock in), and Ableton Link.
 - **AUv3:** a MIDI processor (`aumi`) host for running inside AUM or Logic. It uses the same EngineHost, with the host's block as the window and no lookahead.

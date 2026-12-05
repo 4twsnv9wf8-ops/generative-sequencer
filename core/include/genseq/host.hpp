@@ -62,6 +62,7 @@ public:
 
     // Recording (docs/APPLE.md): what was sent, from a bar line, as a MIDI file.
     void record(bool on);
+    void clockOut(bool on) { clockOn_.store(on, std::memory_order_release); }
     std::vector<uint8_t> recordingSmf() const;
     struct RecEvent { uint64_t ns; uint8_t kind, port, status, d1, d2; int8_t voice; uint16_t beats; double bpm; };   // kind 0 MIDI, 1 tempo, 2 meter
 
@@ -153,6 +154,12 @@ private:
     double recBpm_ = 0; int recBeats_ = 0;       // real-time thread: the tempo and meter last written
     void recPush(const RecEvent& r);
     void recTick(uint64_t nowNs);                // real-time thread: start at the bar line, mark tempo and meter
+
+    // MIDI clock out (real-time thread): the next clock's logical time
+    std::atomic<bool> clockOn_{false};
+    MusicalTime clockNext_ = 0;
+    void clocksTo(MusicalTime upTo, uint64_t nowNs, gs_sink sink, void* ctx);   // clocks in [clockNext_, upTo)
+    void system(uint8_t status, uint64_t ns, uint64_t nowNs, gs_sink sink, void* ctx);
 
     void emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx);
     void flush(gs_sink sink, void* ctx);

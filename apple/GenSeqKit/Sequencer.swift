@@ -226,6 +226,10 @@ public final class Sequencer: ObservableObject {
     /// The scene's long form, if it has one: each section's name and length in bars.
     @Published public private(set) var sections: [(name: String, bars: Int)] = []
     @Published public private(set) var destinations: [MidiEndpointInfo] = []
+    /// MIDI clock out (24 a quarter, Start and Stop) to every destination; remembered between launches.
+    @Published public var sendsClock: Bool = UserDefaults.standard.bool(forKey: "sendsClock") {
+        didSet { gs_host_clock_out(host, sendsClock ? 1 : 0); UserDefaults.standard.set(sendsClock, forKey: "sendsClock") }
+    }
     @Published public var selectedDestinations: Set<MIDIUniqueID> = [] {
         didSet { midi.setDestinations(selectedDestinations) }
     }
@@ -252,6 +256,7 @@ public final class Sequencer: ObservableObject {
 
     public init(lookaheadMs: Double = 15) throws {
         host = gs_host_create()
+        gs_host_clock_out(host, UserDefaults.standard.bool(forKey: "sendsClock") ? 1 : 0)
         midi = try MidiIO()
         gs_host_set_lookahead_ms(host, lookaheadMs)
         thread = RenderThread(host: host, midi: midi)

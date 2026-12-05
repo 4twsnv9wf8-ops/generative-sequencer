@@ -182,6 +182,23 @@ void EngineHost::emit(const OutEvent& e, uint64_t nowNs, gs_sink sink, void* ctx
         shown_.push_back({ns, e.voice, e.d1, kind == 0x90 && e.d2 > 0});
 }
 
+void EngineHost::system(uint8_t status, uint64_t ns, uint64_t nowNs, gs_sink sink, void* ctx) {
+    gs_midi m{};
+    if (ns < nowNs) { ns = nowNs; m.late = 1; }
+    m.host_ns = ns; m.len = 1; m.bytes[0] = status;
+    for (uint8_t p = 0; p < 1; ++p) {                  // port 0: Core MIDI sends it to every destination
+        m.port = p;
+        if (nBatch_ == static_cast<int>(batch_.size())) flush(sink, ctx);
+        batch_[static_cast<std::size_t>(nBatch_++)] = m;
+    }
+}
+
+void EngineHost::clocksTo(MusicalTime upTo, uint64_t nowNs, gs_sink sink, void* ctx) {
+    constexpr MusicalTime kClock = kQuarter / 24;
+    if (!clockOn_.load(std::memory_order_relaxed)) { clockNext_ = (upTo + kClock - 1) / kClock * kClock; return; }
+    for (; clockNext_ < upTo; clockNext_ += kClock) system(0xF8, hostAt(clockNext_), nowNs, sink, ctx);
+}
+
 void EngineHost::recPush(const RecEvent& r) {
     RecEvent* b = recBuf_.load(std::memory_order_acquire);
     const uint32_t n = recN_.load(std::memory_order_relaxed);
@@ -391,6 +408,8 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         anchorNs_ = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         anchorT_ = rendered_ = 0;
         late_ = 0;
+        clockNext_ = 0;
+        if (clockOn_.load(std::memory_order_relaxed)) system(0xFA, anchorNs_, nowNs, sink, ctx);
         for (auto& s : sounding_) s = {};
         shown_.clear();
         playing_ = true;
@@ -398,6 +417,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         eng_->stop(buf_);
         playing_ = false;
         for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
+        if (clockOn_.load(std::memory_order_relaxed)) system(0xFC, nowNs, nowNs, sink, ctx);
         flush(sink, ctx);
         buf_.clear();
     }
@@ -420,8 +440,10 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     }
     if (playing_ && cutWanted_.load(std::memory_order_acquire) && pending_.load(std::memory_order_acquire)) {
         if (cutAt_ < 0) { const MusicalTime b = eng_->barLength(); cutAt_ = (rendered_ + b - 1) / b * b; }
-        if (rendered_ >= cutAt_ && !retired_.load(std::memory_order_acquire)) {   // the bar line: the old scene ends here
-            if (cutAt_ > eng_->now()) eng_->render(cutAt_, buf_);
+        const MusicalTime cutEnd = cutAt_ + eng_->outputLatency();   // render time runs a latency ahead of heard time
+        if (rendered_ >= cutEnd && !retired_.load(std::memory_order_acquire)) {   // the bar line: the old scene ends here
+            if (cutEnd > eng_->now()) eng_->render(cutEnd, buf_);
+            clocksTo(cutAt_, nowNs, sink, ctx);           // the old scene's clocks, to the bar line
             eng_->stop(buf_);
             for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
             buf_.clear();
@@ -434,6 +456,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
             eng_->start();
             reapply();
             anchorNs_ = at; anchorT_ = rendered_ = 0;
+            clockNext_ = 0;
             ++generation_; adoptSeen_ = eng_->adoptions();
             cutAt_ = -1;
             cutWanted_.store(false, std::memory_order_release);
@@ -444,11 +467,12 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     if (playing_) {
         const uint64_t horizon = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         MusicalTime t1 = musicalAt(horizon) + eng_->outputLatency();
-        if (cutAt_ >= 0) t1 = std::min(t1, cutAt_);       // the old scene is rendered up to its last bar line
+        if (cutAt_ >= 0) t1 = std::min(t1, cutAt_ + eng_->outputLatency());   // the old scene: everything heard before its last bar line
         if (t1 > rendered_) {
             eng_->render(t1, buf_);
             rendered_ = t1;
         }
+        clocksTo(rendered_ - eng_->outputLatency(), nowNs, sink, ctx);   // as heard: the notes are delayed by the latency
     }
     for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
     flush(sink, ctx);
@@ -760,3 +784,4 @@ unsigned char* gs_host_record_smf(gs_host* h, int* length) {
     if (length) *length = static_cast<int>(f.size());
     return r;
 }
+void gs_host_clock_out(gs_host* h, int on) { if (h) h->h.clockOut(on != 0); }
