@@ -37,6 +37,9 @@ enum SelfTest {
         for _ in 0..<3 { seq.pattern(0, .mutate); await wait(0.2) }
         check(app.save(as: "Selftest A", replace: false), "save as")
         guard let saved = app.current, saved.mine else { check(false, "the saved scene is current and mine"); return }
+        if let shared = PresetLibrary.sharedFolder?.appendingPathComponent(saved.url.lastPathComponent) {
+            check((try? Data(contentsOf: shared)) == (try? Data(contentsOf: saved.url)), "shared with the plug-in (App Group)")
+        } else { check(false, "the App Group container") }
         let text = (try? String(contentsOf: saved.url, encoding: .utf8)) ?? ""
         check(text.contains("\"pattern\""), "the saved file has the mutated pattern")
 

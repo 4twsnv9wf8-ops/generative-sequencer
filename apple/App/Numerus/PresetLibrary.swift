@@ -44,6 +44,27 @@ enum PresetLibrary {
         }
         .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
     }
+    /// The App Group the plug-in shares: the app copies the musician's scenes there (Documents/Scenes stays
+    /// theirs and the original; the copy is replaced to match it), and the plug-in lists them from it.
+    static let appGroup = "group.studio.numerus"
+    static var sharedFolder: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?.appendingPathComponent("Scenes", isDirectory: true)
+    }
+    static func shareWithPlugIn() {
+        guard let dst = sharedFolder else { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dst, withIntermediateDirectories: true)
+        let mine = ((try? fm.contentsOfDirectory(at: userFolder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
+        let names = Set(mine.map(\.lastPathComponent))
+        for old in (try? fm.contentsOfDirectory(at: dst, includingPropertiesForKeys: nil)) ?? [] where !names.contains(old.lastPathComponent) {
+            try? fm.removeItem(at: old)
+        }
+        for f in mine {
+            let to = dst.appendingPathComponent(f.lastPathComponent)
+            if let a = try? Data(contentsOf: f), (try? Data(contentsOf: to)) != a { try? a.write(to: to, options: .atomic) }
+        }
+    }
+
     /// A file name for a new scene called `name` that is not taken.
     static func freshURL(for name: String) -> URL {
         let base = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|")).joined(separator: "-").trimmingCharacters(in: .whitespaces)

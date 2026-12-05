@@ -36,9 +36,9 @@ public final class AudioUnitViewController: AUViewController, AUAudioUnitFactory
 
 @MainActor
 final class PluginModel: ObservableObject {
-    struct Scene: Identifiable, Hashable { let id: String; let url: URL; let name: String }
+    struct Scene: Identifiable, Hashable { let id: String; let url: URL; let name: String; var mine = false }
     let au: NumerusAudioUnit
-    let scenes: [Scene]
+    @Published var scenes: [Scene] = []
     @Published var state = PluginEngine.State()
     @Published var sceneName = ""
     @Published var message: String?
@@ -87,7 +87,19 @@ final class PluginModel: ObservableObject {
             let name = json?["name"] as? String ?? url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: " ")
             out.append(Scene(id: rel, url: url, name: name))
         }
-        return out.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        out.sort { $0.name.localizedCompare($1.name) == .orderedAscending }
+        return mine() + out
+    }
+
+    /// The musician's own scenes, as the app shares them (App Group), first.
+    static func mine() -> [Scene] {
+        guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.studio.numerus")?.appendingPathComponent("Scenes"),
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return [] }
+        return files.filter { $0.pathExtension == "json" }.map { url in
+            let json = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            return Scene(id: "mine/" + url.lastPathComponent, url: url, name: json?["name"] as? String ?? url.deletingPathExtension().lastPathComponent, mine: true)
+        }
+        .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
     }
 }
 
@@ -129,6 +141,7 @@ struct PluginView: View {
                 Button { model.choose(s) } label: {
                     HStack {
                         Text(s.name)
+                        if s.mine { Text("mine").font(.system(size: 12)).foregroundStyle(.secondary) }
                         Spacer()
                         if s.name == model.sceneName { Image(systemName: "checkmark") }
                     }
@@ -136,6 +149,7 @@ struct PluginView: View {
             }
             .listStyle(.plain)
         }
+        .onAppear { model.scenes = PluginModel.bundled() }   // the app may have saved a scene since
     }
 }
 

@@ -54,6 +54,7 @@ final class AppModel: ObservableObject {
 
     init() {
         do { sequencer = try Sequencer() } catch { startError = "MIDI could not start: \(error)" }
+        PresetLibrary.shareWithPlugIn()
     }
 
     func start() {
@@ -66,7 +67,10 @@ final class AppModel: ObservableObject {
         if Screenshot.wants("new-scene") { page = .scenes }
     }
 
-    func reloadLibrary() { presets = PresetLibrary.user() + PresetLibrary.bundled() }
+    func reloadLibrary() {
+        presets = PresetLibrary.user() + PresetLibrary.bundled()
+        PresetLibrary.shareWithPlugIn()
+    }
 
     /// Save the scene playing, with what was set live, as one of the musician's own. Over the current one
     /// if it is already theirs and `replace` is set.
