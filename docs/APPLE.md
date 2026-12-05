@@ -63,6 +63,8 @@ swift build -c release
 
 **MIDI clock out:** "Send MIDI clock" in the MIDI menu (remembered) sends 24 clocks a quarter note to every destination and the virtual source, with Start on play and Stop on stop, in time with the notes as heard; a tempo change moves the clock with it, and a change of meter keeps it running. `gs_host_clock_out` is the C API.
 
+**MIDI clock in:** "Follow MIDI clock in" in the MIDI menu (remembered) follows clock from every source. Start (and Continue, since there is no song position to continue from) plays from the start at the next clock, which is the downbeat; Stop stops. Each clock's time sets the tempo, averaged over about ten clocks, and pulls the beat a quarter of the way to where the clocks say it is, so the notes stay with the sender's even as the tempo moves. While it follows, the tempo shows "clock in" and cannot be dragged. When the clocks stop for half a second, the tempo set before returns. Only the first downbeat is late, by up to one period of the render thread, because Start gives no warning. Do not send the app's own clock back to it (for example through the IAC Driver) while following. `gs_host_clock_in` is the C API. `numerus-play --follow` waits for a Start from any source.
+
 **Recording:** the round button beside Play records everything sent, from the next bar line (or from Play), until it is pressed again. The recording becomes a type 1 MIDI file: a conductor track with the tempo and meter (and their changes) and a named track per voice, notes still sounding ended. Files go to Documents/Recordings, shown in Files under Numerus, and the app offers each one to share. The host records into a buffer made before recording starts (about half a million messages), so the real-time thread allocates nothing; `gs_host_record` and `gs_host_record_smf` are the C API.
 
 **Testing the app** (on a Mac, with an iPad simulator; `<sim>` is its id from `xcrun simctl list devices`):
@@ -71,5 +73,6 @@ swift build -c release
 
 ## Not yet
 
-- **Clock sync:** following an outside clock (MIDI clock in), and Ableton Link.
+- **Ableton Link:** needs Ableton's Link SDK (GPL or a licence from Ableton), so it waits on that decision.
+- **Song position:** Continue starts from the beginning; Song Position Pointer is not followed.
 - **AUv3:** a MIDI processor (`aumi`) host for running inside AUM or Logic. It uses the same EngineHost, with the host's block as the window and no lookahead.
