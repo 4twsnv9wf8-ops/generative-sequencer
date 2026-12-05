@@ -393,6 +393,26 @@ struct LFOEditor: View {
         return r
     }
 
+    private var quickRates: [(String, Double)] {
+        let bpb = Double(max(1, seq.state.beatsPerBar))
+        return [("1/4", 1), ("1/2", 2), ("1 bar", bpb), ("2", 2 * bpb), ("4", 4 * bpb), ("8", 8 * bpb), ("16", 16 * bpb), ("32", 32 * bpb)]
+    }
+
+    private func setRate(_ b: Double) { beats = b; on = true; send() }
+
+    private func stepButton(_ image: String, _ label: String, _ d: Int) -> some View {
+        Button {
+            let r = rates.map(\.1)
+            let i = r.firstIndex { abs($0 - beats) < 1e-6 } ?? r.firstIndex { $0 > beats } ?? r.count - 1
+            setRate(r[min(r.count - 1, max(0, i + d))])
+        } label: {
+            Image(systemName: image).font(.system(size: 14, weight: .medium)).foregroundStyle(c.ink)
+                .frame(width: 44, height: 36).overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
@@ -402,10 +422,32 @@ struct LFOEditor: View {
             }
             Picker("Shape", selection: sending($shape)) { ForEach(Self.shapeNames, id: \.0) { Text($0.1).tag($0.0) } }
                 .pickerStyle(.segmented)
-            HStack {
-                Text("Rate").font(Typeface.text(15)).foregroundStyle(c.quiet)
-                Spacer()
-                Picker("Rate", selection: sending($beats)) { ForEach(rates, id: \.1) { Text($0.0).tag($0.1) } }.pickerStyle(.menu)
+            // The rate as plain buttons, not a menu: the popover redraws with the music thirty times a second,
+            // and a menu redrawn while open lost the choice on the iPad (it stayed on 4 bars).
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Text("Rate").font(Typeface.text(15)).foregroundStyle(c.quiet)
+                    Spacer()
+                    stepButton("minus", "Faster", -1)
+                    Text(rates.first { abs($0.1 - beats) < 1e-6 }?.0 ?? ControlID.period(beats, seq.state.beatsPerBar))
+                        .font(Typeface.number(15)).foregroundStyle(c.ink).frame(minWidth: 84)
+                        .accessibilityIdentifier("Rate value")
+                    stepButton("plus", "Slower", 1)
+                }
+                HStack(spacing: 6) {
+                    ForEach(quickRates, id: \.1) { r in
+                        let sel = abs(r.1 - beats) < 1e-6
+                        Button { setRate(r.1) } label: {
+                            Text(r.0).font(Typeface.text(13)).foregroundStyle(sel ? c.ground : c.ink)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .background(sel ? c.ink : Color.clear)
+                                .overlay(Rectangle().strokeBorder(sel ? c.ink : c.rule, lineWidth: 1))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Rate \(r.0)")
+                    }
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack {

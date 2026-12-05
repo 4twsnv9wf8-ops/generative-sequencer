@@ -226,14 +226,15 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), "no Modulate switch")
         if (toggle.value as? String) == "1" { toggle.tap() }          // off: as a scene without modulation opens it
         let pop = app.popovers.firstMatch
-        let rate = pop.buttons.matching(NSPredicate(format: "label CONTAINS 'bar' OR label CONTAINS 'Rate' OR label CONTAINS '1/'")).firstMatch
-        XCTAssertTrue(rate.waitForExistence(timeout: 3), "no rate menu")
-        rate.tap()
-        let eight = app.buttons["8 bars"].firstMatch
-        XCTAssertTrue(eight.waitForExistence(timeout: 3), "no 8 bars in the menu")
+        let eight = pop.buttons["Rate 8"].firstMatch
+        XCTAssertTrue(eight.waitForExistence(timeout: 3), "no 8-bar rate button")
         eight.tap()
-        sleep(1)
-        XCTAssertTrue(rate.label.contains("8 bars"), "the menu still shows \(rate.label)")
+        let shown = pop.staticTexts["Rate value"].firstMatch
+        XCTAssertTrue(shown.waitForExistence(timeout: 3) && shown.label == "8 bars", "the rate shows \(shown.label)")
+        pop.buttons["Slower"].firstMatch.tap()                          // the next rate up: 12 bars
+        XCTAssertEqual(shown.label, "12 bars")
+        pop.buttons["Faster"].firstMatch.tap()
+        XCTAssertEqual(shown.label, "8 bars")
         app.tap()                                                   // close the popover
         sleep(1)
         let caption = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'LFO'")).firstMatch
