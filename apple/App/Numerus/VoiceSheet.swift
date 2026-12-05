@@ -316,35 +316,41 @@ struct VariationPanel: View {
     private var s: Sequencer.VarySettings { seq.varySettings(index) }
     private func set(_ f: (inout Sequencer.VarySettings) -> Void) { var x = s; f(&x); seq.varySettings[index] = x }
     static let ops: [(String, Sequencer.VarySettings.Op)] = [("Vary", .vary), ("New", .regenerate), ("Rotate", .rotate),
-        ("Reverse", .reverse), ("Invert", .invert), ("Transpose", .transpose), ("Simpler", .simplify), ("Busier", .elaborate), ("Accents", .accents)]
-    static let lanes = ["Pitch", "Rhythm", "Velocity", "Length", "Octave", "Chance"]
+        ("Reverse", .reverse), ("Invert", .invert)]
+    static let lanes = ["Pitch", "Rhythm", "Velocity", "Length", "Octave"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Button { seq.vary(index) } label: {
-                    Text(st.varPending ? "Varying…" : "Vary").font(Typeface.text(16, .semibold)).foregroundStyle(c.ground)
+                    Text(st.varPending ? "Waiting…" : "Vary").font(Typeface.text(16, .semibold)).foregroundStyle(c.ground)
                         .frame(width: 120, height: 44).background(c.accent)
+                        .overlay(Rectangle().strokeBorder(st.varPending ? c.ink : Color.clear, lineWidth: 2))
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("Vary")
+                Button("Keep") { seq.varyMemory(index, .promote) }.buttonStyle(OutlineButtonStyle()).disabled(!st.varDiffers)
+                    .accessibilityHint("Makes what plays the reference that variations start from")
                 Button(st.varUndo > 0 ? "Undo (\(st.varUndo))" : "Undo") { seq.varyMemory(index, .undo) }
                     .buttonStyle(OutlineButtonStyle()).disabled(st.varUndo == 0)
                 Button("Redo") { seq.varyMemory(index, .redo) }.buttonStyle(OutlineButtonStyle()).disabled(st.varRedo == 0)
-                Button("Original") { seq.varyMemory(index, .original) }.buttonStyle(OutlineButtonStyle())
             }
             row("Change") {
                 ForEach(Array(Self.lanes.enumerated()), id: \.offset) { i, n in
                     Toggle(n, isOn: Binding(get: { s.targets >> i & 1 == 1 },
                                             set: { on in set { $0.targets = on ? $0.targets | (1 << i) : $0.targets & ~(1 << i) } }))
-                        .toggleStyle(OutlineToggle())
+                        .toggleStyle(OutlineToggle()).disabled(st.varLanes >> i & 1 == 0)
                 }
             }
+            row("How") { Choice(options: Self.ops.map(\.0), selected: Self.ops.firstIndex { $0.1 == s.op } ?? -1) { i in set { $0.op = Self.ops[i].1 } } }
             row("How many") { Choice(options: ["One", "A few", "Half", "Most", "All"], selected: Int(s.extent)) { e in set { $0.extent = Int32(e) } } }
             LineSlider(name: "Intensity", value: s.intensity, range: 0...1, home: 0.5, text: String(format: "%.0f%%", s.intensity * 100)) { v in set { $0.intensity = v } }
-            row("How") { Choice(options: Self.ops.prefix(5).map(\.0), selected: Self.ops.prefix(5).firstIndex { $0.1 == s.op } ?? -1) { i in set { $0.op = Self.ops[i].1 } } }
-            row("") { Choice(options: Self.ops.suffix(4).map(\.0), selected: (Self.ops.suffix(4).firstIndex { $0.1 == s.op }).map { $0 - 5 } ?? -1) { i in set { $0.op = Self.ops[5 + i].1 } } }
-            row("When") { Choice(options: ["Next step", "Beat", "Bar", "Its cycle", "Phrase"], selected: Int(s.when)) { w in set { $0.when = Int32(w) } } }
-            row("Keep") {
+            row("From") { Choice(options: ["The reference", "What plays"], selected: Int(s.source)) { i in set { $0.source = Int32(i) } } }
+            row("When") { Choice(options: ["Beat", "Bar", "Its cycle", "Phrase"], selected: Int(s.when) - 1) { w in set { $0.when = Int32(w + 1) } } }
+            row("Back to") {
+                Button("Reference") { seq.varyMemory(index, .reference) }.buttonStyle(OutlineButtonStyle()).disabled(!st.varDiffers)
+                Button("Original") { seq.varyMemory(index, .original) }.buttonStyle(OutlineButtonStyle())
+            }
+            row("Places") {
                 ForEach(0..<4, id: \.self) { k in
                     let full = st.varSlots >> k & 1 == 1
                     let name = ["A", "B", "C", "D"][k]
@@ -358,8 +364,6 @@ struct VariationPanel: View {
                 }
             }
             row("") {
-                Toggle("Vary from this", isOn: Binding(get: { st.varReference }, set: { seq.varyMemory(index, .reference, $0 ? 1 : 0) }))
-                    .toggleStyle(OutlineToggle())
                 Toggle("Freeze evolution", isOn: Binding(get: { st.varFrozen }, set: { seq.varyMemory(index, .freeze, $0 ? 1 : 0) }))
                     .toggleStyle(OutlineToggle())
             }
@@ -374,9 +378,11 @@ struct VariationPanel: View {
     }
 
     private var note: String {
-        var t = "A filled place plays it again at the chosen moment; hold it to keep what plays now there instead. "
+        var t = "Each Vary starts from the reference, so you can try many and Keep the one you like; from what plays, they build on each other. "
+        t += "A variation changes the notes, never the voice's settings. A filled place plays again at the chosen moment; hold it to keep what plays now there. "
         t += "Protected lanes never change, by a variation or by the voice's own evolution."
-        if st.engine == "turing" { t += " Pitch and rhythm vary the Turing register itself." }
+        if st.engine == "turing" { t += " Pitch and rhythm vary independently over the Turing register." }
+        if st.engine == "euclidean" { t += " A Euclidean rhythm stays Euclidean: vary its pulses above instead." }
         return t
     }
 

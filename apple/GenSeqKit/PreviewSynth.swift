@@ -3,6 +3,10 @@ import Foundation
 import GenSeqCore
 
 /// The preview sound: a small FM synth inside the app, so the music can be heard without another synth.
+/// Three sounds: a plain sine (lightly FM'd), an FM electric piano, and soft mallets.
+///
+/// No clicks: every note starts in a voice of its own from silence with a raised-cosine attack; a note played
+/// again lets the old one ring off through its release; a voice taken when too many sound fades out in 5 ms first.
 ///
 /// The render thread hands it the same timed messages it sends over MIDI (`push`, lock-free, one producer).
 /// The audio thread plays each one at its host time, to the sample, allowing for the output's latency.
@@ -11,23 +15,32 @@ import GenSeqCore
 /// then. So `Sequencer` keeps the engine running while it plays (or follows clock), even with the sound off.
 public final class PreviewSynth: @unchecked Sendable {
     private static let ringSize = 4096                  // a power of two
-    private static let maxVoices = 32
+    private static let maxVoices = 48                   // slots; at most `busy` sound at once, the rest fade out
+    private static let busy = 32
     private static let maxPending = 2048
 
     private struct Voice {
-        var active = false, held = false
+        var active = false, held = false, fading = false
         var channel: UInt8 = 0, note: UInt8 = 0
-        var phase = 0.0, modPhase = 0.0, step = 0.0     // in cycles; step per sample
-        var amp: Float = 0, env: Float = 0, modEnv: Float = 0, index: Float = 0
-        var attack: Float = 0                           // samples into the attack, until it ends
+        var phase = 0.0, p2 = 0.0, step = 0.0, step2 = 0.0     // in cycles; step per sample
+        var amp: Float = 0
+        var attack: Float = 0, attackLen: Float = 1           // samples into the attack, and its length
+        var envA: Float = 0, dA: Float = 0                    // a fast-decaying part and a slow one
+        var envB: Float = 1, dB: Float = 0
+        var modEnv: Float = 1, dMod: Float = 0                // the FM brightness, and its floor
+        var index: Float = 0, floor: Float = 0
+        var tine: Float = 0, dTine: Float = 0                 // a high partial, struck
+        var rel: Float = 1, dRel: Float = 0
         var panL: Float = 0, panR: Float = 0
         var age: Int64 = 0
+        var level: Float { rel * (envA + envB) * amp }
     }
     private final class Shared: @unchecked Sendable {                         // what the audio thread works on: allocated once
         let ring = UnsafeMutablePointer<gs_midi>.allocate(capacity: PreviewSynth.ringSize)
         let head = UnsafeMutablePointer<Int64>.allocate(capacity: 1)       // the render thread writes
         let tail = UnsafeMutablePointer<Int64>.allocate(capacity: 1)       // the audio thread writes
         let sounding = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+        let instrument = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
         let pending = UnsafeMutablePointer<gs_midi>.allocate(capacity: PreviewSynth.maxPending)
         var pendingCount = 0
         let voices = UnsafeMutablePointer<Voice>.allocate(capacity: PreviewSynth.maxVoices)
@@ -44,7 +57,7 @@ public final class PreviewSynth: @unchecked Sendable {
         let late = UnsafeMutablePointer<Int64>.allocate(capacity: 1)       // played more than 1 ms after their time
         let lead = UnsafeMutablePointer<Int64>.allocate(capacity: 1)       // the least time ahead a message came, in µs
         init() {
-            head.initialize(to: 0); tail.initialize(to: 0); sounding.initialize(to: 0)
+            head.initialize(to: 0); tail.initialize(to: 0); sounding.initialize(to: 0); instrument.initialize(to: 0)
             voices.initialize(repeating: Voice(), count: PreviewSynth.maxVoices)
             notesPlayed.initialize(to: 0); peak.initialize(to: 0); late.initialize(to: 0); lead.initialize(to: .max)
         }
@@ -61,6 +74,13 @@ public final class PreviewSynth: @unchecked Sendable {
     public var sounding: Bool {
         get { OSAtomicAdd32(0, s.sounding) != 0 }
         set { OSAtomicCompareAndSwap32Barrier(newValue ? 0 : 1, newValue ? 1 : 0, s.sounding) }
+    }
+    /// The sounds, in the order of `instrument`.
+    public static let instruments = ["Sine", "Electric piano", "Soft mallets"]
+    /// Which sound new notes take (0 sine, 1 electric piano, 2 soft mallets); notes already sounding keep theirs.
+    public var instrument: Int {
+        get { Int(OSAtomicAdd32(0, s.instrument)) }
+        set { let v = Int32(max(0, min(Self.instruments.count - 1, newValue))); s.instrument.pointee = v; OSMemoryBarrier() }
     }
     /// Notes the synth has started, and its loudest sample since the last `resetMeter` (for the self-test).
     public var notesPlayed: Int64 { OSAtomicAdd64(0, s.notesPlayed) }
@@ -231,24 +251,26 @@ public final class PreviewSynth: @unchecked Sendable {
         let status = e.bytes.0 & 0xF0, ch = e.bytes.0 & 0x0F, note = e.bytes.1, vel = e.bytes.2
         switch status {
         case 0x90 where vel > 0:
-            var pick = -1, oldest = Int64.max, oldestAt = 0
+            // a voice of its own: a free one, else (too many sounding) the quietest fades and a spare slot is used
+            var free = -1, sounding = 0, quiet = -1, quietest = Float.greatestFiniteMagnitude
             for v in 0..<maxVoices {
                 let x = s.voices[v]
-                if x.active && x.channel == ch && x.note == note { pick = v; break }      // played again: the same voice
-                if !x.active && pick < 0 { pick = v }
-                if x.age < oldest { oldest = x.age; oldestAt = v }
+                if !x.active { if free < 0 { free = v }; continue }
+                if x.channel == ch && x.note == note && x.held { s.voices[v].held = false }   // played again: the old one rings off
+                if x.fading { continue }
+                sounding += 1
+                if x.level < quietest { quietest = x.level; quiet = v }
             }
-            if pick < 0 { pick = oldestAt }                                   // all busy: the oldest gives way
-            let f = 440 * pow(2, (Double(note) - 69) / 12)
+            if sounding >= busy && quiet >= 0 { s.voices[quiet].fading = true }
+            if free < 0 { free = quiet >= 0 ? quiet : 0 }                    // every slot busy: rare, take the quietest
             let g = Float(vel) / 127
-            // each channel a place in the stereo field
-            let pan = Float((Int(ch) * 5) % 16) / 15 * 0.8 - 0.4
+            let pan = Float((Int(ch) * 5) % 16) / 15 * 0.8 - 0.4                 // each channel a place in the stereo field
             let angle = (pan + 1) * .pi / 4
             s.ages += 1
-            s.voices[pick] = Voice(active: true, held: true, channel: ch, note: note,
-                                   phase: 0, modPhase: 0, step: f / s.sampleRate,
-                                   amp: 0.16 * g * g + 0.02, env: 0, modEnv: 1, index: 0.6 + 1.6 * g,
-                                   attack: 0, panL: cos(angle), panR: sin(angle), age: s.ages)
+            let x = voice(Int(OSAtomicAdd32(0, s.instrument)), note: note, g: g, sr: Float(s.sampleRate))
+            var v = x
+            v.channel = ch; v.panL = cos(angle); v.panR = sin(angle); v.age = s.ages
+            s.voices[free] = v
             OSAtomicIncrement64(s.notesPlayed)
         case 0x80, 0x90:
             for v in 0..<maxVoices where s.voices[v].active && s.voices[v].held && s.voices[v].channel == ch && s.voices[v].note == note {
@@ -260,25 +282,65 @@ public final class PreviewSynth: @unchecked Sendable {
         }
     }
 
+    /// A new note of a sound: its envelopes and partials (the decays are per sample).
+    private static func voice(_ inst: Int, note: UInt8, g: Float, sr: Float) -> Voice {
+        func per(_ seconds: Float) -> Float { exp(-1 / (max(0.001, seconds) * sr)) }
+        let f = 440 * pow(2, (Double(note) - 69) / 12)
+        let up = Float(note) - 60                                         // higher notes die sooner
+        var x = Voice(active: true, held: true)
+        x.note = note; x.step = f / Double(sr)
+        switch inst {
+        case 1:                                                           // FM electric piano: a tine over a warm body
+            let k = pow(2, -up / 30)
+            x.amp = 0.12 * g * sqrt(g) + 0.025
+            x.attackLen = 0.002 * sr
+            x.envA = 0.55; x.dA = per(0.45 * k); x.envB = 0.45; x.dB = per(2.8 * k)
+            x.index = 0.7 + 2.3 * g; x.floor = 0.18; x.dMod = per(0.16 * k)
+            x.step2 = x.step * 14
+            x.tine = x.step2 < 0.45 ? 0.10 * g : 0; x.dTine = per(0.012)
+            x.dRel = per(0.18)
+        case 2:                                                           // soft mallets: a bar, struck gently
+            let k = pow(2, -up / 20)
+            x.amp = 0.17 * g + 0.03
+            x.attackLen = 0.003 * sr
+            x.envA = 0; x.envB = 1; x.dB = per(1.0 * k)
+            x.index = 0.35 * g; x.floor = 0; x.dMod = per(0.03)
+            x.step2 = x.step * 4
+            x.tine = x.step2 < 0.45 ? 0.28 * g : 0; x.dTine = per(0.09 * k)
+            x.dRel = per(0.45)
+        default:                                                          // the sine, lightly FM'd, as before
+            x.amp = 0.16 * g * g + 0.02
+            x.attackLen = 0.006 * sr
+            x.envA = 0; x.envB = 1; x.dB = per(1.6)
+            x.index = 0.6 + 1.6 * g; x.floor = 0.25; x.dMod = per(0.35)
+            x.dRel = per(0.12)
+        }
+        return x
+    }
+
     private static func synthesize(_ s: Shared, _ lp: UnsafeMutablePointer<Float>, _ rp: UnsafeMutablePointer<Float>, _ from: Int, _ to: Int) {
         let sr = Float(s.sampleRate)
-        let attackLen = 0.004 * sr
-        let decay = exp(-1 / (1.6 * sr)), release = exp(-1 / (0.12 * sr)), modDecay = exp(-1 / (0.35 * sr))
+        let fade = exp(-1 / (0.005 * sr))
         let twoPi = 2 * Double.pi
         for v in 0..<maxVoices where s.voices[v].active {
             var x = s.voices[v]
             for i in from..<to {
-                if x.attack < attackLen { x.attack += 1; x.env = x.attack / attackLen }
-                else { x.env *= x.held ? decay : release }
-                x.modEnv *= modDecay
-                let mod = sin(twoPi * x.modPhase) * Double(x.index * (0.25 + 0.75 * x.modEnv))
-                let y = Float(sin(twoPi * x.phase + mod)) * x.amp * x.env
+                var shape: Float = 1
+                if x.attack < x.attackLen { x.attack += 1; shape = 0.5 - 0.5 * cos(.pi * x.attack / x.attackLen) }
+                x.envA *= x.dA; x.envB *= x.dB
+                x.modEnv *= x.dMod; x.tine *= x.dTine
+                if x.fading { x.rel *= fade } else if !x.held { x.rel *= x.dRel }
+                let carrier = twoPi * x.phase
+                let mod = sin(carrier) * Double(x.index * (x.floor + (1 - x.floor) * x.modEnv))
+                var y = Float(sin(carrier + mod))
+                if x.tine > 0.0001 { y += x.tine * Float(sin(twoPi * x.p2)) }
+                y *= x.amp * x.rel * (x.envA + x.envB) * shape
                 lp[i] += y * x.panL
                 rp[i] += y * x.panR
                 x.phase += x.step; if x.phase >= 1 { x.phase -= 1 }
-                x.modPhase += x.step; if x.modPhase >= 1 { x.modPhase -= 1 }
+                x.p2 += x.step2; if x.p2 >= 1 { x.p2 -= 1 }
             }
-            if x.attack >= attackLen && x.env < 0.0005 { x.active = false }
+            if x.attack >= x.attackLen && x.level < 0.00005 { x.active = false }
             s.voices[v] = x
         }
         for i in from..<to { lp[i] = tanh(lp[i]); rp[i] = tanh(rp[i]) }   // many voices at once: round off, never clip

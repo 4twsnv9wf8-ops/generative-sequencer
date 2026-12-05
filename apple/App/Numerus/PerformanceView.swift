@@ -294,25 +294,33 @@ private struct VoiceRolls: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(v.name): open the voice")
                     Roll(spans: v.index < seq.history.count ? seq.history[v.index] : [], now: seq.state.positionBeats,
-                         beatsPerBar: seq.state.beatsPerBar, muted: st.muted)
+                         beatsPerBar: seq.state.beatsPerBar, muted: st.muted, mark: st.varAt.flatMap { $0 >= 0 ? $0 : nil })
                         .frame(height: 44)
                     if st.varies {
                         Button { seq.vary(v.index) } label: {
                             Text("Vary").font(Typeface.text(14))
-                                .foregroundStyle(st.varPending ? c.ground : c.ink)
+                                .foregroundStyle(c.ink)
                                 .frame(width: 72, height: 44)
-                                .background(st.varPending ? c.accent : Color.clear)
-                                .overlay(Rectangle().strokeBorder(st.varPending ? c.accent : c.rule, lineWidth: 1))
+                                .overlay(Rectangle().strokeBorder(st.varPending ? c.accent : c.rule, lineWidth: st.varPending ? 3 : 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Vary \(v.name)")
+                        .accessibilityValue(st.varPending ? "waiting to land" : "")
                         .contextMenu {
+                            Button("Keep this as the reference") { seq.varyMemory(v.index, .promote) }.disabled(!st.varDiffers)
+                            Button("Back to the reference") { seq.varyMemory(v.index, .reference) }.disabled(!st.varDiffers)
                             Button("Undo the last variation") { seq.varyMemory(v.index, .undo) }.disabled(st.varUndo == 0)
                             Button("Back to the original") { seq.varyMemory(v.index, .original) }
                             Button("Variation settings…") { open = VoiceRef(id: v.index) }
                         }
+                        Button { seq.varyMemory(v.index, .promote) } label: {
+                            Text("Keep").font(Typeface.text(14)).foregroundStyle(st.varDiffers ? c.accent : c.faint)
+                                .frame(width: 60, height: 44)
+                        }
+                        .buttonStyle(.plain).disabled(!st.varDiffers)
+                        .accessibilityLabel("Keep \(v.name)'s variation")
                     } else {
-                        Color.clear.frame(width: 72, height: 44)
+                        Color.clear.frame(width: 72 + 60 + 16, height: 44)
                     }
                     Button { seq.setMuted(voice: v.index, !st.muted) } label: {
                         Text(st.muted ? "Muted" : "Mute").font(Typeface.text(14))
@@ -343,6 +351,7 @@ private struct Roll: View {
     let now: Double
     let beatsPerBar: Int
     let muted: Bool
+    var mark: Double? = nil      // where a waiting variation lands, in beats
 
     var body: some View {
         Canvas { ctx, size in
@@ -370,6 +379,12 @@ private struct Roll: View {
                 }
             }
             ctx.fill(Path(CGRect(x: px - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(c.accent))
+            if let m = mark, m >= now, m < start + window {
+                let mx = x(m)
+                var tri = Path(); tri.move(to: CGPoint(x: mx - 5, y: 0)); tri.addLine(to: CGPoint(x: mx + 5, y: 0)); tri.addLine(to: CGPoint(x: mx, y: 7)); tri.closeSubpath()
+                ctx.fill(tri, with: .color(c.accent))
+                ctx.fill(Path(CGRect(x: mx - 0.5, y: 0, width: 1, height: size.height)), with: .color(c.accent.opacity(0.6)))
+            }
         }
         .accessibilityHidden(true)
     }

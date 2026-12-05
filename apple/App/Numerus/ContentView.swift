@@ -91,6 +91,13 @@ struct MidiMenu: View {
                 }
             }
             Toggle("Preview sound", isOn: $seq.previewSound)
+            Section("Preview sound") {
+                ForEach(Array(PreviewSynth.instruments.enumerated()), id: \.offset) { i, n in
+                    Button { seq.previewInstrument = i; seq.previewSound = true } label: {
+                        Label(n, systemImage: seq.previewSound && seq.previewInstrument == i ? "checkmark" : "")
+                    }
+                }
+            }
             Toggle("Send MIDI clock", isOn: $seq.sendsClock)
             Toggle("Follow MIDI clock in", isOn: $seq.followsClock)
             Button("Refresh") { seq.refreshDestinations() }
