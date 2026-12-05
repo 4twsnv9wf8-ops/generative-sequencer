@@ -56,6 +56,8 @@ public:
 
     // Real-time thread: renders up to now + lookahead and hands the MIDI to `sink`.
     void process(uint64_t nowNs, gs_sink sink, void* ctx);
+    // A plug-in's render block (gs_block in host_c.h): the host's samples and transport drive the music.
+    void processBlock(const gs_block& b, gs_sink sink, void* ctx);
 
     // Interface thread: the latest snapshot; true if newer than the last read.
     bool snapshot(gs_snapshot& out);
@@ -130,6 +132,13 @@ private:
     void remember(const Command& c);
     void startPlaying(uint64_t at, uint64_t nowNs, gs_sink sink, void* ctx);   // from the start, heard from `at`
     void stopPlaying(uint64_t nowNs, gs_sink sink, void* ctx);                 // every note off, now
+
+    // block-driven (a plug-in): the block's start in ns of the sample clock, its length, and the host's beat
+    bool block_ = false, blockBeat_ = false;
+    uint64_t blockNs_ = 0;
+    uint32_t blockFrames_ = 0;
+    double nsPerFrame_ = 0, hostBeat_ = 0, originBeat_ = 0;   // originBeat_: the host's beat where the music's 0 is
+    uint64_t nextBarNs(uint64_t nowNs);
 
     // MIDI clock in (real-time thread, but the switch)
     std::atomic<bool> clockInOn_{false};

@@ -165,6 +165,12 @@ void EngineHost::remember(const Command& c) {
 }
 
 void EngineHost::flush(gs_sink sink, void* ctx) {
+    if (block_)                                      // a plug-in's block: the sample offset within it
+        for (int i = 0; i < nBatch_; ++i) {
+            auto& m = batch_[static_cast<std::size_t>(i)];
+            const double off = m.host_ns > blockNs_ ? static_cast<double>(m.host_ns - blockNs_) / nsPerFrame_ : 0.0;
+            m.host_ns = static_cast<uint64_t>(std::min(off + 0.5, static_cast<double>(blockFrames_ ? blockFrames_ - 1 : 0)));
+        }
     if (nBatch_ && sink) sink(ctx, batch_.data(), nBatch_);
     nBatch_ = 0;
 }
@@ -466,6 +472,38 @@ void EngineHost::followClock(const In& in, uint64_t nowNs, gs_sink sink, void* c
     if (clkCount_ >= 0) ++clkCount_;
 }
 
+// The host's next bar line (or this one, if the block starts on it): where the music's 0 is put.
+uint64_t EngineHost::nextBarNs(uint64_t nowNs) {
+    const double barQ = static_cast<double>(eng_->barLength()) / static_cast<double>(kQuarter);
+    const double nb = std::ceil(hostBeat_ / barQ - 1e-9) * barQ;
+    originBeat_ = nb;
+    return nowNs + static_cast<uint64_t>((nb - hostBeat_) * 60e9 / bpm_);
+}
+
+void EngineHost::processBlock(const gs_block& b, gs_sink sink, void* ctx) {
+    if (b.sample_rate <= 0 || b.frames == 0) return;
+    block_ = true;
+    nsPerFrame_ = 1e9 / b.sample_rate;
+    blockFrames_ = b.frames;
+    const uint64_t nowNs = static_cast<uint64_t>(static_cast<double>(std::max<int64_t>(0, b.sample_time)) * nsPerFrame_) + 1'000'000'000;
+    blockNs_ = nowNs;
+    lookaheadNs_.store(static_cast<uint64_t>(b.frames * nsPerFrame_), std::memory_order_relaxed);   // exactly this block
+    blockBeat_ = b.has_beat && b.bpm >= 10 && b.bpm <= 400;
+    if (blockBeat_) {
+        hostBeat_ = b.beat;
+        playReq_.store(b.playing != 0, std::memory_order_release);
+        tempoReq_.store(b.bpm, std::memory_order_release);
+        if (!playing_) bpm_ = b.bpm;
+        if (playing_ && eng_ && b.playing) {
+            const MusicalTime t = static_cast<MusicalTime>(std::llround((b.beat - originBeat_) * static_cast<double>(kQuarter)));
+            const MusicalTime expected = musicalAt(nowNs);
+            if (std::abs(t - expected) > kQuarter / 8) stopPlaying(nowNs, sink, ctx);   // a loop or a seek: again from the next bar line
+            else { anchorNs_ = nowNs; anchorT_ = t; bpm_ = b.bpm; }
+        }
+    }
+    process(nowNs, sink, ctx);
+}
+
 void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     struct Busy { std::atomic<bool>& b; explicit Busy(std::atomic<bool>& x) : b(x) { b.store(true, std::memory_order_release); } ~Busy() { b.store(false, std::memory_order_release); } } busy(inProcess_);
     const bool want = playReq_.load(std::memory_order_acquire);
@@ -475,7 +513,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     buf_.clear();
     const bool waitClock = clkCount_ == 0 && !playing_ && clockInOn_.load(std::memory_order_relaxed);   // Start came: play at its first clock
     if (!want && waitClock) clkCount_ = -1;
-    if (want && !playing_ && !waitClock) startPlaying(nowNs + lookaheadNs_.load(std::memory_order_acquire), nowNs, sink, ctx);   // play: from the start, a lookahead from now
+    if (want && !playing_ && !waitClock) startPlaying(blockBeat_ ? nextBarNs(nowNs) : nowNs + lookaheadNs_.load(std::memory_order_acquire), nowNs, sink, ctx);   // play: from the start, a lookahead from now
     else if (!want && playing_) stopPlaying(nowNs, sink, ctx);
     if (clkPeriod_ > 0 && (!clockInOn_.load(std::memory_order_relaxed) || (nowNs > clkLast_ && nowNs - clkLast_ > 500'000'000))) {
         clkPeriod_ = 0; clkLast_ = 0;                // the clock stopped coming: the tempo is ours again
@@ -681,6 +719,7 @@ void gs_host_stop(gs_host* h) { h->h.stop(); }
 void gs_host_set_tempo(gs_host* h, double bpm) { h->h.setTempo(bpm); }
 void gs_host_set_lookahead_ms(gs_host* h, double ms) { h->h.setLookahead(ms); }
 void gs_host_process(gs_host* h, uint64_t now, gs_sink sink, void* ctx) { h->h.process(now, sink, ctx); }
+void gs_host_process_block(gs_host* h, const gs_block* b, gs_sink sink, void* ctx) { if (h && b) h->h.processBlock(*b, sink, ctx); }
 void gs_host_midi_in(gs_host* h, uint64_t ns, int port, const uint8_t* b, int len) { h->h.midiIn(ns, port, b, len); }
 int gs_host_set_macro(gs_host* h, int m, double v) {
     if (m < 0 || m >= genseq::kMacroCount) return 0;

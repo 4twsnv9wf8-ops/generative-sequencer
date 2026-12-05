@@ -144,6 +144,22 @@ void gs_host_set_lookahead_ms(gs_host* h, double ms);   /* 2 … 100, default 15
 /* The real-time thread. */
 void gs_host_process(gs_host* h, uint64_t now_ns, gs_sink sink, void* ctx);
 
+/* A plug-in's render block (AUv3): its host's sample clock and transport drive the music instead of host time
+ * and a lookahead. Each call renders exactly the block; the events' host_ns is their sample offset within it
+ * (0 … frames − 1). With a beat from the host (has_beat), its transport plays and stops, its tempo is the tempo,
+ * play starts at the host's next bar line, and the music keeps to the host's beat; a jump in the host's position
+ * (a loop, a seek) starts again at the next bar line. Without one, gs_host_play, gs_host_stop and the tempo set
+ * work as usual on the sample clock. Do not mix with gs_host_process on the same host. */
+typedef struct {
+    int64_t sample_time;         /* the block's first sample, on the host's sample clock */
+    double sample_rate;
+    uint32_t frames;
+    uint8_t has_beat, playing;   /* the host's transport, if it has one */
+    double beat;                 /* the host's position at the block's first sample, in quarter notes */
+    double bpm;                  /* the host's tempo */
+} gs_block;
+void gs_host_process_block(gs_host* h, const gs_block* b, gs_sink sink, void* ctx);
+
 /* MIDI input (the MIDI thread): one channel message, received at host_ns. */
 void gs_host_midi_in(gs_host* h, uint64_t host_ns, int port, const uint8_t* bytes, int len);
 

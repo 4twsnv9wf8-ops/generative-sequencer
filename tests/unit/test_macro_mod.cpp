@@ -1,5 +1,6 @@
 // Macro modulation: an LFO or random modulator on each macro, on top of where it is set.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include "genseq/engine.hpp"
@@ -890,6 +891,78 @@ TEST_CASE("MIDI clock in: Start waits for the first clock, the notes follow the 
     period = 0; run(0.7);
     gs_host_snapshot(h, &s);
     CHECK(s.clock_following == 0);                      // the clock stopped coming: the tempo is ours again
+    gs_host_destroy(h);
+}
+
+TEST_CASE("plug-in blocks: the host's transport and beat drive the music, events at sample offsets") {
+    const char* scene = R"({ "tempo": 100, "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8",
+        "steps": { "density": 1 }, "humanize": { "timing": 0 } } ] })";
+    struct Got { std::vector<int64_t> ons, offs; int64_t base = 0; uint32_t frames = 0; bool inBlock = true; };
+    static Got g;
+    auto sink = [](void*, const gs_midi* ev, int n) {
+        for (int i = 0; i < n; ++i) {
+            if (ev[i].host_ns >= g.frames) g.inBlock = false;
+            const uint8_t k = ev[i].bytes[0] & 0xF0;
+            if (k == 0x90 && ev[i].bytes[2] > 0) g.ons.push_back(g.base + static_cast<int64_t>(ev[i].host_ns));
+            else if (k == 0x80 || k == 0x90) g.offs.push_back(g.base + static_cast<int64_t>(ev[i].host_ns));
+        }
+    };
+    char err[256];
+    gs_host* h = gs_host_create();
+    REQUIRE(gs_host_load_json(h, scene, err, 256) == 1);
+    const double sr = 48000;
+    gs_block b{}; b.sample_rate = sr; b.frames = 256; b.has_beat = 1; b.bpm = 120;
+    int64_t sample = 0; double beat = 0;
+    auto run = [&](double sec, bool playing) {
+        for (int64_t end = sample + static_cast<int64_t>(sec * sr); sample < end; sample += b.frames) {
+            b.sample_time = sample; b.beat = beat; b.playing = playing ? 1 : 0;
+            g.base = sample; g.frames = b.frames;
+            gs_host_process_block(h, &b, sink, nullptr);
+            if (playing) beat += b.frames / sr * b.bpm / 60;
+        }
+    };
+    run(0.5, false);
+    CHECK(g.ons.empty());                               // the host's transport is stopped
+    // the host plays from beat 1.3: the music starts at its next bar line, beat 4
+    beat = 1.3;
+    const int64_t start = sample;
+    run(4.0, true);
+    REQUIRE(g.ons.size() > 8);
+    CHECK(g.inBlock);
+    auto sampleOf = [&](double bt) { return start + static_cast<int64_t>(std::llround((bt - 1.3) * 60 / 120 * sr)); };
+    CHECK(std::llabs(g.ons[0] - sampleOf(4.0)) <= 1);
+    bool grid = true;                                   // every eighth on the host's beat, to the sample
+    for (std::size_t i = 0; i < g.ons.size(); ++i) if (std::llabs(g.ons[i] - sampleOf(4.0 + 0.5 * static_cast<double>(i))) > 1) grid = false;
+    CHECK(grid);
+    gs_snapshot s{}; gs_host_snapshot(h, &s);
+    CHECK(s.playing == 1 && std::abs(s.bpm - 120) < 1e-9);
+    // the host's tempo moves: the music keeps to its beat
+    b.bpm = 90; g.ons.clear();
+    const int64_t at = sample; const double atBeat = beat;
+    run(3.0, true);
+    REQUIRE(g.ons.size() > 6);
+    bool slower = true;
+    for (int64_t on : g.ons) {
+        const double bt = atBeat + static_cast<double>(on - at) / sr * 90 / 60;
+        if (std::abs(bt * 2 - std::round(bt * 2)) * 60 / 90 / 2 * sr > 1.5) slower = false;   // on an eighth, within a sample or so
+    }
+    CHECK(slower);
+    // a loop back: again from the next bar line, which is where the loop lands
+    beat = 8.0; g.ons.clear();
+    const int64_t loopAt = sample;
+    run(1.0, true);
+    REQUIRE(!g.ons.empty());
+    CHECK(std::llabs(g.ons[0] - loopAt) <= 1);
+    // the transport stops: every note off, nothing more
+    const std::size_t offsBefore = g.offs.size();
+    run(0.2, false);
+    gs_host_snapshot(h, &s);
+    CHECK(s.playing == 0);
+    CHECK(g.offs.size() >= offsBefore);
+    const std::size_t onsStopped = g.ons.size();
+    run(1.0, false);
+    CHECK_EQ(g.ons.size(), onsStopped);
+    CHECK(g.inBlock);
     gs_host_destroy(h);
 }
 
