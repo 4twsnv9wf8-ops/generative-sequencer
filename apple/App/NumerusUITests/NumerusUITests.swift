@@ -218,6 +218,29 @@ final class NumerusUITests: XCTestCase {
         tap("Performance")
     }
 
+    /// Modulate…: a rate chosen from its menu, with the modulator off, turns it on at that rate (the caption
+    /// under each fader says what the music uses).
+    func testModulationRate() {
+        tap("Modulate…")
+        let toggle = app.switches["Modulate"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "no Modulate switch")
+        if (toggle.value as? String) == "1" { toggle.tap() }          // off: as a scene without modulation opens it
+        let pop = app.popovers.firstMatch
+        let rate = pop.buttons.matching(NSPredicate(format: "label CONTAINS 'bar' OR label CONTAINS 'Rate' OR label CONTAINS '1/'")).firstMatch
+        XCTAssertTrue(rate.waitForExistence(timeout: 3), "no rate menu")
+        rate.tap()
+        let eight = app.buttons["8 bars"].firstMatch
+        XCTAssertTrue(eight.waitForExistence(timeout: 3), "no 8 bars in the menu")
+        eight.tap()
+        sleep(1)
+        XCTAssertTrue(rate.label.contains("8 bars"), "the menu still shows \(rate.label)")
+        app.tap()                                                   // close the popover
+        sleep(1)
+        let caption = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'LFO'")).firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 3), "no LFO caption")
+        XCTAssertTrue(caption.label.contains("LFO 8 bars"), "the music's rate is not 8 bars: \(caption.label)")
+    }
+
     /// The plug-in's view as a host shows it (`--show plugin`): its Scenes page, then a scene with a form.
     /// Run with NUMERUS_SHOTS set, like the App Store screenshots.
     func testPluginViewShots() throws {

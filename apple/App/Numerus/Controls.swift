@@ -377,8 +377,9 @@ struct LFOEditor: View {
     @State private var beats = 16.0
     @State private var depth = 0.5
 
+    /// Choosing a shape, a rate or a depth turns the modulator on: with it off, a choice was silently not heard.
     private func sending<T>(_ v: Binding<T>) -> Binding<T> {
-        Binding(get: { v.wrappedValue }, set: { v.wrappedValue = $0; send() })
+        Binding(get: { v.wrappedValue }, set: { v.wrappedValue = $0; on = true; send() })
     }
 
     private static let shapeNames: [(EngineState.MacroLFO.Shape, String)] = [
