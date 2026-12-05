@@ -486,6 +486,16 @@ The prototype is judged by the brief's own measures:
   sixteenths.
 - **Keep** stores the phrase in a library on the device. From there it goes back to either voice.
 - Undo is the page's own history of phrases for each voice, so it always matches what is drawn.
+- Phrase times are in ticks (480 to the quarter). The generator still thinks in sixteenths, but nothing stored is
+  tied to that grid, so notation and finer rhythm can come later without changing the representation.
+- **Hear what you play** (MIDI menu): a keyboard is heard on this iPad, sent to MIDI out, or not at all. Sent to MIDI
+  out, it never goes back to the device it came from, so a synth with its own keys does not double.
+- **Phase** (second voice): a copy of the first voice's phrase drifts against it. *Gliding* moves the copy smoothly
+  over a set time (Reich's *Piano Phase*); *By steps* jumps a whole sixteenth at a time. Go lets it drift by itself
+  (each step drifts over its time, then stays in place for its hold); Hold stops it where it is; Step ahead and Step
+  behind move one step; Return glides (or jumps) back to unison; Reverse changes direction. Drift and hold times run
+  from ½ to 16 bars. The offset is shown in steps. A new phrase lands in both voices at the same bar and keeps the
+  offset.
 
 ## 6. Open questions for you
 

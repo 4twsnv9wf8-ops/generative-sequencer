@@ -6,15 +6,16 @@ import GenSeqKit
 @MainActor
 final class ComposeModel: ObservableObject {
     /// The Compose scene's voices (presets/compose.json).
-    enum V { static let phrase = 0, tint = 1, counter = 2, canon = 3, second = 4, keys = 5, take = 6 }
+    enum V { static let phrase = 0, tint = 1, counter = 2, canon = 3, second = 4, keys = 5, take = 6, phase = 7 }
 
     enum Accompaniment: Int, CaseIterable, Codable {
-        case tvoice, counter, canon, phrase, none
-        var name: String { ["T-voice", "Counter-line", "Canon", "Its own phrase", "None"][rawValue] }
+        case tvoice, counter, canon, phase, phrase, none
+        var name: String { ["T-voice", "Counter-line", "Canon", "Phase", "Its own phrase", "None"][rawValue] }
         var about: String {
             ["Pärt’s tintinnabuli: each note answered by the nearest tone of the triad below it.",
              "A second line below, moving against the phrase by the rules of counterpoint.",
              "The phrase itself, an octave lower and two beats later.",
+             "Reich’s phasing: the phrase against a copy of itself that drifts out of line, step by step, and back.",
              "A phrase of its own: a bass line or an ostinato under the first.",
              "The phrase alone."][rawValue]
         }
@@ -70,6 +71,7 @@ final class ComposeModel: ObservableObject {
         if remember, let old = lanes[i].phrase { lanes[i].history.append(old); if lanes[i].history.count > 64 { lanes[i].history.removeFirst() } }
         lanes[i].phrase = p
         let ok = seq.setPhrase(lanes[i].voice, p, when: 2)
+        if i == 0 { _ = seq.setPhrase(V.phase, p, when: 2) }                 // the phasing copy follows the first voice
         lanes[i].status = ok ? (seq.state.playing ? "\(what) · at the next bar line" : what) : "Not taken: try again"
     }
 
@@ -134,6 +136,8 @@ final class ComposeModel: ObservableObject {
         seq.setMuted(voice: V.counter, accompaniment != .counter)
         seq.setMuted(voice: V.canon, accompaniment != .canon)
         seq.setMuted(voice: V.second, accompaniment != .phrase)
+        seq.setMuted(voice: V.phase, accompaniment != .phase)
+        if accompaniment != .phase { seq.phase(V.phase, .hold); seq.phase(V.phase, .returnToUnison) }   // back in line when left
     }
 
     // --- the library --------------------------------------------------------------------------------------
@@ -167,6 +171,7 @@ struct ComposeView: View {
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 LaneView(index: 0, title: "First voice").padding(.top, 26)
                 accompaniment.padding(.top, 30)
+                if model.accompaniment == .phase { PhasePanel().padding(.top, 18) }
                 if model.accompaniment == .phrase { LaneView(index: 1, title: "Second voice").padding(.top, 18) }
                 library.padding(.top, 30)
             }
@@ -414,5 +419,104 @@ private struct Roll: View {
         .background(c.surface.opacity(waiting ? 0.9 : 0.5))
         .accessibilityElement()
         .accessibilityLabel(phrase.map { "\($0.notes.count) notes" } ?? "empty")
+    }
+}
+
+/// Phasing directed by hand: the copy drifts ahead or behind the phrase, by gliding (continuous, Reich’s
+/// Piano Phase) or by whole steps (discrete), on its own or one step at a time, and returns to unison.
+private struct PhasePanel: View {
+    @EnvironmentObject var seq: Sequencer
+    @Environment(\.palette) private var c
+    private static let drifts: [Double] = [0.5, 1, 2, 4, 8, 16]      // bars
+    private static let holds: [Double] = [0, 0.5, 1, 2, 4, 8]        // bars
+
+    var body: some View {
+        let v = seq.state.voices.indices.contains(ComposeModel.V.phase) ? seq.state.voices[ComposeModel.V.phase] : EngineState.VoiceState()
+        let bpb = Double(max(1, seq.state.beatsPerBar))
+        let discrete = v.phaseMode == 2
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text(Self.offset(v.phaseOffset)).font(Typeface.number(28)).foregroundStyle(c.ink)
+                    .accessibilityIdentifier("phase.offset")
+                Text(Self.state(v)).font(Typeface.text(14)).foregroundStyle(c.quiet)
+                    .accessibilityIdentifier("phase.state")
+            }
+            HStack(spacing: 6) {
+                if v.phaseState == 2 { act("Hold", "pause.fill") { seq.phase(ComposeModel.V.phase, .hold) } }
+                else { act("Go", "play.fill") { seq.phase(ComposeModel.V.phase, .go) } }
+                act("Step ahead", "chevron.right") { seq.phase(ComposeModel.V.phase, .forward) }
+                act("Step behind", "chevron.left") { seq.phase(ComposeModel.V.phase, .back) }
+                act("Return", "arrow.uturn.backward") { seq.phase(ComposeModel.V.phase, .returnToUnison) }
+                act("Reverse", "arrow.left.arrow.right") { seq.phase(ComposeModel.V.phase, .reverse) }
+            }
+            HStack(alignment: .top, spacing: 28) {
+                group("Drift") {
+                    Chip(text: "Gliding", on: !discrete) { seq.phase(ComposeModel.V.phase, .mode, 0) }
+                    Chip(text: "By steps", on: discrete) { seq.phase(ComposeModel.V.phase, .mode, 1) }
+                }
+                group(discrete ? "Each step takes" : "Each step drifts over") {
+                    stepper(v.phaseTransition / bpb, Self.drifts, "drift") { seq.phase(ComposeModel.V.phase, .transition, Int($0 * bpb * 96)) }
+                }
+                group("Then stays in place for") {
+                    stepper(v.phaseHold / bpb, Self.holds, "hold") { seq.phase(ComposeModel.V.phase, .holdTime, Int($0 * bpb * 96)) }
+                }
+            }
+        }
+    }
+
+    static func offset(_ o: Double) -> String {
+        if abs(o) < 0.02 { return "In unison" }
+        let q = (abs(o) * 4).rounded() / 4
+        let whole = Int(q), frac = q - Double(whole)
+        let f = frac == 0.25 ? "¼" : frac == 0.5 ? "½" : frac == 0.75 ? "¾" : ""
+        let n = whole == 0 ? f : "\(whole)\(f)"
+        return "\(n) step\(q == 1 ? "" : "s") \(o > 0 ? "ahead" : "behind")"
+    }
+    static func state(_ v: EngineState.VoiceState) -> String {
+        switch v.phaseState {
+        case 1: return "moving one step"
+        case 2: return v.phaseDirection < 0 ? "drifting behind by itself" : "drifting ahead by itself"
+        case 3: return "returning to unison"
+        default: return "still"
+        }
+    }
+    static func bars(_ b: Double) -> String {
+        b == 0 ? "no time" : b == 0.5 ? "½ bar" : b == 1 ? "1 bar" : "\(Int(b)) bars"
+    }
+
+    private func stepper(_ now: Double, _ choices: [Double], _ id: String, _ set: @escaping (Double) -> Void) -> some View {
+        let i = choices.indices.min { abs(choices[$0] - now) < abs(choices[$1] - now) } ?? 0
+        return HStack(spacing: 4) {
+            Button { if i > 0 { set(choices[i - 1]) } } label: { Image(systemName: "minus").frame(width: 40, height: 40) }
+                .accessibilityLabel("Shorter \(id)").disabled(i == 0)
+            Text(Self.bars(choices[i])).font(Typeface.text(16)).foregroundStyle(c.ink).frame(minWidth: 64)
+                .accessibilityIdentifier("phase.\(id)")
+            Button { if i < choices.count - 1 { set(choices[i + 1]) } } label: { Image(systemName: "plus").frame(width: 40, height: 40) }
+                .accessibilityLabel("Longer \(id)").disabled(i == choices.count - 1)
+        }
+        .buttonStyle(.plain).foregroundStyle(c.quiet)
+    }
+
+    private func group<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            HStack(spacing: 6) { content() }
+        }
+    }
+
+    private func act(_ name: String, _ icon: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 16))
+                Text(name).font(Typeface.text(12)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(c.ink)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityIdentifier("phase.\(name)")
     }
 }

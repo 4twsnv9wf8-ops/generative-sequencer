@@ -143,6 +143,10 @@ public struct EngineState: Sendable {
         public var varUndo = 0, varRedo = 0, varSlots = 0, varLanes = 0, varSerial = 0
         /// When the waiting variation lands, in beats; nil none; −2 at the voice's next cycle.
         public var varAt: Double? = nil
+        // Phasing: offset in steps (+ ahead); state 0 still, 1 moving, 2 by itself, 3 returning;
+        // mode 0 none, 1 continuous, 2 discrete; transition and hold in beats.
+        public var phaseOffset = 0.0, phaseState = 0, phaseMode = 0, phaseDirection = 1
+        public var phaseTransition = 0.0, phaseHold = 0.0
         public init(step: Int64 = 0, notes: [UInt8] = [], muted: Bool = false, channel: Int = 1) {
             self.step = step; self.notes = notes; self.muted = muted; self.channel = channel
         }
@@ -192,6 +196,9 @@ public struct EngineState: Sendable {
             o.varUndo = Int(v.var_undo); o.varRedo = Int(v.var_redo); o.varSlots = Int(v.var_slots)
             o.varLanes = Int(v.var_lanes); o.varSerial = Int(v.var_serial)
             o.varAt = v.var_at == -1 ? nil : v.var_at
+            o.phaseOffset = v.phase_offset; o.phaseState = Int(v.phase_state)
+            o.phaseMode = Int(v.phase_mode); o.phaseDirection = Int(v.phase_direction)
+            o.phaseTransition = v.phase_transition; o.phaseHold = v.phase_hold
             return o
         }
         lateEvents = Int(s.late_events)
@@ -551,6 +558,12 @@ public final class Sequencer: ObservableObject {
         gs_host_voice_vary_memory(host, Int32(v), op.rawValue, Int32(b), varySettings(v).when)
     }
     /// A request still waiting (a variation or a phrase) is dropped.
+    /// Phase ops: 0 go, 1 hold, 2 step ahead, 3 step behind, 4 return, 5 mode (1 discrete),
+    /// 6 drift time, 7 hold time (both in 1/96 quarter), 8 reverse.
+    public enum PhaseOp: Int32 { case go = 0, hold, forward, back, returnToUnison, mode, transition, holdTime, reverse }
+    public func phase(_ v: Int, _ op: PhaseOp, _ value: Int = 0) {
+        gs_host_voice_phase(host, Int32(v), op.rawValue, Int32(value))
+    }
     public func cancelPending(_ v: Int) { gs_host_voice_vary_memory(host, Int32(v), 9, 0, 0) }
     /// The voice plays the phrase from its start at `when` (1 beat, 2 bar …; at once while stopped).
     @discardableResult
