@@ -78,4 +78,83 @@ final class NumerusUITests: XCTestCase {
         tap("Stop")
         XCTAssertTrue(button("Play").waitForExistence(timeout: 3))
     }
+
+    private func beginning(_ prefix: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+    private func replaceText(_ field: XCUIElement, with text: String) {
+        field.tap()
+        if let old = field.value as? String, !old.isEmpty {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2))
+        }
+        field.typeText(text)
+    }
+
+    func testControlsPatternTakeAndSave() {
+        tap("Play")
+        stillPlaying()
+
+        // a macro fader: dragged up, its value moves
+        let density = app.descendants(matching: .any)["Density"].firstMatch
+        XCTAssertTrue(density.waitForExistence(timeout: 5), "no Density fader")
+        let before = density.value as? String
+        density.swipeUp()
+        let moved = NSPredicate { _, _ in (density.value as? String) != before }
+        expectation(for: moved, evaluatedWith: nil); waitForExpectations(timeout: 3)
+
+        // the key: E, then back to the scene's key
+        beginning("Key: ").tap()
+        tap("E")
+        let inE = beginning("Key: E ")
+        XCTAssertTrue(inE.waitForExistence(timeout: 8), "the key did not move to E")
+        if !beginning("Back to the scene's key").exists { beginning("Key: ").tap() }
+        beginning("Back to the scene's key").tap()
+        XCTAssertTrue(beginning("Key: C ").waitForExistence(timeout: 8) || !inE.exists, "the key did not come back")
+        if app.popovers.count > 0 { app.tap() }
+
+        // a take: one bar, playing in the voice's place, then released
+        voiceRow("Figure").tap()
+        tap("1 bar")
+        XCTAssertTrue(button("Release").waitForExistence(timeout: 8), "the take did not start")
+        tap("Release")
+        tap("Done")
+
+        // the pattern editor: a rhythm step changed, applied while playing
+        voiceRow("Figure").tap()
+        tap("Edit the definition…")
+        tap("Pattern")
+        let step = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Step 1:'")).firstMatch
+        if !step.waitForExistence(timeout: 3) {
+            // no rhythm written yet: give it eight steps
+            tap("8")
+        }
+        XCTAssertTrue(step.waitForExistence(timeout: 5), "no rhythm steps")
+        let was = step.label
+        step.tap()
+        XCTAssertNotEqual(step.label, was, "the step did not change")
+        tap("Apply")
+        XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 6))
+        stillPlaying()
+
+        // save as a new scene, under a name; it becomes the scene shown
+        beginning("Save…").tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        replaceText(field, with: "UI test scene")
+        if app.alerts.buttons["Save as a new scene"].exists { app.alerts.buttons["Save as a new scene"].tap() }
+        else { app.alerts.buttons["Save"].tap() }
+        XCTAssertTrue(app.staticTexts["UI test scene"].waitForExistence(timeout: 5), "the saved scene is not shown")
+
+        // and delete it from the scenes page
+        tap("Scenes")
+        if beginning("Your scenes").waitForExistence(timeout: 2) { beginning("Your scenes").tap() }
+        let row = beginning("UI test scene")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the saved scene is not listed")
+        row.press(forDuration: 1.2)
+        tap("Delete…")
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
+        XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable, "the scene is still listed")
+    }
 }
