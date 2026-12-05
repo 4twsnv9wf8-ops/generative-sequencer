@@ -63,7 +63,12 @@ public final class PluginEngine: @unchecked Sendable {
     public func play() { gs_host_play(host) }
     public func stop() { gs_host_stop(host) }
 
-    public struct State: Sendable { public var playing = false, bar = 0, beat = 0.0, beatsPerBar = 4, bpm = 120.0 }
+    public struct State: Sendable {
+        public var playing = false, bar = 0, beat = 0.0, beatsPerBar = 4, bpm = 120.0
+        public init(playing: Bool = false, bar: Int = 0, beat: Double = 0, beatsPerBar: Int = 4, bpm: Double = 120) {
+            self.playing = playing; self.bar = bar; self.beat = beat; self.beatsPerBar = beatsPerBar; self.bpm = bpm
+        }
+    }
     public func state() -> State {
         var s = gs_snapshot()
         gs_host_snapshot(host, &s)

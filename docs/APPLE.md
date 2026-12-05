@@ -67,12 +67,15 @@ swift build -c release
 
 **Recording:** the round button beside Play records everything sent, from the next bar line (or from Play), until it is pressed again. The recording becomes a type 1 MIDI file: a conductor track with the tempo and meter (and their changes) and a named track per voice, notes still sounding ended. Files go to Documents/Recordings, shown in Files under Numerus, and the app offers each one to share. The host records into a buffer made before recording starts (about half a million messages), so the real-time thread allocates nothing; `gs_host_record` and `gs_host_record_smf` are the C API.
 
+**AUv3 plug-in:** the app carries a MIDI processor audio unit (`aumi`, "Numerus", manufacturer `Nmrs`, subtype `nmrs`) for AUM, Logic, Cubasis and other hosts. Its view lists the bundled scenes; choosing one while the host plays brings it in at the next bar line, as an edit does in the app. The host leads: its transport plays and stops the plug-in, which starts at the host's next bar line, keeps to the host's beat and tempo, and starts again at the next bar line after a loop or a jump. The MIDI goes out through the host's MIDI output, to the sample. A host without a transport gets Play and Stop in the view instead. MIDI sent into the plug-in reaches the voices that listen (Markov). The scene is saved with the host's session. Underneath, `gs_host_process_block` renders exactly each render block on the host's sample clock, with event times as sample offsets; `PluginEngine` in GenSeqKit wraps it.
+
+Not yet in the plug-in: the voice, form and macro pages (the scene plays as written), parameters the host can automate, and user scenes from the app (the plug-in is a separate process, and sharing them needs an App Group).
+
 **Testing the app** (on a Mac, with an iPad simulator; `<sim>` is its id from `xcrun simctl list devices`):
-- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check. It removes the scenes it saves.
+- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check, ending with the plug-in: found, loaded, rendered against a host's transport, its first note on the host's bar line. It removes the scenes it saves.
 - **UI test:** `xcodebuild test -project apple/App/Numerus.xcodeproj -scheme NumerusUITests -destination 'id=<sim>'` taps through the app: play, a voice's sheet, adding a voice from the catalog, renaming it in the editor, a form, undo, and the scenes page, checking after each edit that the scene is still playing.
 
 ## Not yet
 
 - **Ableton Link:** needs Ableton's Link SDK (GPL or a licence from Ableton), so it waits on that decision.
 - **Song position:** Continue starts from the beginning; Song Position Pointer is not followed.
-- **AUv3:** a MIDI processor (`aumi`) host for running inside AUM or Logic. It uses the same EngineHost, with the host's block as the window and no lookahead.
