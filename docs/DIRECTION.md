@@ -496,6 +496,22 @@ The prototype is judged by the brief's own measures:
   behind move one step; Return glides (or jumps) back to unison; Reverse changes direction. Drift and hold times run
   from ½ to 16 bars. The offset is shown in steps. A new phrase lands in both voices at the same bar and keeps the
   offset.
+- **Process** (each voice): a process runs on the phrase stage by stage, and each stage lands exactly where the
+  voice's pattern comes round (the voice's cycle, not the bar line, since a stage can change the length).
+  - *Grow cells* (Glass): the phrase falls into cells of two to four notes, each beginning on a beat where it can.
+    It starts from one note in each cell; each stage gives a cell one more note (from the first cell on) until the
+    phrase is as written, then each stage repeats one more cell once more (up to four times each). Below the
+    written phrase the cells are shortened from the last cell back. The length changes with every stage, so the
+    music falls across the bar lines, as in Glass.
+  - *Build up* (Reich, Drumming): the cycle's length never changes. It starts from one note (the phrase's first
+    downbeat); each stage replaces a rest with one of the phrase's notes, usually next to what is already there,
+    until the pattern is whole, then takes them away again. *Another order* draws a new order.
+  - Directed by: Go on / Stay, Stage on, Stage back (one stage, then it stays), Turn round, As written / Whole (back
+    to the phrase, and it stays), how many times each stage plays (1 to 8 cycles), and at either end Turn back or
+    Stop. Choosing a process starts it from its smallest stage, growing.
+  - New material (Generate, Develop, a phrase from the library …) goes through the process at its current stage:
+    the process carries on with what was asked for. Keep keeps the stage as it sounds.
+  - The phasing copy follows the first voice's stages.
 
 ## 6. Open questions for you
 

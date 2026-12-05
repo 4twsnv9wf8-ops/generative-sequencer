@@ -850,7 +850,7 @@ void Engine::landVariation(Voice& v, MusicalTime t) {
     if (phrase) {
         // The phrase begins at the moment asked for, in the time the voice would keep unphased. A phasing voice is
         // ahead (or behind) of that by its drift and its skipped steps: it starts as far into the phrase.
-        int64_t k = v.phaseSkips;
+        int64_t k = s.pendingCycle ? 0 : v.phaseSkips;          // at its own cycle it is already where it should be
         if (!s.pendingCycle && s.pendingAt != kNever && v.cfg.stepLen > 0)
             k += floorDiv(v.nextVoiceTime - v.phaseRef.voiceTime(s.pendingAt), v.cfg.stepLen);
         for (int64_t i = 0; i < k; ++i) skipStepSilently(v);

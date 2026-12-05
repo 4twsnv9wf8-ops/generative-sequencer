@@ -61,6 +61,8 @@ typedef struct {
     uint8_t phase_mode;          /* 0 none, 1 continuous, 2 discrete */
     int8_t phase_direction;      /* +1 ahead, −1 behind */
     double phase_transition, phase_hold;   /* beats */
+    uint32_t cycles;             /* times the voice's pattern has come round */
+    int32_t cycle_pos, cycle_len;   /* where in its pattern it is, and the pattern's length, in rhythm steps */
 } gs_voice_state;
 
 /* A note starting or ending, as it sounds: for drawing what the voices play. */
@@ -247,6 +249,12 @@ int gs_phrase_develop(const gs_phrase* in, uint32_t seed, gs_phrase* out);      
 const char* gs_phrase_develop_name(int step);
 int gs_phrase_simplify(const gs_phrase* in, gs_phrase* out);                        /* 0: it cannot be simpler */
 void gs_phrase_answer(const gs_phrase* in, gs_phrase* out);
+/* Glass's cells: level 0 as written, > 0 cells repeated, < 0 cells shortened (see phrase.hpp). */
+void gs_phrase_cells_range(const gs_phrase* in, int* lo, int* hi);
+int gs_phrase_cells(const gs_phrase* in, int level, gs_phrase* out);                /* 0: level out of range */
+int gs_phrase_cells_shape(const gs_phrase* in, int level, uint8_t* out, int max);   /* the number of cells */
+/* Reich's construction: `count` of the notes sound, in an order that `seed` varies. */
+void gs_phrase_build(const gs_phrase* in, int count, uint32_t seed, gs_phrase* out);
 /* The voice plays the phrase from its start at `when` (as vary: 0 step, 1 beat, 2 bar, 3 its cycle, 4 phrase;
  * at once while stopped), undoable with vary_memory. Interface thread; waits for the real-time thread. */
 int gs_host_voice_set_phrase(gs_host* h, int voice, const gs_phrase* phrase, int when);

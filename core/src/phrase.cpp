@@ -501,6 +501,123 @@ void phraseToPattern(const Phrase& ph, Pattern& p) {
     if (p.pitch.length == 0) { p.pitch.length = 1; }
 }
 
+namespace {
+struct Cells { FixedVector<int, kPhraseNotes> first; int n = 0; };   // the first note of each cell
+void cellsOf(const Phrase& in, Cells& c) {
+    c = Cells{};
+    int size = 0;
+    for (std::size_t i = 0; i < in.notes.size(); ++i) {
+        const int at = in.notes[i].at;
+        const bool start = i == 0 || size >= 4 || (size >= 2 && strength(at, in.bar) >= 3);
+        if (start) { c.first.push_back(static_cast<int>(i)); size = 0; }
+        ++size;
+    }
+    c.n = static_cast<int>(c.first.size());
+}
+int cellSize(const Phrase& in, const Cells& c, int i) {
+    const int e = i + 1 < c.n ? c.first[static_cast<std::size_t>(i + 1)] : static_cast<int>(in.notes.size());
+    return e - c.first[static_cast<std::size_t>(i)];
+}
+int cellStart(const Phrase& in, const Cells& c, int i) { return i == 0 ? 0 : in.notes[static_cast<std::size_t>(c.first[static_cast<std::size_t>(i)])].at; }
+int cellEnd(const Phrase& in, const Cells& c, int i) { return i + 1 < c.n ? cellStart(in, c, i + 1) : in.length; }
+
+// How many times each cell sounds, and how many of its notes it keeps, at `level`.
+void cellPlan(const Phrase& in, const Cells& c, int level, int* reps, int* keep) {
+    for (int i = 0; i < c.n; ++i) { reps[i] = 1; keep[i] = cellSize(in, c, i); }
+    if (level > 0) {
+        for (int i = 0; i < c.n; ++i) reps[i] = 1 + level / c.n + (i < level % c.n ? 1 : 0);
+    } else {
+        int k = -level;
+        while (k > 0) {
+            bool any = false;
+            for (int i = c.n - 1; i >= 0 && k > 0; --i) if (keep[i] > 1) { --keep[i]; --k; any = true; }
+            if (!any) break;
+        }
+    }
+}
+// The cells laid out; false if it would not fit.
+bool cellsBuild(const Phrase& in, const Cells& c, int level, Phrase& out) {
+    std::array<int, kPhraseNotes> reps{}, keep{};
+    cellPlan(in, c, level, reps.data(), keep.data());
+    out = in;
+    out.notes.clear();
+    int cursor = 0;
+    for (int i = 0; i < c.n; ++i) {
+        const int s = cellStart(in, c, i), f = c.first[static_cast<std::size_t>(i)];
+        const int e = keep[i] < cellSize(in, c, i) ? in.notes[static_cast<std::size_t>(f + keep[i])].at : cellEnd(in, c, i);
+        const int span = std::max(kPhrase16, e - s);
+        for (int r = 0; r < reps[i]; ++r) {
+            for (int j = 0; j < keep[i]; ++j) {
+                if (out.notes.size() >= kPhraseNotes) return false;
+                PhraseNote x = in.notes[static_cast<std::size_t>(f + j)];
+                x.at = x.at - s + cursor;
+                x.len = std::min(x.len, cursor + span - x.at);
+                out.notes.push_back(x);
+            }
+            cursor += span;
+            if (cursor > kMaxSteps * kPhrase16) return false;
+        }
+    }
+    out.length = cursor;
+    tidy(out);
+    return true;
+}
+} // namespace
+
+PhraseRange phraseCellsRange(const Phrase& in) {
+    PhraseRange r;
+    if (in.notes.empty()) return r;
+    Cells c; cellsOf(in, c);
+    for (int i = 0; i < c.n; ++i) r.lo -= cellSize(in, c, i) - 1;
+    Phrase tmp;
+    while (r.hi < 3 * c.n && cellsBuild(in, c, r.hi + 1, tmp)) ++r.hi;    // at most four times each
+    return r;
+}
+bool phraseCells(const Phrase& in, int level, Phrase& out) {
+    const PhraseRange r = phraseCellsRange(in);
+    if (level < r.lo || level > r.hi) { out = in; return false; }
+    Cells c; cellsOf(in, c);
+    if (c.n == 0) { out = in; return level == 0; }
+    return cellsBuild(in, c, level, out);
+}
+int phraseCellsShape(const Phrase& in, int level, uint8_t* out, int max) {
+    Cells c; cellsOf(in, c);
+    std::array<int, kPhraseNotes> reps{}, keep{};
+    cellPlan(in, c, level, reps.data(), keep.data());
+    for (int i = 0; i < c.n && i < max; ++i) out[i] = static_cast<uint8_t>(level >= 0 ? reps[i] : keep[i]);
+    return c.n;
+}
+
+void phraseBuild(const Phrase& in, int count, uint32_t seed, Phrase& out) {
+    out = in;
+    const int n = static_cast<int>(in.notes.size());
+    count = clampi(count, 0, n);
+    if (count >= n) return;
+    out.notes.clear();
+    Rng r(seed, 0xB01D);
+    std::array<bool, kPhraseNotes> in_{};
+    std::array<int, kPhraseNotes> noise{};
+    for (int i = 0; i < n; ++i) noise[static_cast<std::size_t>(i)] = static_cast<int>(r.below(seed == 0 ? 1 : 16));
+    for (int k = 0; k < count; ++k) {
+        int best = -1, bestScore = -1;
+        for (int i = 0; i < n; ++i) {
+            if (in_[static_cast<std::size_t>(i)]) continue;
+            const int at = in.notes[static_cast<std::size_t>(i)].at;
+            int near = 0;
+            for (int j = 0; j < n && k > 0; ++j) {
+                if (!in_[static_cast<std::size_t>(j)]) continue;
+                int d = std::abs(in.notes[static_cast<std::size_t>(j)].at - at);
+                d = std::min(d, in.length - d);
+                if (d <= 2 * kPhrase16) near = 1;
+            }
+            const int score = (k == 0 ? (at == 0 ? 100 : 0) : near * 14) + strength(at, in.bar) * 6 + noise[static_cast<std::size_t>(i)];
+            if (score > bestScore) { bestScore = score; best = i; }
+        }
+        in_[static_cast<std::size_t>(best)] = true;
+    }
+    for (int i = 0; i < n; ++i) if (in_[static_cast<std::size_t>(i)]) out.notes.push_back(in.notes[static_cast<std::size_t>(i)]);
+}
+
 bool phraseFromPattern(const Pattern& p, int barTicks, Phrase& out) {
     const int S = kPhraseStepTicks;
     out = Phrase{};

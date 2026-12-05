@@ -60,6 +60,21 @@ bool phraseSimplify(const Phrase& in, Phrase& out);
 // half becomes the answer to its first). The answer closes on the tonic.
 void phraseAnswer(const Phrase& in, Phrase& out);
 
+// --- processes (docs/DIRECTION.md §5.1) ---------------------------------------------------------------
+// Glass's additive and subtractive cells. The phrase falls into cells (two to four notes, each beginning on a beat
+// where it can). Level 0 is the phrase as written. Above 0 the cells are repeated, one more time each level, cell by
+// cell from the first; below 0 they are shortened, one note fewer each level, from the last cell back, until each
+// is a single note. The length changes with the level.
+struct PhraseRange { int lo = 0, hi = 0; };
+PhraseRange phraseCellsRange(const Phrase& in);
+bool phraseCells(const Phrase& in, int level, Phrase& out);              // false: level out of range
+// Per cell: how many times it sounds (level ≥ 0) or how many of its notes it keeps (level < 0). Returns the cells.
+int phraseCellsShape(const Phrase& in, int level, uint8_t* out, int max);
+// Reich's construction within a fixed cycle: `count` of the phrase's notes sound, the rest are rests. The notes
+// come in one at a time, the strongest place first, then most often next to what is already there; `seed` gives
+// another order. The length never changes.
+void phraseBuild(const Phrase& in, int count, uint32_t seed, Phrase& out);
+
 // The phrase as a step pattern and back. A Steps voice plays a grid: today one step is a sixteenth, and what lies
 // between is moved to the nearest sixteenth (the phrase itself keeps its exact times).
 constexpr int kPhraseStepTicks = kPhrase16;

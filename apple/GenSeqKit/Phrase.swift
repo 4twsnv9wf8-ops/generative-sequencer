@@ -52,6 +52,30 @@ public struct Phrase: Equatable, Codable, Sendable {
         return Phrase(out)
     }
 
+    /// Glass's cells: level 0 as written, above it cells repeated, below it cells shortened.
+    public var cellsRange: ClosedRange<Int> {
+        var i = c, lo: Int32 = 0, hi: Int32 = 0
+        gs_phrase_cells_range(&i, &lo, &hi)
+        return Int(lo)...Int(max(lo, hi))
+    }
+    public func cells(_ level: Int) -> Phrase? {
+        var i = c, out = gs_phrase()
+        return gs_phrase_cells(&i, Int32(level), &out) == 1 ? Phrase(out) : nil
+    }
+    /// Per cell: times it sounds (level ≥ 0) or notes it keeps (level < 0).
+    public func cellsShape(_ level: Int) -> [Int] {
+        var i = c
+        var out = [UInt8](repeating: 0, count: 64)
+        let n = Int(gs_phrase_cells_shape(&i, Int32(level), &out, 64))
+        return out.prefix(min(n, 64)).map(Int.init)
+    }
+    /// Reich's construction: `count` of the notes sound, the rest are rests; `seed` gives another order.
+    public func built(_ count: Int, seed: UInt32) -> Phrase {
+        var i = c, out = gs_phrase()
+        gs_phrase_build(&i, Int32(count), seed, &out)
+        return Phrase(out)
+    }
+
     public init() {}
 
     private enum Keys: String, CodingKey { case notes, length, bar, kind, character, shape, surface, steps }

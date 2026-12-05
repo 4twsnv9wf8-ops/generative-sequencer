@@ -21,6 +21,54 @@ final class ComposeModel: ObservableObject {
         }
     }
 
+    /// A process run on a voice's phrase, stage by stage (docs/DIRECTION.md §5.1).
+    enum ProcessKind: Int, CaseIterable {
+        case none, cells, build
+        var name: String { ["As it is", "Grow cells", "Build up"][rawValue] }
+        var about: String {
+            ["The phrase as it is.",
+             "Glass: the phrase in cells of a few notes. From one note in each, the cells grow back to the phrase, then repeat, one more time each stage, and turn back.",
+             "Reich: the pattern built up in its own cycle, one note in place of a rest at a time, and taken away again."][rawValue]
+        }
+    }
+    struct Process {
+        var kind = ProcessKind.none
+        var level = 0
+        var auto = false
+        var direction = 1
+        var repeats = 2                    // cycles each stage plays
+        var turnBack = true                // at either end: back the other way, or stop
+        var seed: UInt32 = 0               // Build up: the order the notes come in
+        var stagedAt = 0                   // the voice's cycle count when the last stage was handed over
+        var stage: Phrase?                 // what plays, when it is not the phrase as written
+
+        func range(_ p: Phrase) -> ClosedRange<Int> {
+            switch kind {
+            case .none: return 0...0
+            case .cells: return p.cellsRange
+            case .build: return 1...max(1, p.notes.count)
+            }
+        }
+        func apply(_ p: Phrase) -> Phrase {
+            switch kind {
+            case .none: return p
+            case .cells: return p.cells(level) ?? p
+            case .build: return p.built(level, seed: seed)
+            }
+        }
+        func describe(_ p: Phrase) -> String {
+            let r = range(p)
+            switch kind {
+            case .none: return ""
+            case .build: return level >= r.upperBound ? "All \(r.upperBound) notes: the pattern built" : "\(level) of \(r.upperBound) notes"
+            case .cells:
+                if level == 0 { return "As written" }
+                let shape = p.cellsShape(level).map(String.init).joined(separator: " · ")
+                return level > 0 ? "Cells repeated \(shape)" : "Notes in each cell \(shape)"
+            }
+        }
+    }
+
     struct Lane {
         var voice: Int
         var kind: Phrase.Kind
@@ -29,7 +77,9 @@ final class ComposeModel: ObservableObject {
         var phrase: Phrase?
         var history: [Phrase] = []
         var status = ""
-        var landedTick = 0.0              // where in the music (phrase ticks) the phrase last began
+        var process = Process()
+        /// What the voice plays: the phrase, or the stage of its process.
+        var shown: Phrase? { process.kind == .none ? phrase : (process.stage ?? phrase) }
     }
 
     struct Kept: Codable, Identifiable, Equatable {
@@ -70,8 +120,16 @@ final class ComposeModel: ObservableObject {
     private func adopt(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool = true) {
         if remember, let old = lanes[i].phrase { lanes[i].history.append(old); if lanes[i].history.count > 64 { lanes[i].history.removeFirst() } }
         lanes[i].phrase = p
-        let ok = seq.setPhrase(lanes[i].voice, p, when: 2)
-        if i == 0 { _ = seq.setPhrase(V.phase, p, when: 2) }                 // the phasing copy follows the first voice
+        var play = p
+        if lanes[i].process.kind != .none {                                  // the process goes on with the new material
+            let r = lanes[i].process.range(p)
+            lanes[i].process.level = min(max(lanes[i].process.level, r.lowerBound), r.upperBound)
+            play = lanes[i].process.apply(p)
+            lanes[i].process.stage = play
+            lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
+        }
+        let ok = seq.setPhrase(lanes[i].voice, play, when: 2)
+        if i == 0 { _ = seq.setPhrase(V.phase, play, when: 2) }              // the phasing copy follows the first voice
         lanes[i].status = ok ? (seq.state.playing ? "\(what) · at the next bar line" : what) : "Not taken: try again"
     }
 
@@ -103,6 +161,7 @@ final class ComposeModel: ObservableObject {
         let v = lanes[i].voice
         let waiting = seq.state.voices.indices.contains(v) && seq.state.voices[v].varPending
         seq.cancelPending(v)
+        lanes[i].process.auto = false
         if waiting, let back = lanes[i].history.popLast() { lanes[i].phrase = back }
         lanes[i].status = "Holding: it plays on as it is"
     }
@@ -125,6 +184,77 @@ final class ComposeModel: ObservableObject {
         adopt(i, p, "Taken from the keyboard", seq)
     }
 
+    // --- processes ------------------------------------------------------------------------------------------
+    private func cycles(_ v: Int, _ seq: Sequencer) -> Int {
+        seq.state.voices.indices.contains(v) ? seq.state.voices[v].cycles : 0
+    }
+    /// The stage at the process's level goes to the voice, where its pattern next comes round.
+    private func stage(_ i: Int, _ seq: Sequencer) {
+        guard let p = lanes[i].phrase else { return }
+        let s = lanes[i].process.apply(p)
+        lanes[i].process.stage = s
+        lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
+        _ = seq.setPhrase(lanes[i].voice, s, when: 3)
+        if i == 0 { _ = seq.setPhrase(V.phase, s, when: 3) }
+    }
+    func setProcess(_ i: Int, _ k: ProcessKind, _ seq: Sequencer) {
+        guard let p = lanes[i].phrase else { return }
+        lanes[i].process.kind = k
+        lanes[i].process.direction = 1
+        lanes[i].process.seed = k == .build ? .random(in: 1...UInt32.max) : 0
+        lanes[i].process.level = lanes[i].process.range(p).lowerBound        // from the least, growing
+        lanes[i].process.auto = k != .none
+        stage(i, seq)
+        lanes[i].status = k == .none ? "As it is · when the pattern comes round" : "\(k.name) · it grows by itself; Hold to stay"
+    }
+    /// One stage on (or back), then it stays.
+    func processStep(_ i: Int, _ d: Int, _ seq: Sequencer) {
+        guard let p = lanes[i].phrase, lanes[i].process.kind != .none else { return }
+        let r = lanes[i].process.range(p)
+        let l = lanes[i].process.level + d
+        lanes[i].process.auto = false
+        guard r.contains(l) else { lanes[i].status = d > 0 ? "As far as it goes" : "As little as it goes"; return }
+        lanes[i].process.level = l
+        stage(i, seq)
+    }
+    func processGo(_ i: Int, _ on: Bool) {
+        lanes[i].process.auto = on
+    }
+    func processReverse(_ i: Int) { lanes[i].process.direction *= -1 }
+    /// Back to the phrase as written (Grow cells) or whole (Build up), and it stays.
+    func processReturn(_ i: Int, _ seq: Sequencer) {
+        guard let p = lanes[i].phrase else { return }
+        lanes[i].process.auto = false
+        lanes[i].process.level = lanes[i].process.kind == .cells ? 0 : lanes[i].process.range(p).upperBound
+        stage(i, seq)
+    }
+    func processOrder(_ i: Int, _ seq: Sequencer) {
+        lanes[i].process.seed = .random(in: 1...UInt32.max)
+        stage(i, seq)
+    }
+    /// Called as the music moves: a process going by itself hands over its next stage during the last repeat
+    /// of the one playing, so the change lands exactly where the pattern comes round.
+    func tick(_ seq: Sequencer) {
+        guard seq.state.playing else { return }
+        for i in lanes.indices where lanes[i].process.kind != .none && lanes[i].process.auto {
+            guard let p = lanes[i].phrase else { continue }
+            let v = lanes[i].voice
+            guard seq.state.voices.indices.contains(v) else { continue }
+            let vs = seq.state.voices[v]
+            if vs.cycles < lanes[i].process.stagedAt { lanes[i].process.stagedAt = vs.cycles }   // the count began again
+            guard !vs.varPending, vs.cycles >= lanes[i].process.stagedAt + lanes[i].process.repeats else { continue }
+            let r = lanes[i].process.range(p)
+            var l = lanes[i].process.level + lanes[i].process.direction
+            if !r.contains(l) {
+                guard lanes[i].process.turnBack, r.count > 1 else { lanes[i].process.auto = false; continue }
+                lanes[i].process.direction *= -1
+                l = lanes[i].process.level + lanes[i].process.direction
+            }
+            lanes[i].process.level = l
+            stage(i, seq)
+        }
+    }
+
     // --- the second voice -------------------------------------------------------------------------------
     func setAccompaniment(_ a: Accompaniment, _ seq: Sequencer) {
         accompaniment = a
@@ -142,7 +272,8 @@ final class ComposeModel: ObservableObject {
 
     // --- the library --------------------------------------------------------------------------------------
     func keep(_ i: Int) {
-        guard let p = lanes[i].phrase else { return }
+        guard var p = lanes[i].shown else { return }
+        if lanes[i].process.kind != .none { p.shape = 0; p.surface = 0 }     // a stage has no shape of its own
         let n = library.filter { $0.phrase.kind == p.kind }.count + 1
         library.insert(Kept(phrase: p, name: "\(p.kind.name) \(n)"), at: 0)
         save()
@@ -181,15 +312,8 @@ struct ComposeView: View {
         }
         .scrollIndicators(.hidden)
         .onAppear { model.prepare(app) }
-        .onChange(of: seq.state.playing) { _, on in if on { for i in model.lanes.indices { model.lanes[i].landedTick = 0 } } }
-        .onChange(of: seq.state.voices.map(\.varPending)) { was, now in
-            for i in model.lanes.indices {
-                let v = model.lanes[i].voice
-                guard was.indices.contains(v), now.indices.contains(v), was[v], !now[v] else { continue }
-                let bar = Double(Phrase.tpq * max(1, seq.state.beatsPerBar))
-                model.lanes[i].landedTick = (seq.state.positionBeats * Double(Phrase.tpq) / bar).rounded(.down) * bar   // it landed on this bar line
-            }
-        }
+        .onChange(of: seq.state.voices.map(\.cycles)) { _, _ in model.tick(seq) }
+        .onChange(of: seq.state.voices.map(\.varPending)) { _, _ in model.tick(seq) }
     }
 
     private var transport: some View {
@@ -320,7 +444,7 @@ private struct LaneView: View {
                     }
                 }
             }
-            Roll(phrase: lane.phrase, playhead: playhead(lane), waiting: pending)
+            Roll(phrase: lane.shown, playhead: playhead(lane), waiting: pending)
                 .frame(height: 150)
                 .overlay(Rectangle().strokeBorder(pending ? c.accent : c.rule, lineWidth: 1))
             HStack(spacing: 8) {
@@ -335,14 +459,17 @@ private struct LaneView: View {
                 act("Undo", "arrow.uturn.backward") { model.undo(index, seq) }
                 act("Keep", "tray.and.arrow.down") { model.keep(index) }
             }
+            ProcessRow(index: index)
         }
     }
 
     private func playhead(_ lane: ComposeModel.Lane) -> Double? {
-        guard seq.state.playing, let p = lane.phrase, p.length > 0 else { return nil }
-        let at = seq.state.positionBeats * Double(Phrase.tpq) - lane.landedTick
-        guard at >= 0 else { return nil }
-        return at.truncatingRemainder(dividingBy: Double(p.length)) / Double(p.length)
+        guard seq.state.playing, seq.state.voices.indices.contains(lane.voice) else { return nil }
+        let v = seq.state.voices[lane.voice]
+        guard v.cycleLen > 0, !v.varPending || lane.process.kind == .none else { return nil }
+        let frac = (seq.state.positionBeats * 4).truncatingRemainder(dividingBy: 1)   // through the sixteenth
+        let at = (Double(v.cyclePos) - 1 + frac + Double(v.cycleLen)).truncatingRemainder(dividingBy: Double(v.cycleLen))
+        return at / Double(v.cycleLen)
     }
 
     private func group<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -518,5 +645,86 @@ private struct PhasePanel: View {
         .buttonStyle(.plain)
         .accessibilityLabel(name)
         .accessibilityIdentifier("phase.\(name)")
+    }
+}
+
+/// A process on the lane's phrase: which one, where it is, and how it is directed.
+private struct ProcessRow: View {
+    let index: Int
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    private static let repeats = [1, 2, 3, 4, 6, 8]
+
+    var body: some View {
+        let lane = model.lanes[index]
+        let pr = lane.process
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text("Process").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                ForEach(ComposeModel.ProcessKind.allCases, id: \.self) { k in
+                    Chip(text: k.name, on: pr.kind == k) { model.setProcess(index, k, seq) }
+                        .accessibilityIdentifier("lane\(index).process.\(k.name)")
+                }
+                Spacer()
+                if pr.kind != .none, let p = lane.phrase {
+                    Text(pr.describe(p) + (pr.auto ? (pr.direction > 0 ? " · growing" : " · shrinking") : " · staying"))
+                        .font(Typeface.text(14)).foregroundStyle(c.ink)
+                        .accessibilityIdentifier("lane\(index).process.state")
+                }
+            }
+            if pr.kind == .none {
+                Text(ComposeModel.ProcessKind.cells.about + " " + ComposeModel.ProcessKind.build.about)
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 8) {
+                    if pr.auto { act("Stay", "pause.fill") { model.processGo(index, false) } }
+                    else { act("Go on", "play.fill") { model.processGo(index, true) } }
+                    act("Stage back", "minus") { model.processStep(index, -1, seq) }
+                    act("Stage on", "plus") { model.processStep(index, 1, seq) }
+                    act("Turn round", "arrow.left.arrow.right") { model.processReverse(index) }
+                    act(pr.kind == .cells ? "As written" : "Whole", "arrow.uturn.backward") { model.processReturn(index, seq) }
+                    if pr.kind == .build { act("Another order", "shuffle") { model.processOrder(index, seq) } }
+                    Rectangle().fill(c.rule).frame(width: 1, height: 36).padding(.horizontal, 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Each stage plays").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                        HStack(spacing: 4) {
+                            let i = Self.repeats.firstIndex(of: pr.repeats) ?? 1
+                            Button { if i > 0 { model.lanes[index].process.repeats = Self.repeats[i - 1] } } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
+                                .accessibilityLabel("Fewer repeats").disabled(i == 0)
+                            Text("\(pr.repeats)×").font(Typeface.number(20)).foregroundStyle(c.ink).frame(minWidth: 36)
+                                .accessibilityIdentifier("lane\(index).process.repeats")
+                            Button { if i < Self.repeats.count - 1 { model.lanes[index].process.repeats = Self.repeats[i + 1] } } label: { Image(systemName: "plus").frame(width: 36, height: 36) }
+                                .accessibilityLabel("More repeats").disabled(i == Self.repeats.count - 1)
+                        }
+                        .buttonStyle(.plain).foregroundStyle(c.quiet)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("At the end").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                        HStack(spacing: 4) {
+                            Chip(text: "Turn back", on: pr.turnBack) { model.lanes[index].process.turnBack = true }
+                            Chip(text: "Stop", on: !pr.turnBack) { model.lanes[index].process.turnBack = false }
+                        }
+                        .fixedSize()
+                    }
+                }
+            }
+        }
+    }
+
+    private func act(_ name: String, _ icon: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 14))
+                Text(name).font(Typeface.text(12)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(c.ink)
+            .frame(minWidth: 72, maxWidth: .infinity, minHeight: 48)
+            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityIdentifier("lane\(index).process.\(name)")
     }
 }

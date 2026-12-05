@@ -739,6 +739,8 @@ void EngineHost::publish(uint64_t nowNs) {
         o.var_serial = v.var.serial;
         o.var_at = !v.var.pending ? -1.0 : (v.var.pendingCycle ? -2.0 : static_cast<double>(v.var.pendingAt) / static_cast<double>(genseq::kQuarter));
         o.phase_offset = eng_->phaseOffsetSteps(v);
+        o.cycles = static_cast<uint32_t>(v.cycles);
+        o.cycle_pos = v.rpos; o.cycle_len = v.mem.current().rhythm.length;
         o.phase_state = static_cast<uint8_t>(v.phaseReturn ? 3 : (v.phaseNext == genseq::kNever && v.phaseStage == 0) ? 0 : (v.phaseAuto ? 2 : 1));
         o.phase_mode = static_cast<uint8_t>(v.cfg.phasing.mode);
         o.phase_direction = static_cast<int8_t>(v.cfg.phasing.direction >= 0 ? 1 : -1);
@@ -965,6 +967,31 @@ void gs_phrase_answer(const gs_phrase* in, gs_phrase* out) {
     genseq::Phrase a, b;
     fromC(in, a);
     genseq::phraseAnswer(a, b);
+    toC(b, out);
+}
+void gs_phrase_cells_range(const gs_phrase* in, int* lo, int* hi) {
+    if (!in) return;
+    genseq::Phrase a; fromC(in, a);
+    const genseq::PhraseRange r = genseq::phraseCellsRange(a);
+    if (lo) *lo = r.lo;
+    if (hi) *hi = r.hi;
+}
+int gs_phrase_cells(const gs_phrase* in, int level, gs_phrase* out) {
+    if (!in || !out) return 0;
+    genseq::Phrase a, b; fromC(in, a);
+    const bool ok = genseq::phraseCells(a, level, b);
+    toC(b, out);
+    return ok ? 1 : 0;
+}
+int gs_phrase_cells_shape(const gs_phrase* in, int level, uint8_t* out, int max) {
+    if (!in || !out) return 0;
+    genseq::Phrase a; fromC(in, a);
+    return genseq::phraseCellsShape(a, level, out, max);
+}
+void gs_phrase_build(const gs_phrase* in, int count, uint32_t seed, gs_phrase* out) {
+    if (!in || !out) return;
+    genseq::Phrase a, b; fromC(in, a);
+    genseq::phraseBuild(a, count, seed, b);
     toC(b, out);
 }
 int gs_host_voice_set_phrase(gs_host* h, int v, const gs_phrase* phrase, int when) {

@@ -312,6 +312,60 @@ final class NumerusUITests: XCTestCase {
 
     /// The Compose page: generate, adopt at the bar line, develop, simplify, answer, hold, undo, keep, and a
     /// second voice with a phrase of its own; the music plays on throughout.
+    func testProcess() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        func p(_ name: String) {
+            let b = app.buttons["lane0.process.\(name)"].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout: 5), "no \(name)")
+            b.tap()
+        }
+        let state = app.staticTexts["lane0.process.state"].firstMatch
+        func shows(_ text: String, wait: Double = 5) {
+            expectation(for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: state)
+            waitForExpectations(timeout: wait)
+        }
+        tap("Play")
+        p("Grow cells")
+        XCTAssertTrue(state.waitForExistence(timeout: 5))
+        shows("Notes in each cell")
+        shows("growing")
+        p("Stay")
+        shows("staying")
+        tap("Fewer repeats")                                               // one cycle each stage
+        p("Go on")
+        let before = state.label
+        expectation(for: NSPredicate(format: "label != %@", before), evaluatedWith: state)
+        waitForExpectations(timeout: 15)                                   // it moved on by itself
+        p("Turn round")
+        shows("shrinking")
+        p("As written")
+        shows("As written")
+        p("Stage on")
+        shows("Cells repeated")
+        p("Build up")
+        shows(" notes")
+        p("Another order")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-process.png"))
+        p("Whole")
+        shows("All ")
+        p("Stage back")
+        shows(" of ")
+        lane0("Develop")
+        stillPlaying()
+        p("As it is")
+        XCTAssertFalse(state.waitForExistence(timeout: 2))
+        stillPlaying()
+    }
+    private func lane0(_ name: String) {
+        let b = app.buttons["lane0.\(name)"].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 5))
+        b.tap()
+    }
+
     func testCompose() {
         app.terminate()
         app.launchArguments = []
