@@ -88,6 +88,7 @@ MainActor.assumeIsolated {
     }
     seq.stop()
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    if clock { seq.sendsClock = false }                     // not remembered for the next run
 
     let wake = seq.wakeLateness()
     let total = wake.reduce(0, +)
