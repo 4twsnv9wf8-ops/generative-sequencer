@@ -74,7 +74,7 @@ swift build -c release
 Not yet in the plug-in: the voice and form pages (the scene plays as written, its macros aside).
 
 **Testing the app** (on a Mac, with an iPad simulator; `<sim>` is its id from `xcrun simctl list devices`):
-- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check, ending with the plug-in: found, loaded, rendered against a host's transport, its first note on the host's bar line. It removes the scenes it saves.
+- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check, ending with the plug-in: found, loaded, rendered against a host's transport started mid-beat, its first note in that beat, its macro parameters. It removes the scenes it saves.
 - **UI test:** `xcodebuild test -project apple/App/Numerus.xcodeproj -scheme NumerusUITests -destination 'id=<sim>'` taps through the app: play, a voice's sheet, adding a voice from the catalog, renaming it in the editor, a form, undo, and the scenes page, checking after each edit that the scene is still playing.
 
 ## Not yet
