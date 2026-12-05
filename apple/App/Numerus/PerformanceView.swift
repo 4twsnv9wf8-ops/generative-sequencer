@@ -104,6 +104,7 @@ private struct Header: View {
                             .opacity(s.recording == .waiting ? 0.5 : 1)
                     }
                     .frame(width: 56, height: 56)
+                    .contentShape(Rectangle())                   // the whole square, not only what is drawn
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(s.recording == .off ? "Record" : "Stop recording")
