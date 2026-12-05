@@ -196,6 +196,24 @@ enum SelfTest {
                 ts.mSampleTime += Double(frames)
             }
             await wait(0.5)
+            got.lock.lock()
+            let ons = got.ons, messages = got.messages, first = got.firstOn
+            got.lock.unlock()
+            // the voices as a session gives them back: both muted, and after a bar or two, silence
+            var st = au.fullState ?? [:]
+            check(st["numerus.voices"] is [[Double]], "the session keeps the voices' settings")
+            st["numerus.voices"] = [[1, 1, 0], [1, 1, 0]]
+            au.fullState = st
+            for i in 0..<600 {
+                if i == 300 { got.lock.lock(); got.ons = 0; got.lock.unlock() }
+                clock.beat = ts.mSampleTime / sr * 2
+                var flags = AudioUnitRenderActionFlags()
+                _ = render(&flags, &ts, frames, 0, buf.mutableAudioBufferList, nil)
+                ts.mSampleTime += Double(frames)
+            }
+            await wait(0.5)
+            got.lock.lock(); let after = got.ons; got.lock.unlock()
+            check(after == 0, "muted from the session: silent (\(after) notes)")
             let params = au.parameterTree?.allParameters ?? []
             check(params.count == 9, "nine macro parameters for the host (\(params.map(\.displayName)))")
             if let p = au.parameterTree?.parameter(withAddress: 0) {
@@ -204,9 +222,7 @@ enum SelfTest {
                 check(abs(p.value - 0.9) < 0.001, "a macro parameter set by the host reads back (\(p.value))")
             }
             au.deallocateRenderResources()
-            got.lock.lock()
-            let ons = got.ons, messages = got.messages, first = got.firstOn
-            got.lock.unlock()
+
             check(ons > 4, "the plug-in played \(ons) notes through the host's MIDI output (\(messages) messages)")
             check(first >= 4800 && Double(first) < 4800 + sr / 2, "its first note within the beat the host started in (sample \(first), from 4800)")
         } catch { check(false, "the plug-in: \(error)") }

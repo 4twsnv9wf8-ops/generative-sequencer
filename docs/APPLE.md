@@ -71,7 +71,9 @@ swift build -c release
 
 **The musician's scenes in the plug-in:** the app copies Documents/Scenes (which stays the original) into the App Group `group.studio.numerus` whenever its library changes, and the plug-in lists those scenes first, marked "mine". The entitlement is on for simulator builds only (`CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]`): a device build needs a provisioning profile with App Groups, which Xcode makes once an Apple account is signed in (Xcode → Settings → Accounts). Then drop the `[sdk=iphonesimulator*]` qualifier from both targets' settings. Without it, the plug-in lists the bundled scenes only.
 
-Not yet in the plug-in: the voice and form pages (the scene plays as written, its macros aside).
+The view has three pages: Scenes; Voices, with mute, density and octave for each voice; and Form, whose sections can be tapped to go to them. What is set on the Voices page is saved with the host's session. The view's requests are carried out by the render thread at its next block, so the engine's command queue keeps one producer.
+
+Not yet in the plug-in: editing a scene (its voices' definitions, its form), as the app does.
 
 **Testing the app** (on a Mac, with an iPad simulator; `<sim>` is its id from `xcrun simctl list devices`):
 - **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check, ending with the plug-in: found, loaded, rendered against a host's transport started mid-beat, its first note in that beat, its macro parameters. It removes the scenes it saves.

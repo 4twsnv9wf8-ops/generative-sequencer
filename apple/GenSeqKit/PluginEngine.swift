@@ -17,6 +17,14 @@ public final class PluginEngine: @unchecked Sendable {
     private let macroWant = UnsafeMutablePointer<Double>.allocate(capacity: PluginEngine.macroCount)
     private let macroSent = UnsafeMutablePointer<Double>.allocate(capacity: PluginEngine.macroCount)   // render thread
     private let loads = UnsafeMutablePointer<Int>.allocate(capacity: 2)   // [0] scenes loaded (interface), [1] as the render thread saw
+    /// Requests from the view (mute, a voice's settings, a section): the render thread carries them out, so
+    /// the engine's command queue keeps one producer. A lock the view holds only to append; the render thread
+    /// only tries it, and leaves the requests to the next block if it is held.
+    private struct Request { var kind: Int32, a: Int32, b: Int32, c: Int32 }
+    private let reqs = UnsafeMutablePointer<Request>.allocate(capacity: 64)
+    private let reqCount = UnsafeMutablePointer<Int>.allocate(capacity: 1)
+    private let reqLock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+    private let snapLock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)   // the snapshot has one reader at a time
 
     public init() {
         host = gs_host_create()
@@ -24,10 +32,14 @@ public final class PluginEngine: @unchecked Sendable {
         macroWant.initialize(repeating: .nan, count: Self.macroCount)
         macroSent.initialize(repeating: .nan, count: Self.macroCount)
         loads.initialize(repeating: 0, count: 2)
+        reqCount.initialize(to: 0)
+        reqLock.initialize(to: os_unfair_lock())
+        snapLock.initialize(to: os_unfair_lock())
     }
 
     deinit {
         macroWant.deallocate(); macroSent.deallocate(); loads.deallocate()
+        reqs.deallocate(); reqCount.deallocate(); reqLock.deallocate(); snapLock.deallocate()
         out.deinitialize(count: 1)
         out.deallocate()
         gs_host_destroy(host)
@@ -75,12 +87,35 @@ public final class PluginEngine: @unchecked Sendable {
     public func play() { gs_host_play(host) }
     public func stop() { gs_host_stop(host) }
 
+    public struct Voice: Sendable, Equatable {
+        public var muted = false
+        public var density = 1.0                     // 0 … 2, 1 as written
+        public var octave = 0                        // −3 … 3
+        public init() {}
+    }
     public struct State: Sendable {
         public var playing = false, bar = 0, beat = 0.0, beatsPerBar = 4, bpm = 120.0
         public var macros = [Double](repeating: 0.5, count: PluginEngine.macroCount)   // as the music hears them, 0 … 1
+        public var voices: [Voice] = []
+        public var formSection = -1                  // −1: no form
         public init(playing: Bool = false, bar: Int = 0, beat: Double = 0, beatsPerBar: Int = 4, bpm: Double = 120) {
             self.playing = playing; self.bar = bar; self.beat = beat; self.beatsPerBar = beatsPerBar; self.bpm = bpm
         }
+    }
+
+    /// The scene's voices and form, as loaded (interface).
+    public var voiceNames: [String] { (0..<Int(gs_host_voice_count(host))).map { String(cString: gs_host_voice_name(host, Int32($0))) } }
+    public var sections: [(name: String, bars: Int)] {
+        (0..<Int(gs_host_form_section_count(host))).map { (String(cString: gs_host_form_section_name(host, Int32($0))), Int(gs_host_form_section_bars(host, Int32($0)))) }
+    }
+    public func mute(_ v: Int, _ on: Bool) { request(Request(kind: 0, a: Int32(v), b: on ? 1 : 0, c: 0)) }
+    public func setDensity(_ v: Int, _ d: Double) { request(Request(kind: 1, a: Int32(v), b: 0, c: Int32((min(2, max(0, d)) * 1000).rounded()))) }
+    public func setOctave(_ v: Int, _ o: Int) { request(Request(kind: 1, a: Int32(v), b: 1, c: Int32(min(3, max(-3, o))))) }
+    public func goToSection(_ i: Int) { request(Request(kind: 2, a: Int32(i), b: 0, c: 0)) }
+    private func request(_ r: Request) {
+        os_unfair_lock_lock(reqLock)
+        if reqCount.pointee < 64 { reqs[reqCount.pointee] = r; reqCount.pointee += 1 }
+        os_unfair_lock_unlock(reqLock)
     }
 
     /// A macro from the host's parameter (any thread, the render thread included): sent at the next render block.
@@ -96,10 +131,20 @@ public final class PluginEngine: @unchecked Sendable {
     }
     public func state() -> State {
         var s = gs_snapshot()
+        os_unfair_lock_lock(snapLock)
         gs_host_snapshot(host, &s)
+        os_unfair_lock_unlock(snapLock)
         var st = State(playing: s.playing != 0, bar: Int(s.bar), beat: s.beat, beatsPerBar: Int(s.beats_per_bar), bpm: s.bpm)
         var m = s.macros
         st.macros = withUnsafeBytes(of: &m) { Array($0.bindMemory(to: Int16.self)).map { Double($0) / 1000 } }
+        var vs = s.voices
+        let n = max(0, min(Int(GS_MAX_VOICES), Int(s.voice_count)))
+        st.voices = withUnsafeBytes(of: &vs) { raw in
+            Array(raw.bindMemory(to: gs_voice_state.self).prefix(n)).map { v in
+                var o = Voice(); o.muted = v.muted != 0; o.density = Double(v.density) / 1000; o.octave = Int(v.octave); return o
+            }
+        }
+        st.formSection = Int(s.form_section)
         return st
     }
 
@@ -113,6 +158,18 @@ public final class PluginEngine: @unchecked Sendable {
         if loads[1] != loads[0] {                        // a scene came: the host's macros go on it again
             loads[1] = loads[0]
             macroSent.update(repeating: .nan, count: Self.macroCount)
+        }
+        if os_unfair_lock_trylock(reqLock) {
+            for i in 0..<reqCount.pointee {
+                let r = reqs[i]
+                switch r.kind {
+                case 0: _ = gs_host_mute(host, r.a, r.b)
+                case 1: _ = gs_host_voice_set(host, r.a, r.b, r.c)
+                default: _ = gs_host_form_goto(host, r.a)
+                }
+            }
+            reqCount.pointee = 0
+            os_unfair_lock_unlock(reqLock)
         }
         for k in 0..<Self.macroCount {
             let w = macroWant[k]

@@ -41,6 +41,8 @@ final class PluginModel: ObservableObject {
     @Published var scenes: [Scene] = []
     @Published var state = PluginEngine.State()
     @Published var sceneName = ""
+    @Published var voiceNames: [String] = []
+    @Published var sections: [(name: String, bars: Int)] = []
     @Published var message: String?
     private var timer: Timer?
 
@@ -57,7 +59,12 @@ final class PluginModel: ObservableObject {
 
     private func poll() {
         state = au.engine.state()
-        sceneName = au.engine.sceneName
+        let name = au.engine.sceneName
+        if name != sceneName || voiceNames.count != state.voices.count {   // a scene came in: its voices and form
+            sceneName = name
+            voiceNames = au.engine.voiceNames
+            sections = au.engine.sections
+        }
     }
 
     func choose(_ s: Scene, tries: Int = 20) {
@@ -105,6 +112,7 @@ final class PluginModel: ObservableObject {
 
 struct PluginView: View {
     @ObservedObject var model: PluginModel
+    @State private var page = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -136,18 +144,61 @@ struct PluginView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 12)
+            Picker("Page", selection: $page) {
+                Text("Scenes").tag(0)
+                Text("Voices").tag(1)
+                Text("Form").tag(2)
+            }
+            .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 8)
             Divider()
-            List(model.scenes) { s in
-                Button { model.choose(s) } label: {
-                    HStack {
-                        Text(s.name)
-                        if s.mine { Text("mine").font(.system(size: 12)).foregroundStyle(.secondary) }
-                        Spacer()
-                        if s.name == model.sceneName { Image(systemName: "checkmark") }
+            switch page {
+            case 0:
+                List(model.scenes) { s in
+                    Button { model.choose(s) } label: {
+                        HStack {
+                            Text(s.name)
+                            if s.mine { Text("mine").font(.system(size: 12)).foregroundStyle(.secondary) }
+                            Spacer()
+                            if s.name == model.sceneName { Image(systemName: "checkmark") }
+                        }
                     }
                 }
+                .listStyle(.plain)
+            case 1:
+                List(Array(model.voiceNames.enumerated()), id: \.offset) { i, name in
+                    let v = i < model.state.voices.count ? model.state.voices[i] : PluginEngine.Voice()
+                    HStack(spacing: 14) {
+                        Button { model.au.engine.mute(i, !v.muted) } label: {
+                            Image(systemName: v.muted ? "speaker.slash" : "speaker.wave.2").frame(width: 28)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(v.muted ? "Unmute \(name)" : "Mute \(name)")
+                        Text(name).frame(width: 120, alignment: .leading).lineLimit(1).foregroundStyle(v.muted ? .secondary : .primary)
+                        Text("density").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Slider(value: Binding(get: { v.density }, set: { model.au.engine.setDensity(i, $0) }), in: 0...2)
+                        Stepper("octave \(v.octave > 0 ? "+" : "")\(v.octave)", value: Binding(get: { v.octave }, set: { model.au.engine.setOctave(i, $0) }), in: -3...3)
+                            .font(.system(size: 13)).fixedSize()
+                    }
+                }
+                .listStyle(.plain)
+            default:
+                if model.sections.isEmpty {
+                    Text("This scene has no form: it plays as one section.").foregroundStyle(.secondary).padding(16)
+                    Spacer()
+                } else {
+                    List(Array(model.sections.enumerated()), id: \.offset) { i, sec in
+                        Button { model.au.engine.goToSection(i) } label: {
+                            HStack {
+                                Text(sec.name.isEmpty ? "Section \(i + 1)" : sec.name)
+                                Text("\(sec.bars) bars").font(.system(size: 13)).foregroundStyle(.secondary)
+                                Spacer()
+                                if model.state.formSection == i { Image(systemName: "play.fill") }
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
             }
-            .listStyle(.plain)
         }
         .onAppear { model.scenes = PluginModel.bundled() }   // the app may have saved a scene since
     }

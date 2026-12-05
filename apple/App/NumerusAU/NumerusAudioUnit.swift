@@ -98,11 +98,17 @@ public final class NumerusAudioUnit: AUAudioUnit {
             var s = super.fullState ?? [:]
             if let j = engine.sceneJSON { s["numerus.scene"] = j }
             s["numerus.macros"] = (0..<PluginEngine.macroCount).map { engine.macro($0) }
+            s["numerus.voices"] = engine.state().voices.map { [$0.muted ? 1.0 : 0.0, $0.density, Double($0.octave)] }
             return s
         }
         set {
             super.fullState = newValue
             if let j = newValue?["numerus.scene"] as? String { _ = engine.load(json: j, playing: engine.state().playing) }
+            if let vs = newValue?["numerus.voices"] as? [[Double]] {   // after the scene: its voices as they were set
+                for (i, v) in vs.enumerated() where v.count == 3 {
+                    engine.mute(i, v[0] != 0); engine.setDensity(i, v[1]); engine.setOctave(i, Int(v[2]))
+                }
+            }
             if let m = newValue?["numerus.macros"] as? [Double] {
                 for (k, v) in m.enumerated() where k < PluginEngine.macroCount { parameterTree?.parameter(withAddress: AUParameterAddress(k))?.value = AUValue(v) }
             }
