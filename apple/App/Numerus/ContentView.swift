@@ -1,5 +1,6 @@
 import SwiftUI
 import GenSeqKit
+import CoreMIDI
 
 /// The window: the wordmark, the two pages, MIDI out and appearance; then the page.
 struct RootView: View {
@@ -59,7 +60,7 @@ private struct TopBar: View {
             }
             Spacer()
             HStack(spacing: 8) {
-                MidiMenu()
+                if let seq = app.sequencer { MidiMenu(seq: seq) }
                 Menu {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
@@ -75,35 +76,64 @@ private struct TopBar: View {
 }
 
 /// Where the notes go: the app's own virtual source always, and any destinations chosen here.
+///
+/// It watches only the settings it shows, never the whole sequencer: that changes thirty times a second while
+/// playing, and a menu rebuilt under the finger loses its taps.
 struct MidiMenu: View {
-    @EnvironmentObject var seq: Sequencer
+    let seq: Sequencer
     @Environment(\.palette) private var c
+    @State private var destinations: [MidiEndpointInfo] = []
+    @State private var selected: Set<MIDIUniqueID> = []
+    @State private var preview = false
+    @State private var instrument = 1
+    @State private var clock = false
+    @State private var follow = false
 
     var body: some View {
         Menu {
             Text("Always: the virtual source “Numerus”")
-            if seq.destinations.isEmpty { Text("No MIDI destinations") }
-            ForEach(seq.destinations) { d in
+            if destinations.isEmpty { Text("No MIDI destinations") }
+            ForEach(destinations) { d in
                 Button {
                     if seq.selectedDestinations.contains(d.id) { seq.selectedDestinations.remove(d.id) } else { seq.selectedDestinations.insert(d.id) }
                 } label: {
-                    Label(d.name, systemImage: seq.selectedDestinations.contains(d.id) ? "checkmark" : "")
+                    Label(d.name, systemImage: selected.contains(d.id) ? "checkmark" : "")
                 }
             }
-            Toggle("Preview sound", isOn: $seq.previewSound)
-            Section("Preview sound") {
-                ForEach(Array(PreviewSynth.instruments.enumerated()), id: \.offset) { i, n in
-                    Button { seq.previewInstrument = i; seq.previewSound = true } label: {
-                        Label(n, systemImage: seq.previewSound && seq.previewInstrument == i ? "checkmark" : "")
-                    }
-                }
+            Toggle("Preview sound", isOn: Binding(get: { preview }, set: { seq.previewSound = $0 }))
+            Picker("Preview sound", selection: Binding(get: { instrument }, set: { seq.previewInstrument = $0; seq.previewSound = true })) {
+                ForEach(Array(PreviewSynth.instruments.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
             }
-            Toggle("Send MIDI clock", isOn: $seq.sendsClock)
-            Toggle("Follow MIDI clock in", isOn: $seq.followsClock)
+            .pickerStyle(.inline)
+            Toggle("Send MIDI clock", isOn: Binding(get: { clock }, set: { seq.sendsClock = $0 }))
+            Toggle("Follow MIDI clock in", isOn: Binding(get: { follow }, set: { seq.followsClock = $0 }))
             Button("Refresh") { seq.refreshDestinations() }
         } label: {
-            Text(seq.selectedDestinations.isEmpty ? "MIDI out" : "MIDI out · \(seq.selectedDestinations.count)")
+            Text(selected.isEmpty ? "MIDI out" : "MIDI out · \(selected.count)")
                 .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 10).frame(minHeight: 44)
         }
+        .onReceive(seq.$destinations) { destinations = $0 }
+        .onReceive(seq.$selectedDestinations) { selected = $0 }
+        .onReceive(seq.$previewSound) { preview = $0 }
+        .onReceive(seq.$previewInstrument) { instrument = $0 }
+        .onReceive(seq.$sendsClock) { clock = $0 }
+        .onReceive(seq.$followsClock) { follow = $0 }
     }
+}
+
+/// A menu rebuilt only when `key` changes. Views that show the playhead redraw thirty times a second; a plain
+/// Menu inside one is rebuilt with them, and an open menu then stalls and loses taps. Apply `.equatable()`.
+/// What the menu shows must follow from `key`; its actions may read anything (bindings, the sequencer) when tapped.
+struct StableMenu<Content: View, MenuLabel: View>: View, Equatable {
+    let key: AnyHashable
+    let content: () -> Content
+    let label: () -> MenuLabel
+    private let scheme: ColorScheme
+    init(key: AnyHashable = 0, @ViewBuilder content: @escaping () -> Content, @ViewBuilder label: @escaping () -> MenuLabel) {
+        self.key = key; self.content = content; self.label = label; self.scheme = Self.currentScheme
+    }
+    static func == (a: Self, b: Self) -> Bool { a.key == b.key && a.scheme == b.scheme }
+    /// The appearance chosen in Settings (the palette the labels were drawn with follows it).
+    private static var currentScheme: ColorScheme { UserDefaults.standard.string(forKey: "appearance") == Appearance.dark.rawValue ? .dark : .light }
+    var body: some View { Menu(content: content, label: label) }
 }

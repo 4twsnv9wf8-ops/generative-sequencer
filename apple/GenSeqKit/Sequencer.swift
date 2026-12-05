@@ -511,14 +511,14 @@ public final class Sequencer: ObservableObject {
     public func setMuted(voice: Int, _ muted: Bool) { gs_host_mute(host, Int32(voice), muted ? 1 : 0) }
 
     // MARK: A voice, live
-    public enum VoiceValue: Int32 { case density = 0, octave = 1, velocity = 2, length = 3, swing = 4 }
+    public enum VoiceValue: Int32 { case density = 0, octave = 1, velocity = 2, length = 3, swing = 4, channel = 5 }
     public enum PatternOp: Int32 { case mutate = 0, undo = 1, original = 2 }
     public enum MarkovOp: Int32 { case forget = 0, clear = 1, learn = 2, listen = 3 }
     /// density, length, swing as fractions (1 = as written; swing 0.5 straight); octave, velocity as integers.
     public func setVoice(_ v: Int, _ what: VoiceValue, _ value: Double) {
         let raw: Int32 = switch what {
         case .density, .length, .swing: Int32((value * 1000).rounded())
-        case .octave, .velocity: Int32(value.rounded())
+        case .octave, .velocity, .channel: Int32(value.rounded())
         }
         gs_host_voice_set(host, Int32(v), what.rawValue, raw)
     }

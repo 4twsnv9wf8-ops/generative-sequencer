@@ -146,7 +146,7 @@ private struct SettingsPage: View {
                 }
                 row("Engine") {
                     Text(VoiceSheet.engineName(def["engine"] as? String ?? "steps")).font(Typeface.text(16)).foregroundStyle(c.ink)
-                    Menu {
+                    StableMenu(key: [AnyHashable(seq.voices), AnyHashable(def["id"] as? String ?? "")]) {
                         Section("On its own") {
                             ForEach(Def.standalone, id: \.self) { e in Button(VoiceSheet.engineName(e)) { def = Def.switching(def, to: e, source: nil) } }
                         }
@@ -159,6 +159,7 @@ private struct SettingsPage: View {
                             }
                         }
                     } label: { Text("Change…").font(Typeface.text(15)).foregroundStyle(c.accent) }
+                    .equatable()
                 }
                 if (def["engine"] as? String ?? "steps") != engineAtStart {
                     Text("The new engine starts from its defaults. Its settings are under Everything else.")
@@ -167,12 +168,13 @@ private struct SettingsPage: View {
                 StepRow(name: "Channel", value: def["channel"] as? Int ?? 1, range: 1...16, text: "\(def["channel"] as? Int ?? 1)") { def["channel"] = $0 }
                 row("Step") {
                     let cur = def["step"] as? String ?? "1/16"
-                    Menu {
+                    StableMenu(key: cur) {
                         ForEach(Self.steps, id: \.self) { s in Button(s) { def["step"] = s } }
                     } label: {
                         HStack { Text(cur).font(Typeface.number(15)).foregroundStyle(c.ink); Image(systemName: "chevron.up.chevron.down").foregroundStyle(c.quiet) }
                             .padding(.horizontal, 12).frame(minHeight: 40).overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
                     }
+                    .equatable()
                 }
             }
             group("Pitch") {

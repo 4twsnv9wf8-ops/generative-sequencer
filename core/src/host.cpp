@@ -133,7 +133,7 @@ void EngineHost::remember(const Command& c) {
     } else if (c.voice >= 0 && c.voice < kMaxVoices) {
         int slot = -1;
         switch (c.type) {
-            case CommandType::SetVoicePerf: if (c.a >= 0 && c.a < 5) slot = c.a; break;
+            case CommandType::SetVoicePerf: if (c.a >= 0 && c.a < 5) slot = c.a; else if (c.a == 5) slot = 14; break;
             case CommandType::SetMute: slot = 5; break;
             case CommandType::SetChordFollow: slot = 6; break;
             case CommandType::SetTuringKnob: slot = 7; break;
@@ -832,8 +832,9 @@ int voiceCmd(gs_host* h, genseq::CommandType t, int v, int32_t a = 0, int32_t b 
 }
 }
 int gs_host_voice_set(gs_host* h, int v, int what, int value) {
-    if (what < 0 || what > 4) return 0;
-    return voiceCmd(h, genseq::CommandType::SetVoicePerf, v, what, value);
+    if (what < 0 || what > 5) return 0;
+    if (what == 5 && (value < 1 || value > 16)) return 0;
+    return voiceCmd(h, genseq::CommandType::SetVoicePerf, v, what, what == 5 ? value - 1 : value);
 }
 int gs_host_voice_pattern(gs_host* h, int v, int op) {
     using T = genseq::CommandType;

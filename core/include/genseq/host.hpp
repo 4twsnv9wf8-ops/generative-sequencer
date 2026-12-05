@@ -125,7 +125,7 @@ private:
     std::array<Command, 6> sticky_{};
     // Per voice, what was set on its page (perf ×5, mute, follow, Turing knob, Euclid pulses, motif lock,
     // layer locks ×3): the engine rebuilds voices from the scene on play, the hand's settings go back on.
-    static constexpr int kVoiceSlots = 14;
+    static constexpr int kVoiceSlots = 15;
     std::array<std::array<Command, kVoiceSlots>, kMaxVoices> voiceSet_{};
     std::array<uint16_t, kMaxVoices> voiceMask_{};
     uint8_t stickyMask_ = 0;

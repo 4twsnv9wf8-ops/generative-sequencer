@@ -214,7 +214,8 @@ enum class VoicePerf : int32_t {
     Octave = 1,       // −3 … 3
     Velocity = 2,     // −64 … 64 added
     Length = 3,       // 100 … 2000 permille of each note's length
-    Swing = 4         // 500 … 750
+    Swing = 4,        // 500 … 750
+    Channel = 5       // the MIDI channel it plays on, 0 … 15 (its sounding notes end on the old one first)
 };
 // What a Markov command does.
 enum class MarkovOp : int32_t {

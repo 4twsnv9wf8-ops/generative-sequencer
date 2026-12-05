@@ -19,13 +19,14 @@ struct HarmonyStrip: View {
                 Text("Harmony").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
                 if let p = pending { Text(p).font(Typeface.text(14)).foregroundStyle(c.accent) }
                 Spacer()
-                Menu {
+                StableMenu(key: quantizeRaw) {
                     Picker("Changes take effect", selection: $quantizeRaw) {
                         ForEach(Sequencer.Quantize.allCases, id: \.self) { Text(Self.when($0)).tag(Int($0.rawValue)) }
                     }
                 } label: {
                     Text("Changes: \(Self.when(q).lowercased())").font(Typeface.text(14)).foregroundStyle(c.quiet).frame(minHeight: 44)
                 }
+                .equatable()
             }
             HStack(spacing: 8) {
                 Button { pickKey = true } label: {

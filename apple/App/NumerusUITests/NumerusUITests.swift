@@ -249,6 +249,45 @@ final class NumerusUITests: XCTestCase {
         stillPlaying()
     }
 
+    func testPreviewSoundChoice() {
+        tap("Play")                                                   // while it plays, as it is used
+        for name in ["Soft mallets", "Sine", "Electric piano"] {        // ends as the default
+            tap("MIDI out")
+            tap(name)
+            sleep(1)
+            tap("MIDI out")
+            let b = button(name)
+            XCTAssertTrue(b.waitForExistence(timeout: 3))
+            XCTAssertTrue(b.isSelected, "\(name) is not shown as chosen")
+            for other in ["Sine", "Electric piano", "Soft mallets"] where other != name {
+                XCTAssertFalse(button(other).isSelected, "\(other) still shown as chosen")
+            }
+            app.tap()                                                // close the menu
+        }
+    }
+
+    func testHarmonyMenuWhilePlaying() {
+        tap("Play")
+        tap("Changes: on the next bar")
+        tap("On the next beat")
+        sleep(1)
+        XCTAssertTrue(button("Changes: on the next beat").waitForExistence(timeout: 3))
+        tap("Changes: on the next beat")
+        tap("On the next bar")
+    }
+
+    func testChannel() {
+        tap("Play")
+        voiceRow("Figure").tap()
+        tap("Channel up")                                            // Glass Canon: Figure on 1, the canon at the third on 2
+        let shared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Shares channel 2 with Canon at the third'")).firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 3), "the channel did not move to 2")
+        tap("Channel down")
+        XCTAssertTrue(shared.waitForNonExistence(timeout: 3), "the channel did not move back")
+        tap("Done")
+        stillPlaying()
+    }
+
     func testModulationRate() {
         tap("Modulate…")
         let toggle = app.switches["Modulate"].firstMatch

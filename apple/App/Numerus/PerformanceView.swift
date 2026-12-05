@@ -285,7 +285,7 @@ private struct VoiceRolls: View {
                                 Text(v.name).font(Typeface.text(16)).foregroundStyle(st.muted ? c.quiet : c.ink).lineLimit(1)
                                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(c.quiet)
                             }
-                            Text(st.take == 2 ? "take playing" : VoiceSheet.engineName(st.engine).lowercased())
+                            Text(st.take == 2 ? "take playing · ch \(st.channel)" : VoiceSheet.engineName(st.engine).lowercased() + " · ch \(st.channel)")
                                 .font(Typeface.text(12)).foregroundStyle(st.take == 2 ? c.accent : c.quiet).lineLimit(1)
                         }
                         .frame(width: 150, height: 44, alignment: .leading)
@@ -422,7 +422,7 @@ private struct PerformancePanel: View {
                     }
                     Spacer(minLength: 16)
                     VStack(spacing: 8) {
-                        Menu {
+                        StableMenu {
                             Section("Every macro, from the next bar") {
                                 ForEach([1, 2, 4, 8, 16], id: \.self) { b in
                                     Button("\(b) bar\(b == 1 ? "" : "s")") { seq.recordAutomation(macro: nil, bars: b) }
@@ -432,6 +432,7 @@ private struct PerformancePanel: View {
                             Button { seq.automation(macro: nil, .stop) } label: { Label("Stop every loop", systemImage: "pause") }
                             Button(role: .destructive) { seq.automation(macro: nil, .clear) } label: { Label("Clear every loop", systemImage: "trash") }
                         } label: { Text("Record moves").frame(maxWidth: .infinity) }
+                        .equatable()
                         .buttonStyle(OutlineButtonStyle())
                         Button("Modulate…") { modulateAll = true }.buttonStyle(OutlineButtonStyle())
                             .popover(isPresented: $modulateAll) { LFOEditor(macro: nil).environmentObject(seq).environment(\.palette, c) }

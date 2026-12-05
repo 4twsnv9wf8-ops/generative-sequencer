@@ -2749,6 +2749,16 @@ void Engine::apply(const Command& c, OutBuffer& out) {
                 case VoicePerf::Velocity: v.cfg.velOffset = v.mb.velOffset = clampv(c.b, -64, 64); break;
                 case VoicePerf::Length: v.cfg.gateScale = v.mb.gateScale = clampv(c.b, 100, 2000); break;
                 case VoicePerf::Swing: v.cfg.swingPermille = v.mb.swing = clampv(c.b, 500, 750); break;
+                case VoicePerf::Channel: {
+                    const auto ch = static_cast<uint8_t>(clampv(c.b, 0, 15));
+                    if (ch == v.cfg.channel) break;
+                    flushVoice(v, out);                  // what sounds ends on the channel it began on
+                    v.cfg.channel = ch;
+                    if (static_cast<std::size_t>(v.index) < scene_.voices.size()) scene_.voices[static_cast<std::size_t>(v.index)].channel = ch;
+                    for (auto& l : cc_) if (l.voice == v.index) l.channel = ch;   // its controller lanes follow it
+                    for (auto& l : scene_.cc) if (l.voice == v.index) l.channel = ch;
+                    break;
+                }
             }
             break;
         case CommandType::SetTuringKnob: v.cfg.turing.knob = v.mb.knob = clampv(c.a, -1000, 1000); break;

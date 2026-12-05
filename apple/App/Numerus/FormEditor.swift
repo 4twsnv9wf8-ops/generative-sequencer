@@ -268,15 +268,17 @@ private struct SectionDetail: View {
             group("Key") {
                 if let k = section.key {
                     HStack(spacing: 8) {
-                        Menu {
+                        StableMenu(key: k.tonic) {
                             ForEach(Array(KeyName.pcNames.enumerated()), id: \.offset) { pc, n in
                                 Button(n) { section.key?.tonic = Self.fileTonic[pc] }
                             }
                         } label: { Text(Self.display(k.tonic)).frame(maxWidth: .infinity) }
+                        .equatable()
                         .buttonStyle(OutlineButtonStyle()).frame(width: 90)
-                        Menu {
+                        StableMenu(key: k.scale) {
                             ForEach(Sequencer.scales, id: \.index) { sc in Button(sc.name) { section.key?.scale = Self.fileScale(sc.index) } }
                         } label: { Text(Self.scaleDisplay(k.scale)).frame(maxWidth: .infinity) }
+                        .equatable()
                         .buttonStyle(OutlineButtonStyle())
                         Button { section.key = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
                             .buttonStyle(.plain).foregroundStyle(c.quiet).accessibilityLabel("No change of key")

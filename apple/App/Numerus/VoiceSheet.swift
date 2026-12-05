@@ -23,6 +23,10 @@ struct VoiceSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
+                    section("MIDI") {
+                        StepRow(name: "Channel", value: st.channel, range: 1...16, text: "\(st.channel)") { seq.setVoice(index, .channel, Double($0)) }
+                        Text(channelNote).font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 4)
+                    }
                     section("Playing") {
                         LineSlider(name: "Density", value: st.density, range: 0...2, home: 1, text: pct(st.density)) { seq.setVoice(index, .density, $0) }
                         StepRow(name: "Octave", value: st.octave, range: -3...3, text: st.octave == 0 ? "as written" : String(format: "%+d", st.octave)) { seq.setVoice(index, .octave, Double($0)) }
@@ -50,7 +54,7 @@ struct VoiceSheet: View {
                             if st.take == 2 { Button("Release") { seq.take(index, bars: 0) }.buttonStyle(OutlineButtonStyle()) }
                             if st.take == 1 { Button("Play the take again") { seq.take(index, bars: -1) }.buttonStyle(OutlineButtonStyle()) }
                             if patterned {
-                                Menu {
+                                StableMenu(key: seq.voices) {
                                     Section("What it played") {
                                         ForEach([1, 2, 4, 8], id: \.self) { b in Button("The last \(b) bar\(b == 1 ? "" : "s")") { seq.recordPattern(index, from: nil, bars: b) } }
                                     }
@@ -58,6 +62,7 @@ struct VoiceSheet: View {
                                         ForEach(seq.voices.filter { $0.index != index }) { o in Button(o.name) { seq.recordPattern(index, from: o.index, bars: 4) } }
                                     }
                                 } label: { Text("Make it the pattern").frame(maxWidth: .infinity) }
+                                .equatable()
                                 .buttonStyle(OutlineButtonStyle())
                             }
                         }
@@ -136,11 +141,12 @@ struct VoiceSheet: View {
             section("Markov chain") {
                 HStack(spacing: 8) {
                     Toggle("Keep listening", isOn: Binding(get: { st.markovListening }, set: { seq.markov(index, .listen, $0 ? 1 : 0) })).toggleStyle(OutlineToggle())
-                    Menu {
+                    StableMenu(key: seq.voices) {
                         ForEach(seq.voices.filter { $0.index != index }) { o in
                             Menu(o.name) { ForEach([2, 4, 8, 16], id: \.self) { b in Button("Its last \(b) bars") { seq.markov(index, .learn, o.index, b) } } }
                         }
                     } label: { Text("Learn from…").frame(maxWidth: .infinity) }
+                    .equatable()
                     .buttonStyle(OutlineButtonStyle())
                     Button("Forget what it learned") { seq.markov(index, .forget) }.buttonStyle(OutlineButtonStyle())
                     Button("Clear") { seq.markov(index, .clear) }.buttonStyle(OutlineButtonStyle())
@@ -169,6 +175,11 @@ struct VoiceSheet: View {
         return String(format: "%+.2f", k)
     }
     private var takeText: String { st.take == 2 ? "Take playing" : (st.take == 1 ? "A take is kept" : "No take") }
+    private var channelNote: String {
+        let others = seq.voices.filter { $0.index != index && $0.index < seq.state.voices.count && seq.state.voices[$0.index].channel == st.channel }.map(\.name)
+        let t = "Changes at once; a note sounding ends on the channel it began on. Saved with the scene."
+        return others.isEmpty ? t : "Shares channel \(st.channel) with \(others.joined(separator: ", ")). " + t
+    }
     private var followNote: String {
         switch st.follow {
         case 0: "Moves with key changes; ignores the chords."
@@ -266,6 +277,7 @@ struct StepRow: View {
                 .frame(width: 44, height: 44).overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(icon == "minus" ? "\(name) down" : "\(name) up")
     }
 }
 

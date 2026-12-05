@@ -194,7 +194,7 @@ int gs_host_form_goto(gs_host* h, int section);             /* −1: the next */
 int gs_host_mute(gs_host* h, int voice, int muted);
 /* A voice, live. */
 const char* gs_engine_name(int engine);
-int gs_host_voice_set(gs_host* h, int voice, int what, int value);   /* 0 density 0…2000 (1000 as written), 1 octave −3…3, 2 velocity −64…64, 3 length 100…2000, 4 swing 500…750 */
+int gs_host_voice_set(gs_host* h, int voice, int what, int value);   /* 0 density 0…2000 (1000 as written), 1 octave −3…3, 2 velocity −64…64, 3 length 100…2000, 4 swing 500…750, 5 MIDI channel 1…16 */
 int gs_host_voice_pattern(gs_host* h, int voice, int op);            /* 0 mutate now, 1 undo, 2 back to the original */
 int gs_host_voice_lock(gs_host* h, int voice, int layer, int on);
 /* Variation (docs/VARIATION.md). op: 0 vary, 1 regenerate, 2 rotate, 3 reverse, 4 invert.

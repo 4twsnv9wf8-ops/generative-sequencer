@@ -98,8 +98,9 @@ Json sceneWithLive(const Json& scene, const gs_snapshot& s, const std::string& n
             const Json& v = (*vs)[i];
             if (i >= static_cast<std::size_t>(s.voice_count) || !v.isObject()) { voices.push(v); continue; }
             const gs_voice_state& o = s.voices[i];
-            Json nv = without(v, {"muted", "density", "octave", "swing", "velocity", "gate", "chordFollow"});
+            Json nv = without(v, {"muted", "density", "octave", "swing", "velocity", "gate", "chordFollow", "channel"});
             nv.set("muted", Json::boolean(o.muted != 0));
+            nv.set("channel", Json::integer(std::clamp<int>(o.channel, 1, 16)));
             if (o.density != 1000 || v.get("density")) nv.set("density", num(o.density / 1000.0));
             if (o.octave != 0 || v.get("octave")) nv.set("octave", Json::integer(o.octave));
             if (o.swing != 500 || v.get("swing")) nv.set("swing", num(o.swing / 1000.0));
