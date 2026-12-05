@@ -34,10 +34,9 @@ What is ready in the repository, what only the developer account can do, and a d
 3. **App Store Connect:** create the app record.
    - Platform iOS, bundle ID `studio.numerus.Numerus`, SKU of your choice.
    - The name must be free on the store. If "Numerus" is taken, use something like "Numerus – Generative MIDI".
-4. **Host the privacy policy and a support page:** both URLs are required. Two ways to host it:
-   - a GitHub Pages site from this repository, if it is public;
-   - any page of your own.
-   Fill in the contact line first.
+4. **Privacy policy and support page:** done, one public Google Doc for both.
+   - https://docs.google.com/document/d/1-waGHda97DS7Kul_9M2ntjU-p9e7PfMf2Rv7KmPx8QQ/view
+   - Use this URL for both the Privacy Policy URL and the Support URL.
 5. **Upload:**
    - In Xcode: Product → Archive, then Distribute App → App Store Connect.
    - Or from the command line: `xcodebuild -exportArchive` with `method` `app-store-connect` and `destination` `upload`.

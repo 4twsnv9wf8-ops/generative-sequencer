@@ -9,4 +9,4 @@ Numerus collects no data.
 
 If this changes, this page will say so before the change takes effect.
 
-Contact: <add a support e-mail address or web page here>
+Contact: jtnicolosi@gmail.com
