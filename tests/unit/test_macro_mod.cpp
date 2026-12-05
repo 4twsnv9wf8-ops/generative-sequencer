@@ -834,6 +834,65 @@ TEST_CASE("MIDI clock out: Start, 24 clocks a quarter in time at each tempo, Sto
     gs_host_destroy(h);
 }
 
+TEST_CASE("MIDI clock in: Start waits for the first clock, the notes follow the clocks' tempo and beat, Stop stops") {
+    const char* scene = R"({ "tempo": 120, "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8",
+        "steps": { "density": 1 }, "humanize": { "timing": 0 } } ] })";
+    static std::vector<uint64_t> ons;
+    auto sink = [](void*, const gs_midi* ev, int n) { for (int i = 0; i < n; ++i) if ((ev[i].bytes[0] & 0xF0) == 0x90 && ev[i].bytes[2] > 0) ons.push_back(ev[i].host_ns); };
+    char err[256];
+    gs_host* h = gs_host_create();
+    REQUIRE(gs_host_load_json(h, scene, err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    std::vector<uint64_t> clocks;
+    uint64_t nextClock = 0, period = 0;
+    const uint8_t F8 = 0xF8, FA = 0xFA, FC = 0xFC;
+    auto run = [&](double sec) {
+        for (uint64_t end = ns + static_cast<uint64_t>(sec * 1e9); ns < end; ns += 1'000'000) {
+            if (period && ns >= nextClock) { gs_host_midi_in(h, nextClock, 0, &F8, 1); clocks.push_back(nextClock); nextClock += period; }
+            gs_host_process(h, ns, sink, nullptr);
+        }
+    };
+    gs_snapshot s{};
+    gs_host_midi_in(h, ns, 0, &FA, 1); run(0.1);
+    gs_host_snapshot(h, &s);
+    CHECK(s.playing == 0);                              // off by default: Start is not followed
+    gs_host_clock_in(h, 1);
+    gs_host_midi_in(h, ns, 0, &FA, 1); run(0.1);
+    gs_host_snapshot(h, &s);
+    CHECK(s.playing == 0 && ons.empty());               // waiting for the first clock
+    period = 25'000'000; nextClock = ns + 3'000'000;   // 100 BPM
+    run(3.0);
+    gs_host_snapshot(h, &s);
+    CHECK(s.clock_following == 1);
+    CHECK(std::abs(s.bpm - 100) < 0.5);
+    REQUIRE(ons.size() > 10);
+    CHECK(ons[0] == clocks[0]);                         // the downbeat is the first clock
+    auto onGrid = [&](std::size_t from) {               // every eighth on every twelfth clock since Start
+        int off = 0;
+        for (std::size_t i = from; i < ons.size(); ++i) {
+            uint64_t best = UINT64_MAX;
+            for (std::size_t c = 0; c < clocks.size(); c += 12) best = std::min(best, ons[i] > clocks[c] ? ons[i] - clocks[c] : clocks[c] - ons[i]);
+            if (best > 1'500'000 && ons[i] < clocks.back()) ++off;   // (a note rendered ahead of the last clock sent is not judged)
+        }
+        return off;
+    };
+    CHECK_EQ(onGrid(0), 0);
+    const std::size_t before = ons.size();
+    period = 20'000'000;                                // the sender speeds up to 125 BPM
+    run(3.0);
+    gs_host_snapshot(h, &s);
+    CHECK(std::abs(s.bpm - 125) < 0.5);
+    CHECK_EQ(onGrid(before + 6), 0);                    // with the clocks again once the change has settled
+    CHECK(ons.size() - before >= 11);                   // 3 s of eighths at 125
+    gs_host_midi_in(h, nextClock, 0, &FC, 1); run(0.1);
+    gs_host_snapshot(h, &s);
+    CHECK(s.playing == 0);
+    period = 0; run(0.7);
+    gs_host_snapshot(h, &s);
+    CHECK(s.clock_following == 0);                      // the clock stopped coming: the tempo is ours again
+    gs_host_destroy(h);
+}
+
 TEST_CASE("recording: from the next bar line, a MIDI file with a conductor and a named track per voice") {
     const char* scene = R"({ "name": "Rec", "seed": 2, "tempo": 120, "tonic": "C", "scale": "major", "voices": [
         { "id": "a", "name": "Upper", "engine": "steps", "channel": 1, "step": "1/8", "steps": { "density": 1 }, "humanize": { "timing": 0 } },

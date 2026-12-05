@@ -115,6 +115,10 @@ public final class MidiIO: @unchecked Sendable {
         for p in events.unsafeSequence() {
             let ns = p.pointee.timeStamp == 0 ? HostClock.nowNs : HostClock.ns(fromTicks: p.pointee.timeStamp)
             let words = p.words()
+            for w in words where w >> 28 == 1 {                // system real-time: clock, Start, Continue, Stop
+                let status = UInt8((w >> 16) & 0xFF)
+                if status == 0xF8 || status == 0xFA || status == 0xFB || status == 0xFC { onInput(ns, [status]) }
+            }
             for w in words where w >> 28 == 2 {                // MIDI 1.0 channel voice
                 let status = UInt8((w >> 16) & 0xFF), d1 = UInt8((w >> 8) & 0x7F), d2 = UInt8(w & 0x7F)
                 let kind = status & 0xF0

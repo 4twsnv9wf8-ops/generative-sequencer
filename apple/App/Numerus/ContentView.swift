@@ -86,6 +86,7 @@ struct MidiMenu: View {
                 }
             }
             Toggle("Send MIDI clock", isOn: $seq.sendsClock)
+            Toggle("Follow MIDI clock in", isOn: $seq.followsClock)
             Button("Refresh") { seq.refreshDestinations() }
         } label: {
             Text(seq.selectedDestinations.isEmpty ? "MIDI out" : "MIDI out · \(seq.selectedDestinations.count)")

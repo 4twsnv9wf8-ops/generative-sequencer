@@ -92,6 +92,7 @@ typedef struct {
     uint32_t scene_generation;                 /* moves on when a scene loaded or changed is the one playing */
     uint8_t recording;                         /* 0 off, 1 waiting for the bar line (or play), 2 recording, 3 full */
     uint32_t recorded;                         /* events recorded so far */
+    uint8_t clock_following;                   /* 1: the tempo is the MIDI clock's coming in */
 } gs_snapshot;
 
 gs_host* gs_host_create(void);
@@ -106,6 +107,9 @@ int gs_host_load_json(gs_host* h, const char* json, char* err, int err_len);
 /* MIDI clock out: 24 clocks a quarter note, Start on play and Stop on stop, on every port, in time with the
  * notes as heard. Off by default. */
 void gs_host_clock_out(gs_host* h, int on);
+/* Following MIDI clock in, from every source: Start and Continue play from the start at the next clock, Stop
+ * stops, and the tempo and beat follow the clocks. The tempo set returns when the clock stops coming. Off by default. */
+void gs_host_clock_in(gs_host* h, int on);
 
 /* Recording what is played, as a Standard MIDI File. On: from the next bar line (or from play), every message
  * sent, with tempo and meter. Off: stops; the recording is kept until the next one starts. */

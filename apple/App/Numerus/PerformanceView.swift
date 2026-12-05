@@ -120,7 +120,7 @@ private struct Header: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(s.playing ? "Stop" : "Play")
-                readout("tempo") { TempoReadout(bpm: s.bpm) }
+                readout(s.clockFollowing ? "tempo · clock in" : "tempo") { TempoReadout(bpm: s.bpm).allowsHitTesting(!s.clockFollowing) }
                 readout("bar · beat") {
                     Text(String(format: "%d·%d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.number(34)).foregroundStyle(c.ink)
                         .frame(minWidth: 96, alignment: .leading)

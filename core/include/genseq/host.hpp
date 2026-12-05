@@ -63,6 +63,8 @@ public:
     // Recording (docs/APPLE.md): what was sent, from a bar line, as a MIDI file.
     void record(bool on);
     void clockOut(bool on) { clockOn_.store(on, std::memory_order_release); }
+    // Following MIDI clock from input: Start, Continue and Stop play and stop; the tempo and the beat follow the clocks.
+    void clockIn(bool on) { clockInOn_.store(on, std::memory_order_release); }
     std::vector<uint8_t> recordingSmf() const;
     struct RecEvent { uint64_t ns; uint8_t kind, port, status, d1, d2; int8_t voice; uint16_t beats; double bpm; };   // kind 0 MIDI, 1 tempo, 2 meter
 
@@ -84,7 +86,7 @@ private:
     std::atomic<bool> cutWanted_{false};
     MusicalTime cutAt_ = -1;                     // real-time thread: the bar line it is taken at (−1: not set)
     void reapply();                              // the hand's settings onto a fresh engine
-    uint32_t generation_ = 0, adoptSeen_ = 0;    // real-time thread: scenes taken; the engine's adoptions counted                       // real-time thread: it has taken the change         // eng_, as the interface may read it (prepareTransition)
+    uint32_t generation_ = 0, adoptSeen_ = 0;    // real-time thread: scenes taken; the engine's adoptions counted
     void describe(const SceneConfig& scene);     // names, ids, sections, key: the interface's copy
     std::string name_;
     int sceneTonic_ = 0, sceneScale_ = 0;
@@ -126,6 +128,15 @@ private:
     std::array<uint16_t, kMaxVoices> voiceMask_{};
     uint8_t stickyMask_ = 0;
     void remember(const Command& c);
+    void startPlaying(uint64_t at, uint64_t nowNs, gs_sink sink, void* ctx);   // from the start, heard from `at`
+    void stopPlaying(uint64_t nowNs, gs_sink sink, void* ctx);                 // every note off, now
+
+    // MIDI clock in (real-time thread, but the switch)
+    std::atomic<bool> clockInOn_{false};
+    void followClock(const In& in, uint64_t nowNs, gs_sink sink, void* ctx);
+    uint64_t clkLast_ = 0;                       // the last clock's time
+    double clkPeriod_ = 0;                       // smoothed ns between clocks (0: not following)
+    int64_t clkCount_ = -1;                      // clocks since Start (−1: playing from here, the tempo alone followed)
 
     // snapshots: a triple buffer (the writer fills back_, then swaps it with the middle)
     std::array<gs_snapshot, 3> snaps_{};

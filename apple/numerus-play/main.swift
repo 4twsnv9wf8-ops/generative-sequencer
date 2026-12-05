@@ -12,7 +12,7 @@ import GenSeqKit
 
 func usage() -> Never {
     print("""
-    usage: numerus-play scene.json [--seconds S] [--tempo BPM] [--lookahead MS] [--to NAME]… [--measure] [--clock]
+    usage: numerus-play scene.json [--seconds S] [--tempo BPM] [--lookahead MS] [--to NAME]… [--measure] [--clock] [--follow]
            numerus-play --list
     """)
     exit(2)
@@ -26,7 +26,7 @@ if args.contains("--list") {
 }
 guard let scenePath = args.first, !scenePath.hasPrefix("--") else { usage() }
 args.removeFirst()
-var seconds = 20.0, tempo: Double?, lookahead = 15.0, targets: [String] = [], measure = false, clock = false
+var seconds = 20.0, tempo: Double?, lookahead = 15.0, targets: [String] = [], measure = false, clock = false, follow = false
 while !args.isEmpty {
     let a = args.removeFirst()
     func value() -> String { guard !args.isEmpty else { usage() }; return args.removeFirst() }
@@ -37,6 +37,7 @@ while !args.isEmpty {
     case "--to": targets.append(value())
     case "--measure": measure = true
     case "--clock": clock = true
+    case "--follow": follow = true
     default: usage()
     }
 }
@@ -70,9 +71,10 @@ MainActor.assumeIsolated {
 
     if let tempo { seq.setTempo(tempo) }
     if clock { seq.sendsClock = true }
+    if follow { seq.followsClock = true }
     print("\(seq.sceneName): \(seq.voices.map(\.name).joined(separator: ", "))")
     print("playing \(Int(seconds)) s to the virtual source \"Numerus\"" + (chosen.isEmpty ? "" : " and \(chosen.map(\.name))") + ", lookahead \(lookahead) ms")
-    seq.play()
+    if follow { print("following MIDI clock in: waiting for Start") } else { seq.play() }
     let end = Date().addingTimeInterval(seconds)
     var lastBar = -1
     while Date() < end {
@@ -83,12 +85,13 @@ MainActor.assumeIsolated {
             let sounding = s.voices.map { $0.notes.count }.reduce(0, +)
             let macros = zip(Sequencer.macroNames, s.macros).filter { abs($0.1 - 0.5) > 0.02 }.map { "\($0.0) \(String(format: "%.2f", $0.1))" }
             let form = s.formSection >= 0 ? "  section \(s.formSection + 1) bar \(s.formBar + 1)" : ""
-            print(String(format: "bar %4d  %5.1f BPM  %2d notes sounding", s.bar + 1, s.bpm, sounding) + form + (macros.isEmpty ? "" : "  " + macros.joined(separator: ", ")))
+            print(String(format: "bar %4d  %5.1f BPM%@  %2d notes sounding", s.bar + 1, s.bpm, s.clockFollowing ? " (clock in)" : "", sounding) + form + (macros.isEmpty ? "" : "  " + macros.joined(separator: ", ")))
         }
     }
     seq.stop()
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     if clock { seq.sendsClock = false }                     // not remembered for the next run
+    if follow { seq.followsClock = false }
 
     let wake = seq.wakeLateness()
     let total = wake.reduce(0, +)

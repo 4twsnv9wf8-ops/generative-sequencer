@@ -101,6 +101,8 @@ public struct EngineState: Sendable {
     public var recorded = 0
     /// Moves on when a scene loaded or changed is the one playing.
     public var sceneGeneration: UInt32 = 0
+    /// The tempo is the MIDI clock coming in.
+    public var clockFollowing = false
 
     /// A macro's modulator. `beats`: period in quarter notes; depth −1 … 1 (±1 swings the macro ±0.5).
     public struct MacroLFO: Sendable, Equatable {
@@ -203,6 +205,7 @@ public struct EngineState: Sendable {
         sceneGeneration = s.scene_generation
         recording = Recording(rawValue: Int(s.recording)) ?? .off
         recorded = Int(s.recorded)
+        clockFollowing = s.clock_following != 0
     }
 }
 
@@ -229,6 +232,10 @@ public final class Sequencer: ObservableObject {
     /// MIDI clock out (24 a quarter, Start and Stop) to every destination; remembered between launches.
     @Published public var sendsClock: Bool = UserDefaults.standard.bool(forKey: "sendsClock") {
         didSet { gs_host_clock_out(host, sendsClock ? 1 : 0); UserDefaults.standard.set(sendsClock, forKey: "sendsClock") }
+    }
+    /// Following MIDI clock from every source: Start and Stop play and stop, the tempo and beat follow.
+    @Published public var followsClock: Bool = UserDefaults.standard.bool(forKey: "followsClock") {
+        didSet { gs_host_clock_in(host, followsClock ? 1 : 0); UserDefaults.standard.set(followsClock, forKey: "followsClock") }
     }
     @Published public var selectedDestinations: Set<MIDIUniqueID> = [] {
         didSet { midi.setDestinations(selectedDestinations) }
@@ -257,6 +264,7 @@ public final class Sequencer: ObservableObject {
     public init(lookaheadMs: Double = 15) throws {
         host = gs_host_create()
         gs_host_clock_out(host, UserDefaults.standard.bool(forKey: "sendsClock") ? 1 : 0)
+        gs_host_clock_in(host, UserDefaults.standard.bool(forKey: "followsClock") ? 1 : 0)
         midi = try MidiIO()
         gs_host_set_lookahead_ms(host, lookaheadMs)
         thread = RenderThread(host: host, midi: midi)
