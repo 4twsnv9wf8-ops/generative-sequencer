@@ -39,8 +39,19 @@ void EngineHost::describe(const SceneConfig& scene) {
 
 bool EngineHost::change(const SceneConfig& scene, int formSection, std::string* error) {
     Engine* e = live_.load(std::memory_order_acquire);
+    if (cutWanted_.load(std::memory_order_acquire)) { if (error) *error = "the last change is still arriving"; return false; }
     if (!playReq_.load(std::memory_order_acquire) || !e || pending_.load(std::memory_order_acquire)) return load(scene, error);
     if (changing_.load(std::memory_order_acquire) || e->transitionPhase() != 0) { if (error) *error = "the last change is still arriving"; return false; }
+    if (scene.beatsPerBar != e->scene().beatsPerBar) {   // another meter: a fresh engine, from its start at the next bar line
+        auto n = std::make_unique<Engine>();
+        if (!n->prepare(scene, error)) return false;
+        delete retired_.exchange(nullptr);
+        changing_.store(true, std::memory_order_release);
+        delete pending_.exchange(n.release());
+        cutWanted_.store(true, std::memory_order_release);
+        describe(scene);
+        return true;
+    }
     TransitionConfig tc;
     tc.quantize = static_cast<int32_t>(HarmonyQuantize::Bar);
     tc.bars = 0;                                     // at once, at the bar line
@@ -94,6 +105,7 @@ void EngineHost::adoptPending() {
     stickyMask_ = 0;
     voiceMask_.fill(0);
     txBegun_ = false; changing_.store(false, std::memory_order_release);
+    cutWanted_.store(false, std::memory_order_release); cutAt_ = -1;   // a cut not reached: this engine plays from its start
     ++generation_; adoptSeen_ = e->adoptions();
     for (auto& s : sounding_) s = {};
     shown_.clear();
@@ -220,6 +232,18 @@ bool EngineHost::voicePattern(int v, Pattern& out, EngineType& engine) {
     return true;
 }
 
+void EngineHost::reapply() {
+    for (int k = 0; k < kMacroCount; ++k) {              // the knobs and modulators stay where the hand left them
+        if (lfoMask_ & (1u << k)) eng_->apply(handLfo_[static_cast<std::size_t>(k)], buf_);
+        if (handMask_ & (1u << k)) eng_->apply(cmdSetMacro(static_cast<Macro>(k), handMacro_[static_cast<std::size_t>(k)] / 1000.0), buf_);
+    }
+    for (std::size_t k = 0; k < sticky_.size(); ++k)
+        if (stickyMask_ & (1u << k)) eng_->apply(sticky_[k], buf_);
+    for (std::size_t v = 0; v < voiceSet_.size(); ++v)
+        for (int k = 0; k < kVoiceSlots; ++k)
+            if (voiceMask_[v] & (1u << k)) eng_->apply(voiceSet_[v][static_cast<std::size_t>(k)], buf_);
+}
+
 void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     struct Busy { std::atomic<bool>& b; explicit Busy(std::atomic<bool>& x) : b(x) { b.store(true, std::memory_order_release); } ~Busy() { b.store(false, std::memory_order_release); } } busy(inProcess_);
     const bool want = playReq_.load(std::memory_order_acquire);
@@ -229,15 +253,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     buf_.clear();
     if (want && !playing_) {                             // play: from the start, a lookahead from now
         eng_->start();
-        for (int k = 0; k < kMacroCount; ++k) {          // the knobs and modulators stay where the hand left them
-            if (lfoMask_ & (1u << k)) eng_->apply(handLfo_[static_cast<std::size_t>(k)], buf_);
-            if (handMask_ & (1u << k)) eng_->apply(cmdSetMacro(static_cast<Macro>(k), handMacro_[static_cast<std::size_t>(k)] / 1000.0), buf_);
-        }
-        for (std::size_t k = 0; k < sticky_.size(); ++k)
-            if (stickyMask_ & (1u << k)) eng_->apply(sticky_[k], buf_);
-        for (std::size_t v = 0; v < voiceSet_.size(); ++v)
-            for (int k = 0; k < kVoiceSlots; ++k)
-                if (voiceMask_[v] & (1u << k)) eng_->apply(voiceSet_[v][static_cast<std::size_t>(k)], buf_);
+        reapply();
         bpm_ = tempoReq_.load(std::memory_order_acquire);
         anchorNs_ = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         anchorT_ = rendered_ = 0;
@@ -269,9 +285,32 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         ie.port = in.port; ie.status = in.status; ie.d1 = in.d1; ie.d2 = in.d2;
         eng_->input().push(ie);
     }
+    if (playing_ && cutWanted_.load(std::memory_order_acquire) && pending_.load(std::memory_order_acquire)) {
+        if (cutAt_ < 0) { const MusicalTime b = eng_->barLength(); cutAt_ = (rendered_ + b - 1) / b * b; }
+        if (rendered_ >= cutAt_ && !retired_.load(std::memory_order_acquire)) {   // the bar line: the old scene ends here
+            if (cutAt_ > eng_->now()) eng_->render(cutAt_, buf_);
+            eng_->stop(buf_);
+            for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
+            buf_.clear();
+            Engine* n = pending_.exchange(nullptr, std::memory_order_acq_rel);
+            const uint64_t at = hostAt(cutAt_);
+            retired_.store(eng_, std::memory_order_release);
+            eng_ = n;
+            live_.store(n, std::memory_order_release);
+            voiceMask_.fill(0);                          // voices may sit elsewhere: the scene carries their settings
+            eng_->start();
+            reapply();
+            anchorNs_ = at; anchorT_ = rendered_ = 0;
+            ++generation_; adoptSeen_ = eng_->adoptions();
+            cutAt_ = -1;
+            cutWanted_.store(false, std::memory_order_release);
+            changing_.store(false, std::memory_order_release);
+        }
+    }
     if (playing_) {
         const uint64_t horizon = nowNs + lookaheadNs_.load(std::memory_order_acquire);
-        const MusicalTime t1 = musicalAt(horizon) + eng_->outputLatency();
+        MusicalTime t1 = musicalAt(horizon) + eng_->outputLatency();
+        if (cutAt_ >= 0) t1 = std::min(t1, cutAt_);       // the old scene is rendered up to its last bar line
         if (t1 > rendered_) {
             eng_->render(t1, buf_);
             rendered_ = t1;

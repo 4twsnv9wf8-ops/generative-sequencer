@@ -73,6 +73,10 @@ private:
     std::atomic<Engine*> live_{nullptr};
     std::atomic<bool> changing_{false};          // a change sent and not yet finished (cleared by the real-time thread)
     bool txBegun_ = false;
+    // A change of meter: a new engine taken at the next bar line, from its start (real-time thread swaps)
+    std::atomic<bool> cutWanted_{false};
+    MusicalTime cutAt_ = -1;                     // real-time thread: the bar line it is taken at (−1: not set)
+    void reapply();                              // the hand's settings onto a fresh engine
     uint32_t generation_ = 0, adoptSeen_ = 0;    // real-time thread: scenes taken; the engine's adoptions counted                       // real-time thread: it has taken the change         // eng_, as the interface may read it (prepareTransition)
     void describe(const SceneConfig& scene);     // names, ids, sections, key: the interface's copy
     std::string name_;

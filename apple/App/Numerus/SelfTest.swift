@@ -117,6 +117,12 @@ enum SelfTest {
         check(withTake.contains("\"take\""), "the file has the take")
         seq.take(0, bars: 0)
 
+        // 9c. another meter while playing: it starts afresh at the bar line, without stopping
+        if !seq.state.playing { seq.play(); await wait(0.5) }
+        check(app.edit { Sequencer.scene($0, setting: "beatsPerBar", to: "3") }, "three beats to the bar")
+        await until(6) { seq.state.beatsPerBar == 3 }
+        check(seq.state.playing && seq.state.beatsPerBar == 3, "playing on in 3 (\(seq.state.beatsPerBar), playing \(seq.state.playing))")
+
         // 10. a new scene from one voice, in E♭ minor at 72
         if let line = catalog.first(where: { $0.engine == "tintinnabuli" && !$0.follows.isEmpty }) {
             let minor = Sequencer.scales.first { $0.name.lowercased().contains("natural minor") }?.index ?? 0

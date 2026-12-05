@@ -98,8 +98,9 @@ void gs_host_destroy(gs_host* h);
 /* Scenes (interface thread, transport stopped). Return 1 on success; on failure `err` explains. */
 int gs_host_load_json(gs_host* h, const char* json, char* err, int err_len);
 /* An edited scene in place of the one playing, without stopping: at the next bar line. Voices written as
- * before play straight on; the form stays in its section (form_section −1) or goes to one. Stopped: a load.
- * 0 with `err` if refused (another beats per bar, or the last change still arriving). */
+ * before play straight on; the form stays in its section (form_section −1) or goes to one. Another number of
+ * beats per bar starts the scene afresh at that bar line instead, at the tempo playing, with the hand's
+ * macros and controls kept. Stopped: a load. 0 with `err` if refused (the last change still arriving). */
 int gs_host_change_json(gs_host* h, const char* json, int form_section, char* err, int len);
 int gs_host_load_file(gs_host* h, const char* path, char* err, int err_len);
 const char* gs_host_scene_name(const gs_host* h);

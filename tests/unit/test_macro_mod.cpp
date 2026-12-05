@@ -839,8 +839,24 @@ TEST_CASE("host: an edited scene takes over at the bar line without stopping; un
     gs_host_stop(h); run(0.1);
     CHECK(gs_host_change_json(h, base, -1, err, 256) == 1);
     CHECK_EQ(gs_host_voice_count(h), 2);
-    char bad[] = R"({ "beatsPerBar": 3, "voices": [ { "id": "a" } ] })";
-    gs_host_play(h); run(0.3);
-    CHECK(gs_host_change_json(h, bad, -1, err, 256) == 0);   // another meter: refused while playing
+    // another meter: a fresh start at the next bar line, without stopping
+    char waltz[] = R"({ "beatsPerBar": 3, "tempo": 120, "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8", "steps": { "density": 1 } } ] })";
+    gs_host_play(h); run(1.3);                               // 0.65 bars of 4/4 in
+    gs_host_snapshot(h, &s);
+    const uint32_t g0 = s.scene_generation;
+    REQUIRE(gs_host_change_json(h, waltz, -1, err, 256) == 1);
+    CHECK(gs_host_change_json(h, waltz, -1, err, 256) == 0);  // one at a time
+    run(0.2); gs_host_snapshot(h, &s);
+    CHECK_EQ(s.scene_generation, g0);                        // not before the bar line
+    CHECK_EQ(s.beats_per_bar, 4);
+    outA.clear();
+    run(1.5);                                                // past 2.0 s: the bar line
+    gs_host_snapshot(h, &s);
+    CHECK(s.playing != 0);
+    CHECK_EQ(s.scene_generation, g0 + 1);
+    CHECK_EQ(s.beats_per_bar, 3);
+    CHECK(s.position_beats > 0.5 && s.position_beats < 3.5);   // its own start at the bar line (about 2 beats ago; 6 without the cut)
+    CHECK(outA.size() > 2);                                  // and sounding
+    CHECK(gs_host_change_json(h, waltz, -1, err, 256) == 1); // the next change is taken
     gs_host_destroy(h); gs_host_destroy(r);
 }
