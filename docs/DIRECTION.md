@@ -467,6 +467,26 @@ The prototype is judged by the brief's own measures:
 - you can regain control at once;
 - above all, it feels like making music with an instrument.
 
+### 5.1 As built
+
+- **Compose** is the app's first page; it plays `presets/compose.json` (A aeolian, 80 bpm). Performance and Scenes
+  are unchanged.
+- Phrases live in the core (`phrase.hpp`). A phrase is a monophonic line on a sixteenth grid, in scale degrees.
+  Its `shape` (rhythm cell, contour, repetition plan) is kept apart from its `surface` (the pitches drawn within it).
+  The functions are pure and deterministic: generate (Motif, Ostinato or Bass line; Contemplative, Driving, Sparse or
+  Tender; 1, 2 or 4 bars), more like this (a new surface on the same shape), develop (one named step that keeps the
+  length: sequence, ornament, turned ending, fragment, new ending, octave, rhythm), simplify (the weakest notes
+  metrically go, and the notes before them sound on), answer (question and answer; the answer closes on the tonic).
+- A phrase reaches a voice through the variation path (`VaryMemOp::Phrase`). The host hands the pattern to the
+  real-time thread, and the phrase lands at the next bar line, or at once while stopped. Undo and Stop/Play carry it,
+  as for a variation. Hold drops a change still waiting.
+- The second voice is one of: T-voice, Counter-line (below), Canon (an octave down, two beats later), its own phrase,
+  or none. Harmonize (chords) is left out: with no harmony moving, it would only hold the tonic triad.
+- **Take from keyboard**: while playing, the last 1, 2 or 4 bars played on a keyboard become the phrase, quantized to
+  sixteenths.
+- **Keep** stores the phrase in a library on the device. From there it goes back to either voice.
+- Undo is the page's own history of phrases for each voice, so it always matches what is drawn.
+
 ## 6. Open questions for you
 
 1. **Characters:** which four to six should Generate start with? Some suggestions: *Contemplative*, *Driving*,

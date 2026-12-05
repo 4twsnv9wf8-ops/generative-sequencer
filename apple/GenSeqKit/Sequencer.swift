@@ -545,6 +545,19 @@ public final class Sequencer: ObservableObject {
     public func varyMemory(_ v: Int, _ op: VaryMemory, _ b: Int = 0) {
         gs_host_voice_vary_memory(host, Int32(v), op.rawValue, Int32(b), varySettings(v).when)
     }
+    /// A request still waiting (a variation or a phrase) is dropped.
+    public func cancelPending(_ v: Int) { gs_host_voice_vary_memory(host, Int32(v), 9, 0, 0) }
+    /// The voice plays the phrase from its start at `when` (1 beat, 2 bar …; at once while stopped).
+    @discardableResult
+    public func setPhrase(_ v: Int, _ p: Phrase, when: Int32 = 2) -> Bool {
+        var c = p.c
+        return gs_host_voice_set_phrase(host, Int32(v), &c, when) == 1
+    }
+    /// What the voice plays now, read as a phrase.
+    public func phrase(_ v: Int) -> Phrase? {
+        var out = gs_phrase()
+        return gs_host_voice_get_phrase(host, Int32(v), &out) == 1 ? Phrase(out) : nil
+    }
     public func pattern(_ v: Int, _ op: PatternOp) { gs_host_voice_pattern(host, Int32(v), op.rawValue) }
     public func lock(_ v: Int, layer: Int, _ on: Bool) { gs_host_voice_lock(host, Int32(v), Int32(layer), on ? 1 : 0) }
     public func follow(_ v: Int, _ mode: Int) { gs_host_voice_follow(host, Int32(v), Int32(mode)) }

@@ -47,7 +47,9 @@ public:
 
     // Interface thread: voice v's pattern as it stands, copied by the real-time thread on its next call
     // (or here, if it is not running). False when it is as the scene made it, or there is no such voice.
-    bool voicePattern(int v, Pattern& out, EngineType& engine);
+    bool voicePattern(int v, Pattern& out, EngineType& engine, bool always = false);   // always: what plays, changed or not
+    // A phrase for voice v, adopted at `when` (VaryWhen; at once while stopped). False if it was not taken.
+    bool setVoicePhrase(int v, const Pattern& p, int when);
     // and with it (from the same answer), what a Turing, cellular or Markov voice has become
     const VoiceLiveState& lastLiveState() const { return patLive_; }
 
@@ -167,6 +169,12 @@ private:
     EngineType patEngine_ = EngineType::Steps;
     VoiceLiveState patLive_;
     void answerPattern();
+    // a phrase handed to the real-time thread: (token << 8 | when << 5 | voice); −1 when taken
+    std::atomic<int> phrWant_{-1};
+    std::atomic<int> phrDone_{0};
+    int phrToken_ = 0;
+    Pattern phrIn_;
+    void answerPhrase();
 
     // recording: a buffer made by the interface before it is switched on, filled by the real-time thread
     static constexpr std::size_t kRecCap = 1u << 19;

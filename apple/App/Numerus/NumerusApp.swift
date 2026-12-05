@@ -6,6 +6,7 @@ struct NumerusApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var library = SceneLibrary()
     @StateObject private var layout = PerformanceLayout()
+    @StateObject private var compose = ComposeModel()
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
     var body: some Scene {
@@ -35,6 +36,7 @@ struct NumerusApp: App {
             .environmentObject(model)
             .environmentObject(library)
             .environmentObject(layout)
+            .environmentObject(compose)
             .environment(\.palette, c)
             .preferredColorScheme(c.scheme)
             .tint(c.accent)
@@ -48,11 +50,11 @@ struct NumerusApp: App {
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum Page: String, CaseIterable { case performance = "Performance", scenes = "Scenes" }
+    enum Page: String, CaseIterable { case compose = "Compose", performance = "Performance", scenes = "Scenes" }
 
     @Published var sequencer: Sequencer?
     @Published var startError: String?
-    @Published var page = Page.performance
+    @Published var page = ProcessInfo.processInfo.arguments.contains("--scene") ? Page.performance : Page.compose   // a scene asked for: its performance page
     @Published private(set) var currentID: String?
     @Published private(set) var presets = PresetLibrary.user() + PresetLibrary.bundled()
     @Published var message: String?

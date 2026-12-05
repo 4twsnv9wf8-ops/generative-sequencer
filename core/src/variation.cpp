@@ -659,6 +659,16 @@ bool varyMemory(Voice& v, VaryMemOp op, int slot) {
         case VaryMemOp::Freeze:
             vs.freeze = slot != 0;
             return false;
+        case VaryMemOp::Cancel:
+            vs.pending = false;
+            return false;
+        case VaryMemOp::Phrase:
+            take(v, vs.work);
+            put(v, vs.incoming);
+            v.rpos = v.ppos = v.vpos = v.apos = v.prpos = 0;   // the phrase plays from its beginning
+            if (same(v, vs.work)) return false;
+            committed(v);
+            return true;
     }
     vs.touched = true;
     vs.differs = !same(v, vs.reference);

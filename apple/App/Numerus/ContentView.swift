@@ -17,6 +17,7 @@ struct RootView: View {
             TopBar()
             Rectangle().fill(c.rule).frame(height: 1)
             switch app.page {
+            case .compose: ComposeView()
             case .performance: PerformanceView()
             case .scenes: ScenesView()
             }

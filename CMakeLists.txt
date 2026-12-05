@@ -23,6 +23,7 @@ add_library(genseq
   core/src/pattern.cpp
   core/src/engines.cpp
   core/src/variation.cpp
+  core/src/phrase.cpp
   core/src/midi.cpp
   core/src/host.cpp
   core/src/live_scene.cpp

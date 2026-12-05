@@ -23,6 +23,7 @@
 		A10000000000000000000012 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* Controls.swift */; };
 		A10000000000000000000013 /* PerformanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* PerformanceView.swift */; };
 		A10000000000000000000014 /* ScenesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* ScenesView.swift */; };
+		A10000000000000000000050 /* ComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000050 /* ComposeView.swift */; };
 		A10000000000000000000030 /* NumerusUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030 /* NumerusUITests.swift */; };
 		B10000000000000000000001 /* NumerusAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* NumerusAudioUnit.swift */; };
 		B10000000000000000000002 /* AudioUnitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* AudioUnitViewController.swift */; };
@@ -54,6 +55,7 @@
 		A20000000000000000000012 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		A20000000000000000000013 /* PerformanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceView.swift; sourceTree = "<group>"; };
 		A20000000000000000000014 /* ScenesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenesView.swift; sourceTree = "<group>"; };
+		A20000000000000000000050 /* ComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeView.swift; sourceTree = "<group>"; };
 		A20000000000000000000030 /* NumerusUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumerusUITests.swift; sourceTree = "<group>"; };
 		A20000000000000000000031 /* NumerusUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NumerusUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000001 /* NumerusAudioUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumerusAudioUnit.swift; sourceTree = "<group>"; };
@@ -146,6 +148,7 @@
 				A20000000000000000000012 /* Controls.swift */,
 				A20000000000000000000013 /* PerformanceView.swift */,
 				A20000000000000000000014 /* ScenesView.swift */,
+				A20000000000000000000050 /* ComposeView.swift */,
 				A20000000000000000000016 /* HarmonyView.swift */,
 				A20000000000000000000017 /* VoiceSheet.swift */,
 				A20000000000000000000018 /* FormEditor.swift */,
@@ -320,6 +323,7 @@
 				A10000000000000000000012 /* Controls.swift in Sources */,
 				A10000000000000000000013 /* PerformanceView.swift in Sources */,
 				A10000000000000000000014 /* ScenesView.swift in Sources */,
+				A10000000000000000000050 /* ComposeView.swift in Sources */,
 				A10000000000000000000016 /* HarmonyView.swift in Sources */,
 				A10000000000000000000017 /* VoiceSheet.swift in Sources */,
 				A10000000000000000000018 /* FormEditor.swift in Sources */,

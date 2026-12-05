@@ -374,6 +374,10 @@ public:
     void panic(OutBuffer& out);
     // Apply a command at the current time (call from the render thread).
     void apply(const Command& c, OutBuffer& out);
+    // A phrase handed in for a voice (the real-time thread, or with none running): kept as the voice's incoming
+    // material, adopted by a VaryMemory Phrase command. landPending: a request waiting lands now (stopped).
+    bool stagePhrase(int voice, const Pattern& p);
+    void landPending(int voice);
     SpscQueue<Command, 1024>& commands() { return queue_; }
     // Live MIDI input: the platform pushes messages here (from its MIDI thread); render reads them.
     SpscQueue<InputEvent, 1024>& input() { return inputQ_; }

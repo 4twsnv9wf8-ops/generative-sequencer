@@ -63,7 +63,9 @@ enum class VaryMemOp : int32_t {
     Recall = 4,          // b = slot
     Promote = 5,         // what plays becomes the reference (at once)
     Reference = 6,       // back to the reference
-    Freeze = 7           // b = 1: the voice's own evolution is held (its draws go on); 0: it goes on (at once)
+    Freeze = 7,          // b = 1: the voice's own evolution is held (its draws go on); 0: it goes on (at once)
+    Phrase = 8,          // the material handed in (VarState::incoming) becomes what plays, from its start
+    Cancel = 9           // a request still waiting is dropped (at once)
 };
 
 constexpr int kVarHistory = 12;
@@ -87,6 +89,7 @@ struct VarState {
     bool touched = false;                          // varied, promoted or recalled: kept through Stop and Play
     bool differs = false;                          // what plays is not the reference (as of the last change made here)
     VarSnap work;                                  // scratch (a Pattern is too large for the stack)
+    VarSnap incoming;                              // material handed in by the musician, waiting to be adopted
     // A request waiting for its moment; a newer one replaces it.
     bool pending = false, pendingCycle = false, pendingMem = false;
     MusicalTime pendingAt = 0;

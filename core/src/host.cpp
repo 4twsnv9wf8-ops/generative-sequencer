@@ -1,4 +1,5 @@
 #include "genseq/host.hpp"
+#include "genseq/phrase.hpp"
 #include <cmath>
 #include <chrono>
 #include <cstring>
@@ -374,7 +375,7 @@ void EngineHost::answerPattern() {
     patDone_.store(w, std::memory_order_release);
 }
 
-bool EngineHost::voicePattern(int v, Pattern& out, EngineType& engine) {
+bool EngineHost::voicePattern(int v, Pattern& out, EngineType& engine, bool always) {
     if (v < 0 || v >= 32) return false;
     const int w = (++patToken_ & 0xFFFF) << 5 | v;
     patWant_.store(w, std::memory_order_release);
@@ -390,9 +391,35 @@ bool EngineHost::voicePattern(int v, Pattern& out, EngineType& engine) {
     patWant_.store(-1, std::memory_order_release);
     if (!answered) { patLive_ = VoiceLiveState{}; return false; }
     engine = patEngine_;
-    if (!patChanged_) return false;
+    if (!patChanged_ && !always) return false;
     out = patCopy_;
     return true;
+}
+
+void EngineHost::answerPhrase() {
+    int w = phrWant_.load(std::memory_order_acquire);
+    if (w < 0 || !eng_ || !phrWant_.compare_exchange_strong(w, -2, std::memory_order_acq_rel)) return;   // −2: being taken
+    const int v = w & 31, when = (w >> 5) & 7;
+    bool ok = eng_->stagePhrase(v, phrIn_);
+    if (ok) {
+        eng_->apply(cmdVaryMemory(v, VaryMemOp::Phrase, 0, playing_ ? static_cast<VaryWhen>(when) : VaryWhen::Step), buf_);
+        if (!playing_) eng_->landPending(v);
+    }
+    phrDone_.store(ok ? (w >> 8) : -(w >> 8), std::memory_order_release);
+    phrWant_.store(-1, std::memory_order_release);
+}
+
+bool EngineHost::setVoicePhrase(int v, const Pattern& p, int when) {
+    if (v < 0 || v >= 32 || when < 0 || when > 4) return false;
+    for (int k = 0; k < 100 && phrWant_.load(std::memory_order_acquire) != -1; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    if (phrWant_.load(std::memory_order_acquire) != -1) return false;
+    phrIn_ = p;                                       // the real-time thread reads it only once phrWant_ is set
+    const int token = (++phrToken_ & 0x3FFFFF) + 1;
+    phrWant_.store(token << 8 | when << 5 | v, std::memory_order_release);
+    for (int k = 0; k < 100 && phrWant_.load(std::memory_order_acquire) != -1; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    if (phrWant_.load(std::memory_order_acquire) >= 0 && !inProcess_.load(std::memory_order_acquire)) answerPhrase();   // no real-time thread
+    for (int k = 0; k < 100 && phrWant_.load(std::memory_order_acquire) != -1; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return phrDone_.load(std::memory_order_acquire) == token;
 }
 
 void EngineHost::reapply() {
@@ -556,7 +583,8 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         }
     }
     Command c;
-    while (cmds_.pop(c)) { remember(c); eng_->apply(c, buf_); }   // at the engine's time: the point rendered so far
+    while (cmds_.pop(c)) { remember(c); eng_->apply(c, buf_); }
+    answerPhrase();   // at the engine's time: the point rendered so far
     In in;
     while (in_.pop(in)) {
         if (in.status >= 0xF0) { followClock(in, nowNs, sink, ctx); continue; }
@@ -857,7 +885,7 @@ int gs_host_voice_vary(gs_host* h, int v, int op, int targets, int extent, int i
     return voiceCmd(h, c.type, v, c.a, c.b, c.c);
 }
 int gs_host_voice_vary_memory(gs_host* h, int v, int op, int b, int when) {
-    if (op < 0 || op > 7 || when < 0 || when > 4) return 0;
+    if (op < 0 || op > 9 || op == 8 || when < 0 || when > 4) return 0;
     return voiceCmd(h, genseq::CommandType::VaryMemory, v, op, b, when);
 }
 int gs_host_voice_lock(gs_host* h, int v, int layer, int on) {
@@ -866,6 +894,92 @@ int gs_host_voice_lock(gs_host* h, int v, int layer, int on) {
 }
 int gs_host_voice_follow(gs_host* h, int v, int mode) { return mode < 0 || mode > 3 ? 0 : voiceCmd(h, genseq::CommandType::SetChordFollow, v, mode); }
 int gs_host_voice_take(gs_host* h, int v, int bars) { return voiceCmd(h, genseq::CommandType::Take, v, std::clamp(bars, -1, 64)); }
+namespace {
+void toC(const genseq::Phrase& p, gs_phrase* o) {
+    *o = gs_phrase{};
+    o->count = static_cast<uint8_t>(std::min<std::size_t>(p.notes.size(), GS_PHRASE_NOTES));
+    for (int i = 0; i < o->count; ++i) {
+        const auto& n = p.notes[static_cast<std::size_t>(i)];
+        o->notes[i] = {n.degree, n.alter, n.at, n.len, n.vel, n.gate};
+    }
+    o->steps = p.steps; o->bar = p.bar;
+    o->kind = static_cast<uint8_t>(p.kind); o->character = static_cast<uint8_t>(p.character);
+    o->shape = p.shape; o->surface = p.surface;
+}
+void fromC(const gs_phrase* i, genseq::Phrase& p) {
+    p = genseq::Phrase{};
+    for (int k = 0; k < std::min<int>(i->count, GS_PHRASE_NOTES); ++k) {
+        const auto& n = i->notes[k];
+        genseq::PhraseNote x;
+        x.degree = n.degree; x.alter = n.alter; x.at = n.at; x.len = n.len; x.vel = n.vel; x.gate = n.gate;
+        p.notes.push_back(x);
+    }
+    p.steps = std::clamp<uint8_t>(i->steps, 1, genseq::kPhraseMaxSteps); p.bar = std::clamp<uint8_t>(i->bar, 8, 32);
+    p.kind = static_cast<genseq::PhraseKind>(std::min<int>(i->kind, static_cast<int>(genseq::PhraseKind::Count) - 1));
+    p.character = static_cast<genseq::PhraseCharacter>(std::min<int>(i->character, static_cast<int>(genseq::PhraseCharacter::Count) - 1));
+    p.shape = i->shape; p.surface = i->surface;
+}
+} // namespace
+
+void gs_phrase_generate(int kind, int character, int bars, int beats, uint32_t shape, uint32_t surface, gs_phrase* out) {
+    if (!out) return;
+    genseq::Phrase p;
+    genseq::phraseGenerate(static_cast<genseq::PhraseKind>(std::clamp(kind, 0, 2)), static_cast<genseq::PhraseCharacter>(std::clamp(character, 0, 3)),
+                           bars, beats, shape, surface, p);
+    toC(p, out);
+}
+void gs_phrase_more(const gs_phrase* in, uint32_t surface, gs_phrase* out) {
+    if (!in || !out) return;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    genseq::phraseMore(a, surface, b);
+    toC(b, out);
+}
+int gs_phrase_develop(const gs_phrase* in, uint32_t seed, gs_phrase* out) {
+    if (!in || !out) return -1;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    const auto d = genseq::phraseDevelop(a, seed, b);
+    toC(b, out);
+    return d == genseq::PhraseDev::Count ? -1 : static_cast<int>(d);
+}
+const char* gs_phrase_develop_name(int step) {
+    return step < 0 || step >= static_cast<int>(genseq::PhraseDev::Count) ? "" : genseq::phraseDevName(static_cast<genseq::PhraseDev>(step));
+}
+int gs_phrase_simplify(const gs_phrase* in, gs_phrase* out) {
+    if (!in || !out) return 0;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    const bool ok = genseq::phraseSimplify(a, b);
+    toC(b, out);
+    return ok ? 1 : 0;
+}
+void gs_phrase_answer(const gs_phrase* in, gs_phrase* out) {
+    if (!in || !out) return;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    genseq::phraseAnswer(a, b);
+    toC(b, out);
+}
+int gs_host_voice_set_phrase(gs_host* h, int v, const gs_phrase* phrase, int when) {
+    if (!h || !phrase) return 0;
+    genseq::Phrase a;
+    fromC(phrase, a);
+    auto pat = std::make_unique<genseq::Pattern>();
+    genseq::phraseToPattern(a, *pat);
+    return h->h.setVoicePhrase(v, *pat, when) ? 1 : 0;
+}
+int gs_host_voice_get_phrase(gs_host* h, int v, gs_phrase* out) {
+    if (!h || !out) return 0;
+    auto pat = std::make_unique<genseq::Pattern>();
+    genseq::EngineType e{};
+    if (!h->h.voicePattern(v, *pat, e, true)) return 0;
+    genseq::Phrase p;
+    const bool ok = genseq::phraseFromPattern(*pat, static_cast<int>(std::clamp<genseq::MusicalTime>(h->h.lastLiveState().barLen / (genseq::kQuarter / 4), 8, 32)), p);
+    toC(p, out);
+    return ok ? 1 : 0;
+}
+
 int gs_host_voice_record(gs_host* h, int v, int source, int bars) { return voiceCmd(h, genseq::CommandType::RecordPattern, v, source, std::clamp(bars, 1, 64)); }
 int gs_host_voice_turing(gs_host* h, int v, int op, int value) {
     using T = genseq::CommandType;

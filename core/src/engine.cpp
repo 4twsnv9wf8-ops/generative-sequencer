@@ -854,6 +854,23 @@ void Engine::landVariation(Voice& v, MusicalTime t) {
     }
 }
 
+bool Engine::stagePhrase(int voice, const Pattern& p) {
+    if (voice < 0 || voice >= nVoices_) return false;
+    Voice& v = (*voices_)[static_cast<std::size_t>(voice)];
+    if (!voiceVaries(v)) return false;
+    VarSnap& in = v.var.incoming;
+    in.p = p;
+    in.p.authored = v.ctx;
+    in.reg = v.reg; in.ov = v.var.ov; in.step = v.stepIndex;
+    return true;
+}
+
+void Engine::landPending(int voice) {
+    if (voice < 0 || voice >= nVoices_) return;
+    Voice& v = (*voices_)[static_cast<std::size_t>(voice)];
+    if (v.var.pending) landVariation(v, now_);
+}
+
 void Engine::stepVoice(Voice& v, MusicalTime t) {
     modulate(v, t);
     const VoiceConfig& c = v.cfg;
@@ -2667,8 +2684,8 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::Vary: case CommandType::VaryMemory: {
             const bool mem = c.type == CommandType::VaryMemory;
             const auto op = static_cast<VaryMemOp>(c.a);
-            if (mem && (op == VaryMemOp::Store || op == VaryMemOp::Promote || op == VaryMemOp::Freeze)) {
-                varyMemory(v, op, c.b);                         // store, promote, freeze: at once
+            if (mem && (op == VaryMemOp::Store || op == VaryMemOp::Promote || op == VaryMemOp::Freeze || op == VaryMemOp::Cancel)) {
+                varyMemory(v, op, c.b);                         // store, promote, freeze, cancel: at once
                 break;
             }
             if (!voiceVaries(v)) break;

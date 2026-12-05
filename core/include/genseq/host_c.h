@@ -204,7 +204,8 @@ int gs_host_voice_lock(gs_host* h, int voice, int layer, int on);
 int gs_host_voice_vary(gs_host* h, int voice, int op, int targets, int extent, int intensity, int source, int when);
 /* op: 0 undo, 1 redo, 2 back to the original, 3 keep in slot b, 4 recall slot b, 5 promote (what plays becomes
    the reference), 6 back to the reference, 7 freeze evolution on (b = 1) or off.
-   Undo, redo, original, recall and reference land at `when`; the others act at once. */
+   Undo, redo, original, recall and reference land at `when`; the others act at once. 9 drops a request still
+   waiting (a variation or a phrase), at once. */
 int gs_host_voice_vary_memory(gs_host* h, int voice, int op, int b, int when);    /* layer 0 pitch, 1 rhythm, 2 velocity */
 int gs_host_voice_follow(gs_host* h, int voice, int mode);           /* 0 key, 1 root, 2 tones, 3 fixed */
 int gs_host_voice_take(gs_host* h, int voice, int bars);             /* > 0 loop the last bars it played, 0 release, −1 play the kept take again */
@@ -214,6 +215,29 @@ int gs_host_voice_pulses(gs_host* h, int voice, int pulses);         /* a Euclid
 int gs_host_voice_motif_lock(gs_host* h, int voice, int on);
 int gs_host_voice_markov(gs_host* h, int voice, int op, int b, int c);   /* 0 forget what it learned since the scene, 1 clear, 2 learn voice b's last c bars, 3 listen b = 1/0 */
 int gs_host_command(gs_host* h, int type, int voice, int32_t a, int32_t b, int32_t c);   /* any engine Command */
+
+/* Phrases (docs/DIRECTION.md): a short line on a sixteenth grid that a voice plays exactly. Degrees are scale
+ * degrees from the voice's tonic (7 = an octave in a seven-note scale); at and len in sixteenths. */
+#define GS_PHRASE_NOTES 96
+typedef struct { int16_t degree; int8_t alter; uint8_t at, len, vel; uint16_t gate; } gs_phrase_note;
+typedef struct {
+    gs_phrase_note notes[GS_PHRASE_NOTES];
+    uint8_t count, steps, bar;       /* notes; length and bar in sixteenths */
+    uint8_t kind;                    /* 0 motif, 1 ostinato, 2 bass */
+    uint8_t character;               /* 0 contemplative, 1 driving, 2 sparse, 3 tender */
+    uint32_t shape, surface;         /* what it is; how it is said */
+} gs_phrase;
+void gs_phrase_generate(int kind, int character, int bars, int beats_per_bar, uint32_t shape, uint32_t surface, gs_phrase* out);
+void gs_phrase_more(const gs_phrase* in, uint32_t surface, gs_phrase* out);          /* the same shape, said again */
+int gs_phrase_develop(const gs_phrase* in, uint32_t seed, gs_phrase* out);          /* the step taken (−1: none) */
+const char* gs_phrase_develop_name(int step);
+int gs_phrase_simplify(const gs_phrase* in, gs_phrase* out);                        /* 0: it cannot be simpler */
+void gs_phrase_answer(const gs_phrase* in, gs_phrase* out);
+/* The voice plays the phrase from its start at `when` (as vary: 0 step, 1 beat, 2 bar, 3 its cycle, 4 phrase;
+ * at once while stopped), undoable with vary_memory. Interface thread; waits for the real-time thread. */
+int gs_host_voice_set_phrase(gs_host* h, int voice, const gs_phrase* phrase, int when);
+/* What the voice plays now, as a phrase (its pattern read on a sixteenth grid). 0 if it has no notes. */
+int gs_host_voice_get_phrase(gs_host* h, int voice, gs_phrase* out);
 
 /* Scene files (any thread). The strings returned are the caller's: free them with gs_free.
  * A scene file with what was set live (key, tempo, macros and modulators, the scene-wide controls, each

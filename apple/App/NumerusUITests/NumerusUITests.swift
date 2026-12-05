@@ -310,6 +310,53 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(caption.label.contains("LFO 8 bars"), "the music's rate is not 8 bars: \(caption.label)")
     }
 
+    /// The Compose page: generate, adopt at the bar line, develop, simplify, answer, hold, undo, keep, and a
+    /// second voice with a phrase of its own; the music plays on throughout.
+    func testCompose() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        let status = app.staticTexts["lane0.status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        func says(_ text: String, wait: Double = 4) {
+            let p = NSPredicate(format: "label CONTAINS %@", text)
+            XCTAssertTrue(app.staticTexts.matching(p).firstMatch.waitForExistence(timeout: wait), "the status never said “\(text)”")
+        }
+        func lane(_ i: Int, _ name: String) {
+            let b = app.buttons["lane\(i).\(name)"].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout: 5), "no \(name) in lane \(i)")
+            b.tap()
+        }
+        tap("Tender")
+        lane(0, "Generate")
+        says("New motif, tender")
+        tap("Play")
+        stillPlaying()
+        lane(0, "Develop")
+        says("at the next bar line")
+        lane(0, "Simplify")
+        lane(0, "Answer")
+        says("Question and answer")
+        lane(0, "Hold")
+        says("Holding")
+        lane(0, "Undo")
+        says("Undone")
+        lane(0, "More like this")
+        lane(0, "Keep")
+        says("Kept in the library")
+        XCTAssertTrue(button(" to the first voice").exists || app.buttons.matching(NSPredicate(format: "label ENDSWITH 'to the first voice'")).firstMatch.waitForExistence(timeout: 3))
+        tap("Counter-line")
+        tap("Canon")
+        tap("Its own phrase")
+        lane(1, "Generate")
+        lane(1, "Develop")
+        lane(0, "Take from keyboard")
+        says("Nothing was played")
+        stillPlaying()
+        tap("Stop")
+    }
+
     /// The plug-in's view as a host shows it (`--show plugin`): its Scenes page, then a scene with a form.
     /// Run with NUMERUS_SHOTS set, like the App Store screenshots.
     func testPluginViewShots() throws {
