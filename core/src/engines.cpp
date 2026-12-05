@@ -167,7 +167,7 @@ void seedVoiceStreams(Voice& v, uint64_t seed) {
     v.rMotif = Rng(seed, streamId(u, "compose/motif"));
     v.rMarkov = Rng(seed, streamId(u, "compose/markov"));
     v.rCell = Rng(seed, streamId(u, "compose/cellular"));
-    v.var.rVary = Rng(seed, streamId(u, "compose/vary"));
+    v.var.seed = seed ^ streamId(u, "compose/vary");
     v.motifPhrase = 0; v.motifLastOp = -1; v.motifReturn = false; v.motifAway = 0;
     v.ornPrev = -1; v.ornEpoch = -1; v.ornTargetAt = kNever; v.ornTargetPitch = -1;
 }
@@ -745,12 +745,28 @@ void turingClock(Voice& v) {
     // Bit lock (register level): the bit entering at this cycle position never flips,
     // except for the deterministic Möbius inversion at knob −1.
     if ((v.cfg.turing.bitLocks >> idx) & 1ull) flip = (pf == kProbOne);
-    if (v.var.freeze) flip = (pf == kProbOne);        // evolution frozen: the register loops as it is
+    if (v.var.freeze) flip = (pf == kProbOne);        // evolution frozen: the register loops as it is (the draw is made)
     if (flip && pf != 0 && pf != kProbOne) v.flips.push({v.stepIndex, -1});   // inserted at bit 0 after this shift
     v.reg = turingShift(v.reg, len, flip);
     // Step lock (pattern level): a locked step keeps its note / gate while the register evolves.
     Pattern& p = v.mem.currentMutable();
     TuringOut o = turingMap(v, p.authored, v.reg);
+    // The musician's layer over the register (docs/VARIATION.md): a pitch-only or rhythm-only variation.
+    if (idx < kTuringMax) {
+        const auto k = static_cast<std::size_t>(idx);
+        if (const int d = v.var.ov.degree[k]) {
+            PitchStep s = PitchStep::single(o.degree + d);
+            const int n = std::max<int>(1, v.ctx.scale.n);
+            for (int t = 0; t < 3; ++t) {                  // into the voice's range by octaves
+                const int m = realizeIn(s.notes[0], p.authored, v.cfg.registerBase);
+                if (m > v.cfg.constraints.high) s.notes[0].degree = static_cast<int16_t>(s.notes[0].degree - n);
+                else if (m < v.cfg.constraints.low) s.notes[0].degree = static_cast<int16_t>(s.notes[0].degree + n);
+                else break;
+            }
+            o.degree = s.notes[0].degree;
+        }
+        if (v.var.ov.gate[k]) o.trigger = v.var.ov.gate[k] == 2;
+    }
     if (!p.pitch.isLocked(idx)) p.pitch.at(idx) = PitchStep::single(o.degree);
     if (!p.rhythm.isLocked(idx)) { p.rhythm.at(idx).type = o.trigger ? RhythmStep::Type::Trigger : RhythmStep::Type::Rest; p.rhythm.at(idx).duration = 1; }
 }

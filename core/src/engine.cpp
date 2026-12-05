@@ -422,6 +422,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     if (scene.voices.size() > static_cast<std::size_t>(kMaxVoices)) return fail("too many voices (max 16)");
     if (ScaleLibrary::builtin().indexOf(scene.scale) < 0) return fail("unknown scale: " + scene.scale);
     scene_ = scene;
+    if (!varKeep_) varKeep_ = std::make_unique<VarState>();
     gravityLive_ = -1; chromaticLive_ = -1; budgetLive_ = -1; ornUsed_ = 0; ornUsedAt_ = 0;
     nVoices_ = static_cast<int>(scene.voices.size());
     barLen_ = kQuarter * std::max(1, scene.beatsPerBar);
@@ -677,6 +678,10 @@ void Engine::start() {
         // (an unoptimised build does), more than a real-time thread's stack holds.
         // The settings are kept across the reset so that copying the scene's back in reuses their strings' and
         // lists' capacity: after the first start, starting again (Play, on the real-time thread) allocates nothing.
+        // A varied voice keeps its material, reference, history and slots through Stop then Play (docs/VARIATION.md).
+        const bool carry = varKeep_ && voiceVaries(v) && (v.var.touched || v.var.freeze) &&
+                           v.cfg.uuid == scene_.voices[static_cast<std::size_t>(i)].uuid && v.cfg.engine == scene_.voices[static_cast<std::size_t>(i)].engine;
+        if (carry) { varyKeep(v); *varKeep_ = v.var; }
         VoiceConfig keep = std::move(v.cfg);
         std::destroy_at(&v);
         std::construct_at(&v);
@@ -713,6 +718,7 @@ void Engine::start() {
             v.clock.anchorMaster = v.cfg.canon.delay;
         }
         generatePattern(v, barLen_);
+        if (carry) { const uint64_t seed = v.var.seed; v.var = *varKeep_; v.var.seed = seed; varyCarry(v); }
         refreshHarmonyPattern(v);
         if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Pattern) deriveCanonPattern(v);
         v.nextVoiceTime = isTransformer(v.cfg) ? kNever : 0;
@@ -835,11 +841,11 @@ MusicalTime ratchetAt(MusicalTime span, int r, int n, RatchetSpacing sp) {
 }
 } // namespace
 
-void Engine::landVariation(Voice& v) {
+void Engine::landVariation(Voice& v, MusicalTime t) {
     VarState& s = v.var;
     s.pending = false;
     const bool changed = s.pendingMem ? varyMemory(v, static_cast<VaryMemOp>(s.pendingA), s.pendingB)
-                                      : varyVoice(v, unpackVary(s.pendingA, s.pendingB, s.pendingC), barLen_);
+                                      : varyVoice(v, unpackVary(s.pendingA, s.pendingB), barLen_, t);
     if (!changed) return;
     for (int i = 0; i < nVoices_; ++i) {                     // a canon that copies this voice's pattern copies it again
         Voice& d = (*voices_)[static_cast<std::size_t>(i)];
@@ -875,7 +881,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
         if (c.engine == EngineType::Motif) motifAdvance(v);     // the phrase and its silence have sounded
         if (c.engine == EngineType::Cellular && v.cycles % std::max(1, c.cell.every) == 0) cellularAdvance(v);
     }
-    if (v.var.pending && (v.var.pendingCycle ? v.cycleWrapped : t >= v.var.pendingAt)) landVariation(v);
+    if (v.var.pending && (v.var.pendingCycle ? v.cycleWrapped : t >= v.var.pendingAt)) landVariation(v, t);
     bool due = false;
     switch (c.mutation.every) {
         case MutationBoundary::Never: case MutationBoundary::External: break;
@@ -890,7 +896,11 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
     v.cycleWrapped = false;
     if (due) {
         bool pass = v.rMutWhen.chance(c.mutation.prob);           // always one draw when due
-        if (pass && !v.var.freeze && v.mutationsThisCycle < c.mutation.maxPerCycle) { mutateVoice(v); ++v.mutationsThisCycle; }
+        if (pass && v.mutationsThisCycle < c.mutation.maxPerCycle) {
+            // frozen: the mutation still draws (so unfreezing shifts nothing), and is taken back at once
+            if (mutateVoice(v) && v.var.freeze) undoVoice(v);
+            ++v.mutationsThisCycle;
+        }
     }
     for (; v.pendingMutations > 0; --v.pendingMutations) mutateVoice(v);
 
@@ -2657,15 +2667,15 @@ void Engine::apply(const Command& c, OutBuffer& out) {
         case CommandType::Vary: case CommandType::VaryMemory: {
             const bool mem = c.type == CommandType::VaryMemory;
             const auto op = static_cast<VaryMemOp>(c.a);
-            if (mem && op != VaryMemOp::Undo && op != VaryMemOp::Redo && op != VaryMemOp::Original && op != VaryMemOp::Recall) {
-                varyMemory(v, op, c.b);                         // store, reference, freeze: at once
+            if (mem && (op == VaryMemOp::Store || op == VaryMemOp::Promote || op == VaryMemOp::Freeze)) {
+                varyMemory(v, op, c.b);                         // store, promote, freeze: at once
                 break;
             }
             if (!voiceVaries(v)) break;
             const VaryWhen w = mem ? static_cast<VaryWhen>(clampv(c.c, 0, 4)) : unpackVaryWhen(c.a);
             VarState& s = v.var;                                // a newer request replaces one still waiting
             s.pending = true; s.pendingMem = mem;
-            s.pendingA = c.a; s.pendingB = c.b; s.pendingC = c.c;
+            s.pendingA = c.a; s.pendingB = c.b;
             s.pendingCycle = w == VaryWhen::Cycle;
             s.pendingAt = 0;
             switch (w) {

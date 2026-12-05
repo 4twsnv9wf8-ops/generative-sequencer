@@ -1,252 +1,175 @@
-# Variation: architecture review and plan
+# Variation
 
-This note answers the review questions from the brief "Interactive Variation and Musical Direction". It is
-based on the engine as it stands (`core/include/genseq/pattern.hpp`, `voice.hpp`, `src/engines.cpp`,
-`src/engine.cpp`, `src/host.cpp`). It ends with the design that builds on it and the order of work.
+This is the reference for musician-triggered variation in Numerus. It starts with the decisions for stage 1,
+then the review of the engine behind them, then what stage 1 implements and what is left.
 
-The brief names three ways the music changes:
+## Framing
 
-| | Who | Today |
+| | Who | What it is |
 |---|---|---|
-| **Evolution** | the engine, by itself | mutation (`MutationConfig`), Turing knob, Markov change, cellular generations, motif development |
-| **Variation** | the musician, on demand | one button: "Mutate now" (one random step change) |
-| **Editing** | the musician, by hand | the voice's definition in the editor; step and layer locks |
+| **Evolution** | the engine, by itself | mutation, the Turing knob, Markov change, cellular generations, motif development |
+| **Variation** | the musician, on demand | a Vary press: one operation over chosen events of chosen lanes |
+| **Editing** | the musician, by hand | the voice's definition, step and layer locks |
 
-Variation is the part that is missing.
+Variation adds to the generative behaviour; it replaces none of it.
 
-## 1. Transformations the engine already has
+**A variation changes the underlying material: the pattern, or a Turing register.** Macros, automation, modulation and the form go on shaping that material as before. A variation never touches performance values: density, velocity offset, length, swing, octave, or anything else the modulation reaches.
 
-**Pattern memory, for every patterned voice** (`PatternMemory`):
-- Five layers per pattern: pitch, rhythm, velocity, articulation (gate) and probability. Each layer has its own length.
-- A lock for each step and a lock for each whole layer.
-- `original` and `current` patterns.
-- Undo: 256 deltas of at most 8 step changes each.
-- Restore the original, which saves a snapshot first.
-- Capture and recall of 32 snapshots.
-- Every pitch is a scale degree relative to the harmony it was written in. Harmony therefore applies when a note plays, not when it is stored.
+## Stage 1 scope
 
-**Mutation** (`mutateVoice`): one random change to one unlocked step, weighted by `wPitch`, `wOctave`, `wRhythm` and `wVelocity`.
-- *Pitch:* a neighbouring degree within `magnitude`. It is weighted by the voice's degree weights and by closeness, leans toward stable degrees under Resolution, and toward the anchor under Gravity.
-- *Octave:* up or down, staying within the range.
-- *Rhythm:* trigger ↔ rest.
-- *Velocity:* ±4 to 16.
-- It is musically informed, but there is no control over how much changes or where.
+**Engines:**
+- Turing, in both modes:
+  - *Register mode:* pitch and rhythm together vary the register itself. Pitch alone or rhythm alone vary a per-position layer over the register's output (see below).
+  - *Pattern-memory mode:* the pattern itself.
+- Steps.
+- Euclidean: pitch, velocity, gate and octave. Its rhythm comes from the pulse count.
 
-**Turing (as built):**
-- one bit flipped (a flip log makes it undoable);
-- rotate, invert, the knob, a lock for each bit;
-- back to the first register.
+Other engines ignore Vary, and the interface doesn't offer it on their voices.
 
-**Engine-specific:**
-- *Motif:* ten developments (Repeat, Transpose, Augment, Diminish, Extend, Fragment, Ornament, Invert, Modal, Reharmonize). It can return to the original at the next phrase, or be locked.
-- *Canon:* interval, transposition, diatonic or chromatic inversion, retrograde, augmentation.
-- *Euclidean:* pulses, changed at the cycle boundary.
-- *Markov:* forget, clear, learn, listen.
-- *Cellular:* reseed.
-- *Additive:* stages.
-- *Pendulum:* centre and amplitude.
+**Operations:**
+- **Vary:** moves chosen events a little, or a lot with intensity.
+- **Regenerate:** draws chosen events afresh from the voice's tendencies.
+- **Rotate**, **Reverse**, **Invert:** applied to a contiguous stretch whose length is set by the extent.
 
-**Helpers available to reuse:**
-- `diatonicShift` and `diatonicMirror` (move and mirror within the scale);
-- `rotateLayer`;
-- `stabilityRankOfInterval`, `gravityLevel` and `gravityLogit`;
-- `recordPatternWindow` (notes → pattern);
-- `OrnamentCommit` (writes ornaments into steps).
+**Targets:** pitch, rhythm, velocity, gate and octave, alone or combined. Pitch is varied independently of rhythm, and rhythm independently of pitch. This is the central requirement.
+- *Steps:* the pitch sequence and the rhythm are separate layers. Varying the rhythm moves where the notes fall, but leaves the order of pitches unchanged.
+- *Turing register mode:* pitch and rhythm come from the same bits, which shift through both over time. A pitch-only or rhythm-only variation therefore can't flip bits. It writes a per-position layer over the register's output instead:
+  - degree offsets for pitch;
+  - forced notes or rests for rhythm.
+  The register evolves underneath, and the layer goes on shaping what it plays.
+- *Euclidean:* a single-note voice, varied in pitch, gets one pitch step per pulse, so it can become a line.
+- *Turing and Euclidean:* a one-value velocity or gate layer, varied, gets one value per step.
 
-**Missing:**
-- Choosing how many events change, and how strongly.
-- Choosing which lanes change, for more than one step at a time.
-- Several operations: reverse, an inversion of the pattern itself, simplify, elaborate, accent displacement, answering phrases.
-- Redo.
-- Timing: "Mutate now" always lands on the next step.
-- Separate histories: a musician's Undo currently also undoes the engine's own mutations, because both share one undo stack.
+**Extent:** one, a few, about half, most, or all of the eligible events.
 
-## 2. Engines with patterns that can be edited
+**Intensity** is set separately from extent, and has a musical meaning for each lane:
 
-The **pattern stays** in these engines; a variation written into it persists:
+| Lane | Low intensity | High intensity |
+|---|---|---|
+| Pitch | steps to neighbouring degrees, leaning to stable degrees | leaps of up to about an octave, with no stability lean |
+| Pitch, Regenerate | stays near the line's centre | ranges wider |
+| Rhythm | notes move a step or two, toward strong positions | notes move further, toward weak positions (syncopation) |
+| Velocity | small deviations | wider contrast, shaped by the metre (strong positions louder) |
+| Gate | small changes | contrast between staccato and legato |
+| Octave | moves toward the voice's register centre, narrowing | moves away from the centre, widening |
+| Rotate | by one step | by up to half the stretch |
 
-| Engine | Notes |
-|---|---|
-| Steps | all five layers |
-| Euclidean | pitch, velocity, gate, probability; the rhythm comes from E(k, n) (vary pulses and rotation instead) |
-| Isorhythm | color (pitch) and talea (rhythm) live in the pattern |
-| Turing, pattern-memory mode | all layers |
-| Markov with change = 0 | the loop is a pattern; with change > 0 it is redrawn, so vary the model instead (§3) |
+Rhythm Vary and Regenerate keep the number of notes: they redistribute activity (placement, rests, syncopation) rather than add or remove it. Invert swaps notes and rests.
 
-The **pattern is rewritten by the process**, so a variation written into it would be overwritten:
+**Pitch** is chosen in scale degrees:
+- chord tones are favoured on strong positions;
+- Harmonic Gravity, Resolution and the voice's degree weights are respected;
+- the voice's range is kept, folding by an octave when needed.
 
-| Engine | What rewrites it |
-|---|---|
-| Turing (as built) | the register, at every step; only locked steps keep their notes |
-| Cellular | the generation |
-| Additive | the stage |
-| Motif | the phrase |
-| Pendulum | the swing |
-| Drone, Chords | the harmony |
+Chromatic alterations written on a step are kept as the degree moves. Contextual chromaticism stays a performance layer over what plays, so a varied line gets its ornaments like any other.
 
-## 3. Engines that need their rule or source varied
+**Protection:** locked steps and locked layers are never changed, by variation or by evolution.
+- Every check goes through `isProtected(layer, step, Agent)`, where the agent is `Evolution` or `Variation`.
+- Today both agents read the same locks. Protection from each can be made independent later without touching the operations.
 
-| Engine | What a variation changes |
-|---|---|
-| Turing (as built) | the register: flip k bits (k from extent), rotate, invert, reverse the bits, a new register. Locked bits stay. |
-| Motif | `motifCur`, by one of its own developments, chosen by extent and intensity; "original" already exists |
-| Markov | the loop's events, drawn again from the model (k events); or regenerate all |
-| Cellular | the current generation (flip k cells) or a reseed |
-| Pendulum | centre, amplitude, envelope |
-| Additive | the order, or the next stage |
-| Tintinnabuli melody | the phrase lengths, the mode cycle |
-| Chords, Drone | the voicing (spread, inversion), the shape, the tension |
-| Counterpoint (own rhythm) | its choice stream (a new line under the same rules) |
+## References
 
-The derived voices are described in §6.
+- **From the reference** (the default): every variation starts from the reference, so presses explore independent alternatives to one idea.
+- **From what plays:** each variation develops the last one.
+- **Keep** (promote): what plays now becomes the reference. It is one touch, on the Performance page as well as the voice page.
+- **Reference:** goes back to the reference.
+- **Original:** goes back to the scene's own pattern. This is always possible, separately from the reference.
+- At the start the reference is the original.
 
-## 4. Interaction with evolution, automation, modulation and harmony
+## Rapid experimentation
 
-**Evolution:**
-- Mutation writes into the same pattern memory. A variation and an evolution step are both edits to `current`. The question is only what Undo means.
-- Plan: the musician's history (variations, edits) is kept apart from the engine's evolution. Undo steps through what the musician did.
-- Protection uses the existing step and layer locks, so evolution respects protected notes too. That is already the case.
-- "Freeze evolution" is a live switch for each voice. While it is on, the mutation boundary is skipped and its random draw still advances, so un-freezing doesn't shift what follows.
-- "Vary from a protected reference": a slot (§5) is marked as the reference. A variation then starts from it instead of from `current`, so variations don't drift by piling on top of each other.
+- The operation, targets, extent, intensity, source and timing stay selected for each voice. One touch of Vary repeats them.
+- Several presses before the boundary: the latest replaces the waiting one. There is no queue.
+- While a variation waits:
+  - the voice's Vary button is filled;
+  - its roll shows a marker where the variation will land.
+- Each variation has its own random stream, seeded from the scene's seed, the voice and the variation's serial number.
+- So the variations are deterministic, and a Vary press never moves what evolution would do.
+- The last 32 variations are logged with their settings and serial numbers.
 
-**Automation and modulation:**
-- These move performance values (`ModBase`: density, velocity, gate scale, swing, octave, knob, etc.), never the pattern.
-- Variation changes the pattern, never `ModBase`. The two stack without interfering.
-- The Turing knob's modulation still governs the register's own evolution after a variation.
+## Timing
 
-**Harmony:**
-- Patterns hold scale degrees, which are realized against the current chord as each note plays. A varied pattern therefore follows key changes, chord following and Fixed exactly like the original.
-- Pitch variation uses `mutatePitch`'s weighting, extended with:
-  - chord tones on strong beats (from the voice's current `ctx`);
-  - Gravity, Resolution and degree weights;
-  - the voice's range.
-- Chromaticism stays a performance layer (ornaments over what plays). Variation of ornaments goes through the written-ornament field (`WrittenOrn`).
+- The default is the next bar. The next beat, the end of the voice's cycle and the next phrase are also offered. The next step exists for tests.
+- A variation lands between steps: sounding notes finish, nothing restarts, and play positions go on.
 
-## 5. Capturing and restoring state
+## Memory
 
-- **Pattern:** a `Pattern` is fixed-size (FixedVector and std::array; about 12 KB), so it is copied without allocating. A whole-pattern snapshot is the simplest undo unit for a variation that changes many steps. The 8-entry `Delta` is too small for "all".
-- **Random streams:** `Rng` is counter-based (`key_`, `counter_`). Copying it captures it exactly; restoring it replays the same future.
-- **Engine state** that must be captured besides the pattern:
-  - Turing: `reg`, `regInitial`, the flip log;
-  - Motif: `motifCur`, `motifPhrase`, `motifVariant`;
-  - Markov: `mkGen` history;
-  - Cellular: `caRows` and `caGen`;
-  - Pendulum: centre and amplitude.
-- Plan: one `VarState` per voice holding the Pattern plus a small union of these. It holds:
-  - an undo and redo ring (16 deep);
-  - four slots (A–D) for temporary keeping;
-  - the reference slot.
-  All are preallocated in the voice: about 16 voices × 22 × 12 KB ≈ 4 MB, allocated when the scene loads.
-- **Restarts:**
-  - Today, Stop then Play rebuilds every pattern from the scene, so any variation or mutation is lost.
-  - Plan: the host keeps the voice's varied pattern, as it keeps the hand's knob settings (`EngineHost::remember` and `reapply`), and writes it back after a restart.
-  - "Capture permanently" writes it into the scene on Save, through the existing `withPattern`.
+- Undo and redo of the musician's variations, 12 deep, kept apart from evolution's own history.
+- Restore the reference, restore the original.
+- Four slots A–D. Recall is quantized.
+- **Freeze evolution**, for one voice:
+  - mutation still draws, and its change is taken back at once;
+  - the Turing register still draws its flips but doesn't take them;
+  - so unfreezing doesn't shift what follows.
+- Undo, restore and recall change only that voice's material: its pattern, its register and its layer. Locks stay as they are now. Macros, modulation, automation, form position, the voice's performance settings and other voices are untouched.
+- **Stop then Play:** a varied voice keeps its material, reference, history, slots and freeze, instead of being rebuilt from the scene. A register resumes from the start of its cycle.
+- **Save:** a varied Steps or Euclidean pattern is written into the scene, through the save path that already writes mutated patterns.
 
-## 6. Dependent voices
+## Dependent voices
 
-These voices derive their notes from a source as it plays:
-- Tintinnabuli;
-- Canon (events);
-- Echo;
-- Counterpoint against a source;
-- Isorhythm with `colorFrom` / `taleaFrom` (it reads the source's current pattern at every step);
-- Markov learning from a source.
+These recalculate from the varied source as it plays:
+- tintinnabuli;
+- canon (events);
+- echo;
+- counterpoint;
+- isorhythm reading another voice;
+- Markov listening to another voice.
 
-So when the source is varied, they recalculate automatically. Nothing is needed there.
+A canon in pattern mode is derived again when its source's variation lands.
 
-Canon in pattern mode copies the source's pattern:
-- with `live` on, it refreshes at every cycle;
-- with `live` off, it must be derived again when its source is varied. The engine does that when the variation lands.
+## Real-time safety
 
-A Variation button on a derived voice:
-- varies the rule (tintinnabuli position, canon interval and delay, echo transposition, counterpoint choice);
-- with "Vary the source", it forwards to the source, and the derived voice follows.
+- Commands arrive through the engine's queue and land on the engine thread.
+- All state is fixed-size, inside the voice: histories, slots, reference, scratch.
+- A spare state that carries a voice through Stop and Play is allocated when the scene loads.
+- No locks are used, and no large patterns live on the stack.
 
-## 7. Real-time safety
+## Review of the engine (summary)
 
-- Everything runs on the engine's real-time thread, through the existing command queue:
-  - no allocation (states preallocated);
-  - no strings, no locks;
-  - each operation is O(steps), at most 128.
-- **Timing:** a variation is scheduled like a harmony action (`hactions_`). The command stores the operation and an apply time:
-  - the next step;
-  - the next beat;
-  - the next bar;
-  - the end of the voice's cycle;
-  - the next phrase (the scene's phrase length).
-- **Applying a variation:**
-  - It lands between steps.
-  - Notes already sounding keep their note-off, so nothing hangs.
-  - Play positions don't move, so the voice continues where it was.
-- **Pending variations:** each is shown in the state the interface already reads every frame (a "pending" flag and its time).
-- **Random stream:** a variation draws from its own stream (`rVary`), never from evolution's, so pressing Vary doesn't shift what evolution would do.
+**What already existed:**
+- Pattern memory: an original, the current pattern, undo of deltas, snapshots, locks for steps and layers.
+- Random mutation of single steps (pitch, octave, rhythm, velocity), weighted by degree weights, Resolution and Gravity.
+- Turing operations: flip, rotate, invert, knob, bit locks.
+- The developments of motif, canon, Euclidean, Markov, cellular, additive and pendulum.
 
-## The design
+**Editable patterns:** Steps, Euclidean, Isorhythm, Turing in pattern-memory mode, and Markov with change = 0.
 
-**One command:** `Vary`, with:
-- **operation:** vary, regenerate, rotate, reverse, invert, transpose, simplify, elaborate, displace accents;
-- **targets:** a mask of pitch, rhythm, velocity, gate, octave, probability;
-- **extent:** one, a few, half, most, all;
-- **intensity:** 0–1000;
-- **when:** step, beat, bar, cycle or phrase.
+**Rewritten by their process:** Turing in register mode, Cellular, Additive, Motif, Pendulum, Drone and Chords. These need their rule or source varied, which is a later stage.
 
-Each engine supplies a `vary(Voice&, const VarySpec&)`. Patterned engines share one implementation over the layers. Rule engines (Turing as built, Motif, Markov, Cellular) have their own.
+**Harmony** is applied as notes play: patterns hold scale degrees.
 
-**Memory commands:**
-- undo, redo, original;
-- store slot n, recall slot n (quantized);
-- set reference, clear reference;
-- freeze evolution on or off.
+**Capturing state:** `Pattern` is fixed-size (about 12 KB), and `Rng` is counter-based. Both can be copied exactly.
 
-**Interface:**
-- A **Vary** button per voice, on the Performance page's voice row and on the voice page. A tap applies the voice's last settings at the next bar.
-- On the voice page, a Variation section:
-  - an Extent row and an Intensity slider;
-  - target chips and the operation;
-  - When;
-  - Undo, Redo, Original;
-  - Freeze;
-  - slots A–D.
-- The button shows a ring while a variation is pending.
-- A global Vary comes later.
+## Stage 1: what is implemented
 
-## Order of work
+- **Engine:** `core/include/genseq/variation.hpp` and `core/src/variation.cpp`.
+  - Commands `Vary` and `VaryMemory`, in `engine.hpp`.
+  - Landing in `Engine::landVariation`.
+  - The carry through Stop and Play in `Engine::start`.
+  - The Turing layer in `turingClock`.
+- **C API:** `gs_host_voice_vary` and `gs_host_voice_vary_memory`, plus the variation fields of `gs_voice_state`.
+- **Tests:** `tests/unit/test_variation.cpp`. They cover:
+  - each operation and target;
+  - determinism and the log;
+  - locks;
+  - undo and redo;
+  - reference and promotion;
+  - replacement of a waiting variation;
+  - isolation from other voices, macros and performance values;
+  - Stop and Play;
+  - freezing;
+  - Turing pitch alone and rhythm alone;
+  - the Euclidean rhythm left alone.
+- **App:**
+  - On the Performance page, Vary and Keep on each eligible voice row, and the landing marker in the roll.
+  - On the voice page, the Variation section.
+  - UI test: `testVariation`.
 
-1. **Engine core:**
-   - `VarySpec`, the per-voice `VarState`, and the commands;
-   - patterned engines (Steps, Euclidean, Isorhythm, Turing pattern-memory) and the Turing register;
-   - quantized timing, undo, redo, original, slots, freeze;
-   - unit tests;
-   - the C API.
-2. **Interface:** the Vary button on the Performance and voice pages; the Variation section; the pending indicator.
-3. **Persistence:** keep variations through Stop and Play; Capture writes the pattern into the scene.
-4. **Rule engines:** Motif, Markov, Cellular, Pendulum, Chords; then derived voices' rules and "vary the source".
-5. **Further operations:** answering phrases and motif development across voices; a global Variation button.
+## Later
 
-## Status
-
-Done (phases 1 and 2):
-
-**Engine:** `core/include/genseq/variation.hpp` and `core/src/variation.cpp`.
-- Nine operations, six lanes, five extents, intensity.
-- Landing at the next step, beat, bar, cycle or phrase.
-- The musician's own undo and redo (12 deep), back to the original, slots A–D, the reference, freezing.
-- Protected steps and lanes are respected.
-- A Turing Machine's register is varied in place. When it is put back, it resumes in time.
-- A canon in pattern mode follows its varied source.
-- Tests: `tests/unit/test_variation.cpp`.
-
-**C API:** `gs_host_voice_vary`, `gs_host_voice_vary_memory`, and new `gs_voice_state` fields.
-
-**App:**
-- A **Vary** button on each voice row of the Performance page. It fills while a variation waits. A long press offers undo, original and the settings.
-- The voice page's **Variation** section; it replaces the old "Mutate now" row.
-- UI test: `testVariation`.
-
-Freezing covers mutation and the Turing register. Markov redraws, cellular generations and motif development are not frozen yet.
-
-Not yet:
-- Variations do not survive Stop then Play (the scene is rebuilt), nor a session save.
-- Saving a scene does not write varied patterns into it.
-- Rule engines (Motif, Markov model, Cellular, Pendulum, Chords) and derived voices' rules.
+- Rule and source variation for Motif, Markov, Cellular, Pendulum and Chords.
+- Variation of derived voices' rules.
+- Further operations: transpose, simplify, elaborate, accent displacement, answering phrases.
+- Separate protection for evolution and for variation.
 - A global Vary.
+- Saving a varied Turing register into the scene.

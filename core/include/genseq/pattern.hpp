@@ -74,6 +74,11 @@ struct Layer {
     }
 };
 
+// Who a protection keeps out. Every check goes through isProtected, so protection from autonomous evolution and
+// protection from the musician's variations can become independent later; today both read the same locks.
+enum class Agent : uint8_t { Evolution, Variation };
+template <typename L> bool isProtected(const L& layer, int i, Agent) { return layer.isLocked(i); }
+
 struct Pattern {
     Layer<PitchStep> pitch;
     Layer<RhythmStep> rhythm;

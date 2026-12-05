@@ -267,7 +267,7 @@ inline Command cmdResolution(ResolutionPart p, double value, int voice = -1) {
 }
 // Capture a take: the last `bars` bars the voice sounded, exactly, looped in its place from the next bar
 // line (the voice's own generation runs on silently). 0 releases it; −1 plays the kept take again.
-inline Command cmdVary(int voice, const VarySpec& s, VaryWhen w) { return {CommandType::Vary, static_cast<int8_t>(voice), packVary(s, w), s.intensity, s.amount}; }
+inline Command cmdVary(int voice, const VarySpec& s, VaryWhen w) { return {CommandType::Vary, static_cast<int8_t>(voice), packVary(s, w), s.intensity, 0}; }
 inline Command cmdVaryMemory(int voice, VaryMemOp op, int b = 0, VaryWhen w = VaryWhen::Step) {
     return {CommandType::VaryMemory, static_cast<int8_t>(voice), static_cast<int32_t>(op), b, static_cast<int32_t>(w)};
 }
@@ -446,7 +446,7 @@ public:
 private:
     friend struct EngineAccess;
     void stepVoice(Voice& v, MusicalTime t);
-    void landVariation(Voice& v);                          // a variation (or a recall) whose moment has come
+    void landVariation(Voice& v, MusicalTime t);                          // a variation (or a recall) whose moment has come
     void runTransformer(Voice& v);
     void counterpointInput(Voice& v);
     uint32_t schedule(Voice& v, int pitch, int vel, MusicalTime on, MusicalTime off);
@@ -504,6 +504,7 @@ private:
     std::unique_ptr<std::array<Voice, kMaxVoices>> pool_;   // the voices' storage
     std::unique_ptr<std::array<Voice, kMaxVoices>> pool2_;  // more, for a transition (made when first needed)
     std::unique_ptr<VoiceTable> voices_;
+    std::unique_ptr<VarState> varKeep_;                    // carries a varied voice through Stop then Play (allocated at prepare)
     int nVoices_ = 0;
     std::array<int, kMaxVoices> topo_{};                    // evaluation order
     std::array<FixedVector<int8_t, kMaxVoices>, kMaxVoices> mutateTargets_{};
