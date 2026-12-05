@@ -70,6 +70,11 @@ final class PluginModel: ObservableObject {
         }
     }
 
+    /// Through the parameter, so the host hears of it (and records it as automation if it is recording).
+    func setMacro(_ k: Int, _ v: Double) {
+        au.parameterTree?.parameter(withAddress: AUParameterAddress(k))?.setValue(AUValue(v), originator: nil)
+    }
+
     /// The scenes in the plug-in's presets folder, by name (performances, which are not scenes, left out).
     static func bundled() -> [Scene] {
         guard let root = Bundle.main.url(forResource: "presets", withExtension: nil),
@@ -110,6 +115,15 @@ struct PluginView: View {
             if let m = model.message {
                 Text(m).font(.system(size: 13)).foregroundStyle(.red).padding(.horizontal, 16).padding(.bottom, 8)
             }
+            HStack(spacing: 10) {                           // the macros: the host sees and automates them too
+                ForEach(0..<PluginEngine.macroCount, id: \.self) { k in
+                    VStack(spacing: 4) {
+                        MacroBar(value: model.state.macros[k]) { model.setMacro(k, $0) }
+                        Text(PluginEngine.macroNames[k].prefix(5)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.bottom, 12)
             Divider()
             List(model.scenes) { s in
                 Button { model.choose(s) } label: {
@@ -122,5 +136,22 @@ struct PluginView: View {
             }
             .listStyle(.plain)
         }
+    }
+}
+
+/// A macro as a vertical bar: drag to set.
+struct MacroBar: View {
+    let value: Double
+    let set: (Double) -> Void
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .bottom) {
+                Rectangle().strokeBorder(Color.primary.opacity(0.4), lineWidth: 1)
+                Rectangle().fill(Color.primary.opacity(0.75)).frame(height: g.size.height * value)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { d in set(min(1, max(0, 1 - d.location.y / g.size.height))) })
+        }
+        .frame(minWidth: 28, maxWidth: 44, minHeight: 64, maxHeight: 64)
     }
 }

@@ -10,13 +10,24 @@ public final class PluginEngine: @unchecked Sendable {
     private let host: OpaquePointer
     private struct Output { var block: AUMIDIOutputEventBlock?; var sampleTime: AUEventSampleTime; var sampleRate: Double }
     private let out = UnsafeMutablePointer<Output>.allocate(capacity: 1)
+    /// The macros as the host's parameters set them (NaN: not set, the scene's own), written from any thread;
+    /// only the render thread sends them to the engine, so its command queue keeps one producer.
+    public static let macroCount = Int(GS_MACROS)
+    public static let macroNames: [String] = (0..<macroCount).map { String(cString: gs_macro_name(Int32($0))) }
+    private let macroWant = UnsafeMutablePointer<Double>.allocate(capacity: PluginEngine.macroCount)
+    private let macroSent = UnsafeMutablePointer<Double>.allocate(capacity: PluginEngine.macroCount)   // render thread
+    private let loads = UnsafeMutablePointer<Int>.allocate(capacity: 2)   // [0] scenes loaded (interface), [1] as the render thread saw
 
     public init() {
         host = gs_host_create()
         out.initialize(to: Output(block: nil, sampleTime: 0, sampleRate: 48000))
+        macroWant.initialize(repeating: .nan, count: Self.macroCount)
+        macroSent.initialize(repeating: .nan, count: Self.macroCount)
+        loads.initialize(repeating: 0, count: 2)
     }
 
     deinit {
+        macroWant.deallocate(); macroSent.deallocate(); loads.deallocate()
         out.deinitialize(count: 1)
         out.deallocate()
         gs_host_destroy(host)
@@ -48,6 +59,7 @@ public final class PluginEngine: @unchecked Sendable {
         }
         guard ok != 0 else { return .failed(String(cString: err)) }
         sceneJSON = json
+        loads[0] &+= 1                                   // a new scene forgets the hand's macros: send them again
         return .loaded
     }
 
@@ -65,14 +77,30 @@ public final class PluginEngine: @unchecked Sendable {
 
     public struct State: Sendable {
         public var playing = false, bar = 0, beat = 0.0, beatsPerBar = 4, bpm = 120.0
+        public var macros = [Double](repeating: 0.5, count: PluginEngine.macroCount)   // as the music hears them, 0 … 1
         public init(playing: Bool = false, bar: Int = 0, beat: Double = 0, beatsPerBar: Int = 4, bpm: Double = 120) {
             self.playing = playing; self.bar = bar; self.beat = beat; self.beatsPerBar = beatsPerBar; self.bpm = bpm
         }
     }
+
+    /// A macro from the host's parameter (any thread, the render thread included): sent at the next render block.
+    public func setMacro(_ k: Int, _ v: Double) {
+        guard k >= 0 && k < Self.macroCount else { return }
+        macroWant[k] = min(1, max(0, v))
+    }
+    /// What the host's parameter reads: the value set, else the scene's.
+    public func macro(_ k: Int) -> Double {
+        guard k >= 0 && k < Self.macroCount else { return 0.5 }
+        let w = macroWant[k]
+        return w.isNaN ? state().macros[k] : w
+    }
     public func state() -> State {
         var s = gs_snapshot()
         gs_host_snapshot(host, &s)
-        return State(playing: s.playing != 0, bar: Int(s.bar), beat: s.beat, beatsPerBar: Int(s.beats_per_bar), bpm: s.bpm)
+        var st = State(playing: s.playing != 0, bar: Int(s.bar), beat: s.beat, beatsPerBar: Int(s.beats_per_bar), bpm: s.bpm)
+        var m = s.macros
+        st.macros = withUnsafeBytes(of: &m) { Array($0.bindMemory(to: Int16.self)).map { Double($0) / 1000 } }
+        return st
     }
 
     // MARK: Render thread
@@ -82,6 +110,14 @@ public final class PluginEngine: @unchecked Sendable {
     /// One render block. `beat`/`bpm`/`playing` from the host's musical context and transport, if it gives them.
     public func render(sampleTime: AUEventSampleTime, frames: AUAudioFrameCount, sampleRate: Double,
                        transport: (playing: Bool, beat: Double, bpm: Double)?) {
+        if loads[1] != loads[0] {                        // a scene came: the host's macros go on it again
+            loads[1] = loads[0]
+            macroSent.update(repeating: .nan, count: Self.macroCount)
+        }
+        for k in 0..<Self.macroCount {
+            let w = macroWant[k]
+            if !w.isNaN && w != macroSent[k] { if gs_host_set_macro(host, Int32(k), w) != 0 { macroSent[k] = w } }
+        }
         out.pointee.sampleTime = sampleTime
         out.pointee.sampleRate = sampleRate
         var b = gs_block()

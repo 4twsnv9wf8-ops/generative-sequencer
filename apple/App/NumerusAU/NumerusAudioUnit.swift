@@ -27,6 +27,17 @@ public final class NumerusAudioUnit: AUAudioUnit {
         outputs = AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [outputBus])
         inputs = AUAudioUnitBusArray(audioUnit: self, busType: .input, busses: [])
         maximumFramesToRender = 4096
+        // the macros, for the host to show and automate
+        let params = PluginEngine.macroNames.enumerated().map { k, name in
+            AUParameterTree.createParameter(withIdentifier: "macro\(k)", name: name.prefix(1).uppercased() + name.dropFirst(),
+                                            address: AUParameterAddress(k), min: 0, max: 1, unit: .generic, unitName: nil,
+                                            flags: [.flag_IsReadable, .flag_IsWritable, .flag_CanRamp], valueStrings: nil, dependentParameters: nil)
+        }
+        let tree = AUParameterTree.createTree(withChildren: params)
+        let e = engine
+        tree.implementorValueObserver = { p, v in e.setMacro(Int(p.address), Double(v)) }
+        tree.implementorValueProvider = { p in AUValue(e.macro(Int(p.address))) }
+        parameterTree = tree
         if let url = Bundle.main.url(forResource: "reich_phase", withExtension: "json", subdirectory: "presets") { _ = engine.load(url: url, playing: false) }
     }
 
@@ -57,7 +68,11 @@ public final class NumerusAudioUnit: AUAudioUnit {
             }
             var e = events
             while let ev = e {
-                if ev.pointee.head.eventType == .MIDI {
+                let type = ev.pointee.head.eventType
+                if type == .parameter || type == .parameterRamp {   // automation: at the block's start (the engine takes macros at control rate)
+                    let p = ev.pointee.parameter
+                    engine.setMacro(Int(p.parameterAddress), Double(p.value))
+                } else if type == .MIDI {
                     var m = ev.pointee.MIDI
                     let len = Int(m.length)
                     withUnsafeBytes(of: &m.data) { engine.midiIn(sampleTime: m.eventSampleTime, bytes: $0.baseAddress!.assumingMemoryBound(to: UInt8.self), length: len) }
@@ -82,11 +97,15 @@ public final class NumerusAudioUnit: AUAudioUnit {
         get {
             var s = super.fullState ?? [:]
             if let j = engine.sceneJSON { s["numerus.scene"] = j }
+            s["numerus.macros"] = (0..<PluginEngine.macroCount).map { engine.macro($0) }
             return s
         }
         set {
             super.fullState = newValue
             if let j = newValue?["numerus.scene"] as? String { _ = engine.load(json: j, playing: engine.state().playing) }
+            if let m = newValue?["numerus.macros"] as? [Double] {
+                for (k, v) in m.enumerated() where k < PluginEngine.macroCount { parameterTree?.parameter(withAddress: AUParameterAddress(k))?.value = AUValue(v) }
+            }
         }
     }
 }

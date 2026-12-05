@@ -193,6 +193,13 @@ enum SelfTest {
                 ts.mSampleTime += Double(frames)
             }
             await wait(0.5)
+            let params = au.parameterTree?.allParameters ?? []
+            check(params.count == 9, "nine macro parameters for the host (\(params.map(\.displayName)))")
+            if let p = au.parameterTree?.parameter(withAddress: 0) {
+                p.value = 0.9
+                await wait(0.3)
+                check(abs(p.value - 0.9) < 0.001, "a macro parameter set by the host reads back (\(p.value))")
+            }
             au.deallocateRenderResources()
             got.lock.lock()
             let ons = got.ons, messages = got.messages, first = got.firstOn
