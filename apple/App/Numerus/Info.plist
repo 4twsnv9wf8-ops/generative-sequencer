@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- No encryption beyond what iOS itself provides: no export-compliance questions at each upload. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!-- Core MIDI lets an app create a virtual source, and keep playing in the background, only with the audio background mode. -->
 	<key>UIBackgroundModes</key>
 	<array>

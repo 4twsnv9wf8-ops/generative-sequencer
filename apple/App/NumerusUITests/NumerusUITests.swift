@@ -165,4 +165,56 @@ final class NumerusUITests: XCTestCase {
         confirm.tap()
         XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable, "the scene is still listed")
     }
+
+    /// The App Store's screenshots: run only with NUMERUS_SHOTS set to a folder (TEST_RUNNER_NUMERUS_SHOTS=…
+    /// on the xcodebuild line), on a 13-inch iPad simulator. Each page is shot while the scene plays.
+    func testAppStoreScreenshots() throws {
+        guard let dir = ProcessInfo.processInfo.environment["NUMERUS_SHOTS"], !dir.isEmpty else {
+            throw XCTSkip("set NUMERUS_SHOTS to take the App Store screenshots")
+        }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func shot(_ name: String) {
+            sleep(2)                                                      // let the playhead and the meters move
+            let png = XCUIScreen.main.screenshot().pngRepresentation
+            XCTAssertNoThrow(try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")))
+        }
+        func relaunch(_ scene: String) {
+            app.terminate()
+            app.launchArguments = ["--scene", scene]
+            app.launch()
+            tap("Play")
+            stillPlaying()
+        }
+
+        // 1. the Performance page, a scene with a form
+        relaunch("form_arc.json")
+        shot("1-performance")
+
+        // 2. a voice's sheet
+        let firstVoice = app.buttons.matching(NSPredicate(format: "label ENDSWITH ': open the voice'")).firstMatch
+        XCTAssertTrue(firstVoice.waitForExistence(timeout: 5))
+        firstVoice.tap()
+        XCTAssertTrue(button("Done").waitForExistence(timeout: 5))
+        shot("2-voice")
+        tap("Done")
+
+        // 3. the form editor
+        if button("Edit").waitForExistence(timeout: 3) {
+            tap("Edit")
+            shot("3-form")
+            if button("Cancel").exists { tap("Cancel") } else { tap("Apply") }
+        }
+
+        // 4. the voice catalog, in another scene
+        relaunch("glass_canon.json")
+        tap("Add a voice")
+        XCTAssertTrue(app.textFields["Search voices"].firstMatch.waitForExistence(timeout: 5))
+        shot("4-catalog")
+        if button("Cancel").exists { tap("Cancel") } else { app.swipeDown() }
+
+        // 5. the scenes page
+        tap("Scenes")
+        shot("5-scenes")
+        tap("Performance")
+    }
 }

@@ -81,4 +81,5 @@ Not yet in the plug-in: editing a scene (its voices' definitions, its form), as 
 
 ## Not yet
 
+- **App Store:** see `docs/APPSTORE.md` (what is ready, what needs the developer account, a draft listing).
 - **Ableton Link:** needs Ableton's Link SDK (GPL or a licence from Ableton), so it waits on that decision.
