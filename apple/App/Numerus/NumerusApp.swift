@@ -13,9 +13,21 @@ struct NumerusApp: App {
             let c = Palette.of(Appearance(rawValue: appearance) ?? .light)
             Group {
                 if let seq = model.sequencer {
-                    RootView().environmentObject(seq)
+                    if let w = Screenshot.narrowWidth {                        // --width N: as in Split View, for a layout check
+                        RootView().environmentObject(seq).frame(width: w)
+                            .environment(\.horizontalSizeClass, w < 600 ? .compact : .regular)
+                            .border(Color.red).frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        RootView().environmentObject(seq)
+                    }
                 } else {
-                    Text(model.startError ?? "Starting…").font(Typeface.text(16)).foregroundStyle(c.ink).padding()
+                    VStack(spacing: 16) {
+                        Text(model.startError ?? "Starting…").font(Typeface.text(16)).foregroundStyle(c.ink)
+                        if model.startError != nil {
+                            Button("Try again") { model.startSequencer(attempt: 5) }
+                                .font(Typeface.text(16)).frame(minHeight: 44)
+                        }
+                    }.padding()
                 }
             }
             .environmentObject(model)
@@ -54,8 +66,21 @@ final class AppModel: ObservableObject {
 
     init() {
         UserDefaults.standard.register(defaults: ["previewSound": true])   // heard at once, with no synth set up
-        do { sequencer = try Sequencer() } catch { startError = "MIDI could not start: \(error)" }
+        startSequencer()
         PresetLibrary.shareWithPlugIn()
+    }
+
+    /// Core MIDI can refuse a client for a moment (just after the app was ended and opened again): try again
+    /// by itself a few times, then leave it to the "Try again" button.
+    func startSequencer(attempt: Int = 0) {
+        guard sequencer == nil else { return }
+        do { sequencer = try Sequencer(); startError = nil; if attempt > 0 { start() } }
+        catch {
+            startError = "MIDI could not start: \(error)"
+            if attempt < 5 {
+                Task { @MainActor in try? await Task.sleep(for: .seconds(1)); self.startSequencer(attempt: attempt + 1) }
+            }
+        }
     }
 
     func start() {

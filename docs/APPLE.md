@@ -61,6 +61,8 @@ swift build -c release
 - It plays to the virtual source "Numerus" and to the destinations chosen in the MIDI menu (network sessions and USB devices appear there).
 - The audio background mode is on (`Info.plist`): iOS allows a virtual MIDI source only with it, and it keeps the sequencer playing when the app is in the background. iOS keeps a background-audio app running only while its audio runs, so the app's audio engine runs while the music plays, and while it follows clock in (waiting for Start), even with the preview sound off. It stops two seconds after the music does, so an idle app can be suspended.
 
+**Narrow windows:** the pages are laid out for a window at least 1024 points wide (a 13-inch iPad in portrait). In a narrower one, the same layout is scaled down to fit, taps included: 82% on an 11-inch iPad in portrait, 73% on an iPad mini. Below 60% (half of a Split View), it scrolls sideways instead of shrinking further (`FitWidth`). `--width N` draws the window N points wide, to check the layout on the simulator.
+
 **Preview sound:** "Preview sound" in the MIDI menu (on by default, remembered) plays the music on a small synth inside the app (`PreviewSynth` in GenSeqKit), so it can be heard with no other synth set up.
 - **The sound:** a sine with a little FM for the attack, decaying like a piano; 32 voices; each MIDI channel has its own place in the stereo field.
 - **Its input:** the render thread hands it the same timed messages it sends over MIDI, through a lock-free ring.

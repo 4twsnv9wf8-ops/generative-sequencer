@@ -1,12 +1,45 @@
 import SwiftUI
 import GenSeqKit
 
+/// The pages are laid out for a window at least `design` points wide (a 13-inch iPad in portrait). A narrower
+/// one (an 11-inch iPad or an iPad mini in portrait, Split View, a resized window) gets the same layout scaled
+/// down to fit, taps included; below `least` of its size, it scrolls sideways instead of shrinking further.
+struct FitWidth<Content: View>: View {
+    var design: CGFloat = 1024
+    var least: CGFloat = 0.6
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            if w >= design - 0.5 {
+                content.frame(width: w, height: h)
+            } else {
+                let s = max(least, w / design)
+                let shown = design * s
+                ScrollView(.horizontal, showsIndicators: shown > w + 1) {
+                    content
+                        .frame(width: design, height: h / s)
+                        .scaleEffect(s, anchor: .topLeading)
+                        .frame(width: shown, height: h, alignment: .topLeading)
+                }
+                .scrollDisabled(shown <= w + 1)
+            }
+        }
+    }
+}
+
 /// The window: the wordmark, the two pages, MIDI out and appearance; then the page.
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.palette) private var c
 
     var body: some View {
+        FitWidth { page }
+            .background(c.ground.ignoresSafeArea())
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             TopBar()
             Rectangle().fill(c.rule).frame(height: 1)

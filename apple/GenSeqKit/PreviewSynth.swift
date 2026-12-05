@@ -53,6 +53,7 @@ public final class PreviewSynth: @unchecked Sendable {
     private var engine: AVAudioEngine?
     private var observers: [NSObjectProtocol] = []
     public private(set) var running = false
+    private var failedAt: Date?                          // the last start that failed: wait before trying again
 
     public init() {}
 
@@ -94,7 +95,12 @@ public final class PreviewSynth: @unchecked Sendable {
     /// Starts or stops the audio engine (and, on iOS, the audio session, mixing with other apps).
     public func setRunning(_ on: Bool) {
         guard on != running else { return }
-        if on { running = start() } else { halt() }
+        if on {
+            if let f = failedAt, Date().timeIntervalSince(f) < 2 { return }
+            running = start()
+            failedAt = running ? nil : Date()
+            if !running { halt() }                           // leave nothing half started (the session active)
+        } else { halt() }
     }
 
     private func start() -> Bool {

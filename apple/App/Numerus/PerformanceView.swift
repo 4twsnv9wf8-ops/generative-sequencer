@@ -454,6 +454,12 @@ extension View {
 
 /// Launch arguments that open a sheet, for screenshots: --show form|voice|add-voice|new-scene.
 enum Screenshot {
+    /// `--width N`: the window drawn N points wide, as Split View or a resized window would make it.
+    static var narrowWidth: CGFloat? {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: "--width"), i + 1 < a.count, let w = Double(a[i + 1]) else { return nil }
+        return CGFloat(w)
+    }
     static func wants(_ name: String) -> Bool {
         let a = ProcessInfo.processInfo.arguments
         guard let i = a.firstIndex(of: "--show"), i + 1 < a.count else { return false }
