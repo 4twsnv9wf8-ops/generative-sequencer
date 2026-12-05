@@ -13,6 +13,7 @@ public final class PluginEngine: @unchecked Sendable {
     /// The macros as the host's parameters set them (NaN: not set, the scene's own), written from any thread;
     /// only the render thread sends them to the engine, so its command queue keeps one producer.
     public static let macroCount = Int(GS_MACROS)
+    public static let maxVoices = Int(GS_MAX_VOICES)
     public static let macroNames: [String] = (0..<macroCount).map { String(cString: gs_macro_name(Int32($0))) }
     private let macroWant = UnsafeMutablePointer<Double>.allocate(capacity: PluginEngine.macroCount)
     private let macroSent = UnsafeMutablePointer<Double>.allocate(capacity: PluginEngine.macroCount)   // render thread
@@ -91,6 +92,7 @@ public final class PluginEngine: @unchecked Sendable {
         public var muted = false
         public var density = 1.0                     // 0 … 2, 1 as written
         public var octave = 0                        // −3 … 3
+        public var engine = ""                       // "markov", "cellular" … (gs_engine_name)
         public init() {}
     }
     public struct State: Sendable {
@@ -98,6 +100,11 @@ public final class PluginEngine: @unchecked Sendable {
         public var macros = [Double](repeating: 0.5, count: PluginEngine.macroCount)   // as the music hears them, 0 … 1
         public var voices: [Voice] = []
         public var formSection = -1                  // −1: no form
+        public var formBar = 0, formEnded = false
+        public var macrosLive = [Double](repeating: 0.5, count: PluginEngine.macroCount)   // with modulation, now
+        public var formTarget = [Double?](repeating: nil, count: PluginEngine.macroCount)  // where the form takes each
+        public var tonic = 0, scale = 0, chordRoot = -1, chordPitchClasses: UInt16 = 0
+        public var positionBeats = 0.0
         public init(playing: Bool = false, bar: Int = 0, beat: Double = 0, beatsPerBar: Int = 4, bpm: Double = 120) {
             self.playing = playing; self.bar = bar; self.beat = beat; self.beatsPerBar = beatsPerBar; self.bpm = bpm
         }
@@ -129,11 +136,30 @@ public final class PluginEngine: @unchecked Sendable {
         let w = macroWant[k]
         return w.isNaN ? state().macros[k] : w
     }
-    public func state() -> State {
+    public static func scaleName(_ i: Int) -> String { String(cString: gs_scale_name(Int32(i))) }
+
+    public func state() -> State { var seen = UInt32.max; return state(notesAfter: &seen) { _, _, _, _ in } }
+
+    /// The state, and each note that started or ended since `seen` (voice, note, on, beats), oldest first;
+    /// `seen` moves on. For drawing what the voices play.
+    public func state(notesAfter seen: inout UInt32, _ note: (Int, UInt8, Bool, Double) -> Void) -> State {
         var s = gs_snapshot()
         os_unfair_lock_lock(snapLock)
         gs_host_snapshot(host, &s)
         os_unfair_lock_unlock(snapLock)
+        let end = s.note_log_end
+        if seen == .max || seen > end { seen = end }
+        if end > seen {
+            let first = max(seen, end > UInt32(GS_NOTE_LOG) ? end - UInt32(GS_NOTE_LOG) : 0)
+            withUnsafeBytes(of: &s.note_log) { raw in
+                let log = raw.bindMemory(to: gs_note_event.self)
+                for q in first..<end {
+                    let e = log[Int(q % UInt32(GS_NOTE_LOG))]
+                    note(Int(e.voice), e.note, e.on != 0, e.beats)
+                }
+            }
+            seen = end
+        }
         var st = State(playing: s.playing != 0, bar: Int(s.bar), beat: s.beat, beatsPerBar: Int(s.beats_per_bar), bpm: s.bpm)
         var m = s.macros
         st.macros = withUnsafeBytes(of: &m) { Array($0.bindMemory(to: Int16.self)).map { Double($0) / 1000 } }
@@ -141,10 +167,18 @@ public final class PluginEngine: @unchecked Sendable {
         let n = max(0, min(Int(GS_MAX_VOICES), Int(s.voice_count)))
         st.voices = withUnsafeBytes(of: &vs) { raw in
             Array(raw.bindMemory(to: gs_voice_state.self).prefix(n)).map { v in
-                var o = Voice(); o.muted = v.muted != 0; o.density = Double(v.density) / 1000; o.octave = Int(v.octave); return o
+                var o = Voice(); o.muted = v.muted != 0; o.density = Double(v.density) / 1000; o.octave = Int(v.octave)
+                o.engine = String(cString: gs_engine_name(Int32(v.engine))); return o
             }
         }
         st.formSection = Int(s.form_section)
+        st.formBar = Int(s.form_bar); st.formEnded = s.form_ended != 0
+        var ml = s.macros_live
+        st.macrosLive = withUnsafeBytes(of: &ml) { Array($0.bindMemory(to: Int16.self)).map { Double($0) / 1000 } }
+        var ft = s.form_target
+        st.formTarget = withUnsafeBytes(of: &ft) { Array($0.bindMemory(to: Int16.self)).map { $0 < 0 ? nil : Double($0) / 1000 } }
+        st.tonic = Int(s.tonic); st.scale = Int(s.scale); st.chordRoot = Int(s.chord_root); st.chordPitchClasses = s.chord_pcs
+        st.positionBeats = s.position_beats
         return st
     }
 

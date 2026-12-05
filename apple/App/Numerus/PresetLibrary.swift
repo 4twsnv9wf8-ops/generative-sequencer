@@ -50,6 +50,17 @@ enum PresetLibrary {
     static var sharedFolder: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?.appendingPathComponent("Scenes", isDirectory: true)
     }
+    /// The musician's scenes as the plug-in sees them: the copies in the App Group.
+    static func shared() -> [Preset] {
+        guard let dir = sharedFolder else { return [] }
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }.compactMap { url in
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+            let p = preset(rel: userPrefix + url.lastPathComponent, url: url, text: text)
+            return Preset(id: p.id, url: url, name: p.name, title: p.name, tags: ["mine"] + p.tags.filter { $0 != "mine" }, tempo: p.tempo, key: p.key)
+        }
+        .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+    }
     static func shareWithPlugIn() {
         guard let dst = sharedFolder else { return }
         let fm = FileManager.default

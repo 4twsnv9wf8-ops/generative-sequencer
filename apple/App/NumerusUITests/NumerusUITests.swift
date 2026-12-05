@@ -217,4 +217,32 @@ final class NumerusUITests: XCTestCase {
         shot("5-scenes")
         tap("Performance")
     }
+
+    /// The plug-in's view as a host shows it (`--show plugin`): its Scenes page, then a scene with a form.
+    /// Run with NUMERUS_SHOTS set, like the App Store screenshots.
+    func testPluginViewShots() throws {
+        guard let dir = ProcessInfo.processInfo.environment["NUMERUS_SHOTS"], !dir.isEmpty else {
+            throw XCTSkip("set NUMERUS_SHOTS to take the plug-in's screenshots")
+        }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func shot(_ name: String) {
+            sleep(2)
+            XCTAssertNoThrow(try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")))
+        }
+        app.terminate()
+        app.launchArguments = ["--show", "plugin"]
+        app.launch()
+        let scenes = app.buttons["Scenes"].firstMatch
+        XCTAssertTrue(scenes.waitForExistence(timeout: 15), "no plug-in view")
+        shot("plugin-1-performance")
+        scenes.tap()
+        shot("plugin-2-scenes")
+        let arc = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'An Arc'")).firstMatch
+        XCTAssertTrue(arc.waitForExistence(timeout: 5), "An Arc is not listed")
+        arc.tap()
+        sleep(4)
+        shot("plugin-3-form")
+        let line = app.buttons.matching(NSPredicate(format: "label ENDSWITH ': its settings'")).firstMatch
+        if line.waitForExistence(timeout: 3) { line.tap(); shot("plugin-4-voice") }
+    }
 }

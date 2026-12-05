@@ -80,7 +80,11 @@ swift build -c release
 
 **The musician's scenes in the plug-in:** the app copies Documents/Scenes (which stays the original) into the App Group `group.studio.numerus` whenever its library changes, and the plug-in lists those scenes first, marked "mine". The entitlement is on for simulator builds only (`CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]`): a device build needs a provisioning profile with App Groups, which Xcode makes once an Apple account is signed in (Xcode → Settings → Accounts). Then drop the `[sdk=iphonesimulator*]` qualifier from both targets' settings. Without it, the plug-in lists the bundled scenes only.
 
-The view has three pages: Scenes; Voices, with mute, density and octave for each voice; and Form, whose sections can be tapped to go to them. What is set on the Voices page is saved with the host's session. The view's requests are carried out by the render thread at its next block, so the engine's command queue keeps one producer.
+The view looks like the app: it shares the app's palette and type (`Theme.swift`) and its scene library (`PresetLibrary.swift`, which reads the scene files' comments as the app does). It has two pages:
+- **Performance:** the app's header (scene, tempo from the host, bar and beat, key and chord), the form in proportion (tap a section to go to it), each voice's roll of what it played with its Mute button (tap its name for density and octave), and the nine macros as the app's faders (a handle for the setting, a dot for what the music hears, a ring for where the form takes it).
+- **Scenes:** the musician's own and the bundled scenes, with tags, key and tempo, and a search.
+
+It is laid out 900 points wide and scaled to the host's window (down to 55%, then it scrolls sideways). What is set for the voices is saved with the host's session. `--show plugin` opens the app as a host of the plug-in (out of process, a transport at 100 BPM) showing its view, to check it on the simulator; `testPluginViewShots` takes its screenshots when `NUMERUS_SHOTS` is set. The view's requests are carried out by the render thread at its next block, so the engine's command queue keeps one producer.
 
 Not yet in the plug-in: editing a scene (its voices' definitions, its form), as the app does.
 

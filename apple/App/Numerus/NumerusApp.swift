@@ -12,7 +12,9 @@ struct NumerusApp: App {
         WindowGroup {
             let c = Palette.of(Appearance(rawValue: appearance) ?? .light)
             Group {
-                if let seq = model.sequencer {
+                if Screenshot.wants("plugin") {
+                    PluginPreviewView()                                   // --show plugin: the plug-in's view, as a host shows it
+                } else if let seq = model.sequencer {
                     if let w = Screenshot.narrowWidth {                        // --width N: as in Split View, for a layout check
                         RootView().environmentObject(seq).frame(width: w)
                             .environment(\.horizontalSizeClass, w < 600 ? .compact : .regular)
