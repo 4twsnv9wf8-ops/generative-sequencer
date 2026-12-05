@@ -255,6 +255,10 @@ public final class Sequencer: ObservableObject {
     @Published public var previewSound: Bool = UserDefaults.standard.bool(forKey: "previewSound") {
         didSet { midi.preview.sounding = previewSound; UserDefaults.standard.set(previewSound, forKey: "previewSound") }
     }
+    /// What is heard of what the musician plays on a keyboard; remembered between launches.
+    @Published public var inputMonitor: MidiIO.Monitor = MidiIO.Monitor(rawValue: Int32(UserDefaults.standard.object(forKey: "inputMonitor") as? Int ?? 1)) ?? .device {
+        didSet { midi.monitor = inputMonitor; UserDefaults.standard.set(Int(inputMonitor.rawValue), forKey: "inputMonitor") }
+    }
     private var audioIdleSince: Date?
     @Published public var selectedDestinations: Set<MIDIUniqueID> = [] {
         didSet { midi.setDestinations(selectedDestinations) }
@@ -287,6 +291,7 @@ public final class Sequencer: ObservableObject {
         midi = try MidiIO()
         midi.preview.sounding = UserDefaults.standard.bool(forKey: "previewSound")
         midi.preview.instrument = UserDefaults.standard.object(forKey: "previewInstrument") as? Int ?? 1
+        midi.monitor = MidiIO.Monitor(rawValue: Int32(UserDefaults.standard.object(forKey: "inputMonitor") as? Int ?? 1)) ?? .device
         gs_host_set_lookahead_ms(host, lookaheadMs)
         thread = RenderThread(host: host, midi: midi)
         let h = host

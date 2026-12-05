@@ -1,8 +1,9 @@
 // genseq — phrases: material a musician adopts, directs and keeps (docs/DIRECTION.md §2.1, §5).
 //
-// A phrase is a short monophonic line on a sixteenth-note grid: scale degrees from the voice's tonic, with
-// onsets, lengths and dynamics. It is made once (generated, recorded or developed) and then played exactly:
-// nothing in it changes unless the musician asks. Every operation here is a pure function of its inputs.
+// A phrase is a short monophonic line: scale degrees from the voice's tonic, with onsets, lengths and dynamics in
+// ticks (kPhraseTPQ to the quarter note), so any rhythm can be written: the sixteenth grid is only how the
+// generator thinks. It is made once (generated, recorded or developed) and then played exactly: nothing in it
+// changes unless the musician asks. Every operation here is a pure function of its inputs.
 #pragma once
 #include <cstdint>
 #include "genseq/pattern.hpp"
@@ -10,8 +11,10 @@
 
 namespace genseq {
 
-constexpr int kPhraseNotes = 96;
-constexpr int kPhraseMaxSteps = kMaxSteps;      // 8 bars of 4/4 in sixteenths
+constexpr int kPhraseTPQ = 480;                  // ticks to the quarter note
+constexpr int kPhrase16 = kPhraseTPQ / 4;        // a sixteenth
+constexpr int kPhraseNotes = 256;
+constexpr int kPhraseMaxBars = 8;
 
 enum class PhraseKind : uint8_t { Motif, Ostinato, Bass, Count };
 enum class PhraseCharacter : uint8_t { Contemplative, Driving, Sparse, Tender, Count };
@@ -19,29 +22,30 @@ enum class PhraseCharacter : uint8_t { Contemplative, Driving, Sparse, Tender, C
 struct PhraseNote {
     int16_t degree = 0;           // scale degree from the tonic (7 = an octave in a seven-note scale)
     int8_t alter = 0;             // semitones off the scale
-    uint8_t at = 0;               // onset, in sixteenths from the phrase's start
-    uint8_t len = 1;              // length, in sixteenths
     uint8_t vel = 80;
     uint16_t gate = 900;          // per mille of the length that sounds
+    int32_t at = 0;               // onset, in ticks from the phrase's start
+    int32_t len = kPhrase16;      // length, in ticks
     bool operator==(const PhraseNote&) const = default;
 };
 
 struct Phrase {
     FixedVector<PhraseNote, kPhraseNotes> notes;   // in order of onset, none overlapping
-    uint8_t steps = 16;                            // the phrase's length, in sixteenths
-    uint8_t bar = 16;                              // sixteenths in a bar
+    int32_t length = 4 * kPhraseTPQ;               // the phrase's length, in ticks
+    int32_t bar = 4 * kPhraseTPQ;                  // a bar, in ticks
     PhraseKind kind = PhraseKind::Motif;
     PhraseCharacter character = PhraseCharacter::Contemplative;
-    uint32_t shape = 0;                            // what it is: its rhythm cell, contour and plan
+    uint32_t shape = 0;                            // what it is: its rhythm cell, contour and plan (0: not generated)
     uint32_t surface = 0;                          // how it is said: the pitches within that shape
+    int bars() const { return bar > 0 ? (length + bar - 1) / bar : 1; }
     bool operator==(const Phrase& o) const {
-        if (steps != o.steps || notes.size() != o.notes.size()) return false;
+        if (length != o.length || notes.size() != o.notes.size()) return false;
         for (std::size_t i = 0; i < notes.size(); ++i) if (!(notes[i] == o.notes[i])) return false;
         return true;
     }
 };
 
-// A new phrase of `bars` bars (1 … 8, within 128 sixteenths).
+// A new phrase of `bars` bars (1 … 8).
 void phraseGenerate(PhraseKind kind, PhraseCharacter ch, int bars, int beatsPerBar, uint32_t shape, uint32_t surface, Phrase& out);
 // The same shape said another way: rhythm cell, contour and plan kept, the pitches drawn again.
 void phraseMore(const Phrase& in, uint32_t surface, Phrase& out);
@@ -52,12 +56,14 @@ const char* phraseDevName(PhraseDev d);
 PhraseDev phraseDevelop(const Phrase& in, uint32_t seed, Phrase& out);
 // Fewer notes: the weakest metrically go, the notes before them sound on. False if it cannot be simpler.
 bool phraseSimplify(const Phrase& in, Phrase& out);
-// The phrase as a question followed by its answer (twice as long, within 128 sixteenths; when it cannot
-// grow, its second half becomes the answer to its first). The answer closes on the tonic.
+// The phrase as a question followed by its answer (twice as long, within 8 bars; when it cannot grow, its second
+// half becomes the answer to its first). The answer closes on the tonic.
 void phraseAnswer(const Phrase& in, Phrase& out);
 
-// The phrase as a step pattern (one step = one sixteenth) and back.
+// The phrase as a step pattern and back. A Steps voice plays a grid: today one step is a sixteenth, and what lies
+// between is moved to the nearest sixteenth (the phrase itself keeps its exact times).
+constexpr int kPhraseStepTicks = kPhrase16;
 void phraseToPattern(const Phrase& ph, Pattern& p);
-bool phraseFromPattern(const Pattern& p, int bar, Phrase& out);
+bool phraseFromPattern(const Pattern& p, int barTicks, Phrase& out);
 
 } // namespace genseq

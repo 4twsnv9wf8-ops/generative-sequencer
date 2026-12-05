@@ -12,10 +12,10 @@ using namespace genseq;
 
 namespace {
 bool wellFormed(const Phrase& p) {
-    if (p.notes.empty() || p.steps == 0 || p.steps > kPhraseMaxSteps) return false;
+    if (p.notes.empty() || p.length <= 0 || p.length > kPhraseMaxBars * p.bar) return false;
     for (std::size_t i = 0; i < p.notes.size(); ++i) {
         const auto& n = p.notes[i];
-        if (n.len < 1 || n.at + n.len > p.steps || n.vel < 1 || n.vel > 127) return false;
+        if (n.len < 1 || n.at < 0 || n.at + n.len > p.length || n.vel < 1 || n.vel > 127) return false;
         if (i + 1 < p.notes.size() && n.at + n.len > p.notes[i + 1].at) return false;   // in order, none overlapping
     }
     return true;
@@ -33,7 +33,7 @@ TEST_CASE("phrases: every kind and character, 1 to 8 bars, well formed and repea
                     phraseGenerate(static_cast<PhraseKind>(k), static_cast<PhraseCharacter>(c), bars, 4, seed, seed * 7, b);
                     REQUIRE(wellFormed(a));
                     CHECK(a == b);
-                    CHECK_EQ(int(a.steps), bars * 16);
+                    CHECK_EQ(a.length, bars * 4 * kPhraseTPQ);
                     CHECK(a.notes.size() >= 2);
                     if (k == 0) CHECK_EQ(pc(a.notes[a.notes.size() - 1].degree), 0);   // a motif closes on the tonic
                     if (k == 1) {                                                         // an ostinato's few words
@@ -59,7 +59,7 @@ TEST_CASE("phrases: more like this keeps the rhythm and the plan, and says it an
         REQUIRE(a.notes.size() == b.notes.size());
         bool pitches = false;
         for (std::size_t i = 0; i < a.notes.size(); ++i) {
-            CHECK_EQ(int(a.notes[i].at), int(b.notes[i].at));
+            CHECK_EQ(a.notes[i].at, b.notes[i].at);
             pitches |= a.notes[i].degree != b.notes[i].degree;
         }
         differ += pitches;
@@ -79,20 +79,20 @@ TEST_CASE("phrases: develop, simplify and answer, each an audible step that keep
         CHECK(std::string(phraseDevName(op)).size() > 0);
         CHECK(wellFormed(d));
         CHECK(!(d == a));
-        CHECK_EQ(int(d.steps), int(a.steps));
+        CHECK_EQ(d.length, a.length);
         if (phraseSimplify(a, s)) {
             CHECK(wellFormed(s));
             CHECK(s.notes.size() < a.notes.size());
-            CHECK_EQ(int(s.notes[0].at), int(a.notes[0].at));
+            CHECK_EQ(s.notes[0].at, a.notes[0].at);
             CHECK_EQ(s.notes[s.notes.size() - 1].degree, a.notes[a.notes.size() - 1].degree);
-            CHECK_EQ(int(s.steps), int(a.steps));
+            CHECK_EQ(s.length, a.length);
         }
         phraseAnswer(a, q);
         CHECK(wellFormed(q));
-        CHECK_EQ(int(q.steps), 2 * int(a.steps));
+        CHECK_EQ(q.length, 2 * a.length);
         CHECK_EQ(pc(q.notes[q.notes.size() - 1].degree), 0);
         int half = 0;                                                  // the question ends open
-        for (const auto& n : q.notes) if (n.at < a.steps) half = n.degree;
+        for (const auto& n : q.notes) if (n.at < a.length) half = n.degree;
         CHECK(pc(half) != 0);
     }
     CHECK(steps.size() >= 5);                                          // the kinds of development are all reachable
@@ -100,7 +100,7 @@ TEST_CASE("phrases: develop, simplify and answer, each an audible step that keep
     phraseGenerate(PhraseKind::Motif, PhraseCharacter::Contemplative, 8, 4, 5, 5, big);
     phraseAnswer(big, ans);
     CHECK(wellFormed(ans));
-    CHECK_EQ(int(ans.steps), 128);                                     // cannot grow: its second half answers
+    CHECK_EQ(ans.length, 8 * 4 * kPhraseTPQ);                                     // cannot grow: its second half answers
     Phrase x = big, y;                                                 // simplify until it cannot: two notes at least
     int rounds = 0;
     while (phraseSimplify(x, y) && rounds < 100) { x = y; ++rounds; }
@@ -113,13 +113,13 @@ TEST_CASE("phrases: to a pattern and back, exactly") {
         phraseGenerate(static_cast<PhraseKind>(seed % 3), static_cast<PhraseCharacter>(seed % 4), 1 + static_cast<int>(seed % 4), 4, seed, seed + 3, a);
         Pattern p;
         phraseToPattern(a, p);
-        REQUIRE(phraseFromPattern(p, 16, b));
+        REQUIRE(phraseFromPattern(p, 4 * kPhraseTPQ, b));
         REQUIRE(a.notes.size() == b.notes.size());
-        CHECK_EQ(int(b.steps), int(a.steps));
+        CHECK_EQ(b.length, a.length);
         for (std::size_t i = 0; i < a.notes.size(); ++i) {
             CHECK_EQ(a.notes[i].degree, b.notes[i].degree);
-            CHECK_EQ(int(a.notes[i].at), int(b.notes[i].at));
-            CHECK_EQ(int(a.notes[i].len), int(b.notes[i].len));
+            CHECK_EQ(a.notes[i].at, b.notes[i].at);
+            CHECK_EQ(a.notes[i].len, b.notes[i].len);
             CHECK_EQ(int(a.notes[i].vel), int(b.notes[i].vel));
         }
     }
@@ -133,8 +133,8 @@ void ons(void* ctx, const gs_midi* ev, int n) {
 }
 gs_phrase flat(int degree, int bars) {      // a note on every quarter, all one degree
     gs_phrase p{};
-    p.steps = static_cast<uint8_t>(16 * bars); p.bar = 16;
-    for (int i = 0; i < 4 * bars; ++i) p.notes[p.count++] = {static_cast<int16_t>(degree), 0, static_cast<uint8_t>(4 * i), 2, 90, 800};
+    p.length = 4 * GS_PHRASE_TPQ * bars; p.bar = 4 * GS_PHRASE_TPQ;
+    for (int i = 0; i < 4 * bars; ++i) p.notes[p.count++] = {static_cast<int16_t>(degree), 0, 90, 800, GS_PHRASE_TPQ * i, GS_PHRASE_TPQ / 2};
     return p;
 }
 } // namespace
@@ -237,13 +237,13 @@ TEST_CASE("compose scene: a generated phrase, each way of accompanying it, and a
     gs_phrase t{};
     REQUIRE(gs_host_voice_get_phrase(h, 6, &t) == 1);
     CHECK_EQ(int(t.count), 4);
-    CHECK_EQ(int(t.steps), 16);
+    CHECK_EQ(t.length, 4 * GS_PHRASE_TPQ);
     if (t.count == 4) {
         CHECK_EQ(int(t.notes[0].degree), 0);                           // A, C, E, D in A aeolian
         CHECK_EQ(int(t.notes[1].degree), 2);
         CHECK_EQ(int(t.notes[2].degree), 4);
         CHECK_EQ(int(t.notes[3].degree), 3);
-        CHECK_EQ(int(t.notes[1].at), 4);
+        CHECK_EQ(t.notes[1].at, GS_PHRASE_TPQ);
     }
     gs_host_stop(h); run(0.1);
     gs_host_destroy(h);

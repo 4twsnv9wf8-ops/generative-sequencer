@@ -2,7 +2,7 @@ import Foundation
 import GenSeqCore
 
 /// A phrase: a short line on a sixteenth-note grid that a voice plays exactly (docs/DIRECTION.md).
-/// Degrees are scale degrees from the voice's tonic; `at` and `len` are in sixteenths.
+/// Degrees are scale degrees from the voice's tonic; `at`, `len`, `length` and `bar` are in ticks (`tpq` to the quarter).
 public struct Phrase: Equatable, Codable, Sendable {
     public struct Note: Equatable, Codable, Sendable {
         public var degree: Int, alter: Int, at: Int, len: Int, vel: Int, gate: Int
@@ -16,10 +16,11 @@ public struct Phrase: Equatable, Codable, Sendable {
         public var name: String { ["Contemplative", "Driving", "Sparse", "Tender"][rawValue] }
     }
     public var notes: [Note] = []
-    public var steps = 16, bar = 16
+    public static let tpq = Int(GS_PHRASE_TPQ)
+    public var length = 4 * Phrase.tpq, bar = 4 * Phrase.tpq
     public var kind = Kind.motif, character = Character.contemplative
     public var shape: UInt32 = 0, surface: UInt32 = 0
-    public var bars: Int { max(1, steps / max(1, bar)) }
+    public var bars: Int { max(1, (length + bar - 1) / max(1, bar)) }
     public var isEmpty: Bool { notes.isEmpty }
 
     public static func generate(_ kind: Kind, _ ch: Character, bars: Int, beatsPerBar: Int,
@@ -52,6 +53,32 @@ public struct Phrase: Equatable, Codable, Sendable {
     }
 
     public init() {}
+
+    private enum Keys: String, CodingKey { case notes, length, bar, kind, character, shape, surface, steps }
+    /// Phrases kept before times were in ticks counted sixteenths (`steps`); they are read and scaled.
+    public init(from d: Decoder) throws {
+        let k = try d.container(keyedBy: Keys.self)
+        notes = try k.decode([Note].self, forKey: .notes)
+        kind = try k.decode(Kind.self, forKey: .kind)
+        character = try k.decode(Character.self, forKey: .character)
+        shape = try k.decode(UInt32.self, forKey: .shape)
+        surface = try k.decode(UInt32.self, forKey: .surface)
+        if let l = try k.decodeIfPresent(Int.self, forKey: .length) {
+            length = l
+            bar = try k.decode(Int.self, forKey: .bar)
+        } else {
+            let s = Phrase.tpq / 4
+            length = try k.decode(Int.self, forKey: .steps) * s
+            bar = try k.decode(Int.self, forKey: .bar) * s
+            notes = notes.map { var n = $0; n.at *= s; n.len *= s; return n }
+        }
+    }
+    public func encode(to e: Encoder) throws {
+        var k = e.container(keyedBy: Keys.self)
+        try k.encode(notes, forKey: .notes); try k.encode(length, forKey: .length); try k.encode(bar, forKey: .bar)
+        try k.encode(kind, forKey: .kind); try k.encode(character, forKey: .character)
+        try k.encode(shape, forKey: .shape); try k.encode(surface, forKey: .surface)
+    }
     init(_ p: gs_phrase) {
         var p = p
         let n = Int(p.count)
@@ -62,7 +89,7 @@ public struct Phrase: Equatable, Codable, Sendable {
                 return Note(degree: Int(x.degree), alter: Int(x.alter), at: Int(x.at), len: Int(x.len), vel: Int(x.vel), gate: Int(x.gate))
             }
         }
-        steps = Int(p.steps); bar = Int(p.bar)
+        length = Int(p.length); bar = Int(p.bar)
         kind = Kind(rawValue: Int(p.kind)) ?? .motif
         character = Character(rawValue: Int(p.character)) ?? .contemplative
         shape = p.shape; surface = p.surface
@@ -70,16 +97,16 @@ public struct Phrase: Equatable, Codable, Sendable {
     var c: gs_phrase {
         var p = gs_phrase()
         let n = min(notes.count, Int(GS_PHRASE_NOTES))
-        p.count = UInt8(n)
+        p.count = UInt16(n)
         withUnsafeMutableBytes(of: &p.notes) { raw in
             let b = raw.bindMemory(to: gs_phrase_note.self)
             for k in 0..<n {
                 let x = notes[k]
-                b[k] = gs_phrase_note(degree: Int16(clamping: x.degree), alter: Int8(clamping: x.alter), at: UInt8(clamping: x.at),
-                                      len: UInt8(clamping: x.len), vel: UInt8(clamping: x.vel), gate: UInt16(clamping: x.gate))
+                b[k] = gs_phrase_note(degree: Int16(clamping: x.degree), alter: Int8(clamping: x.alter), vel: UInt8(clamping: x.vel),
+                                      gate: UInt16(clamping: x.gate), at: Int32(clamping: x.at), len: Int32(clamping: x.len))
             }
         }
-        p.steps = UInt8(clamping: steps); p.bar = UInt8(clamping: bar)
+        p.length = Int32(clamping: length); p.bar = Int32(clamping: bar)
         p.kind = UInt8(kind.rawValue); p.character = UInt8(character.rawValue)
         p.shape = shape; p.surface = surface
         return p

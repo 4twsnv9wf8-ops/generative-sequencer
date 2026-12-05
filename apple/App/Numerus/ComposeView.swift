@@ -28,7 +28,7 @@ final class ComposeModel: ObservableObject {
         var phrase: Phrase?
         var history: [Phrase] = []
         var status = ""
-        var landedStep = 0.0              // where in the music (sixteenths) the phrase last began
+        var landedTick = 0.0              // where in the music (phrase ticks) the phrase last began
     }
 
     struct Kept: Codable, Identifiable, Equatable {
@@ -176,13 +176,13 @@ struct ComposeView: View {
         }
         .scrollIndicators(.hidden)
         .onAppear { model.prepare(app) }
-        .onChange(of: seq.state.playing) { _, on in if on { for i in model.lanes.indices { model.lanes[i].landedStep = 0 } } }
+        .onChange(of: seq.state.playing) { _, on in if on { for i in model.lanes.indices { model.lanes[i].landedTick = 0 } } }
         .onChange(of: seq.state.voices.map(\.varPending)) { was, now in
             for i in model.lanes.indices {
                 let v = model.lanes[i].voice
                 guard was.indices.contains(v), now.indices.contains(v), was[v], !now[v] else { continue }
-                let bar = Double(4 * max(1, seq.state.beatsPerBar))
-                model.lanes[i].landedStep = (seq.state.positionBeats * 4 / bar).rounded(.down) * bar   // it landed on this bar line
+                let bar = Double(Phrase.tpq * max(1, seq.state.beatsPerBar))
+                model.lanes[i].landedTick = (seq.state.positionBeats * Double(Phrase.tpq) / bar).rounded(.down) * bar   // it landed on this bar line
             }
         }
     }
@@ -334,10 +334,10 @@ private struct LaneView: View {
     }
 
     private func playhead(_ lane: ComposeModel.Lane) -> Double? {
-        guard seq.state.playing, let p = lane.phrase, p.steps > 0 else { return nil }
-        let at = seq.state.positionBeats * 4 - lane.landedStep
+        guard seq.state.playing, let p = lane.phrase, p.length > 0 else { return nil }
+        let at = seq.state.positionBeats * Double(Phrase.tpq) - lane.landedTick
         guard at >= 0 else { return nil }
-        return at.truncatingRemainder(dividingBy: Double(p.steps)) / Double(p.steps)
+        return at.truncatingRemainder(dividingBy: Double(p.length)) / Double(p.length)
     }
 
     private func group<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -392,11 +392,12 @@ private struct Roll: View {
 
     var body: some View {
         Canvas { g, size in
-            guard let p = phrase, p.steps > 0 else { return }
-            let w = size.width / CGFloat(p.steps)
-            for k in 0...p.steps where k % 4 == 0 {
+            guard let p = phrase, p.length > 0 else { return }
+            let w = size.width / CGFloat(p.length)                          // per tick
+            for k in stride(from: 0, through: p.length, by: Phrase.tpq) {     // beats, and bar lines stronger
                 let x = CGFloat(k) * w
-                g.fill(Path(CGRect(x: x, y: 0, width: k % p.bar == 0 ? 1 : 0.5, height: size.height)), with: .color(k % p.bar == 0 ? c.rule : c.faint))
+                let barLine = p.bar > 0 && k % p.bar == 0
+                g.fill(Path(CGRect(x: x, y: 0, width: barLine ? 1 : 0.5, height: size.height)), with: .color(barLine ? c.rule : c.faint))
             }
             guard !p.notes.isEmpty else { return }
             let lo = (p.notes.map(\.degree).min() ?? 0) - 1, hi = (p.notes.map(\.degree).max() ?? 0) + 1

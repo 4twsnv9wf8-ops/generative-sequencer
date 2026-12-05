@@ -20,7 +20,22 @@ public final class MidiIO: @unchecked Sendable {
     private let listSize = 64 * 1024
     private let list: UnsafeMutablePointer<MIDIEventList>
     private var destinations: [MIDIEndpointRef] = []          // replaced, never mutated, from the interface
+    private var destDevices: [MIDIDeviceRef] = []             // the device each destination belongs to (0: none)
+    private var playedOn: Set<MIDIDeviceRef> = []             // devices notes have come from: never monitored back to
     private let destLock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+    private let monitorList: UnsafeMutablePointer<MIDIEventList>
+    private let previewBuf = UnsafeMutablePointer<gs_midi>.allocate(capacity: 4096)
+    private let monitorMode = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+
+    /// What is heard of what the musician plays (voices on GS_MONITOR_PORT).
+    public enum Monitor: Int32, CaseIterable, Sendable {
+        case off = 0, device, out
+        public var name: String { ["Off: my synth plays it", "On this iPad", "Sent to MIDI out"][Int(rawValue)] }
+    }
+    public var monitor: Monitor {
+        get { Monitor(rawValue: OSAtomicAdd32(0, monitorMode)) ?? .device }
+        set { OSAtomicCompareAndSwap32Barrier(monitorMode.pointee, newValue.rawValue, monitorMode) }
+    }
     /// Messages from other apps and controllers: (host ns, port, bytes). Set before `start`.
     public var onInput: ((UInt64, [UInt8]) -> Void)?
     /// The preview sound: hears what is sent, when the musician turns it on.
@@ -30,6 +45,8 @@ public final class MidiIO: @unchecked Sendable {
 
     public init(name: String = "Numerus") throws {
         list = UnsafeMutableRawPointer.allocate(byteCount: listSize, alignment: 8).assumingMemoryBound(to: MIDIEventList.self)
+        monitorList = UnsafeMutableRawPointer.allocate(byteCount: listSize, alignment: 8).assumingMemoryBound(to: MIDIEventList.self)
+        monitorMode.initialize(to: Monitor.device.rawValue)
         destLock.initialize(to: os_unfair_lock())
         var status = MIDIClientCreateWithBlock(name as CFString, &client) { [weak self] note in
             if note.pointee.messageID == .msgSetupChanged { self?.onSetupChanged?() }
@@ -39,8 +56,8 @@ public final class MidiIO: @unchecked Sendable {
         guard status == noErr else { throw MidiError.status("output port", status) }
         status = MIDISourceCreateWithProtocol(client, name as CFString, ._1_0, &source)
         guard status == noErr else { throw MidiError.status("virtual source", status) }
-        status = MIDIInputPortCreateWithProtocol(client, "\(name) In" as CFString, ._1_0, &inPort) { [weak self] events, _ in
-            self?.received(events)
+        status = MIDIInputPortCreateWithProtocol(client, "\(name) In" as CFString, ._1_0, &inPort) { [weak self] events, src in
+            self?.received(events, from: MIDIEndpointRef(UInt(bitPattern: src)))
         }
         guard status == noErr else { throw MidiError.status("input port", status) }
         connectAllSources()
@@ -49,6 +66,9 @@ public final class MidiIO: @unchecked Sendable {
     deinit {
         MIDIClientDispose(client)
         UnsafeMutableRawPointer(list).deallocate()
+        UnsafeMutableRawPointer(monitorList).deallocate()
+        previewBuf.deallocate()
+        monitorMode.deallocate()
         destLock.deallocate()
     }
 
@@ -62,20 +82,21 @@ public final class MidiIO: @unchecked Sendable {
     }
 
     public func setDestinations(_ ids: Set<MIDIUniqueID>) {
-        var found: [MIDIEndpointRef] = []
+        var found: [MIDIEndpointRef] = [], devices: [MIDIDeviceRef] = []
         for i in 0..<MIDIGetNumberOfDestinations() {
             let e = MIDIGetDestination(i)
-            if ids.contains(Self.property(e, kMIDIPropertyUniqueID)) { found.append(e) }
+            if ids.contains(Self.property(e, kMIDIPropertyUniqueID)) { found.append(e); devices.append(Self.device(of: e)) }
         }
         os_unfair_lock_lock(destLock)
         destinations = found
+        destDevices = devices
         os_unfair_lock_unlock(destLock)
     }
 
     public func connectAllSources() {
         for i in 0..<MIDIGetNumberOfSources() {
             let s = MIDIGetSource(i)
-            if s != source { MIDIPortConnectSource(inPort, s, nil) }
+            if s != source { MIDIPortConnectSource(inPort, s, UnsafeMutableRawPointer(bitPattern: UInt(s))) }   // which source: its ref
         }
     }
 
@@ -83,7 +104,12 @@ public final class MidiIO: @unchecked Sendable {
 
     /// Sends a batch from the engine. Each message becomes one MIDI 1.0 Universal MIDI Packet with its own timestamp.
     public func send(_ events: UnsafePointer<gs_midi>, count: Int) {
-        preview.push(events, count: count)
+        let mode = monitor
+        // the preview hears everything but monitoring that is off (a hardware synth plays it already)
+        var n = 0
+        for i in 0..<count where n < 4096 && !(events[i].port == UInt8(GS_MONITOR_PORT) && mode == .off) { previewBuf[n] = events[i]; n += 1 }
+        preview.push(previewBuf, count: n)
+        if mode == .out { sendMonitor(events, count: count) }
         // A one-word packet takes 16 bytes of the list: 1,024 of them fit in 64 KB with room to spare.
         var packet = MIDIEventListInit(list, ._1_0)
         var inList = 0
@@ -94,6 +120,7 @@ public final class MidiIO: @unchecked Sendable {
                 inList = 0
             }
             let e = events[i]
+            if e.port == UInt8(GS_MONITOR_PORT) { continue }       // monitoring goes its own way
             // message type 2 (MIDI 1.0 channel voice); system messages (clock, start, stop) are type 1
             let type: UInt32 = e.bytes.0 >= 0xF0 ? 0x1000_0000 : 0x2000_0000
             var w: UInt32 = type | UInt32(e.port & 15) << 24 | UInt32(e.bytes.0) << 16 | (e.len > 1 ? UInt32(e.bytes.1) << 8 : 0) | (e.len > 2 ? UInt32(e.bytes.2) : 0)
@@ -101,6 +128,27 @@ public final class MidiIO: @unchecked Sendable {
             inList += 1
         }
         if inList > 0 { deliver() }
+    }
+
+    /// What is played, sent out on group 1: to other apps and to the chosen destinations, but never back to a device
+    /// notes came from (a synth with its own keyboard would sound twice, or feed back).
+    private func sendMonitor(_ events: UnsafePointer<gs_midi>, count: Int) {
+        var packet = MIDIEventListInit(monitorList, ._1_0)
+        var inList = 0
+        for i in 0..<count where inList < 1024 {
+            let e = events[i]
+            guard e.port == UInt8(GS_MONITOR_PORT), e.bytes.0 >= 0x80, e.bytes.0 < 0xF0 else { continue }
+            var w: UInt32 = 0x2000_0000 | UInt32(e.bytes.0) << 16 | (e.len > 1 ? UInt32(e.bytes.1) << 8 : 0) | (e.len > 2 ? UInt32(e.bytes.2) : 0)
+            packet = MIDIEventListAdd(monitorList, listSize, packet, HostClock.ticks(fromNs: e.host_ns), 1, &w)
+            inList += 1
+        }
+        guard inList > 0 else { return }
+        MIDIReceivedEventList(source, monitorList)
+        os_unfair_lock_lock(destLock)
+        for (k, d) in destinations.enumerated() where k >= destDevices.count || destDevices[k] == 0 || !playedOn.contains(destDevices[k]) {
+            MIDISendEventList(outPort, d, monitorList)
+        }
+        os_unfair_lock_unlock(destLock)
     }
 
     private func deliver() {
@@ -113,8 +161,14 @@ public final class MidiIO: @unchecked Sendable {
 
     // MARK: Input (Core MIDI's thread)
 
-    private func received(_ events: UnsafePointer<MIDIEventList>) {
+    private func received(_ events: UnsafePointer<MIDIEventList>, from src: MIDIEndpointRef) {
         guard let onInput else { return }
+        let dev = src == 0 ? 0 : Self.device(of: src)
+        if dev != 0 {
+            os_unfair_lock_lock(destLock)
+            if !playedOn.contains(dev) { playedOn.insert(dev) }
+            os_unfair_lock_unlock(destLock)
+        }
         for p in events.unsafeSequence() {
             let ns = p.pointee.timeStamp == 0 ? HostClock.nowNs : HostClock.ns(fromTicks: p.pointee.timeStamp)
             let words = p.words()
@@ -137,6 +191,13 @@ public final class MidiIO: @unchecked Sendable {
         var v: Int32 = 0
         MIDIObjectGetIntegerProperty(e, key, &v)
         return v
+    }
+
+    /// The device an endpoint belongs to (0 for a virtual endpoint, another app's).
+    static func device(of e: MIDIEndpointRef) -> MIDIDeviceRef {
+        var entity = MIDIEntityRef(), device = MIDIDeviceRef()
+        guard MIDIEndpointGetEntity(e, &entity) == noErr, entity != 0, MIDIEntityGetDevice(entity, &device) == noErr else { return 0 }
+        return device
     }
 
     static func displayName(_ e: MIDIObjectRef) -> String {

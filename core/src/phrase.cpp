@@ -16,12 +16,14 @@ using Cell = FixedVector<Slot, 64>;
 int clampi(int x, int lo, int hi) { return x < lo ? lo : (x > hi ? hi : x); }
 
 // How strong a position is in the bar: the downbeat, the half bar, beats, eighths, the rest.
+// Positions in ticks.
 int strength(int at, int bar) {
-    if (at % bar == 0) return 5;
-    if (bar % 8 == 0 && at % (bar / 2) == 0) return 4;
-    if (at % 4 == 0) return 3;
-    if (at % 2 == 0) return 2;
-    return 1;
+    if (bar > 0 && at % bar == 0) return 5;
+    if (bar % (8 * kPhrase16) == 0 && at % (bar / 2) == 0) return 4;
+    if (at % kPhraseTPQ == 0) return 3;
+    if (at % (2 * kPhrase16) == 0) return 2;
+    if (at % kPhrase16 == 0) return 1;
+    return 0;
 }
 
 struct Durations { std::array<uint32_t, 9> w{}; int restPermille = 0; };   // weight of each length 0 … 8 sixteenths
@@ -114,9 +116,9 @@ void line(int n, int start, int arche, int amp, int maxLeap, Rng& r, FixedVector
     }
 }
 
-int velocity(const Style& s, int at, int bar, bool accents, Rng& r) {
+int velocity(const Style& s, int at, int bar, bool accents, Rng& r) {   // at, bar in sixteenths
     int v = s.vel + r.range(-s.spread, s.spread);
-    const int st = strength(at, bar);
+    const int st = strength(at * kPhrase16, bar * kPhrase16);
     if (st >= 4) v += 6;
     else if (st <= 1) v -= 4;
     if (accents && st >= 3) v += 10;
@@ -127,8 +129,8 @@ void push(Notes& out, int degree, int at, int len, int vel, int gate) {
     if (out.full() || len <= 0) return;
     PhraseNote n;
     n.degree = static_cast<int16_t>(degree);
-    n.at = static_cast<uint8_t>(at);
-    n.len = static_cast<uint8_t>(len);
+    n.at = at * kPhrase16;                     // the generator thinks in sixteenths
+    n.len = len * kPhrase16;
     n.vel = static_cast<uint8_t>(vel);
     n.gate = static_cast<uint16_t>(gate);
     out.push_back(n);
@@ -235,7 +237,7 @@ void bass(PhraseCharacter ch, int T, int bar, Rng& shape, Rng& surf, Notes& out)
     }
 }
 
-int totalOf(int bars, int bar) { return clampi(bars, 1, 8) * bar; }
+int totalOf(int bars, int bar) { return clampi(bars, 1, kPhraseMaxBars) * bar; }
 
 void sortNotes(Notes& n) {
     std::sort(&n[0], &n[0] + n.size(), [](const PhraseNote& a, const PhraseNote& b) { return a.at < b.at; });
@@ -246,8 +248,8 @@ void tidy(Phrase& p) {
     if (p.notes.empty()) return;
     sortNotes(p.notes);
     for (std::size_t i = 0; i < p.notes.size(); ++i) {
-        const int end = i + 1 < p.notes.size() ? p.notes[i + 1].at : p.steps;
-        p.notes[i].len = static_cast<uint8_t>(clampi(p.notes[i].len, 1, std::max(1, end - p.notes[i].at)));
+        const int end = i + 1 < p.notes.size() ? p.notes[i + 1].at : p.length;
+        p.notes[i].len = clampi(p.notes[i].len, 1, std::max(1, end - p.notes[i].at));
     }
 }
 
@@ -256,24 +258,24 @@ void tidy(Phrase& p) {
 void phraseGenerate(PhraseKind kind, PhraseCharacter ch, int bars, int beatsPerBar, uint32_t shapeSeed, uint32_t surfaceSeed, Phrase& out) {
     out = Phrase{};
     out.kind = kind; out.character = ch;
-    out.bar = static_cast<uint8_t>(clampi(beatsPerBar, 2, 8) * 4);
-    while (bars > 1 && bars * out.bar > kPhraseMaxSteps) --bars;
-    const int T = totalOf(bars, out.bar);
-    out.steps = static_cast<uint8_t>(std::min(T, kPhraseMaxSteps));
+    const int bar16 = clampi(beatsPerBar, 2, 8) * 4;
+    const int T = totalOf(bars, bar16);
+    out.bar = bar16 * kPhrase16;
+    out.length = T * kPhrase16;
     out.shape = shapeSeed; out.surface = surfaceSeed;
     Rng shape(shapeSeed, streamId(static_cast<uint64_t>(kind) * 16 + static_cast<uint64_t>(ch), "phrase/shape"));
     Rng surf(surfaceSeed, streamId(shapeSeed, "phrase/surface"));
     switch (kind) {
-        case PhraseKind::Ostinato: ostinato(ch, out.steps, out.bar, shape, surf, out.notes); break;
-        case PhraseKind::Bass: bass(ch, out.steps, out.bar, shape, surf, out.notes); break;
-        default: motif(ch, out.steps, out.bar, shape, surf, out.notes); break;
+        case PhraseKind::Ostinato: ostinato(ch, T, bar16, shape, surf, out.notes); break;
+        case PhraseKind::Bass: bass(ch, T, bar16, shape, surf, out.notes); break;
+        default: motif(ch, T, bar16, shape, surf, out.notes); break;
     }
     tidy(out);
 }
 
 void phraseMore(const Phrase& in, uint32_t surface, Phrase& out) {
-    const int bar = std::max<int>(8, in.bar);
-    phraseGenerate(in.kind, in.character, std::max(1, in.steps / bar), bar / 4, in.shape, surface, out);
+    const int beats = std::max(2, in.bar / kPhraseTPQ);
+    phraseGenerate(in.kind, in.character, std::max(1, in.bars()), beats, in.shape, surface, out);
 }
 
 const char* phraseDevName(PhraseDev d) {
@@ -293,7 +295,7 @@ const char* phraseDevName(PhraseDev d) {
 namespace {
 bool develop(PhraseDev op, Phrase& p, Rng& r) {
     Notes& n = p.notes;
-    const int N = static_cast<int>(n.size()), T = p.steps;
+    const int N = static_cast<int>(n.size()), T = p.length;
     if (N == 0) return false;
     switch (op) {
         case PhraseDev::Sequence: {                     // the second half again, a step or two away
@@ -304,14 +306,14 @@ bool develop(PhraseDev op, Phrase& p, Rng& r) {
         }
         case PhraseDev::Ornament: {                     // a long note turns to its neighbour and back
             FixedVector<int, kPhraseNotes> c;
-            for (int i = 0; i + 1 < N; ++i) if (n[static_cast<std::size_t>(i)].len >= 4) c.push_back(i);
+            for (int i = 0; i + 1 < N; ++i) if (n[static_cast<std::size_t>(i)].len >= 4 * kPhrase16) c.push_back(i);
             if (c.empty() || n.full()) return false;
             const int i = c[r.below(c.size())];
             PhraseNote a = n[static_cast<std::size_t>(i)], b = a;
-            const int half = a.len / 2;
-            a.len = static_cast<uint8_t>(half);
-            b.at = static_cast<uint8_t>(a.at + half);
-            b.len = static_cast<uint8_t>(n[static_cast<std::size_t>(i)].len - half);
+            const int half = a.len / (2 * kPhrase16) * kPhrase16;          // on the sixteenth grid
+            a.len = half;
+            b.at = a.at + half;
+            b.len = n[static_cast<std::size_t>(i)].len - half;
             b.degree = static_cast<int16_t>(a.degree + (r.chance(probFromPermille(500)) ? 1 : -1));
             b.vel = static_cast<uint8_t>(std::max(30, a.vel - 8));
             n[static_cast<std::size_t>(i)] = a;
@@ -333,12 +335,12 @@ bool develop(PhraseDev op, Phrase& p, Rng& r) {
             return any;
         }
         case PhraseDev::Fragment: {                     // the opening's first gesture closes the phrase
-            const int q = std::max(2, T / 4);
+            const int q = std::max(2 * kPhrase16, T / 4 / kPhrase16 * kPhrase16);
             Notes head, keep;
             for (const auto& x : n) { if (x.at < q) head.push_back(x); if (x.at < T - q) keep.push_back(x); }
             if (head.empty() || head.size() == static_cast<std::size_t>(N)) return false;
             const int shift = r.chance(probFromPermille(500)) ? 0 : -1;
-            for (auto x : head) { x.at = static_cast<uint8_t>(x.at + T - q); x.degree = static_cast<int16_t>(x.degree + shift); keep.push_back(x); }
+            for (auto x : head) { x.at = x.at + T - q; x.degree = static_cast<int16_t>(x.degree + shift); keep.push_back(x); }
             bool same = keep.size() == n.size();
             for (std::size_t i = 0; same && i < n.size(); ++i) same = keep[i] == n[i];
             if (same) return false;
@@ -367,19 +369,19 @@ bool develop(PhraseDev op, Phrase& p, Rng& r) {
                 const int i = static_cast<int>(r.below(static_cast<uint64_t>(N - 2)));
                 auto& a = n[static_cast<std::size_t>(i)];
                 const auto& b = n[static_cast<std::size_t>(i + 1)];
-                a.len = static_cast<uint8_t>(b.at + b.len - a.at);
+                a.len = b.at + b.len - a.at;
                 n.erase_at(static_cast<std::size_t>(i + 1));
                 return true;
             }
             for (int k = 0; k < N; ++k) {
                 const int i = static_cast<int>((r.below(static_cast<uint64_t>(N)) + static_cast<uint64_t>(k)) % static_cast<uint64_t>(N));
                 auto& a = n[static_cast<std::size_t>(i)];
-                if (a.len < 2 || n.full()) continue;
+                if (a.len < 2 * kPhrase16 || n.full()) continue;
                 PhraseNote b = a;
-                const int half = a.len / 2;
-                a.len = static_cast<uint8_t>(half);
-                b.at = static_cast<uint8_t>(a.at + half);
-                b.len = static_cast<uint8_t>(b.len - half);
+                const int half = a.len / (2 * kPhrase16) * kPhrase16;
+                a.len = half;
+                b.at = a.at + half;
+                b.len = b.len - half;
                 n.push_back(b);
                 sortNotes(n);
                 return true;
@@ -421,7 +423,7 @@ bool phraseSimplify(const Phrase& in, Phrase& out) {
     for (int i = 1; i < N - 1; ++i) {
         if (i == hi || i == lo) continue;
         const auto& x = n[static_cast<std::size_t>(i)];
-        c.push_back({i, strength(x.at, out.bar) * 16 + x.len});
+        c.push_back({i, strength(x.at, out.bar) * 100000 + x.len});
     }
     if (c.empty()) return false;
     std::sort(&c[0], &c[0] + c.size(), [](const Cand& a, const Cand& b) { return a.score < b.score || (a.score == b.score && a.i > b.i); });
@@ -432,7 +434,7 @@ bool phraseSimplify(const Phrase& in, Phrase& out) {
     for (int i = 0; i < N; ++i) {
         const auto& x = n[static_cast<std::size_t>(i)];
         if (gone[static_cast<std::size_t>(i)]) {                            // the note before sounds on through it
-            if (!kept.empty()) kept[kept.size() - 1].len = static_cast<uint8_t>(x.at + x.len - kept[kept.size() - 1].at);
+            if (!kept.empty()) kept[kept.size() - 1].len = x.at + x.len - kept[kept.size() - 1].at;
             continue;
         }
         kept.push_back(x);
@@ -445,8 +447,8 @@ bool phraseSimplify(const Phrase& in, Phrase& out) {
 void phraseAnswer(const Phrase& in, Phrase& out) {
     out = in;
     if (in.notes.empty()) return;
-    const int T = in.steps;
-    const bool grow = 2 * T <= kPhraseMaxSteps && 2 * in.notes.size() <= static_cast<std::size_t>(kPhraseNotes);
+    const int T = in.length;
+    const bool grow = 2 * T <= kPhraseMaxBars * in.bar && 2 * in.notes.size() <= static_cast<std::size_t>(kPhraseNotes);
     const int half = grow ? T : T / 2;
     Notes q, a;
     for (const auto& x : in.notes) if (x.at < half) q.push_back(x);
@@ -457,25 +459,26 @@ void phraseAnswer(const Phrase& in, Phrase& out) {
     // the answer: the question's rhythm, its second half turned toward the tonic
     for (std::size_t i = 0; i < q.size(); ++i) {
         PhraseNote x = q[i];
-        x.at = static_cast<uint8_t>(x.at + half);
+        x.at = x.at + half;
         if (q[i].at >= half / 2) x.degree = static_cast<int16_t>(x.degree - 1);
         a.push_back(x);
     }
     auto& al = a[a.size() - 1];
     al.degree = static_cast<int16_t>(nearestTonic(q[q.size() - 1].degree));
-    al.len = static_cast<uint8_t>(std::max<int>(al.len, std::min(4, 2 * half - al.at)));
+    al.len = std::max(al.len, std::min(4 * kPhrase16, 2 * half - al.at));
     if (a.size() >= 2) {
         auto& ap = a[a.size() - 2];
         if (std::abs(ap.degree - al.degree) > 2) ap.degree = static_cast<int16_t>(al.degree + (ap.degree > al.degree ? 1 : -1));
     }
     out.notes = q;
     for (const auto& x : a) out.notes.push_back(x);
-    out.steps = static_cast<uint8_t>(2 * half);
+    out.length = 2 * half;
     tidy(out);
 }
 
 void phraseToPattern(const Phrase& ph, Pattern& p) {
-    const int n = clampi(ph.steps, 1, kMaxSteps);
+    const int S = kPhraseStepTicks;
+    const int n = clampi((ph.length + S / 2) / S, 1, kMaxSteps);
     p = Pattern{};
     p.pitch.length = 0;
     p.pitch.advance = AdvanceMode::PerTrigger;
@@ -484,23 +487,26 @@ void phraseToPattern(const Phrase& ph, Pattern& p) {
     p.prob.length = 1; p.prob.at(0).threshold = kProbOne;
     for (int i = 0; i < n; ++i) { p.rhythm.at(i) = {RhythmStep::Type::Rest, 1, 1}; p.velocity.at(i) = {72, false}; p.artic.at(i).gatePermille = 900; }
     for (const auto& x : ph.notes) {
-        if (x.at >= n || p.pitch.length >= kMaxSteps) continue;
+        const int k = (x.at + S / 2) / S;                                   // to the nearest step
+        if (k < 0 || k >= n || p.pitch.length >= kMaxSteps || p.rhythm.at(k).type == RhythmStep::Type::Trigger) continue;
+        const int span = std::max(1, (x.len + S / 2) / S);
         PitchRef r; r.degree = x.degree; r.alteration = x.alter;
         PitchStep s; s.notes.push_back(r);
         p.pitch.steps[p.pitch.length++] = s;
-        p.rhythm.at(x.at) = {RhythmStep::Type::Trigger, 1, 1};
-        p.velocity.at(x.at) = {x.vel, x.vel >= 100};
-        for (int j = x.at + 1; j < std::min(n, x.at + x.len); ++j) p.rhythm.at(j).type = RhythmStep::Type::Tie;
-        p.artic.at(x.at).gatePermille = static_cast<uint16_t>(clampi(x.gate, 20, 1000));
+        p.rhythm.at(k) = {RhythmStep::Type::Trigger, 1, 1};
+        p.velocity.at(k) = {x.vel, x.vel >= 100};
+        for (int j = k + 1; j < std::min(n, k + span); ++j) if (p.rhythm.at(j).type == RhythmStep::Type::Rest) p.rhythm.at(j).type = RhythmStep::Type::Tie; else break;
+        p.artic.at(k).gatePermille = static_cast<uint16_t>(clampi(x.gate, 20, 1000));
     }
     if (p.pitch.length == 0) { p.pitch.length = 1; }
 }
 
-bool phraseFromPattern(const Pattern& p, int bar, Phrase& out) {
+bool phraseFromPattern(const Pattern& p, int barTicks, Phrase& out) {
+    const int S = kPhraseStepTicks;
     out = Phrase{};
-    out.bar = static_cast<uint8_t>(clampi(bar, 8, 32));
+    out.bar = clampi(barTicks, 2 * kPhraseTPQ, 8 * kPhraseTPQ);
     const int n = clampi(p.rhythm.length, 1, kMaxSteps);
-    out.steps = static_cast<uint8_t>(n);
+    out.length = n * S;
     int pi = 0;
     for (int i = 0; i < n && !out.notes.full(); ++i) {
         if (p.rhythm.at(i).type != RhythmStep::Type::Trigger) continue;
@@ -512,10 +518,10 @@ bool phraseFromPattern(const Pattern& p, int bar, Phrase& out) {
         PhraseNote x;
         x.degree = static_cast<int16_t>(r.degree + 7 * r.octave);
         x.alter = r.alteration;
-        x.at = static_cast<uint8_t>(i);
+        x.at = i * S;
         int len = 1;
         while (i + len < n && p.rhythm.at(i + len).type == RhythmStep::Type::Tie) ++len;
-        x.len = static_cast<uint8_t>(len);
+        x.len = len * S;
         const int vi = p.velocity.length ? i % p.velocity.length : 0, ai = p.artic.length ? i % p.artic.length : 0;
         x.vel = p.velocity.at(vi).value;
         x.gate = p.artic.at(ai).gatePermille;

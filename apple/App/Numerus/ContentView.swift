@@ -89,6 +89,7 @@ struct MidiMenu: View {
     @State private var instrument = 1
     @State private var clock = false
     @State private var follow = false
+    @State private var monitor = MidiIO.Monitor.device
 
     var body: some View {
         Menu {
@@ -106,6 +107,10 @@ struct MidiMenu: View {
                 ForEach(Array(PreviewSynth.instruments.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
             }
             .pickerStyle(.inline)
+            Picker("Hear what you play", selection: Binding(get: { monitor }, set: { seq.inputMonitor = $0 })) {
+                ForEach(MidiIO.Monitor.allCases, id: \.self) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.inline)
             Toggle("Send MIDI clock", isOn: Binding(get: { clock }, set: { seq.sendsClock = $0 }))
             Toggle("Follow MIDI clock in", isOn: Binding(get: { follow }, set: { seq.followsClock = $0 }))
             Button("Refresh") { seq.refreshDestinations() }
@@ -119,6 +124,7 @@ struct MidiMenu: View {
         .onReceive(seq.$previewInstrument) { instrument = $0 }
         .onReceive(seq.$sendsClock) { clock = $0 }
         .onReceive(seq.$followsClock) { follow = $0 }
+        .onReceive(seq.$inputMonitor) { monitor = $0 }
     }
 }
 

@@ -897,12 +897,12 @@ int gs_host_voice_take(gs_host* h, int v, int bars) { return voiceCmd(h, genseq:
 namespace {
 void toC(const genseq::Phrase& p, gs_phrase* o) {
     *o = gs_phrase{};
-    o->count = static_cast<uint8_t>(std::min<std::size_t>(p.notes.size(), GS_PHRASE_NOTES));
+    o->count = static_cast<uint16_t>(std::min<std::size_t>(p.notes.size(), GS_PHRASE_NOTES));
     for (int i = 0; i < o->count; ++i) {
         const auto& n = p.notes[static_cast<std::size_t>(i)];
-        o->notes[i] = {n.degree, n.alter, n.at, n.len, n.vel, n.gate};
+        o->notes[i] = {n.degree, n.alter, n.vel, n.gate, n.at, n.len};
     }
-    o->steps = p.steps; o->bar = p.bar;
+    o->length = p.length; o->bar = p.bar;
     o->kind = static_cast<uint8_t>(p.kind); o->character = static_cast<uint8_t>(p.character);
     o->shape = p.shape; o->surface = p.surface;
 }
@@ -914,7 +914,7 @@ void fromC(const gs_phrase* i, genseq::Phrase& p) {
         x.degree = n.degree; x.alter = n.alter; x.at = n.at; x.len = n.len; x.vel = n.vel; x.gate = n.gate;
         p.notes.push_back(x);
     }
-    p.steps = std::clamp<uint8_t>(i->steps, 1, genseq::kPhraseMaxSteps); p.bar = std::clamp<uint8_t>(i->bar, 8, 32);
+    p.bar = std::clamp<int32_t>(i->bar, 2 * genseq::kPhraseTPQ, 8 * genseq::kPhraseTPQ); p.length = std::clamp<int32_t>(i->length, 1, genseq::kPhraseMaxBars * p.bar);
     p.kind = static_cast<genseq::PhraseKind>(std::min<int>(i->kind, static_cast<int>(genseq::PhraseKind::Count) - 1));
     p.character = static_cast<genseq::PhraseCharacter>(std::min<int>(i->character, static_cast<int>(genseq::PhraseCharacter::Count) - 1));
     p.shape = i->shape; p.surface = i->surface;
@@ -975,7 +975,7 @@ int gs_host_voice_get_phrase(gs_host* h, int v, gs_phrase* out) {
     genseq::EngineType e{};
     if (!h->h.voicePattern(v, *pat, e, true)) return 0;
     genseq::Phrase p;
-    const bool ok = genseq::phraseFromPattern(*pat, static_cast<int>(std::clamp<genseq::MusicalTime>(h->h.lastLiveState().barLen / (genseq::kQuarter / 4), 8, 32)), p);
+    const bool ok = genseq::phraseFromPattern(*pat, static_cast<int>(h->h.lastLiveState().barLen * genseq::kPhraseTPQ / genseq::kQuarter), p);
     toC(p, out);
     return ok ? 1 : 0;
 }

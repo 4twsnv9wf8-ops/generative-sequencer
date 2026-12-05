@@ -25,7 +25,7 @@
     { "id": "second", "name": "Second phrase", "engine": "steps", "port": 0, "channel": 2, "step": "1/16", "muted": true,
       "register": "A3", "range": ["A1", "A5"],
       "pattern": { "pitch": [-7], "rhythm": "x..............." } },
-    { "id": "keys", "name": "Keyboard", "engine": "live", "port": 0, "channel": 1,
+    { "id": "keys", "name": "Keyboard", "engine": "live", "port": 7, "channel": 1,
       "live": { "range": ["C0", "C8"] } },
     { "id": "take", "name": "Take", "engine": "steps", "port": 0, "channel": 16, "step": "1/16", "muted": true,
       "register": "A4", "range": ["C0", "C8"],

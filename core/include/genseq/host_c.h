@@ -19,6 +19,9 @@ extern "C" {
 
 #define GS_MAX_VOICES 16
 #define GS_MACROS 9
+/* A voice on this output port plays what the musician plays (a Live voice monitoring a keyboard): the app decides
+ * whether it is heard on the device, sent out, or not at all (docs/DIRECTION.md §5.1). */
+#define GS_MONITOR_PORT 7
 
 typedef struct gs_host gs_host;
 
@@ -216,16 +219,18 @@ int gs_host_voice_motif_lock(gs_host* h, int voice, int on);
 int gs_host_voice_markov(gs_host* h, int voice, int op, int b, int c);   /* 0 forget what it learned since the scene, 1 clear, 2 learn voice b's last c bars, 3 listen b = 1/0 */
 int gs_host_command(gs_host* h, int type, int voice, int32_t a, int32_t b, int32_t c);   /* any engine Command */
 
-/* Phrases (docs/DIRECTION.md): a short line on a sixteenth grid that a voice plays exactly. Degrees are scale
- * degrees from the voice's tonic (7 = an octave in a seven-note scale); at and len in sixteenths. */
-#define GS_PHRASE_NOTES 96
-typedef struct { int16_t degree; int8_t alter; uint8_t at, len, vel; uint16_t gate; } gs_phrase_note;
+/* Phrases (docs/DIRECTION.md): a short line that a voice plays exactly. Degrees are scale degrees from the voice's
+ * tonic (7 = an octave in a seven-note scale); at, len, length and bar in ticks, GS_PHRASE_TPQ to the quarter note. */
+#define GS_PHRASE_NOTES 256
+#define GS_PHRASE_TPQ 480
+typedef struct { int16_t degree; int8_t alter; uint8_t vel; uint16_t gate; int32_t at, len; } gs_phrase_note;
 typedef struct {
     gs_phrase_note notes[GS_PHRASE_NOTES];
-    uint8_t count, steps, bar;       /* notes; length and bar in sixteenths */
+    uint16_t count;                  /* notes */
+    int32_t length, bar;             /* ticks */
     uint8_t kind;                    /* 0 motif, 1 ostinato, 2 bass */
     uint8_t character;               /* 0 contemplative, 1 driving, 2 sparse, 3 tender */
-    uint32_t shape, surface;         /* what it is; how it is said */
+    uint32_t shape, surface;         /* what it is; how it is said (shape 0: not generated) */
 } gs_phrase;
 void gs_phrase_generate(int kind, int character, int bars, int beats_per_bar, uint32_t shape, uint32_t surface, gs_phrase* out);
 void gs_phrase_more(const gs_phrase* in, uint32_t surface, gs_phrase* out);          /* the same shape, said again */
