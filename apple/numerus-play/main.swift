@@ -12,7 +12,7 @@ import GenSeqKit
 
 func usage() -> Never {
     print("""
-    usage: numerus-play scene.json [--seconds S] [--tempo BPM] [--lookahead MS] [--to NAME]… [--measure]
+    usage: numerus-play scene.json [--seconds S] [--tempo BPM] [--lookahead MS] [--to NAME]… [--measure] [--clock]
            numerus-play --list
     """)
     exit(2)
@@ -26,7 +26,7 @@ if args.contains("--list") {
 }
 guard let scenePath = args.first, !scenePath.hasPrefix("--") else { usage() }
 args.removeFirst()
-var seconds = 20.0, tempo: Double?, lookahead = 15.0, targets: [String] = [], measure = false
+var seconds = 20.0, tempo: Double?, lookahead = 15.0, targets: [String] = [], measure = false, clock = false
 while !args.isEmpty {
     let a = args.removeFirst()
     func value() -> String { guard !args.isEmpty else { usage() }; return args.removeFirst() }
@@ -36,6 +36,7 @@ while !args.isEmpty {
     case "--lookahead": lookahead = Double(value()) ?? lookahead
     case "--to": targets.append(value())
     case "--measure": measure = true
+    case "--clock": clock = true
     default: usage()
     }
 }
@@ -68,6 +69,7 @@ MainActor.assumeIsolated {
     }
 
     if let tempo { seq.setTempo(tempo) }
+    if clock { seq.sendsClock = true }
     print("\(seq.sceneName): \(seq.voices.map(\.name).joined(separator: ", "))")
     print("playing \(Int(seconds)) s to the virtual source \"Numerus\"" + (chosen.isEmpty ? "" : " and \(chosen.map(\.name))") + ", lookahead \(lookahead) ms")
     seq.play()
