@@ -172,6 +172,35 @@ enum SelfTest {
         seq.followsClock = followed; seq.sendsClock = sent
         check(UserDefaults.standard.bool(forKey: "followsClock") == followed && UserDefaults.standard.bool(forKey: "sendsClock") == sent, "the clock switches remembered, and put back")
 
+        // 11c. the preview sound: on, the music is heard; off, silence
+        let heard = seq.previewSound
+        seq.previewSound = true
+        seq.midi.preview.resetMeter()
+        let notesBefore = seq.midi.preview.notesPlayed
+        seq.play()
+        await until(6) { seq.midi.preview.notesPlayed > notesBefore + 4 && seq.midi.preview.peak > 0.01 }
+        check(seq.midi.preview.running, "the audio engine runs while playing")
+        check(seq.midi.preview.notesPlayed > notesBefore + 4 && seq.midi.preview.peak > 0.01,
+              "the preview sound plays the notes (\(seq.midi.preview.notesPlayed - notesBefore) notes, peak \(String(format: "%.3f", seq.midi.preview.peak)))")
+        check(seq.midi.preview.peak < 1, "and never clips")
+        seq.midi.preview.resetMeter()                                  // the delay has settled: from here, none late
+        let settled = seq.midi.preview.notesPlayed
+        await wait(3)
+        check(seq.midi.preview.lateCount == 0 && seq.midi.preview.notesPlayed > settled,
+              "each note at its time (\(seq.midi.preview.notesPlayed - settled) notes, \(seq.midi.preview.lateCount) late; delay \(String(format: "%.1f", seq.midi.preview.delayMs)) ms, least lead \(seq.midi.preview.leastLeadMicros) µs)")
+        seq.previewSound = false
+        await wait(0.3)
+        seq.midi.preview.resetMeter()
+        let off = seq.midi.preview.notesPlayed
+        await wait(1.5)
+        check(seq.midi.preview.notesPlayed == off && seq.midi.preview.peak == 0, "off: silent (\(seq.midi.preview.notesPlayed - off) notes, peak \(seq.midi.preview.peak))")
+        seq.stop()
+        seq.followsClock = false
+        await until(5) { !seq.midi.preview.running }
+        check(!seq.midi.preview.running, "the audio engine stops after the music does")
+        seq.followsClock = followed
+        seq.previewSound = heard
+
         // 12. the plug-in: registered, loaded (out of process), playing on a host's beat through its MIDI output
         func fourCC(_ s: String) -> FourCharCode { s.utf8.reduce(0) { $0 << 8 | FourCharCode($1) } }
         let desc = AudioComponentDescription(componentType: kAudioUnitType_MIDIProcessor, componentSubType: fourCC("nmrs"),

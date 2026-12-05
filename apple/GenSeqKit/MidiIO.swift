@@ -23,6 +23,8 @@ public final class MidiIO: @unchecked Sendable {
     private let destLock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
     /// Messages from other apps and controllers: (host ns, port, bytes). Set before `start`.
     public var onInput: ((UInt64, [UInt8]) -> Void)?
+    /// The preview sound: hears what is sent, when the musician turns it on.
+    public let preview = PreviewSynth()
     /// Called when the system's MIDI setup changes (a device is plugged in or removed).
     public var onSetupChanged: (() -> Void)?
 
@@ -81,6 +83,7 @@ public final class MidiIO: @unchecked Sendable {
 
     /// Sends a batch from the engine. Each message becomes one MIDI 1.0 Universal MIDI Packet with its own timestamp.
     public func send(_ events: UnsafePointer<gs_midi>, count: Int) {
+        preview.push(events, count: count)
         // A one-word packet takes 16 bytes of the list: 1,024 of them fit in 64 KB with room to spare.
         var packet = MIDIEventListInit(list, ._1_0)
         var inList = 0

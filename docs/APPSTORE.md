@@ -54,7 +54,7 @@ What is ready in the repository, what only the developer account can do, and a d
 
 **Description:**
 
-Numerus is a composition instrument for iPad. It plays no sound itself. It writes music as it plays and sends it over MIDI to your synths, apps and hardware.
+Numerus is a composition instrument for iPad. It writes music as it plays and sends it over MIDI to your synths, apps and hardware. A simple built-in sound lets you hear it straight away.
 
 A scene is a small ensemble of voices, each with its own way of making music:
 - Turing-style looping sequences and additive processes
@@ -95,12 +95,14 @@ Every scene plays the same way from the same seed, or never the same way twice.
 
 ## Notes for the reviewer
 
-Numerus makes no sound of its own: it sends MIDI. To hear it during review, use one of these:
+Press Play: Numerus is heard through its built-in preview sound, a simple synth that is on by default ("Preview sound" in the MIDI out menu). It is made to drive other synths over MIDI. To hear that during review, use one of these:
 - **A synth app on the same iPad:** open one that receives MIDI, choose "Numerus" as its MIDI input, then press Play in Numerus.
 - **A plug-in host:** in AUM, add Numerus as a MIDI processor and route it to any instrument.
 
-Without a synth, you can still see the music. Press Play: the bar and beat counter advances, and the form section moves on.
+The audio background mode is there for two reasons:
+- it plays the preview sound while the app is in the background;
+- iOS creates a virtual MIDI source only for apps that have it.
 
-The audio background mode is used because iOS creates a virtual MIDI source only for apps that have it. It also keeps the sequence playing to other music apps while Numerus is in the background, which is how a MIDI sequencer is used.
+The audio runs only while the music plays (or while it waits for MIDI clock), and stops two seconds after.
 
 No account or login is needed.

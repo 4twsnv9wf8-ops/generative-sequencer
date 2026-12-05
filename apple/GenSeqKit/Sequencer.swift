@@ -237,6 +237,11 @@ public final class Sequencer: ObservableObject {
     @Published public var followsClock: Bool = UserDefaults.standard.bool(forKey: "followsClock") {
         didSet { gs_host_clock_in(host, followsClock ? 1 : 0); UserDefaults.standard.set(followsClock, forKey: "followsClock") }
     }
+    /// The preview sound (`PreviewSynth`), to hear the music without another synth; remembered between launches.
+    @Published public var previewSound: Bool = UserDefaults.standard.bool(forKey: "previewSound") {
+        didSet { midi.preview.sounding = previewSound; UserDefaults.standard.set(previewSound, forKey: "previewSound") }
+    }
+    private var audioIdleSince: Date?
     @Published public var selectedDestinations: Set<MIDIUniqueID> = [] {
         didSet { midi.setDestinations(selectedDestinations) }
     }
@@ -266,6 +271,7 @@ public final class Sequencer: ObservableObject {
         gs_host_clock_out(host, UserDefaults.standard.bool(forKey: "sendsClock") ? 1 : 0)
         gs_host_clock_in(host, UserDefaults.standard.bool(forKey: "followsClock") ? 1 : 0)
         midi = try MidiIO()
+        midi.preview.sounding = UserDefaults.standard.bool(forKey: "previewSound")
         gs_host_set_lookahead_ms(host, lookaheadMs)
         thread = RenderThread(host: host, midi: midi)
         let h = host
@@ -587,6 +593,7 @@ public final class Sequencer: ObservableObject {
         arrived(next)
         readLog(&s, next)
         state = next
+        runAudio(next)
         if let p = pendingChange {
             if !next.playing { pendingChange = nil; _ = load(json: p.json) }
             else {
@@ -599,5 +606,21 @@ public final class Sequencer: ObservableObject {
                 }
             }
         }
+    }
+
+    /// The audio engine runs while the music plays (and, on iOS, while following clock, waiting for Start):
+    /// it is the preview sound, and it is what lets iOS keep a background-audio app running. It stops two
+    /// seconds after the music does, so the last notes ring out and the app can be suspended when idle.
+    private func runAudio(_ s: EngineState) {
+        #if os(iOS)
+        let wanted = s.playing || followsClock
+        #else
+        let wanted = s.playing && previewSound
+        #endif
+        if wanted { audioIdleSince = nil; midi.preview.setRunning(true); return }
+        guard midi.preview.running else { return }
+        let since = audioIdleSince ?? Date()
+        audioIdleSince = since
+        if Date().timeIntervalSince(since) > 2 { midi.preview.setRunning(false); audioIdleSince = nil }
     }
 }

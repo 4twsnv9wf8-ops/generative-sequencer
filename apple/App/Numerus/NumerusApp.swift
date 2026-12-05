@@ -53,6 +53,7 @@ final class AppModel: ObservableObject {
     var current: Preset? { presets.first { $0.id == currentID } }
 
     init() {
+        UserDefaults.standard.register(defaults: ["previewSound": true])   // heard at once, with no synth set up
         do { sequencer = try Sequencer() } catch { startError = "MIDI could not start: \(error)" }
         PresetLibrary.shareWithPlugIn()
     }

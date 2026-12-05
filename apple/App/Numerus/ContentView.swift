@@ -85,6 +85,7 @@ struct MidiMenu: View {
                     Label(d.name, systemImage: seq.selectedDestinations.contains(d.id) ? "checkmark" : "")
                 }
             }
+            Toggle("Preview sound", isOn: $seq.previewSound)
             Toggle("Send MIDI clock", isOn: $seq.sendsClock)
             Toggle("Follow MIDI clock in", isOn: $seq.followsClock)
             Button("Refresh") { seq.refreshDestinations() }

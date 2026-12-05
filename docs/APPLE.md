@@ -59,7 +59,14 @@ swift build -c release
 - To run on a device, choose a development team under Signing & Capabilities. The simulator needs no team.
 - The app bundles the `presets` folder and lists every scene in it.
 - It plays to the virtual source "Numerus" and to the destinations chosen in the MIDI menu (network sessions and USB devices appear there).
-- The audio background mode is on (`Info.plist`): iOS allows a virtual MIDI source only with it, and it keeps the sequencer playing when the app is in the background.
+- The audio background mode is on (`Info.plist`): iOS allows a virtual MIDI source only with it, and it keeps the sequencer playing when the app is in the background. iOS keeps a background-audio app running only while its audio runs, so the app's audio engine runs while the music plays, and while it follows clock in (waiting for Start), even with the preview sound off. It stops two seconds after the music does, so an idle app can be suspended.
+
+**Preview sound:** "Preview sound" in the MIDI menu (on by default, remembered) plays the music on a small synth inside the app (`PreviewSynth` in GenSeqKit), so it can be heard with no other synth set up.
+- **The sound:** a sine with a little FM for the attack, decaying like a piano; 32 voices; each MIDI channel has its own place in the stereo field.
+- **Its input:** the render thread hands it the same timed messages it sends over MIDI, through a lock-free ring.
+- **Timing:** the audio thread plays each message at its time, to the sample, a constant delay behind the MIDI. The messages come only the lookahead (15 ms) ahead of their time, less than the output's latency and buffer. The delay starts at two buffers' length and grows whenever a note would be late; on the simulator it settles at 20 ms.
+- **Mixing:** the audio session mixes with other apps (`.playback`, `.mixWithOthers`).
+- **Turning it off:** turn it off when the MIDI goes to a synth of its own.
 
 **MIDI clock out:** "Send MIDI clock" in the MIDI menu (remembered) sends 24 clocks a quarter note to every destination and the virtual source, with Start on play and Stop on stop, in time with the notes as heard; a tempo change moves the clock with it, and a change of meter keeps it running. `gs_host_clock_out` is the C API.
 
@@ -76,7 +83,7 @@ The view has three pages: Scenes; Voices, with mute, density and octave for each
 Not yet in the plug-in: editing a scene (its voices' definitions, its form), as the app does.
 
 **Testing the app** (on a Mac, with an iPad simulator; `<sim>` is its id from `xcrun simctl list devices`):
-- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check, ending with the plug-in: found, loaded, rendered against a host's transport started mid-beat, its first note in that beat, its macro parameters. It removes the scenes it saves.
+- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check, then the preview sound (it plays the notes, at their time, unclipped; off, silent; the audio engine stops after the music), ending with the plug-in: found, loaded, rendered against a host's transport started mid-beat, its first note in that beat, its macro parameters. It removes the scenes it saves.
 - **UI test:** `xcodebuild test -project apple/App/Numerus.xcodeproj -scheme NumerusUITests -destination 'id=<sim>'` taps through the app: play, a voice's sheet, adding a voice from the catalog, renaming it in the editor, a form, undo, and the scenes page, checking after each edit that the scene is still playing.
 
 ## Not yet
