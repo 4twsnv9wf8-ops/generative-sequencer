@@ -894,6 +894,64 @@ TEST_CASE("MIDI clock in: Start waits for the first clock, the notes follow the 
     gs_host_destroy(h);
 }
 
+TEST_CASE("MIDI clock in: Song Position and Continue go on with the music the song has at that point") {
+    const char* scene = R"({ "seed": 7, "tempo": 120, "tonic": "D", "scale": "dorian", "voices": [
+        { "id": "a", "engine": "turing", "channel": 1, "step": "1/8", "humanize": { "timing": 0 } },
+        { "id": "b", "engine": "steps", "channel": 2, "step": "1/4", "steps": { "density": 0.7 }, "humanize": { "timing": 0 } } ] })";
+    struct Note { double beat; uint8_t ch, note; };
+    static std::vector<Note> got;
+    static uint64_t zeroNs; static double beatNs; static double offsetBeats;
+    auto sink = [](void*, const gs_midi* ev, int n) {
+        for (int i = 0; i < n; ++i)
+            if ((ev[i].bytes[0] & 0xF0) == 0x90 && ev[i].bytes[2] > 0)
+                got.push_back({offsetBeats + static_cast<double>(static_cast<int64_t>(ev[i].host_ns - zeroNs)) / beatNs, static_cast<uint8_t>(ev[i].bytes[0] & 15), ev[i].bytes[1]});
+    };
+    // a session following a clock at 120 from `fromSixteenths`: the notes, by beat of the song
+    auto session = [&](int fromSixteenths, double seconds) -> gs_snapshot {
+        got.clear();
+        char err[256];
+        gs_host* h = gs_host_create();
+        CHECK(gs_host_load_json(h, scene, err, 256) == 1);
+        gs_host_clock_in(h, 1);
+        uint64_t ns = 1'000'000;
+        const uint64_t period = 20'833'333;             // 120 BPM
+        if (fromSixteenths > 0) {
+            const uint8_t spp[3] = {0xF2, static_cast<uint8_t>(fromSixteenths & 0x7F), static_cast<uint8_t>(fromSixteenths >> 7)};
+            gs_host_midi_in(h, ns, 0, spp, 3);
+        }
+        const uint8_t go = fromSixteenths > 0 ? 0xFB : 0xFA, F8 = 0xF8;
+        gs_host_midi_in(h, ns, 0, &go, 1);
+        uint64_t next = ns + 2'000'000;
+        zeroNs = next; beatNs = period * 24.0; offsetBeats = fromSixteenths / 4.0;
+        for (const uint64_t end = ns + static_cast<uint64_t>(seconds * 1e9); ns < end; ns += 1'000'000) {
+            if (ns >= next) { gs_host_midi_in(h, next, 0, &F8, 1); next += period; }
+            gs_host_process(h, ns, sink, nullptr);
+        }
+        gs_snapshot s{}; gs_host_snapshot(h, &s);
+        gs_host_destroy(h);
+        return s;
+    };
+    session(0, 12.0);
+    const std::vector<Note> whole = got;
+    REQUIRE(whole.size() > 30);
+    const gs_snapshot s = session(32, 6.0);             // bar 3 (8 quarters in)
+    const std::vector<Note> later = got;
+    REQUIRE(later.size() > 10);
+    CHECK(std::abs(later.front().beat - 8.0) < 0.01);   // the first note is the song's at bar 3, on the first clock
+    CHECK(s.bar >= 2 + 2);                              // and the bars count on from there
+    std::size_t i0 = 0;
+    while (i0 < whole.size() && whole[i0].beat < 8.0 - 0.01) ++i0;
+    std::size_t same = 0, compared = 0;
+    for (std::size_t j = 0; j < later.size() && i0 + j < whole.size(); ++j) {
+        if (later[j].beat > 19.5) break;                 // within what the whole session played
+        ++compared;
+        const Note& a = whole[i0 + j];
+        if (std::abs(a.beat - later[j].beat) < 0.01 && a.ch == later[j].ch && a.note == later[j].note) ++same;
+    }
+    CHECK(compared > 10);
+    CHECK_EQ(same, compared);                           // the same music as the song has there
+}
+
 TEST_CASE("plug-in blocks: the host's transport and beat drive the music, events at sample offsets") {
     const char* scene = R"({ "tempo": 100, "voices": [ { "id": "a", "engine": "steps", "channel": 1, "step": "1/8",
         "steps": { "density": 1 }, "humanize": { "timing": 0 } } ] })";
@@ -923,16 +981,16 @@ TEST_CASE("plug-in blocks: the host's transport and beat drive the music, events
     };
     run(0.5, false);
     CHECK(g.ons.empty());                               // the host's transport is stopped
-    // the host plays from beat 1.3: the music starts at its next bar line, beat 4
+    // the host plays from beat 1.3: the music is the song's from there, its next eighth at 1.5
     beat = 1.3;
     const int64_t start = sample;
     run(4.0, true);
     REQUIRE(g.ons.size() > 8);
     CHECK(g.inBlock);
     auto sampleOf = [&](double bt) { return start + static_cast<int64_t>(std::llround((bt - 1.3) * 60 / 120 * sr)); };
-    CHECK(std::llabs(g.ons[0] - sampleOf(4.0)) <= 1);
+    CHECK(std::llabs(g.ons[0] - sampleOf(1.5)) <= 1);
     bool grid = true;                                   // every eighth on the host's beat, to the sample
-    for (std::size_t i = 0; i < g.ons.size(); ++i) if (std::llabs(g.ons[i] - sampleOf(4.0 + 0.5 * static_cast<double>(i))) > 1) grid = false;
+    for (std::size_t i = 0; i < g.ons.size(); ++i) if (std::llabs(g.ons[i] - sampleOf(1.5 + 0.5 * static_cast<double>(i))) > 1) grid = false;
     CHECK(grid);
     gs_snapshot s{}; gs_host_snapshot(h, &s);
     CHECK(s.playing == 1 && std::abs(s.bpm - 120) < 1e-9);
@@ -947,7 +1005,7 @@ TEST_CASE("plug-in blocks: the host's transport and beat drive the music, events
         if (std::abs(bt * 2 - std::round(bt * 2)) * 60 / 90 / 2 * sr > 1.5) slower = false;   // on an eighth, within a sample or so
     }
     CHECK(slower);
-    // a loop back: again from the next bar line, which is where the loop lands
+    // a loop back: again, from where the loop lands
     beat = 8.0; g.ons.clear();
     const int64_t loopAt = sample;
     run(1.0, true);
@@ -983,6 +1041,48 @@ TEST_CASE("plug-in blocks: the host's transport and beat drive the music, events
     CHECK_EQ(g.ons.size(), onsStopped);
     CHECK(g.inBlock);
     gs_host_destroy(h);
+}
+
+TEST_CASE("plug-in blocks: started mid-song, the music is what the song has there") {
+    const char* scene = R"({ "seed": 11, "tempo": 120, "tonic": "A", "scale": "aeolian", "voices": [
+        { "id": "a", "engine": "turing", "channel": 1, "step": "1/16", "humanize": { "timing": 0 } },
+        { "id": "b", "engine": "steps", "channel": 2, "step": "1/4", "steps": { "density": 0.6 }, "humanize": { "timing": 0 } } ] })";
+    struct Note { double beat; uint8_t ch, note; };
+    static std::vector<Note> got;
+    static double blockBeat; static double beatsPerSample;
+    auto sink = [](void*, const gs_midi* ev, int n) {
+        for (int i = 0; i < n; ++i)
+            if ((ev[i].bytes[0] & 0xF0) == 0x90 && ev[i].bytes[2] > 0)
+                got.push_back({blockBeat + static_cast<double>(ev[i].host_ns) * beatsPerSample, static_cast<uint8_t>(ev[i].bytes[0] & 15), ev[i].bytes[1]});
+    };
+    auto session = [&](double fromBeat, double toBeat) {
+        got.clear();
+        char err[256];
+        gs_host* h = gs_host_create();
+        CHECK(gs_host_load_json(h, scene, err, 256) == 1);
+        gs_block b{}; b.sample_rate = 48000; b.frames = 128; b.has_beat = 1; b.bpm = 120; b.playing = 1;
+        beatsPerSample = 120.0 / 60 / 48000;
+        double beat = fromBeat;
+        for (int64_t sample = 0; beat < toBeat; sample += b.frames) {
+            b.sample_time = sample; b.beat = beat; blockBeat = beat;
+            gs_host_process_block(h, &b, sink, nullptr);
+            beat += b.frames * beatsPerSample;
+        }
+        gs_host_destroy(h);
+        return got;
+    };
+    const std::vector<Note> whole = session(0, 24), later = session(10.3, 24);
+    REQUIRE(later.size() > 20);
+    std::size_t i0 = 0;
+    while (i0 < whole.size() && whole[i0].beat < 10.3) ++i0;
+    std::size_t same = 0, compared = 0;
+    for (std::size_t j = 0; j < later.size() && i0 + j < whole.size() && later[j].beat < 23.5; ++j) {
+        ++compared;
+        const Note& a = whole[i0 + j];
+        if (std::abs(a.beat - later[j].beat) < 1e-3 && a.ch == later[j].ch && a.note == later[j].note) ++same;
+    }
+    CHECK(compared > 20);
+    CHECK_EQ(same, compared);
 }
 
 TEST_CASE("recording: from the next bar line, a MIDI file with a conductor and a named track per voice") {

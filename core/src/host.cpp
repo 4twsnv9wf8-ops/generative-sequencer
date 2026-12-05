@@ -82,8 +82,9 @@ bool EngineHost::send(const Command& c) { return cmds_.push(c); }
 void EngineHost::midiIn(uint64_t hostNs, int port, const uint8_t* bytes, int len) {
     if (len < 1 || (bytes[0] & 0x80) == 0) return;
     if (bytes[0] >= 0xF0) {                          // system: the clock and its Start, Continue and Stop, when followed
-        if (!clockInOn_.load(std::memory_order_acquire) || (bytes[0] != 0xF8 && bytes[0] != 0xFA && bytes[0] != 0xFB && bytes[0] != 0xFC)) return;
-        in_.push({hostNs, static_cast<uint8_t>(port), bytes[0], 0, 0});
+        if (!clockInOn_.load(std::memory_order_acquire) || (bytes[0] != 0xF8 && bytes[0] != 0xFA && bytes[0] != 0xFB && bytes[0] != 0xFC && bytes[0] != 0xF2)) return;
+        if (bytes[0] == 0xF2 && len < 3) return;
+        in_.push({hostNs, static_cast<uint8_t>(port), bytes[0], static_cast<uint8_t>(bytes[0] == 0xF2 ? bytes[1] & 0x7F : 0), static_cast<uint8_t>(bytes[0] == 0xF2 ? bytes[2] & 0x7F : 0)});
         return;
     }
     in_.push({hostNs, static_cast<uint8_t>(port), bytes[0], static_cast<uint8_t>(len > 1 ? bytes[1] & 0x7F : 0), static_cast<uint8_t>(len > 2 ? bytes[2] & 0x7F : 0)});
@@ -432,17 +433,37 @@ void EngineHost::stopPlaying(uint64_t nowNs, gs_sink sink, void* ctx) {
 // MIDI clock in. Start (and Continue: there is no song position to continue from) plays from the start at the
 // first clock after it; Stop stops. Each clock's time sets the tempo (smoothed over about ten clocks) and pulls
 // the beat a quarter of the way to where the clock says it is, so the notes stay with the sender's.
+// To a song position: the music from its start played through in silence (it is the same music each time
+// from the same seed), so the scene arrives at `t` as it would have, form and all.
+void EngineHost::seek(MusicalTime t) {
+    const MusicalTime lat = eng_->outputLatency(), step = kQuarter / 4, end = t + lat;
+    for (MusicalTime x = rendered_; x < end;) {
+        x = std::min(x + step, end);
+        eng_->render(x, seekBuf_);
+        seekBuf_.clear();
+    }
+    rendered_ = end;
+    anchorT_ = t;
+    clockNext_ = t;
+}
+
 void EngineHost::followClock(const In& in, uint64_t nowNs, gs_sink sink, void* ctx) {
     constexpr MusicalTime kClock = kQuarter / 24;
+    if (in.status == 0xF2) {                         // Song Position: sixteenths from the start, for the next Continue
+        if (!playing_) sppClocks_ = (static_cast<int64_t>(in.d1) | static_cast<int64_t>(in.d2) << 7) * 6;
+        return;
+    }
     if (in.status == 0xFC) {
-        clkCount_ = -1;
+        if (playing_ && clkCount_ >= 0) sppClocks_ = clkCount_;   // a Continue goes on from here
+        clkWaiting_ = false;
         playReq_.store(false, std::memory_order_release);
         if (playing_) stopPlaying(nowNs, sink, ctx);
         return;
     }
-    if (in.status == 0xFA || in.status == 0xFB) {    // play waits for the first clock: that is the downbeat
+    if (in.status == 0xFA || in.status == 0xFB) {    // play waits for the next clock: Start from the top, Continue from the song position
         if (playing_) stopPlaying(nowNs, sink, ctx);
-        clkCount_ = 0;
+        clkFrom_ = in.status == 0xFA ? 0 : sppClocks_;
+        clkWaiting_ = true;
         playReq_.store(true, std::memory_order_release);
         return;
     }
@@ -454,9 +475,12 @@ void EngineHost::followClock(const In& in, uint64_t nowNs, gs_sink sink, void* c
         else if (dt >= 60e9 / (20.0 * 24)) clkPeriod_ = 0;   // after a pause: start the average again
     }
     clkLast_ = in.ns;
-    if (clkCount_ == 0 && !playing_) {               // the first clock after Start: play from here
+    if (clkWaiting_ && !playing_) {                  // the first clock after Start or Continue: play from here
         if (clkPeriod_ > 0) bpm_ = 60e9 / (clkPeriod_ * 24);
         startPlaying(in.ns, nowNs, sink, ctx);
+        clkWaiting_ = false;
+        clkCount_ = clkFrom_;
+        if (clkFrom_ > 0) seek(clkFrom_ * kClock);
     }
     if (clkPeriod_ > 0 && playing_) {
         const double bpm = std::clamp(60e9 / (clkPeriod_ * 24), 20.0, 400.0);
@@ -472,12 +496,13 @@ void EngineHost::followClock(const In& in, uint64_t nowNs, gs_sink sink, void* c
     if (clkCount_ >= 0) ++clkCount_;
 }
 
-// The host's next bar line (or this one, if the block starts on it): where the music's 0 is put.
-uint64_t EngineHost::nextBarNs(uint64_t nowNs) {
-    const double barQ = static_cast<double>(eng_->barLength()) / static_cast<double>(kQuarter);
-    const double nb = std::ceil(hostBeat_ / barQ - 1e-9) * barQ;
-    originBeat_ = nb;
-    return nowNs + static_cast<uint64_t>((nb - hostBeat_) * 60e9 / bpm_);
+// Play with the host: the music's time is the host's beat, so from where the host starts, the music is what
+// the song has there (played through in silence to it); before beat 0 (a count-in), it waits for 0.
+void EngineHost::startWithHost(uint64_t nowNs, gs_sink sink, void* ctx) {
+    originBeat_ = 0;
+    if (hostBeat_ <= 0) { startPlaying(nowNs + static_cast<uint64_t>(-hostBeat_ * 60e9 / bpm_), nowNs, sink, ctx); return; }
+    startPlaying(nowNs, nowNs, sink, ctx);
+    seek(static_cast<MusicalTime>(std::llround(hostBeat_ * static_cast<double>(kQuarter))));
 }
 
 void EngineHost::processBlock(const gs_block& b, gs_sink sink, void* ctx) {
@@ -497,7 +522,7 @@ void EngineHost::processBlock(const gs_block& b, gs_sink sink, void* ctx) {
         if (playing_ && eng_ && b.playing) {
             const MusicalTime t = static_cast<MusicalTime>(std::llround((b.beat - originBeat_) * static_cast<double>(kQuarter)));
             const MusicalTime expected = musicalAt(nowNs);
-            if (std::abs(t - expected) > kQuarter / 8) stopPlaying(nowNs, sink, ctx);   // a loop or a seek: again from the next bar line
+            if (std::abs(t - expected) > kQuarter / 8) stopPlaying(nowNs, sink, ctx);   // a loop or a jump: again, from the host's new position
             else { anchorNs_ = nowNs; anchorT_ = t; bpm_ = b.bpm; }
         }
     }
@@ -511,9 +536,12 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     if (!eng_) return;
     answerPattern();
     buf_.clear();
-    const bool waitClock = clkCount_ == 0 && !playing_ && clockInOn_.load(std::memory_order_relaxed);   // Start came: play at its first clock
-    if (!want && waitClock) clkCount_ = -1;
-    if (want && !playing_ && !waitClock) startPlaying(blockBeat_ ? nextBarNs(nowNs) : nowNs + lookaheadNs_.load(std::memory_order_acquire), nowNs, sink, ctx);   // play: from the start, a lookahead from now
+    const bool waitClock = clkWaiting_ && !playing_ && clockInOn_.load(std::memory_order_relaxed);   // Start came: play at its first clock
+    if (!want && waitClock) clkWaiting_ = false;
+    if (want && !playing_ && !waitClock) {
+        if (blockBeat_) startWithHost(nowNs, sink, ctx);
+        else startPlaying(nowNs + lookaheadNs_.load(std::memory_order_acquire), nowNs, sink, ctx);   // play: from the start, a lookahead from now
+    }
     else if (!want && playing_) stopPlaying(nowNs, sink, ctx);
     if (clkPeriod_ > 0 && (!clockInOn_.load(std::memory_order_relaxed) || (nowNs > clkLast_ && nowNs - clkLast_ > 500'000'000))) {
         clkPeriod_ = 0; clkLast_ = 0;                // the clock stopped coming: the tempo is ours again

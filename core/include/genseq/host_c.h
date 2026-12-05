@@ -147,8 +147,8 @@ void gs_host_process(gs_host* h, uint64_t now_ns, gs_sink sink, void* ctx);
 /* A plug-in's render block (AUv3): its host's sample clock and transport drive the music instead of host time
  * and a lookahead. Each call renders exactly the block; the events' host_ns is their sample offset within it
  * (0 … frames − 1). With a beat from the host (has_beat), its transport plays and stops, its tempo is the tempo,
- * play starts at the host's next bar line, and the music keeps to the host's beat; a jump in the host's position
- * (a loop, a seek) starts again at the next bar line. Without one, gs_host_play, gs_host_stop and the tempo set
+ * and the music's time is the host's beat: from wherever the host starts (or jumps, or loops to), the music is
+ * what the song has there, played through in silence to it. Without one, gs_host_play, gs_host_stop and the tempo set
  * work as usual on the sample clock. Do not mix with gs_host_process on the same host. */
 typedef struct {
     int64_t sample_time;         /* the block's first sample, on the host's sample clock */

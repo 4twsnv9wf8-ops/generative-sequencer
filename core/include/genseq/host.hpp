@@ -138,14 +138,19 @@ private:
     uint64_t blockNs_ = 0;
     uint32_t blockFrames_ = 0;
     double nsPerFrame_ = 0, hostBeat_ = 0, originBeat_ = 0;   // originBeat_: the host's beat where the music's 0 is
-    uint64_t nextBarNs(uint64_t nowNs);
+    void startWithHost(uint64_t nowNs, gs_sink sink, void* ctx);
 
     // MIDI clock in (real-time thread, but the switch)
     std::atomic<bool> clockInOn_{false};
     void followClock(const In& in, uint64_t nowNs, gs_sink sink, void* ctx);
     uint64_t clkLast_ = 0;                       // the last clock's time
     double clkPeriod_ = 0;                       // smoothed ns between clocks (0: not following)
-    int64_t clkCount_ = -1;                      // clocks since Start (−1: playing from here, the tempo alone followed)
+    int64_t clkCount_ = -1;                      // clocks since the song's start (−1: playing from here, the tempo alone followed)
+    bool clkWaiting_ = false;                    // Start or Continue came: play at the next clock
+    int64_t clkFrom_ = 0;                        // …from this many clocks into the song
+    int64_t sppClocks_ = 0;                      // where Continue goes on from: Song Position, or where Stop left it
+    OutBuffer seekBuf_;                          // what is rendered on the way to a song position, and dropped
+    void seek(MusicalTime t);
 
     // snapshots: a triple buffer (the writer fills back_, then swaps it with the middle)
     std::array<gs_snapshot, 3> snaps_{};

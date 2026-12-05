@@ -188,7 +188,7 @@ enum SelfTest {
             let render = au.renderBlock
             var ts = AudioTimeStamp()
             ts.mFlags = .sampleTimeValid
-            ts.mSampleTime = 4800                           // the host plays from beat 0.2: the plug-in starts at beat 4
+            ts.mSampleTime = 4800                           // the host plays from beat 0.2: the song from there
             for _ in 0..<500 {
                 clock.beat = ts.mSampleTime / sr * 2
                 var flags = AudioUnitRenderActionFlags()
@@ -208,7 +208,7 @@ enum SelfTest {
             let ons = got.ons, messages = got.messages, first = got.firstOn
             got.lock.unlock()
             check(ons > 4, "the plug-in played \(ons) notes through the host's MIDI output (\(messages) messages)")
-            check(abs(Double(first) - 4 * sr / 2) <= sr * 0.03, "its first note at the host's bar line (sample \(first), expected \(Int(4 * sr / 2)))")
+            check(first >= 4800 && Double(first) < 4800 + sr / 2, "its first note within the beat the host started in (sample \(first), from 4800)")
         } catch { check(false, "the plug-in: \(error)") }
 
         print("SELFTEST DONE \(failures) failures")
