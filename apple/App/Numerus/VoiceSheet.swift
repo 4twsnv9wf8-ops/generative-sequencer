@@ -35,22 +35,8 @@ struct VoiceSheet: View {
                         Text(followNote).font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
                     }
                     engineSection
-                    if patterned {
-                        section("Pattern") {
-                            HStack(spacing: 8) {
-                                Button("Mutate now") { seq.pattern(index, .mutate) }.buttonStyle(OutlineButtonStyle())
-                                Button(st.undo > 0 ? "Undo (\(st.undo))" : "Undo") { seq.pattern(index, .undo) }.buttonStyle(OutlineButtonStyle()).disabled(st.undo == 0)
-                                Button("Back to the original") { seq.pattern(index, .original) }.buttonStyle(OutlineButtonStyle())
-                            }
-                            HStack(spacing: 8) {
-                                Text("Keep as it is").font(Typeface.text(15)).foregroundStyle(c.quiet).frame(width: 120, alignment: .leading)
-                                ForEach(Array(["Pitch", "Rhythm", "Velocity"].enumerated()), id: \.offset) { i, n in
-                                    Toggle(n, isOn: Binding(get: { st.locks >> i & 1 == 1 }, set: { seq.lock(index, layer: i, $0) }))
-                                        .toggleStyle(OutlineToggle())
-                                }
-                            }
-                            .padding(.top, 8)
-                        }
+                    if st.varies {
+                        section("Variation") { VariationPanel(index: index, st: st) }
                     }
                     section("Takes") {
                         HStack(spacing: 8) {
@@ -316,5 +302,88 @@ struct OutlineToggle: ToggleStyle {
                 .overlay(Rectangle().strokeBorder(configuration.isOn ? c.ink : c.rule, lineWidth: 1))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Variation (docs/VARIATION.md): what a Vary press changes, how much, how, and when; its own undo and redo,
+/// four places to keep a version, a reference to vary from, freezing the voice's own evolution, and protection.
+struct VariationPanel: View {
+    @EnvironmentObject var seq: Sequencer
+    @Environment(\.palette) private var c
+    let index: Int
+    let st: EngineState.VoiceState
+
+    private var s: Sequencer.VarySettings { seq.varySettings(index) }
+    private func set(_ f: (inout Sequencer.VarySettings) -> Void) { var x = s; f(&x); seq.varySettings[index] = x }
+    static let ops: [(String, Sequencer.VarySettings.Op)] = [("Vary", .vary), ("New", .regenerate), ("Rotate", .rotate),
+        ("Reverse", .reverse), ("Invert", .invert), ("Transpose", .transpose), ("Simpler", .simplify), ("Busier", .elaborate), ("Accents", .accents)]
+    static let lanes = ["Pitch", "Rhythm", "Velocity", "Length", "Octave", "Chance"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Button { seq.vary(index) } label: {
+                    Text(st.varPending ? "Varying…" : "Vary").font(Typeface.text(16, .semibold)).foregroundStyle(c.ground)
+                        .frame(width: 120, height: 44).background(c.accent)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("Vary")
+                Button(st.varUndo > 0 ? "Undo (\(st.varUndo))" : "Undo") { seq.varyMemory(index, .undo) }
+                    .buttonStyle(OutlineButtonStyle()).disabled(st.varUndo == 0)
+                Button("Redo") { seq.varyMemory(index, .redo) }.buttonStyle(OutlineButtonStyle()).disabled(st.varRedo == 0)
+                Button("Original") { seq.varyMemory(index, .original) }.buttonStyle(OutlineButtonStyle())
+            }
+            row("Change") {
+                ForEach(Array(Self.lanes.enumerated()), id: \.offset) { i, n in
+                    Toggle(n, isOn: Binding(get: { s.targets >> i & 1 == 1 },
+                                            set: { on in set { $0.targets = on ? $0.targets | (1 << i) : $0.targets & ~(1 << i) } }))
+                        .toggleStyle(OutlineToggle())
+                }
+            }
+            row("How many") { Choice(options: ["One", "A few", "Half", "Most", "All"], selected: Int(s.extent)) { e in set { $0.extent = Int32(e) } } }
+            LineSlider(name: "Intensity", value: s.intensity, range: 0...1, home: 0.5, text: String(format: "%.0f%%", s.intensity * 100)) { v in set { $0.intensity = v } }
+            row("How") { Choice(options: Self.ops.prefix(5).map(\.0), selected: Self.ops.prefix(5).firstIndex { $0.1 == s.op } ?? -1) { i in set { $0.op = Self.ops[i].1 } } }
+            row("") { Choice(options: Self.ops.suffix(4).map(\.0), selected: (Self.ops.suffix(4).firstIndex { $0.1 == s.op }).map { $0 - 5 } ?? -1) { i in set { $0.op = Self.ops[5 + i].1 } } }
+            row("When") { Choice(options: ["Next step", "Beat", "Bar", "Its cycle", "Phrase"], selected: Int(s.when)) { w in set { $0.when = Int32(w) } } }
+            row("Keep") {
+                ForEach(0..<4, id: \.self) { k in
+                    let full = st.varSlots >> k & 1 == 1
+                    let name = ["A", "B", "C", "D"][k]
+                    Button { seq.varyMemory(index, full ? .recall : .store, k) } label: {
+                        Text(full ? "Play \(name)" : "Keep in \(name)").font(Typeface.text(15)).foregroundStyle(full ? c.ground : c.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44).background(full ? c.ink : Color.clear)
+                            .overlay(Rectangle().strokeBorder(full ? c.ink : c.rule, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { Button("Keep what plays now in \(name)") { seq.varyMemory(index, .store, k) } }
+                }
+            }
+            row("") {
+                Toggle("Vary from this", isOn: Binding(get: { st.varReference }, set: { seq.varyMemory(index, .reference, $0 ? 1 : 0) }))
+                    .toggleStyle(OutlineToggle())
+                Toggle("Freeze evolution", isOn: Binding(get: { st.varFrozen }, set: { seq.varyMemory(index, .freeze, $0 ? 1 : 0) }))
+                    .toggleStyle(OutlineToggle())
+            }
+            row("Protect") {
+                ForEach(Array(["Pitch", "Rhythm", "Velocity"].enumerated()), id: \.offset) { i, n in
+                    Toggle(n, isOn: Binding(get: { st.locks >> i & 1 == 1 }, set: { seq.lock(index, layer: i, $0) }))
+                        .toggleStyle(OutlineToggle())
+                }
+            }
+            Text(note).font(Typeface.text(13)).foregroundStyle(c.quiet)
+        }
+    }
+
+    private var note: String {
+        var t = "A filled place plays it again at the chosen moment; hold it to keep what plays now there instead. "
+        t += "Protected lanes never change, by a variation or by the voice's own evolution."
+        if st.engine == "turing" { t += " Pitch and rhythm vary the Turing register itself." }
+        return t
+    }
+
+    private func row<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 8) {
+            Text(name).font(Typeface.text(15)).foregroundStyle(c.quiet).frame(width: 96, alignment: .leading)
+            content()
+        }
     }
 }

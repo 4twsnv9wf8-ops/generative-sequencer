@@ -296,6 +296,24 @@ private struct VoiceRolls: View {
                     Roll(spans: v.index < seq.history.count ? seq.history[v.index] : [], now: seq.state.positionBeats,
                          beatsPerBar: seq.state.beatsPerBar, muted: st.muted)
                         .frame(height: 44)
+                    if st.varies {
+                        Button { seq.vary(v.index) } label: {
+                            Text("Vary").font(Typeface.text(14))
+                                .foregroundStyle(st.varPending ? c.ground : c.ink)
+                                .frame(width: 72, height: 44)
+                                .background(st.varPending ? c.accent : Color.clear)
+                                .overlay(Rectangle().strokeBorder(st.varPending ? c.accent : c.rule, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Vary \(v.name)")
+                        .contextMenu {
+                            Button("Undo the last variation") { seq.varyMemory(v.index, .undo) }.disabled(st.varUndo == 0)
+                            Button("Back to the original") { seq.varyMemory(v.index, .original) }
+                            Button("Variation settings…") { open = VoiceRef(id: v.index) }
+                        }
+                    } else {
+                        Color.clear.frame(width: 72, height: 44)
+                    }
                     Button { seq.setMuted(voice: v.index, !st.muted) } label: {
                         Text(st.muted ? "Muted" : "Mute").font(Typeface.text(14))
                             .foregroundStyle(st.muted ? c.ground : c.quiet)

@@ -28,9 +28,9 @@ final class NumerusUITests: XCTestCase {
         stillPlaying()
         XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 5))
 
-        // a voice's sheet: mutate it, close it
+        // a voice's sheet: vary it, close it
         voiceRow("Figure").tap()
-        tap("Mutate now")
+        tap("Vary")
         tap("Done")
 
         // add a voice from the catalog
@@ -220,6 +220,29 @@ final class NumerusUITests: XCTestCase {
 
     /// Modulate…: a rate chosen from its menu, with the modulator off, turns it on at that rate (the caption
     /// under each fader says what the music uses).
+    /// Vary from the Performance page lands at the next bar and can be undone; the voice page's settings apply.
+    func testVariation() {
+        tap("Play")
+        stillPlaying()
+        tap("Vary Figure")
+        voiceRow("Figure").tap()
+        let undo = button("Undo (1)")
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "the variation did not land")
+        undo.tap()
+        XCTAssertTrue(button("Redo").waitForExistence(timeout: 3))
+        sleep(5)                                                     // the undo lands at the next bar
+        XCTAssertFalse(button("Undo (1)").exists, "the undo did not land")
+        tap("All")
+        tap("Next step")
+        tap("Reverse")
+        tap("Vary")
+        XCTAssertTrue(button("Undo (1)").waitForExistence(timeout: 5), "the second variation did not land")
+        tap("Keep in A")
+        XCTAssertTrue(button("Play A").waitForExistence(timeout: 3), "slot A did not fill")
+        tap("Done")
+        stillPlaying()
+    }
+
     func testModulationRate() {
         tap("Modulate…")
         let toggle = app.switches["Modulate"].firstMatch

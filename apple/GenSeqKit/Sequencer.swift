@@ -138,6 +138,9 @@ public struct EngineState: Sendable {
         public var knob = 0.0             // −1 … 1
         public var undo = 0
         public var density = 1.0, octave = 0, velocity = 0, length = 1.0, swing = 0.5
+        // Variation (docs/VARIATION.md)
+        public var varies = false, varPending = false, varFrozen = false, varReference = false
+        public var varUndo = 0, varRedo = 0, varSlots = 0, varApplied = 0
         public init(step: Int64 = 0, notes: [UInt8] = [], muted: Bool = false, channel: Int = 1) {
             self.step = step; self.notes = notes; self.muted = muted; self.channel = channel
         }
@@ -182,6 +185,9 @@ public struct EngineState: Sendable {
             o.knob = Double(v.turing_knob) / 1000; o.undo = Int(v.undo)
             o.density = Double(v.density) / 1000; o.octave = Int(v.octave); o.velocity = Int(v.velocity)
             o.length = Double(v.length) / 1000; o.swing = Double(v.swing) / 1000
+            o.varies = v.varies != 0; o.varPending = v.var_pending != 0
+            o.varFrozen = v.var_frozen != 0; o.varReference = v.var_reference != 0
+            o.varUndo = Int(v.var_undo); o.varRedo = Int(v.var_redo); o.varSlots = Int(v.var_slots); o.varApplied = Int(v.var_applied)
             return o
         }
         lateEvents = Int(s.late_events)
@@ -506,6 +512,28 @@ public final class Sequencer: ObservableObject {
         case .octave, .velocity: Int32(value.rounded())
         }
         gs_host_voice_set(host, Int32(v), what.rawValue, raw)
+    }
+    /// What a Vary press does to a voice (docs/VARIATION.md): kept per voice for this session.
+    public struct VarySettings: Equatable, Sendable {
+        public enum Op: Int32, CaseIterable, Sendable { case vary, regenerate, rotate, reverse, invert, transpose, simplify, elaborate, accents }
+        public var op: Op = .vary
+        public var targets: Int32 = 3          // bit 0 pitch, 1 rhythm, 2 velocity, 3 length, 4 octave, 5 chance
+        public var extent: Int32 = 1           // 0 one, 1 a few, 2 half, 3 most, 4 all
+        public var intensity = 0.5             // 0 … 1
+        public var when: Int32 = 2             // 0 next step, 1 beat, 2 bar, 3 the voice's cycle, 4 phrase
+        public init() {}
+    }
+    public enum VaryMemory: Int32 { case undo = 0, redo, original, store, recall, reference, freeze }
+    @Published public var varySettings: [Int: VarySettings] = [:]
+    public func varySettings(_ v: Int) -> VarySettings { varySettings[v] ?? VarySettings() }
+    /// Vary a voice with its settings (or the ones given); it lands at the settings' moment.
+    public func vary(_ v: Int, _ s: VarySettings? = nil) {
+        let s = s ?? varySettings(v)
+        gs_host_voice_vary(host, Int32(v), s.op.rawValue, s.targets, s.extent, Int32((s.intensity * 1000).rounded()), 0, s.when)
+    }
+    /// Undo, redo, original and recall land at the voice's chosen moment; store, reference and freeze act at once.
+    public func varyMemory(_ v: Int, _ op: VaryMemory, _ b: Int = 0) {
+        gs_host_voice_vary_memory(host, Int32(v), op.rawValue, Int32(b), varySettings(v).when)
     }
     public func pattern(_ v: Int, _ op: PatternOp) { gs_host_voice_pattern(host, Int32(v), op.rawValue) }
     public func lock(_ v: Int, layer: Int, _ on: Bool) { gs_host_voice_lock(host, Int32(v), Int32(layer), on ? 1 : 0) }

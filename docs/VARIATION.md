@@ -222,3 +222,31 @@ Each engine supplies a `vary(Voice&, const VarySpec&)`. Patterned engines share 
 3. **Persistence:** keep variations through Stop and Play; Capture writes the pattern into the scene.
 4. **Rule engines:** Motif, Markov, Cellular, Pendulum, Chords; then derived voices' rules and "vary the source".
 5. **Further operations:** answering phrases and motif development across voices; a global Variation button.
+
+## Status
+
+Done (phases 1 and 2):
+
+**Engine:** `core/include/genseq/variation.hpp` and `core/src/variation.cpp`.
+- Nine operations, six lanes, five extents, intensity.
+- Landing at the next step, beat, bar, cycle or phrase.
+- The musician's own undo and redo (12 deep), back to the original, slots A–D, the reference, freezing.
+- Protected steps and lanes are respected.
+- A Turing Machine's register is varied in place. When it is put back, it resumes in time.
+- A canon in pattern mode follows its varied source.
+- Tests: `tests/unit/test_variation.cpp`.
+
+**C API:** `gs_host_voice_vary`, `gs_host_voice_vary_memory`, and new `gs_voice_state` fields.
+
+**App:**
+- A **Vary** button on each voice row of the Performance page. It fills while a variation waits. A long press offers undo, original and the settings.
+- The voice page's **Variation** section; it replaces the old "Mutate now" row.
+- UI test: `testVariation`.
+
+Freezing covers mutation and the Turing register. Markov redraws, cellular generations and motif development are not frozen yet.
+
+Not yet:
+- Variations do not survive Stop then Play (the scene is rebuilt), nor a session save.
+- Saving a scene does not write varied patterns into it.
+- Rule engines (Motif, Markov model, Cellular, Pendulum, Chords) and derived voices' rules.
+- A global Vary.
