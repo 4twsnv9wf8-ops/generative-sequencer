@@ -165,35 +165,4 @@ final class NumerusUITests: XCTestCase {
         confirm.tap()
         XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable, "the scene is still listed")
     }
-
-    /// The MIDI menu: clock out and clock in switch on and off, and with clock in on and no clock coming,
-    /// Play still plays at the scene's tempo. Both are left as they were found.
-    func testMidiMenuClock() {
-        func item(_ label: String) -> XCUIElement {
-            beginning("MIDI out").tap()
-            let b = button(label)
-            XCTAssertTrue(b.waitForExistence(timeout: 5), "no “\(label)” in the MIDI menu")
-            return b
-        }
-        func expect(_ label: String, on: Bool) {
-            let b = item(label)
-            let p = NSPredicate(format: "isSelected == %@", NSNumber(value: on))
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: p, object: b)], timeout: 5), .completed, "“\(label)” is not \(on ? "on" : "off")")
-            app.tap()                                         // close the menu
-        }
-        for label in ["Send MIDI clock", "Follow MIDI clock in"] {
-            let was = item(label).isSelected
-            app.tap()
-            item(label).tap()                                 // switch
-            expect(label, on: !was)
-            if label == "Follow MIDI clock in" && !was {      // following, with no clock coming: Play still plays
-                tap("Play")
-                stillPlaying()
-                XCTAssertTrue(app.staticTexts["tempo"].exists, "the tempo shows as following a clock that is not there")
-                tap("Stop")
-            }
-            item(label).tap()                                 // back as it was
-            expect(label, on: was)
-        }
-    }
 }

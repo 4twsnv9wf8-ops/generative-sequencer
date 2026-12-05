@@ -161,6 +161,17 @@ enum SelfTest {
 
         seq.stop()
 
+        // 11b. clock in on with no clock coming: Play plays at the scene's tempo, not following; clock out on and off
+        let followed = seq.followsClock, sent = seq.sendsClock
+        seq.followsClock = true; seq.sendsClock = true
+        seq.play()
+        await until(3) { seq.state.playing }
+        check(seq.state.playing && !seq.state.clockFollowing, "following clock in with none coming: Play plays (\(seq.state.playing), following \(seq.state.clockFollowing))")
+        seq.stop()
+        await until(2) { !seq.state.playing }
+        seq.followsClock = followed; seq.sendsClock = sent
+        check(UserDefaults.standard.bool(forKey: "followsClock") == followed && UserDefaults.standard.bool(forKey: "sendsClock") == sent, "the clock switches remembered, and put back")
+
         // 12. the plug-in: registered, loaded (out of process), playing on a host's beat through its MIDI output
         func fourCC(_ s: String) -> FourCharCode { s.utf8.reduce(0) { $0 << 8 | FourCharCode($1) } }
         let desc = AudioComponentDescription(componentType: kAudioUnitType_MIDIProcessor, componentSubType: fourCC("nmrs"),
