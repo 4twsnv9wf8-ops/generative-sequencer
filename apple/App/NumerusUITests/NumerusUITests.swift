@@ -165,4 +165,38 @@ final class NumerusUITests: XCTestCase {
         confirm.tap()
         XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable, "the scene is still listed")
     }
+
+    /// The MIDI menu: clock out and clock in switch on and off, and with clock in on and no clock coming,
+    /// Play still plays at the scene's tempo. Both are left as they were found.
+    func testMidiMenuClock() {
+        func menu() { beginning("MIDI out").tap() }
+        func toggle(_ label: String) -> XCUIElement {
+            let t = app.switches[label].firstMatch.exists ? app.switches[label].firstMatch : button(label)
+            XCTAssertTrue(t.waitForExistence(timeout: 3), "no “\(label)” in the MIDI menu")
+            return t
+        }
+        func isOn(_ e: XCUIElement) -> Bool { (e.value as? String) == "1" || e.isSelected }
+        for label in ["Send MIDI clock", "Follow MIDI clock in"] {
+            menu()
+            let t = toggle(label)
+            let was = isOn(t)
+            t.tap()
+            menu()
+            XCTAssertNotEqual(isOn(toggle(label)), was, "“\(label)” did not switch")
+            if label == "Follow MIDI clock in" && !was {    // following, with no clock: Play plays on the scene's tempo
+                toggle(label).tap()                           // (close the menu by choosing nothing else: tap outside)
+                menu()
+                toggle(label).tap()
+                tap("Play")
+                stillPlaying()
+                XCTAssertTrue(app.staticTexts["tempo"].exists, "the tempo shows as following a clock that is not there")
+                tap("Stop")
+                menu()
+            }
+            toggle(label).tap()                               // as it was
+            menu()
+            XCTAssertEqual(isOn(toggle(label)), was)
+            app.tap()
+        }
+    }
 }
