@@ -395,7 +395,7 @@
 				ENABLE_PREVIEWS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
-				CODE_SIGN_ENTITLEMENTS = Numerus/Numerus.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Numerus/Numerus.entitlements;
 				INFOPLIST_FILE = Numerus/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -422,7 +422,7 @@
 				ENABLE_PREVIEWS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
-				CODE_SIGN_ENTITLEMENTS = Numerus/Numerus.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Numerus/Numerus.entitlements;
 				INFOPLIST_FILE = Numerus/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -477,7 +477,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				CODE_SIGN_ENTITLEMENTS = NumerusAU/NumerusAU.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = NumerusAU/NumerusAU.entitlements;
 				INFOPLIST_FILE = NumerusAU/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -500,7 +500,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				CODE_SIGN_ENTITLEMENTS = NumerusAU/NumerusAU.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = NumerusAU/NumerusAU.entitlements;
 				INFOPLIST_FILE = NumerusAU/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				LD_RUNPATH_SEARCH_PATHS = (
