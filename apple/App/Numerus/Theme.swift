@@ -40,7 +40,7 @@ struct Palette {
     static func ink(_ a: Appearance) -> Palette { a == .light ? .inkLight : .inkDark }
 }
 
-private struct InkShellKey: EnvironmentKey { static let defaultValue = false }
+private struct InkShellKey: EnvironmentKey { static let defaultValue = true }   // every page is drawn in ink
 extension EnvironmentValues {
     /// True inside the ink shell: chips become words with a rule under the chosen one, outlined buttons plain words.
     var inkShell: Bool {
@@ -140,7 +140,7 @@ struct FitWidth<Content: View>: View {
 }
 
 /// A sheet's top line, in place of the system navigation bar: a quiet action at the left (Cancel), the sheet's
-/// name, and the actions at the right in the accent (the confirming one in the stronger weight), over a fine rule.
+/// name, and the actions at the right in ink (the confirming one in the stronger weight), over a fine rule.
 struct SheetBar: View {
     struct Action {
         let label: String
@@ -174,8 +174,8 @@ struct SheetBar: View {
 
     private func button(_ a: Action, quiet: Bool) -> some View {
         Button(action: a.run) {
-            Text(a.label).font(Typeface.text(16, a.strong ? .semibold : .regular))
-                .foregroundStyle(quiet ? c.ink : c.accent)
+            Text(a.label).font(Typeface.text(16, a.strong ? .semibold : .medium))
+                .foregroundStyle(quiet ? c.quiet : c.ink)
                 .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -250,5 +250,17 @@ extension View {
             if #available(iOS 18.0, *) { make().environment(\.palette, c).preferredColorScheme(c.scheme).tint(c.accent).presentationSizing(.fitted) }
             else { make().environment(\.palette, c).preferredColorScheme(c.scheme).tint(c.accent).presentationDetents([.medium]) }
         }
+    }
+}
+
+/// A word that can be chosen, in ink: semibold-weight colour and a rule under it when chosen, quiet when not
+/// (the Compose page's chips). Replaces the filled, outlined boxes the earlier pages used.
+struct InkChoice: ViewModifier {
+    let on: Bool
+    @Environment(\.palette) private var c
+    func body(content: Content) -> some View {
+        content.foregroundStyle(on ? c.ink : c.quiet)
+            .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : Color.clear).frame(height: 1.5).padding(.horizontal, 9).offset(y: -6) }
+            .contentShape(Rectangle())
     }
 }

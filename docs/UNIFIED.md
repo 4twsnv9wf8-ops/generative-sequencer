@@ -41,6 +41,19 @@ Drift settings are a tap away. Done (or the escape gesture) returns to the page.
 
 Growth, ostinato and harmony are to follow the same pattern.
 
+## Every page
+
+Performance and Scenes are drawn in ink too, as are the voice sheet, the harmony strip, the key picker and the sheets'
+title bars:
+- **Performance:** its transport matches Compose's (the filled square, tempo − / +, bar : beat, the chord as a
+  numeral over the key, Record as a word), then the piece's name with Save… and Undo.
+- **Choices** are words with a rule under the chosen one (`InkChoice`), not filled boxes.
+- **Actions** are words in ink. Vermilion stays for what is happening (recording, a variation waiting, the
+  playhead).
+- **Scenes:** each piece has the player index's mark, filled while it plays.
+
+The Paper and Studio palettes are no longer reached. Light and dark choose the ink palette, light or inverted.
+
 ## Not yet
 
 - The page still scrolls as one; the field's gestures take priority over scrolling.

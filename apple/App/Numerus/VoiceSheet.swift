@@ -96,9 +96,8 @@ struct VoiceSheet: View {
             }
             Spacer()
             Button(st.muted ? "Muted" : "Mute") { seq.setMuted(voice: index, !st.muted) }
-                .font(Typeface.text(15)).foregroundStyle(st.muted ? c.ground : c.ink)
-                .frame(width: 96, height: 44).background(st.muted ? c.ink : Color.clear)
-                .overlay(Rectangle().strokeBorder(st.muted ? c.ink : c.rule, lineWidth: 1))
+                .font(Typeface.text(15, st.muted ? .semibold : .regular))
+                .frame(width: 96, height: 44).modifier(InkChoice(on: st.muted))
                 .buttonStyle(.plain)
         }
         .padding(.top, 8).padding(.bottom, 8)
@@ -255,8 +254,6 @@ struct StepRow: View {
             HStack(spacing: 0) {
                 button("minus", value - 1).disabled(value <= range.lowerBound)
                 Text(text).font(Typeface.number(15)).foregroundStyle(c.ink).frame(minWidth: 120).frame(height: 44)
-                    .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
-                    .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
                 button("plus", value + 1).disabled(value >= range.upperBound)
             }
             Spacer()
@@ -266,7 +263,7 @@ struct StepRow: View {
     private func button(_ icon: String, _ to: Int) -> some View {
         Button { set(to) } label: {
             Image(systemName: icon).font(.system(size: 14, weight: .medium)).foregroundStyle(c.ink)
-                .frame(width: 44, height: 44).overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(icon == "minus" ? "\(name) down" : "\(name) up")
@@ -285,9 +282,8 @@ struct Choice: View {
             ForEach(Array(options.enumerated()), id: \.offset) { i, o in
                 let on = i == selected
                 Button { set(i) } label: {
-                    Text(o).font(Typeface.text(15, on ? .medium : .regular)).foregroundStyle(on ? c.ground : c.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44).background(on ? c.ink : Color.clear)
-                        .overlay(Rectangle().strokeBorder(on ? c.ink : c.rule, lineWidth: 1))
+                    Text(o).font(Typeface.text(15, on ? .semibold : .regular))
+                        .frame(maxWidth: .infinity, minHeight: 44).modifier(InkChoice(on: on))
                 }
                 .buttonStyle(.plain)
             }
@@ -300,10 +296,9 @@ struct OutlineToggle: ToggleStyle {
     @Environment(\.palette) private var c
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
-            configuration.label.font(Typeface.text(15)).foregroundStyle(configuration.isOn ? c.ground : c.ink)
+            configuration.label.font(Typeface.text(15, configuration.isOn ? .semibold : .regular))
                 .padding(.horizontal, 14).frame(minHeight: 44).frame(maxWidth: .infinity)
-                .background(configuration.isOn ? c.ink : Color.clear)
-                .overlay(Rectangle().strokeBorder(configuration.isOn ? c.ink : c.rule, lineWidth: 1))
+                .modifier(InkChoice(on: configuration.isOn))
         }
         .buttonStyle(.plain)
     }
@@ -327,9 +322,8 @@ struct VariationPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Button { seq.vary(index) } label: {
-                    Text(st.varPending ? "Waiting…" : "Vary").font(Typeface.text(16, .semibold)).foregroundStyle(c.ground)
-                        .frame(width: 120, height: 44).background(c.accent)
-                        .overlay(Rectangle().strokeBorder(st.varPending ? c.ink : Color.clear, lineWidth: 2))
+                    Text(st.varPending ? "Waiting…" : "Vary").font(Typeface.text(17, .medium)).foregroundStyle(st.varPending ? c.accent : c.ink)
+                        .frame(minWidth: 80, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("Vary")
                 Button("Keep") { seq.varyMemory(index, .promote) }.buttonStyle(OutlineButtonStyle()).disabled(!st.varDiffers)
@@ -359,9 +353,8 @@ struct VariationPanel: View {
                     let full = st.varSlots >> k & 1 == 1
                     let name = ["A", "B", "C", "D"][k]
                     Button { seq.varyMemory(index, full ? .recall : .store, k) } label: {
-                        Text(full ? "Play \(name)" : "Keep in \(name)").font(Typeface.text(15)).foregroundStyle(full ? c.ground : c.ink)
-                            .frame(maxWidth: .infinity, minHeight: 44).background(full ? c.ink : Color.clear)
-                            .overlay(Rectangle().strokeBorder(full ? c.ink : c.rule, lineWidth: 1))
+                        Text(full ? "Play \(name)" : "Keep in \(name)").font(Typeface.text(15, full ? .semibold : .regular))
+                            .frame(maxWidth: .infinity, minHeight: 44).modifier(InkChoice(on: full))
                     }
                     .buttonStyle(.plain)
                     .contextMenu { Button("Keep what plays now in \(name)") { seq.varyMemory(index, .store, k) } }

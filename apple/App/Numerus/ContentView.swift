@@ -8,8 +8,8 @@ struct RootView: View {
     @Environment(\.palette) private var outer
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
-    /// The Compose page is drawn in ink (docs/UNIFIED.md); Performance and Scenes keep their palette for now.
-    private var ink: Bool { app.page == .compose }
+    /// Every page is drawn in ink (docs/UNIFIED.md): the light or the inverted palette, sans type, no boxes.
+    private var ink: Bool { true }
     private var c: Palette { ink ? Palette.ink(Appearance(rawValue: appearance) ?? .light) : outer }
 
     var body: some View {

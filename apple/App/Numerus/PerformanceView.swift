@@ -12,10 +12,12 @@ struct PerformanceView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Header()
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
-                HarmonyStrip().padding(.top, 22)
-                VoiceRolls().padding(.top, 26)
+                Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18)
+                HarmonyStrip().padding(.top, 18)
+                Rectangle().fill(c.rule).frame(height: 1).padding(.top, 22)
+                VoiceRolls().padding(.top, 14)
             }
-            .padding(.horizontal, 36)
+            .padding(.horizontal, 48)
             .padding(.top, 22)
             .padding(.bottom, 36)
         }
@@ -40,63 +42,77 @@ private struct Header: View {
     var body: some View {
         let s = seq.state
         let preset = app.current
-        HStack(alignment: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 14) {
-                    Text(preset?.title ?? seq.sceneName).font(Typeface.title(34)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.6)
-                    Button { saveName = preset.map { $0.mine ? $0.title : "\($0.title), mine" } ?? seq.sceneName; saving = true } label: {
-                        Text(app.edited ? "Save… (changed)" : "Save…").font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    if !app.undoStack.isEmpty {
-                        Button { app.undoEdit() } label: {
-                            Text(app.undoStack.count > 1 ? "Undo (\(app.undoStack.count))" : "Undo").font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain).padding(.leading, 6)
-                        .accessibilityLabel("Undo the last change to the scene")
-                    }
-                }
-            }
-            Spacer(minLength: 24)
-            HStack(alignment: .bottom, spacing: 30) {
-                Button {
-                    if s.recording == .off { seq.record(true) }
-                    else { seq.record(false); recordedFile = app.keepRecording() }
-                } label: {
-                    ZStack {
-                        Rectangle().strokeBorder(s.recording == .off ? c.rule : c.accent, lineWidth: 1.5)
-                        Circle().fill(s.recording == .on || s.recording == .full ? c.accent : Color.clear)
-                            .overlay(Circle().strokeBorder(c.accent, lineWidth: 1.5)).frame(width: 18, height: 18)
-                            .opacity(s.recording == .waiting ? 0.5 : 1)
-                    }
-                    .frame(width: 56, height: 56)
-                    .contentShape(Rectangle())                   // the whole square, not only what is drawn
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(s.recording == .off ? "Record" : "Stop recording")
-                .accessibilityValue(s.recording == .waiting ? "from the next bar line" : s.recording == .off ? "" : "\(s.recorded) messages")
+        let rec = s.recording
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center, spacing: 34) {
                 Button { s.playing ? seq.stop() : seq.play() } label: {
                     ZStack {
-                        Rectangle().fill(s.playing ? c.ink : Color.clear)
-                        Rectangle().strokeBorder(c.ink, lineWidth: 1.5)
-                        Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 20))
-                            .foregroundStyle(s.playing ? c.ground : c.ink)
+                        Rectangle().fill(c.ink)
+                        Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 19)).foregroundStyle(c.ground)
                     }
                     .frame(width: 56, height: 56)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(s.playing ? "Stop" : "Play")
-                readout(s.clockFollowing ? "tempo · clock in" : "tempo") { TempoReadout(bpm: s.bpm).allowsHitTesting(!s.clockFollowing) }
-                readout("bar · beat") {
-                    Text(String(format: "%d·%d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.number(34)).foregroundStyle(c.ink)
-                        .frame(minWidth: 96, alignment: .leading)
+                HStack(alignment: .center, spacing: 2) {
+                    Button { seq.setTempo(max(20, s.bpm - 4)) } label: { Image(systemName: "minus").font(.system(size: 14)).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                        .accessibilityLabel("Slower")
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text("\(Int(s.bpm.rounded()))").font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink).frame(minWidth: 62, alignment: .trailing)
+                        Text(s.clockFollowing ? "bpm · clock in" : "bpm").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Tempo")
+                    .accessibilityValue("\(Int(s.bpm.rounded())) BPM")
+                    Button { seq.setTempo(min(300, s.bpm + 4)) } label: { Image(systemName: "plus").font(.system(size: 14)).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                        .accessibilityLabel("Faster")
                 }
-                readout(key(s)) {
-                    Text(chord(s)).font(Typeface.number(34)).foregroundStyle(c.accent).frame(minWidth: 70, alignment: .leading)
+                .buttonStyle(.plain).foregroundStyle(c.quiet)
+                .disabled(s.clockFollowing)
+                Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink)
+                    .frame(minWidth: 116, alignment: .leading)
+                    .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("CHORD").font(Typeface.text(11)).tracking(2.6).foregroundStyle(c.quiet)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(chord(s)).font(Typeface.title(26)).foregroundStyle(c.ink)
+                        Text(key(s)).font(Typeface.text(15)).foregroundStyle(c.quiet)
+                    }
                 }
-                if s.lateEvents > 0 {
-                    Text("\(s.lateEvents) late").font(Typeface.text(13)).foregroundStyle(c.accent)
+                Spacer()
+                if s.lateEvents > 0 { Text("\(s.lateEvents) late").font(Typeface.text(13)).foregroundStyle(c.accent) }
+                Button {
+                    if rec == .off { seq.record(true) }
+                    else { seq.record(false); recordedFile = app.keepRecording() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Circle().fill(rec == .off ? Color.clear : c.accent).overlay(Circle().strokeBorder(rec == .off ? c.ink : c.accent, lineWidth: 1.4))
+                            .frame(width: 11, height: 11)
+                            .opacity(rec == .waiting ? 0.5 : 1)
+                        Text(rec == .off ? "Record" : rec == .waiting ? "From the bar" : "Recording").font(Typeface.text(16, rec == .off ? .regular : .semibold))
+                    }
+                    .foregroundStyle(rec == .off ? c.ink : c.accent).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(rec == .off ? "Record" : "Stop recording")
+                .accessibilityValue(rec == .waiting ? "from the next bar line" : rec == .off ? "" : "\(s.recorded) messages")
+            }
+            Rectangle().fill(c.rule).frame(height: 1)
+            HStack(alignment: .firstTextBaseline, spacing: 22) {
+                Text(preset?.title ?? seq.sceneName).font(Typeface.title(34)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.6)
+                Button { saveName = preset.map { $0.mine ? $0.title : "\($0.title), mine" } ?? seq.sceneName; saving = true } label: {
+                    Text(app.edited ? "Save… (changed)" : "Save…").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if !app.undoStack.isEmpty {
+                    Button { app.undoEdit() } label: {
+                        Text(app.undoStack.count > 1 ? "Undo (\(app.undoStack.count))" : "Undo").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Undo the last change to the scene")
+                }
+                Spacer()
             }
         }
         .sheet(item: $recordedFile) { f in RecordingSheet(file: f).themed(c) }
@@ -173,7 +189,7 @@ private struct VoiceRolls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Voices").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                Text("Voices").font(Typeface.text(17, .medium)).foregroundStyle(c.ink)
                 Spacer()
             }
             .frame(minHeight: 44)
@@ -202,10 +218,9 @@ private struct VoiceRolls: View {
                         .frame(height: 44)
                     if st.varies {
                         Button { seq.vary(v.index) } label: {
-                            Text("Vary").font(Typeface.text(14))
-                                .foregroundStyle(c.ink)
-                                .frame(width: 72, height: 44)
-                                .overlay(Rectangle().strokeBorder(st.varPending ? c.accent : c.rule, lineWidth: st.varPending ? 3 : 1))
+                            Text(st.varPending ? "Waiting" : "Vary").font(Typeface.text(15, .medium))
+                                .foregroundStyle(st.varPending ? c.accent : c.ink)
+                                .frame(width: 72, height: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Vary \(v.name)")
@@ -218,7 +233,7 @@ private struct VoiceRolls: View {
                             Button("Variation settings…") { open = VoiceRef(id: v.index) }
                         }
                         Button { seq.varyMemory(v.index, .promote) } label: {
-                            Text("Keep").font(Typeface.text(14)).foregroundStyle(st.varDiffers ? c.accent : c.faint)
+                            Text("Keep").font(Typeface.text(15, .medium)).foregroundStyle(st.varDiffers ? c.ink : c.rule)
                                 .frame(width: 60, height: 44)
                         }
                         .buttonStyle(.plain).disabled(!st.varDiffers)
@@ -227,11 +242,9 @@ private struct VoiceRolls: View {
                         Color.clear.frame(width: 72 + 60 + 16, height: 44)
                     }
                     Button { seq.setMuted(voice: v.index, !st.muted) } label: {
-                        Text(st.muted ? "Muted" : "Mute").font(Typeface.text(14))
-                            .foregroundStyle(st.muted ? c.ground : c.quiet)
+                        Text(st.muted ? "Muted" : "Mute").font(Typeface.text(15, st.muted ? .semibold : .regular))
                             .frame(width: 72, height: 44)
-                            .background(st.muted ? c.ink : Color.clear)
-                            .overlay(Rectangle().strokeBorder(st.muted ? c.ink : c.rule, lineWidth: 1))
+                            .modifier(InkChoice(on: st.muted))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(st.muted ? "Unmute \(v.name)" : "Mute \(v.name)")

@@ -34,8 +34,7 @@ struct HarmonyStrip: View {
                         Text(KeyName.of(s.tonic, s.scale)).font(Typeface.text(16, .medium))
                         Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(c.ink).padding(.horizontal, 14).frame(minWidth: 170, minHeight: 44, alignment: .leading)
-                    .overlay(Rectangle().strokeBorder(c.ink, lineWidth: 1))
+                    .foregroundStyle(c.ink).frame(minWidth: 150, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: $pickKey) {
@@ -79,19 +78,18 @@ struct HarmonyStrip: View {
 
     private func action(_ title: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Text(title).font(Typeface.text(15)).foregroundStyle(on ? c.ground : c.ink)
-                .padding(.horizontal, 14).frame(minHeight: 44)
-                .background(on ? c.ink : Color.clear)
-                .overlay(Rectangle().strokeBorder(on ? c.ink : c.rule, lineWidth: 1))
+            Text(title).font(Typeface.text(15, on ? .semibold : .medium)).foregroundStyle(c.ink)
+                .padding(.horizontal, 9).frame(minHeight: 44)
+                .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : Color.clear).frame(height: 1.5).padding(.horizontal, 9).offset(y: -6) }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
     private func chord(_ ch: Chords.Chord, quiet: Bool = false) -> some View {
         Button { if seq.selectChord(ch.symbol, q) { note(ch.label) } } label: {
-            Text(ch.label).font(Typeface.title(19)).foregroundStyle(quiet ? c.quiet : c.ink)
-                .frame(minWidth: 54, minHeight: 44)
-                .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            Text(ch.label).font(Typeface.title(22)).foregroundStyle(quiet ? c.quiet : c.ink)
+                .frame(minWidth: 50, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Chord \(ch.label)")
@@ -154,10 +152,8 @@ struct KeyPicker: View {
                     let on = s.tonic % 12 == pc
                     Button { set(pc, s.scale) } label: {
                         Text(KeyName.pcNames[pc]).font(Typeface.text(17, on ? .semibold : .regular))
-                            .foregroundStyle(on ? c.ground : c.ink)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(on ? c.ink : Color.clear)
-                            .overlay(Rectangle().strokeBorder(on ? c.ink : c.rule, lineWidth: 1))
+                            .modifier(InkChoice(on: on))
                     }
                     .buttonStyle(.plain)
                 }

@@ -17,7 +17,7 @@ struct ScenesView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Your scenes").font(Typeface.title(30)).foregroundStyle(c.ink)
+                    Text("Your scenes").font(Typeface.title(38)).foregroundStyle(c.ink)
                     Spacer()
                     Text("\(mine.count) scene\(mine.count == 1 ? "" : "s")").font(Typeface.text(14)).foregroundStyle(c.quiet)
                 }
@@ -28,7 +28,7 @@ struct ScenesView: View {
                 }
                 ForEach(mine) { p in row(p) }
             }
-            .padding(.horizontal, 36).padding(.vertical, 24)
+            .padding(.horizontal, 48).padding(.vertical, 28)
         }
         .scrollIndicators(.hidden)
         .ask(Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), palette: c) {
@@ -47,7 +47,8 @@ struct ScenesView: View {
         let playing = app.currentID == p.id
         return Button { app.open(p) } label: {
             HStack(spacing: 14) {
-                Text(p.title).font(Typeface.title(20)).foregroundStyle(c.ink).lineLimit(1)
+                Circle().fill(playing ? c.ink : Color.clear).overlay(Circle().strokeBorder(c.ink, lineWidth: 1.2)).frame(width: 9, height: 9)
+                Text(p.title).font(Typeface.title(22)).foregroundStyle(c.ink).lineLimit(1)
                 Spacer()
                 if playing { Text("Playing").font(Typeface.text(13, .medium)).foregroundStyle(c.accent) }
                 Text(p.key).font(Typeface.text(14)).foregroundStyle(c.quiet).frame(width: 130, alignment: .trailing)
@@ -57,7 +58,6 @@ struct ScenesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(playing ? c.faint : Color.clear)
         .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
         .contextMenu {
             Button { newName = p.title; renaming = p } label: { Label("Rename…", systemImage: "pencil") }

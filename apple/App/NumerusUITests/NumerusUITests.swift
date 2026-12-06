@@ -44,6 +44,30 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(button("Play").waitForExistence(timeout: 3))
     }
 
+    /// Performance and Scenes in ink, light and inverted: screenshots for review.
+    func testInkPages() {
+        for dark in [false, true] {
+            app.terminate()
+            app.launchArguments = ["-freshEnsemble", "--scene", "glass_canon.json"] + (dark ? ["-appearance", "dark"] : [])
+            app.launch()
+            tap("Performance", wait: 10)
+            tap("Play")
+            XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 5))
+            sleep(3)
+            let mode = dark ? "inverted" : "light"
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-perf-\(mode).png"))
+            voiceRow("Figure").tap()
+            XCTAssertTrue(button("Vary").waitForExistence(timeout: 5))
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-voice-\(mode).png"))
+            tap("Done")
+            tap("Scenes")
+            XCTAssertTrue(app.staticTexts["Your scenes"].firstMatch.waitForExistence(timeout: 5))
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-scenes-\(mode).png"))
+            tap("Performance")
+            tap("Stop")
+        }
+    }
+
     private func beginning(_ prefix: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
     }
