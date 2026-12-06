@@ -5,7 +5,7 @@ import SwiftUI
 enum Appearance: String, CaseIterable, Identifiable {
     case light, dark
     var id: String { rawValue }
-    var name: String { self == .light ? "Light" : "Dark" }
+    var name: String { self == .light ? "Paper" : "Studio" }
 }
 
 struct Palette {
@@ -13,14 +13,14 @@ struct Palette {
     let scheme: ColorScheme
 
     static let light = Palette(
-        ground: Color(hex: 0xEEE9DD), surface: Color(hex: 0xE2DCCD), ink: Color(hex: 0x343731), quiet: Color(hex: 0x5C6054),
-        rule: Color(hex: 0xC6BFAF), faint: Color(hex: 0xDCD6C8), after: Color(hex: 0xE6E0D3), track: Color(hex: 0xA3A092),
-        band: Color(hex: 0x6E7562).opacity(0.22), accent: Color(hex: 0xA44F38), cells: Color(hex: 0x6E7562), pad: Color(hex: 0x968F7D),
+        ground: Color(hex: 0xEAE6D9), surface: Color(hex: 0xDFDACB), ink: Color(hex: 0x30352F), quiet: Color(hex: 0x5C6156),
+        rule: Color(hex: 0xC4BEAE), faint: Color(hex: 0xDAD5C7), after: Color(hex: 0xE3DED1), track: Color(hex: 0xA3A092),
+        band: Color(hex: 0x75816C).opacity(0.22), accent: Color(hex: 0xA34D38), cells: Color(hex: 0x75816C), pad: Color(hex: 0x968F7D),
         scheme: .light)
     static let dark = Palette(
-        ground: Color(hex: 0x2A2925), surface: Color(hex: 0x33322C), ink: Color(hex: 0xE6DFCE), quiet: Color(hex: 0xA8A291),
-        rule: Color(hex: 0x4D4B42), faint: Color(hex: 0x3A3933), after: Color(hex: 0x2F2E29), track: Color(hex: 0x6A675B),
-        band: Color(hex: 0xE6DFCE).opacity(0.13), accent: Color(hex: 0xC9A06A), cells: Color(hex: 0xA9AA90), pad: Color(hex: 0x8E8877),
+        ground: Color(hex: 0x282D29), surface: Color(hex: 0x313731), ink: Color(hex: 0xE8E3D5), quiet: Color(hex: 0xA6AA9C),
+        rule: Color(hex: 0x4A5148), faint: Color(hex: 0x363C36), after: Color(hex: 0x2C322D), track: Color(hex: 0x697063),
+        band: Color(hex: 0xE8E3D5).opacity(0.13), accent: Color(hex: 0xD38B70), cells: Color(hex: 0xA2B399), pad: Color(hex: 0x8E8F80),
         scheme: .dark)
 
     static func of(_ a: Appearance) -> Palette { a == .light ? .light : .dark }

@@ -637,6 +637,130 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["lane0.Generate"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// The Score surface: a contour drawn on the score itself, a note moved by buttons, the phase ring turned,
+    /// a process stage touched, the precise settings one tap away.
+    func testScoreSurface() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Compose", wait: 10)
+        if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        app.buttons["Score"].firstMatch.tap()
+        let field = app.otherElements["score.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        sleep(3)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-score.png"))
+        // a contour drawn on the score: tried, then kept
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.85)).press(forDuration: 0.05, thenDragTo: field.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.15)))
+        let trying = app.staticTexts["score.trying"].firstMatch
+        XCTAssertTrue(trying.waitForExistence(timeout: 5))
+        XCTAssertTrue(trying.label.contains("contour"), trying.label)
+        sleep(2)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-score-trying.png"))
+        app.buttons["score.Keep"].firstMatch.tap()
+        XCTAssertFalse(trying.waitForExistence(timeout: 1))
+        XCTAssertTrue(app.staticTexts["score.status"].firstMatch.label.contains("Kept"))
+        // a note moved without dragging, then taken back
+        app.buttons["score.mode.Move"].firstMatch.tap()
+        app.buttons["score.Next note"].firstMatch.tap()
+        app.buttons["score.Higher"].firstMatch.tap()
+        XCTAssertTrue(trying.waitForExistence(timeout: 5))
+        XCTAssertTrue(trying.label.contains("higher"), trying.label)
+        app.buttons["score.Back"].firstMatch.tap()
+        XCTAssertFalse(trying.waitForExistence(timeout: 1))
+        // every setting, one tap away
+        app.buttons["score.details"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["lane0.Generate"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["score.details"].firstMatch.tap()
+        // the phase ring, turned by hand
+        add("Phase")
+        let ring = app.otherElements["phase.ring"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch.frame
+        for _ in 0..<6 where ring.frame.maxY > window.maxY - 30 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.55)))
+        }
+        ring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).press(forDuration: 0.4, thenDragTo: ring.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)))
+        let state = app.staticTexts["phase.ring.state"].firstMatch
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Gliding to'"), evaluatedWith: state)
+        waitForExpectations(timeout: 5)
+        sleep(4)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-score-ring.png"))
+        // a process, its stage touched
+        add("Process")
+        let growth = app.otherElements["lane1.growth"].firstMatch
+        XCTAssertTrue(growth.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !growth.isHittable { app.swipeUp() }
+        growth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+        let aim = app.staticTexts["lane1.growth.aim"].firstMatch
+        expectation(for: NSPredicate(format: "label CONTAINS 'staying'"), evaluatedWith: aim)
+        waitForExpectations(timeout: 5)
+        sleep(2)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-score-growth.png"))
+        for _ in 0..<4 { app.swipeDown() }
+        app.buttons["Controls"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["lane0.Generate"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    /// The Score surface in the Studio palette (a look, for evaluation).
+    func testScoreStudio() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble", "-appearance", "dark"]
+        app.launch()
+        tap("Compose", wait: 10)
+        if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        app.buttons["Score"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["score.field"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["score.Develop"].firstMatch.tap()
+        sleep(6)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-score-studio.png"))
+        app.buttons["Controls"].firstMatch.tap()
+    }
+
+    /// The ink studies: one ensemble, each study in each ground, the three inks together (for evaluation).
+    func testInkStudies() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Compose", wait: 10)
+        if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        for name in ["Phase", "Process", "Counter-line", "Harmonize"] {
+            for _ in 0..<3 where !app.buttons["Add a player"].firstMatch.isHittable { app.swipeUp() }
+            add(name)
+            if name == "Phase" {                                         // set the copy drifting
+                let go = app.buttons["phase.Go"].firstMatch
+                if go.waitForExistence(timeout: 5) { go.tap() }
+                for _ in 0..<3 { app.buttons["phase.Step ahead"].firstMatch.tap() }
+            }
+        }
+        for _ in 0..<6 { app.swipeDown() }
+        app.buttons["Studies"].firstMatch.tap()
+        app.buttons["study.ink.3"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["study.panel.0"].firstMatch.waitForExistence(timeout: 5))
+        sleep(12)
+        for kind in 0..<3 {
+            app.buttons["study.kind.\(kind)"].firstMatch.tap()
+            for inv in [false, true] {
+                let ground = app.buttons["study.ground"].firstMatch
+                if (ground.label == "Inverted") != inv { ground.tap() }
+                sleep(2)
+                try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-study-\(kind)-\(inv ? "inverted" : "light").png"))
+            }
+        }
+        app.buttons["study.ink.2"].firstMatch.tap()
+        app.buttons["study.kind.1"].firstMatch.tap()
+        sleep(2)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-study-1-expressive.png"))
+        app.buttons["study.ink.3"].firstMatch.tap()
+        app.buttons["Controls"].firstMatch.tap()
+    }
+
     func testKeyMotion() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]

@@ -501,6 +501,10 @@ void phraseToPattern(const Phrase& ph, Pattern& p) {
     if (p.pitch.length == 0) { p.pitch.length = 1; }
 }
 
+// The curve is read as the phrase's overall shape, not note by note: the span's line is moved onto the curve, and
+// half of its own local detail (neighbour notes, turns, small returns) rides on top, so a rising gesture gives a
+// phrase that rises overall without every note being higher than the last. Leaps are bounded by the curve's own
+// movement and recovered by step; a span that ends the phrase ends on a stable degree (tonic, third or fifth).
 bool phraseContour(const Phrase& in, int from, int to, const float* curve, int n, uint32_t seed, Phrase& out) {
     out = in;
     if (!curve || n < 1 || to <= from) return false;
@@ -518,23 +522,43 @@ bool phraseContour(const Phrase& in, int from, int to, const float* curve, int n
     };
     const int width = std::max(7, hi - lo + 2);                            // at least an octave to move in
     const float base = static_cast<float>(sum) / static_cast<float>(m) - static_cast<float>(width) / 2.0f;
+    // the span's own line (a straight fit through its degrees) and each note's detail around it
+    float mi = 0, md = 0;
+    { int k = 0; for (const auto& x : in.notes) if (x.at >= from && x.at < to) { mi += static_cast<float>(k++); md += static_cast<float>(x.degree); } }
+    mi /= static_cast<float>(m); md /= static_cast<float>(m);
+    float sxy = 0, sxx = 0;
+    { int k = 0; for (const auto& x : in.notes) if (x.at >= from && x.at < to) { const float dx = static_cast<float>(k++) - mi; sxy += dx * (static_cast<float>(x.degree) - md); sxx += dx * dx; } }
+    const float slope = sxx > 0 ? sxy / sxx : 0.0f;
+    const bool ends = !in.notes.empty() && in.notes[in.notes.size() - 1].at >= from && in.notes[in.notes.size() - 1].at < to;
     uint32_t r = seed * 2654435761U + 0x9e3779b9U;
-    int prev = 0; float prevH = 0; bool first = true;
-    for (auto& x : out.notes) {
+    int prev = 0, leap = 0; float prevT = 0; int k = 0;
+    for (std::size_t idx = 0; idx < out.notes.size(); ++idx) {
+        auto& x = out.notes[idx];
         if (x.at < from || x.at >= to) continue;
-        const float h = height(x.at);
-        int d = static_cast<int>(std::lround(base + h * static_cast<float>(width)));
+        const float target = base + height(x.at) * static_cast<float>(width);
+        const float detail = static_cast<float>(x.degree) - (md + slope * (static_cast<float>(k) - mi));
+        int d = static_cast<int>(std::lround(target + 0.5f * detail));
         r ^= r << 13; r ^= r >> 17; r ^= r << 5;
         if (seed && r % 3 == 0) d += (r >> 8) & 1 ? 1 : -1;                  // a choice the curve allows
-        if (!first) {
-            const float rise = (h - prevH) * static_cast<float>(width);
-            if (rise >= 0.5f && d <= prev) d = prev + 1;                     // the curve rises: so does the line
-            else if (rise <= -0.5f && d >= prev) d = prev - 1;
-            else if (std::abs(rise) < 0.5f && std::abs(d - prev) > 1) d = prev + (d > prev ? 1 : -1);   // level: a step at most
+        if (k > 0) {
+            const float move = target - prevT;
+            const int most = std::max(4, static_cast<int>(std::ceil(std::abs(move))) + 1);
+            if (d - prev > most) d = prev + most;                           // no leap wider than the curve asks
+            if (prev - d > most) d = prev - most;
+            if (d == prev && std::abs(move) >= 0.75f) d = prev + (move > 0 ? 1 : -1);   // the curve moves: so does the line
+            if (std::abs(leap) >= 4 && std::abs(move) < 1.0f) d = prev + (leap > 0 ? -1 : 1);   // a leap, then a step back
         }
+        if (ends && idx + 1 == out.notes.size()) {                          // the phrase's end: a stable degree
+            const int pc = ((d % 7) + 7) % 7;
+            if (pc == 1) d += (target > static_cast<float>(d) ? 1 : -1);
+            else if (pc == 3) d += (target > static_cast<float>(d) ? 1 : -1);
+            else if (pc == 5) d -= 1;
+            else if (pc == 6) d += 1;
+        }
+        leap = k > 0 ? d - prev : 0;
         x.degree = static_cast<int16_t>(d);
         x.alter = 0;
-        prev = d; prevH = h; first = false;
+        prev = d; prevT = target; ++k;
     }
     return !(out == in);
 }
@@ -562,18 +586,30 @@ bool phraseRhythm(const Phrase& in, int from, int to, const int32_t* at, const u
     Phrase p = in;
     p.notes.clear();
     for (const auto& x : in.notes) if (x.at < from || x.at >= to) p.notes.push_back(x);
+    // fewer taps than notes: the weakest go (by where they fell in the bar; the first always stays)
+    while (static_cast<int>(src.size()) > k) {
+        std::size_t weakest = 1;
+        for (std::size_t j = 1; j < src.size(); ++j) {
+            const int a = strength(src[j].at, in.bar), b = strength(src[weakest].at, in.bar);
+            if (a < b || (a == b && src[j].len < src[weakest].len)) weakest = j;
+        }
+        src.erase_at(weakest);
+    }
     const int ms = static_cast<int>(src.size());
+    int place[kPhraseNotes];                                              // which tap each pitch falls on
+    for (int j = 0; j < ms; ++j) place[j] = ms == 1 ? 0 : static_cast<int>(std::lround(static_cast<float>(j) * static_cast<float>(k - 1) / static_cast<float>(ms - 1)));
+    int j = 0;
     for (int i = 0; i < k && p.notes.size() < static_cast<std::size_t>(kPhraseNotes); ++i) {
-        const float pos = k == 1 ? 0.0f : static_cast<float>(i) * static_cast<float>(ms - 1) / static_cast<float>(k - 1);
-        const int a = static_cast<int>(pos), b = std::min(a + 1, ms - 1);
-        const float f = pos - static_cast<float>(a);
-        const PhraseNote& s = src[static_cast<std::size_t>(f < 0.5f ? a : b)];
-        PhraseNote x = s;
-        if (f > 0.01f && f < 0.99f && src[static_cast<std::size_t>(a)].degree != src[static_cast<std::size_t>(b)].degree) {   // between two pitches: passing
-            const float d = static_cast<float>(src[static_cast<std::size_t>(a)].degree) +
-                            f * static_cast<float>(src[static_cast<std::size_t>(b)].degree - src[static_cast<std::size_t>(a)].degree);
-            x.degree = static_cast<int16_t>((seed >> (i % 16)) & 1 ? std::ceil(d) : std::floor(d));
-            x.alter = 0;
+        while (j + 1 < ms && place[j + 1] <= i) ++j;
+        PhraseNote x = src[static_cast<std::size_t>(j)];
+        if (place[j] != i && j + 1 < ms) {                                 // between two of its pitches: pass or repeat
+            const int a = src[static_cast<std::size_t>(j)].degree, b = src[static_cast<std::size_t>(j + 1)].degree;
+            const float f = static_cast<float>(i - place[j]) / static_cast<float>(place[j + 1] - place[j]);
+            const float d = static_cast<float>(a) + f * static_cast<float>(b - a);
+            if (a != b && ((seed >> (i % 16)) & 3) != 0) {
+                x.degree = static_cast<int16_t>((seed >> (i % 16)) & 4 ? std::ceil(d) : std::floor(d));
+                x.alter = 0;
+            }
         }
         x.at = on[i];
         x.len = (i + 1 < k ? on[i + 1] : to) - on[i];

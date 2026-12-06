@@ -658,6 +658,17 @@ final class ComposeModel: ObservableObject {
         lanes[i].process.level = l
         stage(i, seq)
     }
+    /// A process sent to a stage (by touch), where it then stays.
+    func processTo(_ i: Int, _ level: Int, _ seq: Sequencer) {
+        guard lanes.indices.contains(i), let p = lanes[i].phrase, lanes[i].process.kind != .none else { return }
+        let r = lanes[i].process.range(p)
+        lanes[i].process.auto = false
+        let l = min(max(level, r.lowerBound), r.upperBound)
+        guard l != lanes[i].process.level else { return }
+        lanes[i].process.level = l
+        stage(i, seq)
+        lanes[i].status = "Stage \(l) · staying"
+    }
     func processGo(_ i: Int, _ on: Bool) {
         lanes[i].process.auto = on
     }
@@ -1168,6 +1179,8 @@ struct ComposeView: View {
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 surfaceSwitch.padding(.top, 22)
                 if surface == "touch" { TouchSurface().padding(.top, 14) }
+                else if surface == "score" { ScoreSurface().padding(.top, 18) }
+                else if surface == "studies" { StudiesView().padding(.top, 18) }
                 else { LaneView(index: 0, title: "Melody").padding(.top, 14) }
                 EnsembleStrip().padding(.top, 30)
                 if let id = model.selected, id != 0, model.player(id) != nil { PlayerPanel(id: id).padding(.top, 18) }
@@ -1250,12 +1263,16 @@ struct ComposeView: View {
         HStack(spacing: 10) {
             Text("Surface").font(Typeface.text(12)).foregroundStyle(c.quiet)
             HStack(spacing: 4) {
-                Chip(text: "Controls", on: surface != "touch", height: 44) { surface = "controls" }
+                Chip(text: "Controls", on: surface == "controls", height: 44) { surface = "controls" }
                 Chip(text: "Touch", on: surface == "touch", height: 44) { surface = "touch" }
+                Chip(text: "Score", on: surface == "score", height: 44) { surface = "score" }
+                Chip(text: "Studies", on: surface == "studies", height: 44) { surface = "studies" }
             }
             .fixedSize()
             Text(surface == "touch" ? "An experiment: draw on the phrase, hear it at the next bar line, keep it or go back."
-                                    : "Touch: draw on the phrase instead (an experiment).")
+                 : surface == "score" ? "A living score: the phrase as marks you can touch. Details holds every setting."
+                 : surface == "studies" ? "Ink studies: the same music drawn three ways, to compare."
+                 : "Touch and Score: play the phrase by hand instead (experiments).")
                 .font(Typeface.text(13)).foregroundStyle(c.quiet)
             Spacer()
         }
@@ -1495,13 +1512,19 @@ private struct PlayerPanel: View {
             if let v = model.voices(p, seq).first {
                 VStack(alignment: .leading, spacing: 14) {
                     if surface == "touch" { PhaseStrip(voice: v, phrase: model.plays(p.source)) }
+                    if surface == "score" { PhaseRing(voice: v, phrase: model.plays(p.source)) }
                     PhasePanel(voice: v)
                 }
             }
         case .harmony:
             HarmonyPanel(id: id)
         case .process:
-            if let l = p.lane { LaneView(index: l, title: "What it plays", copy: true) }
+            if let l = p.lane {
+                VStack(alignment: .leading, spacing: 18) {
+                    if surface == "score" { GrowthField(index: l) }
+                    LaneView(index: l, title: "What it plays", copy: true)
+                }
+            }
         case .second:
             if let l = p.lane { LaneView(index: l, title: "Its phrase") }
         case .ostinato:
@@ -2723,5 +2746,1322 @@ private struct PhaseStrip: View {
             .frame(height: 96)
             .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
         }
+    }
+}
+
+// MARK: - The living score (docs/SCORE.md) ----------------------------------------------------------------------------
+
+/// Where a voice is in its cycle (0 … 1), gliding between the engine's reads.
+@MainActor private func voicePlayhead(_ seq: Sequencer, _ voice: Int, at uptime: TimeInterval) -> Double? {
+    let s = seq.state
+    guard s.playing, s.voices.indices.contains(voice) else { return nil }
+    let v = s.voices[voice]
+    guard v.cycleLen > 0 else { return nil }
+    if v.cycleStart >= 0, v.cycleBeats > 0 {
+        let x = (s.position(at: uptime) - v.cycleStart).truncatingRemainder(dividingBy: v.cycleBeats)
+        return (x < 0 ? x + v.cycleBeats : x) / v.cycleBeats
+    }
+    let frac = (s.positionBeats * 4).truncatingRemainder(dividingBy: 1)
+    let at = (Double(v.cyclePos) - 1 + frac + Double(v.cycleLen)).truncatingRemainder(dividingBy: Double(v.cycleLen))
+    return at / Double(v.cycleLen)
+}
+
+/// A line through points, drawn smooth (Catmull–Rom, as cubic curves).
+private func smoothPath(_ pts: [CGPoint]) -> Path {
+    var p = Path()
+    guard let first = pts.first else { return p }
+    p.move(to: first)
+    guard pts.count > 2 else { if pts.count == 2 { p.addLine(to: pts[1]) }; return p }
+    for i in 0..<(pts.count - 1) {
+        let p0 = pts[max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[min(pts.count - 1, i + 2)]
+        p.addCurve(to: p2, control1: CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+                   control2: CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6))
+    }
+    return p
+}
+
+/// The size of a note's point: its velocity, with the contrast of scale kept wide.
+private func emphasis(_ vel: Int) -> CGFloat { 2.5 + 15 * CGFloat(pow(Double(max(1, min(127, vel))) / 127, 2.2)) }
+/// Its emphasis in the phrase: the velocity, weighed by where it falls (the bar's start most, a passing note least).
+private func emphasis(_ n: Phrase.Note, bar: Int) -> CGFloat {
+    let b = max(Phrase.tpq, bar)
+    let w: CGFloat = n.at % b == 0 ? 1.25 : (n.at % (b / 2) == 0 && b % 2 == 0 ? 1.0 : (n.at % Phrase.tpq == 0 ? 0.85 : 0.68))
+    return emphasis(n.vel) * w
+}
+
+/// The Score surface: the phrase as a living graphic score, and the place it is changed by hand.
+/// Every mark has one meaning: across is time, up is pitch, a point's size its emphasis, its horizontal band its
+/// duration, the fine line through the points the melodic contour, the heavy axis the tonic, the ring at its end
+/// the phrase's cycle (one fine ring more for each time it has come round as it is). Solid is what is established,
+/// an outline what is proposed or about to come, a faint impression what was there before; vermilion is the play
+/// position and whatever is being done to the music now; olive, other voices (only when asked for).
+private struct ScoreSurface: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @AppStorage("scoreOthers") private var others = false
+    @State private var cache = StaffCache()
+    @State private var laneIndex = 0
+    @State private var mode = Mode.draw
+    @State private var details = false
+    @State private var span: Range<Int>?
+    @State private var stroke: [CGPoint] = []
+    @State private var lastStroke: [CGPoint] = []
+    @State private var taps: [CGPoint] = []
+    @State private var tapToken = 0
+    @State private var picked: Int?                 // Move: the note held (its index in the phrase)
+    @State private var lift = 0                     // Move: how many degrees up (+) or down
+    @State private var focus = 0                    // Move, by buttons: the note chosen
+    @State private var since = Since()
+
+    final class Since { var phrase: Phrase?; var cycles = 0 }   // when the phrase heard now began
+
+    enum Mode: String, CaseIterable {
+        case draw = "Draw", tap = "Tap", move = "Move", select = "Select"
+        var hint: String {
+            switch self {
+            case .draw: return "Draw the shape the line should take."
+            case .tap: return "Tap a rhythm; higher taps weigh more."
+            case .move: return "Hold a note and move it up or down."
+            case .select: return "Drag across the part to work on."
+            }
+        }
+    }
+
+    /// Where things go in the field.
+    struct Frame {
+        let size: CGSize
+        let left: CGFloat, right: CGFloat, top: CGFloat, rowH: CGFloat
+        let length: Int, lo: Int, rows: Int, axis: Int
+        let ring: CGPoint, ringR: CGFloat
+        func x(_ t: Double) -> CGFloat { left + CGFloat(t / Double(max(1, length))) * (right - left) }
+        func y(_ d: Double) -> CGFloat { top + CGFloat(Double(lo + rows - 1) - d) * rowH }
+        var axisY: CGFloat { y(Double(axis)) }
+        func tick(_ px: CGFloat) -> Double { Double(max(0, min(1, (px - left) / max(1, right - left)))) * Double(length) }
+    }
+
+    enum Ink { case established, muted, faint, proposed, anticipated, other }
+
+    var body: some View {
+        let i = model.lanes.indices.contains(laneIndex) ? laneIndex : 0
+        let lane = model.lanes[i]
+        let s = seq.state
+        let pending = s.voices.indices.contains(lane.voice) && s.voices[lane.voice].varPending
+        let trying = model.trial?.lane == i
+        VStack(alignment: .leading, spacing: 0) {
+            header(i, lane, pending)
+            TimelineView(.animation(paused: !s.playing)) { _ in
+                StaffView(staff: cache.staff(lane.shown, s, lane.voice), playhead: lanePlayhead(seq, lane, at: ProcessInfo.processInfo.systemUptime), changed: lane.changed)
+            }
+            .frame(height: 112)
+            .padding(.top, 10)
+            TimelineView(.animation(paused: !s.playing)) { _ in
+                field(i, lane, pending: pending, trying: trying, playhead: lanePlayhead(seq, lane, at: ProcessInfo.processInfo.systemUptime))
+            }
+            .frame(height: 340)
+            .padding(.top, 6)
+            modes(lane).padding(.top, 8)
+            Rectangle().fill(c.rule).frame(height: 1).padding(.top, 10)
+            rail(i, trying).padding(.top, 4)
+            if mode == .move { moveByButtons(i, lane).padding(.top, 6) }
+            if lane.process.kind != .none { GrowthField(index: i).padding(.top, 22) }
+            if details {
+                LaneView(index: i, title: model.laneTitle(i)).padding(.top, 22)
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("score.detailsPanel")
+            }
+        }
+        .onChange(of: lane.phrase) { _, _ in focus = 0 }
+    }
+
+    private func header(_ i: Int, _ lane: ComposeModel.Lane, _ pending: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(model.laneTitle(i)).font(Typeface.title(30)).foregroundStyle(c.ink)
+            if model.lanes.count > 1 {
+                HStack(spacing: 4) {
+                    ForEach(model.lanes.indices, id: \.self) { k in
+                        Chip(text: model.laneTitle(k), on: k == i, height: 44) { laneIndex = k; span = nil; taps = []; lastStroke = []; picked = nil }
+                            .accessibilityIdentifier("score.lane.\(k)")
+                    }
+                }
+                .fixedSize()
+            }
+            Spacer()
+            Text(lane.status).font(Typeface.text(14)).foregroundStyle(pending ? c.accent : c.quiet).lineLimit(1)
+                .accessibilityIdentifier("score.status")
+        }
+    }
+
+    // --- the field ----------------------------------------------------------------------------------------------------
+
+    private func layout(_ size: CGSize, _ phrases: [Phrase]) -> Frame {
+        let degrees = phrases.flatMap { $0.notes.map(\.degree) }
+        let lo0 = (degrees.min() ?? 0) - 2, hi0 = (degrees.max() ?? 7) + 2
+        let rows = max(10, hi0 - lo0 + 1)
+        let lo = lo0 - (rows - (hi0 - lo0 + 1)) / 2
+        let n = max(1, Sequencer.scaleSteps(seq.state.scale).count)
+        let mid = Double(lo) + Double(rows - 1) / 2
+        let axis = min(lo + rows - 1, max(lo, Int((mid / Double(n)).rounded()) * n))
+        let top: CGFloat = 22, bottom: CGFloat = 34
+        let rowH = (size.height - top - bottom) / CGFloat(rows)
+        let ringR = min(size.height * 0.26, 86)
+        let length = max(1, phrases.first?.length ?? Phrase.tpq * 4)
+        let yAxis = top + CGFloat(Double(lo + rows - 1) - Double(axis)) * rowH
+        let ring = CGPoint(x: size.width - ringR - 26, y: yAxis)
+        return Frame(size: size, left: 34, right: ring.x - ringR - 46, top: top, rowH: rowH, length: length, lo: lo, rows: rows,
+                     axis: axis, ring: ring, ringR: ringR)
+    }
+
+    private func field(_ i: Int, _ lane: ComposeModel.Lane, pending: Bool, trying: Bool, playhead: Double?) -> some View {
+        GeometryReader { geo in
+            let shown = lane.shown
+            let base = trying ? model.trial?.base.map { lane.process.kind == .none ? $0 : lane.process.apply($0) } : nil
+            let before = (!trying && lane.history.last != lane.phrase) ? lane.history.last : nil
+            let f = layout(geo.size, [shown, base, before].compactMap { $0 })
+            Canvas { g, size in
+                composition(g, f, i, lane, shown: shown, base: base, before: before, pending: pending, trying: trying, playhead: playhead)
+            }
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in changed(v, f, lane) }
+                .onEnded { v in ended(v, f, i, lane) })
+            .accessibilityElement()
+            .accessibilityLabel("Score, \(mode.rawValue.lowercased())")
+            .accessibilityValue(shown.map { "\($0.notes.count) notes, \($0.bars) bar\($0.bars == 1 ? "" : "s")" + (trying ? ", trying a change" : "") } ?? "empty")
+            .accessibilityIdentifier("score.field")
+        }
+    }
+
+    private func composition(_ g: GraphicsContext, _ f: Frame, _ i: Int, _ lane: ComposeModel.Lane, shown: Phrase?, base: Phrase?, before: Phrase?,
+                             pending: Bool, trying: Bool, playhead: Double?) {
+        let h = f.size.height
+        // the part chosen to work on
+        if let sp = span {
+            let a = f.x(Double(sp.lowerBound)), b = f.x(Double(sp.upperBound))
+            g.fill(Path(CGRect(x: a, y: 0, width: b - a, height: h)), with: .color(c.accent.opacity(0.05)))
+            for x in [a, b] { g.fill(Path(CGRect(x: x - 0.5, y: 6, width: 1, height: h - 12)), with: .color(c.accent.opacity(0.55))) }
+        }
+        // time: bars across the axis, numbered quietly beneath
+        let p0 = shown ?? base
+        let bar = max(Phrase.tpq, p0?.bar ?? Phrase.tpq * 4)
+        var t = 0, b = 1
+        while t <= f.length {
+            let x = f.x(Double(t))
+            g.fill(Path(CGRect(x: x - 0.5, y: f.axisY - 9, width: 1, height: 18)), with: .color(c.ink.opacity(0.8)))
+            if t < f.length {
+                g.draw(Text("\(b)").font(Typeface.number(10)).foregroundColor(c.quiet), at: CGPoint(x: x + 8, y: h - 12))
+                var q = t + Phrase.tpq
+                while q < min(t + bar, f.length) { let xq = f.x(Double(q)); g.fill(Path(CGRect(x: xq - 0.25, y: f.axisY - 3, width: 0.5, height: 6)), with: .color(c.ink.opacity(0.5))); q += Phrase.tpq }
+            }
+            t += bar; b += 1
+        }
+        // the axis (the tonic), heavy, running into the cycle's ring
+        g.fill(Path(CGRect(x: 12, y: f.axisY - 1.25, width: f.ring.x - f.ringR - 12, height: 2.5)), with: .color(c.ink))
+        cycleRing(g, f, lane, playhead: playhead)
+        // other voices, when asked for: the other phrases, and copies phasing against this one
+        if others { otherVoices(g, f, i, lane) }
+        // what was, what is, what is proposed
+        if let before { draw(g, f, before, .faint) }
+        let tick = playhead.map { $0 * Double(f.length) }
+        if trying {
+            if let base { draw(g, f, base, .muted) }
+            if let shown { draw(g, f, shown, .proposed, sounding: tick) }
+        } else if pending, let old = lane.history.last {
+            draw(g, f, old, .established, sounding: tick)
+            if let shown { draw(g, f, shown, .anticipated) }
+        } else if let shown {
+            draw(g, f, shown, .established, sounding: tick)
+        }
+        // the hand at work
+        for (points, alpha) in [(lastStroke, 0.22), (stroke, 0.95)] where points.count > 1 {
+            g.stroke(smoothPath(points), with: .color(c.accent.opacity(alpha)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+        }
+        for tp in taps {
+            let r = emphasis(Self.tapVel(tp.y, h))
+            let x = f.x((f.tick(tp.x) / Double(Phrase.tpq / 4)).rounded() * Double(Phrase.tpq / 4))
+            g.fill(Path(ellipseIn: CGRect(x: x - r, y: f.axisY - r, width: 2 * r, height: 2 * r)), with: .color(c.accent))
+            g.fill(Path(CGRect(x: x - 0.25, y: 8, width: 0.5, height: h - 16)), with: .color(c.accent.opacity(0.35)))
+        }
+        if mode == .move, let p = lane.phrase, lane.process.kind == .none {
+            let k = picked ?? (p.notes.indices.contains(focus) ? focus : -1)
+            if p.notes.indices.contains(k) {
+                let n = p.notes[k]
+                let x = f.x(Double(n.at)), y0 = f.y(Double(n.degree) + Double(n.alter) * 0.5), r = emphasis(n.vel) + 6
+                g.stroke(Path(ellipseIn: CGRect(x: x - r, y: y0 - r, width: 2 * r, height: 2 * r)), with: .color(c.accent), lineWidth: 1.2)
+                if picked != nil && lift != 0 {
+                    let y1 = f.y(Double(n.degree + lift))
+                    g.stroke(Path { $0.move(to: CGPoint(x: x, y: y0)); $0.addLine(to: CGPoint(x: x, y: y1)) }, with: .color(c.accent.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    let rr = emphasis(n.vel)
+                    g.stroke(Path(ellipseIn: CGRect(x: x - rr, y: y1 - rr, width: 2 * rr, height: 2 * rr)), with: .color(c.accent), lineWidth: 1.6)
+                }
+            }
+        }
+        // the play position: a point on the axis, and a hairline through the field
+        if let ph = playhead {
+            let x = f.x(ph * Double(f.length))
+            g.fill(Path(CGRect(x: x - 0.25, y: 4, width: 0.5, height: h - 8)), with: .color(c.accent.opacity(0.35)))
+            g.fill(Path(ellipseIn: CGRect(x: x - 4.5, y: f.axisY - 4.5, width: 9, height: 9)), with: .color(c.accent))
+        }
+    }
+
+    /// The phrase's cycle: a ring the axis runs into, the play position going round it, and a fine ring within for
+    /// each time the phrase has come round as it is.
+    private func cycleRing(_ g: GraphicsContext, _ f: Frame, _ lane: ComposeModel.Lane, playhead: Double?) {
+        let s = seq.state
+        let cycles = s.voices.indices.contains(lane.voice) ? s.voices[lane.voice].cycles : 0
+        if since.phrase != lane.shown { since.phrase = lane.shown; since.cycles = cycles }
+        let rounds = max(0, cycles - since.cycles)
+        let R = f.ringR, cx = f.ring.x, cy = f.ring.y
+        g.stroke(Path(ellipseIn: CGRect(x: cx - R, y: cy - R, width: 2 * R, height: 2 * R)), with: .color(c.ink), lineWidth: 1.2)
+        for k in 0..<min(9, rounds) {
+            let r = R - 9 - CGFloat(k) * 7
+            guard r > 6 else { break }
+            g.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)), with: .color(c.ink.opacity(0.42 - Double(k) * 0.03)), lineWidth: 0.6)
+        }
+        if let ph = playhead {
+            let a = ph * 2 * .pi - .pi / 2
+            let pt = CGPoint(x: cx + R * CGFloat(cos(a)), y: cy + R * CGFloat(sin(a)))
+            g.stroke(Path { $0.move(to: CGPoint(x: cx, y: cy)); $0.addLine(to: pt) }, with: .color(c.accent.opacity(0.5)), lineWidth: 0.75)
+            g.fill(Path(ellipseIn: CGRect(x: pt.x - 5, y: pt.y - 5, width: 10, height: 10)), with: .color(c.accent))
+        }
+        g.draw(Text(rounds == 0 ? "new" : "\(rounds)×").font(Typeface.number(11)).foregroundColor(c.quiet), at: CGPoint(x: cx, y: cy + R + 14))
+    }
+
+    private func otherVoices(_ g: GraphicsContext, _ f: Frame, _ i: Int, _ lane: ComposeModel.Lane) {
+        for k in model.lanes.indices where k != i {
+            if let p = model.lanes[k].shown { draw(g, f, p, .other) }
+        }
+        guard let me = lane.shown else { return }
+        let s = seq.state
+        for p in model.players where p.technique == .phase && p.source == lane.player {
+            guard let v = model.voices(p, seq).first, s.voices.indices.contains(v) else { continue }
+            let shift = s.voices[v].phaseOffset * Double(Phrase.tpq / 4)
+            draw(g, f, me, .other, shift: shift)
+            // where the copy and the phrase meet in time: a fine ring at the meeting
+            for n in me.notes {
+                let ats = me.notes.map { (Double($0.at) + shift).truncatingRemainder(dividingBy: Double(me.length)) }
+                if ats.contains(where: { abs(($0 < 0 ? $0 + Double(me.length) : $0) - Double(n.at)) < Double(Phrase.tpq) / 16 }) {
+                    let x = f.x(Double(n.at)), y = f.y(Double(n.degree) + Double(n.alter) * 0.5), r = emphasis(n.vel) + 3.5
+                    g.stroke(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(c.cells), lineWidth: 0.9)
+                }
+            }
+        }
+    }
+
+    /// One phrase in the field, in one of the inks.
+    private func draw(_ g: GraphicsContext, _ f: Frame, _ p: Phrase, _ ink: Ink, sounding: Double? = nil, shift: Double = 0) {
+        guard !p.notes.isEmpty else { return }
+        let L = Double(f.length)
+        struct Mark { let at: Double; let end: Double; let pt: CGPoint; let r: CGFloat; let vel: Int }
+        var marks: [Mark] = p.notes.map { n in
+            var a = Double(n.at) + shift
+            if shift != 0 { a = a.truncatingRemainder(dividingBy: L); if a < 0 { a += L } }
+            let y = f.y(Double(n.degree) + Double(n.alter) * 0.5)
+            return Mark(at: a, end: a + Double(n.len) * Double(max(100, n.gate)) / 1000, pt: CGPoint(x: f.x(a), y: y), r: emphasis(n, bar: p.bar), vel: n.vel)
+        }
+        marks.sort { $0.at < $1.at }
+        let colour: Color = ink == .proposed ? c.accent : (ink == .other ? c.cells : c.ink)
+        let alpha: Double = ink == .faint ? 0.13 : (ink == .muted ? 0.4 : 1)
+        // the contour: a fine line through the points, broken where the music rests a beat or more
+        var run: [CGPoint] = []
+        var lastEnd = -Double.infinity
+        func flush() {
+            guard run.count > 1 else { run = []; return }
+            let width: CGFloat = ink == .proposed ? 1.4 : (ink == .other ? 1 : 0.8)
+            let style = ink == .anticipated ? StrokeStyle(lineWidth: width, dash: [3, 4]) : StrokeStyle(lineWidth: width, lineCap: .round)
+            let a = ink == .established ? 0.55 : (ink == .anticipated ? 0.45 : (ink == .other ? 0.75 : alpha * 0.9))
+            g.stroke(smoothPath(run), with: .color(colour.opacity(a)), style: style)
+            run = []
+        }
+        for m in marks {
+            if m.at - lastEnd >= Double(Phrase.tpq) { flush() }
+            run.append(m.pt); lastEnd = m.end
+        }
+        flush()
+        for m in marks {
+            // the stem: how far from the tonic
+            if ink == .established || ink == .proposed {
+                g.fill(Path(CGRect(x: m.pt.x - 0.25, y: min(m.pt.y, f.axisY), width: 0.5, height: abs(f.axisY - m.pt.y))), with: .color(colour.opacity(ink == .proposed ? 0.3 : 0.25)))
+            }
+            // the duration: a band from the onset
+            let w = max(0, f.x(m.end) - m.pt.x)
+            let bh = max(1.2, m.r * 0.42)
+            let band = CGRect(x: m.pt.x, y: m.pt.y - bh / 2, width: w, height: bh)
+            switch ink {
+            case .anticipated: g.stroke(Path(band), with: .color(colour.opacity(0.5)), lineWidth: 0.6)
+            case .proposed: g.fill(Path(band), with: .color(colour.opacity(0.35)))
+            case .other: g.fill(Path(band), with: .color(colour.opacity(0.35)))
+            default: g.fill(Path(band), with: .color(colour.opacity(alpha * 0.8)))
+            }
+            // the onset: a point, its size the emphasis
+            let r = ink == .other ? m.r * 0.6 : m.r
+            let dot = CGRect(x: m.pt.x - r, y: m.pt.y - r, width: 2 * r, height: 2 * r)
+            switch ink {
+            case .proposed:
+                g.fill(Path(ellipseIn: dot), with: .color(c.ground))
+                g.stroke(Path(ellipseIn: dot), with: .color(colour), lineWidth: 1.5)
+            case .anticipated:
+                g.fill(Path(ellipseIn: dot), with: .color(c.ground))
+                g.stroke(Path(ellipseIn: dot), with: .color(colour.opacity(0.8)), lineWidth: 1.1)
+            default:
+                g.fill(Path(ellipseIn: dot), with: .color(colour.opacity(ink == .other ? 0.85 : alpha)))
+            }
+            if let t = sounding, t >= m.at, t < max(m.end, m.at + Double(Phrase.tpq / 4)) {
+                let rr = m.r + 5
+                g.stroke(Path(ellipseIn: CGRect(x: m.pt.x - rr, y: m.pt.y - rr, width: 2 * rr, height: 2 * rr)), with: .color(c.accent), lineWidth: 1.2)
+            }
+        }
+    }
+
+    // --- the hand ------------------------------------------------------------------------------------------------------
+
+    static func tapVel(_ y: CGFloat, _ h: CGFloat) -> Int { Int(48 + 74 * max(0, min(1, 1 - y / max(1, h)))) }
+
+    private func grid(_ t: Double, _ g: Int = Phrase.tpq / 4, _ rule: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> Int {
+        Int((t / Double(g)).rounded(rule)) * g
+    }
+
+    private func changed(_ v: DragGesture.Value, _ f: Frame, _ lane: ComposeModel.Lane) {
+        guard let p = lane.phrase else { return }
+        switch mode {
+        case .draw: stroke.append(v.location)
+        case .select:
+            guard abs(v.translation.width) > 8 else { return }
+            let a = grid(f.tick(min(v.startLocation.x, v.location.x)), Phrase.tpq, .down)
+            let b = grid(f.tick(max(v.startLocation.x, v.location.x)), Phrase.tpq, .up)
+            span = a..<min(p.length, max(b, a + Phrase.tpq))
+        case .move:
+            guard lane.process.kind == .none else { return }
+            if picked == nil {
+                func dist(_ k: Int) -> CGFloat {
+                    let n = p.notes[k]
+                    return hypot(f.x(Double(n.at)) - v.startLocation.x, f.y(Double(n.degree) + Double(n.alter) * 0.5) - v.startLocation.y)
+                }
+                if let k = p.notes.indices.min(by: { dist($0) < dist($1) }), dist(k) < 36 { picked = k; focus = k }
+            }
+            if picked != nil { lift = Int((-v.translation.height / max(1, f.rowH)).rounded()) }
+        case .tap: break
+        }
+    }
+
+    private func ended(_ v: DragGesture.Value, _ f: Frame, _ i: Int, _ lane: ComposeModel.Lane) {
+        guard let p = lane.phrase else { stroke = []; return }
+        let moved = hypot(v.translation.width, v.translation.height)
+        switch mode {
+        case .select:
+            if moved <= 8 { span = nil }
+        case .tap:
+            guard moved <= 12 else { return }
+            taps.append(v.location)
+            tapToken += 1
+            let token = tapToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { if token == tapToken { commitTaps(f, i, p) } }
+        case .move:
+            defer { picked = nil; lift = 0 }
+            guard lane.process.kind == .none else { model.lanes[i].status = "Move works on the phrase as written: set its process to As it is"; return }
+            if let k = picked, lift != 0 { moveNote(i, p, k, lift) }
+        case .draw:
+            let pts = stroke
+            stroke = []
+            guard pts.count >= 3, let x0 = pts.map(\.x).min(), let x1 = pts.map(\.x).max(), x1 - x0 >= 24 else { return }
+            lastStroke = pts
+            let a = grid(f.tick(x0), Phrase.tpq / 4, .down)
+            let range = span ?? a..<max(grid(f.tick(x1), Phrase.tpq / 4, .up), a + Phrase.tpq / 4)
+            let inner = f.size.height - f.top - 34
+            let curve: [Float] = (0..<16).map { k in
+                let x = x0 + (x1 - x0) * CGFloat(k) / 15
+                let near = pts.sorted { abs($0.x - x) < abs($1.x - x) }.prefix(3)
+                let y = near.map(\.y).reduce(0, +) / CGFloat(max(1, near.count))
+                return Float(max(0, min(1, 1 - (y - f.top) / max(1, inner))))
+            }
+            let name = TouchSurface.shapeName(curve)
+            model.tryOut(i, "\(name) contour", seq) { $0.contour(from: range.lowerBound, to: range.upperBound, curve: curve, seed: $1) }
+        }
+    }
+
+    private func moveNote(_ i: Int, _ p: Phrase, _ k: Int, _ by: Int) {
+        guard p.notes.indices.contains(k) else { return }
+        let at = p.notes[k].at, d = p.notes[k].degree
+        model.tryOut(i, by > 0 ? "a note \(by == 1 ? "a step" : "\(by) steps") higher" : "a note \(by == -1 ? "a step" : "\(-by) steps") lower", seq) { src, _ in
+            var q = src
+            guard let j = q.notes.firstIndex(where: { $0.at == at && $0.degree == d }) else { return nil }
+            q.notes[j].degree += by
+            q.notes[j].alter = 0
+            return q
+        }
+    }
+
+    private func commitTaps(_ f: Frame, _ i: Int, _ p: Phrase) {
+        let marks = taps
+        taps = []
+        guard !marks.isEmpty else { return }
+        let ticks = marks.map { min(p.length - Phrase.tpq / 4, grid(f.tick($0.x))) }
+        let vels = marks.map { Self.tapVel($0.y, f.size.height) }
+        let bar = max(Phrase.tpq, p.bar)
+        let range = span ?? ((ticks.min()! / bar) * bar)..<min(p.length, ((ticks.max()! / bar) + 1) * bar)
+        let hits = zip(ticks, vels).filter { range.contains($0.0) }.map { (at: $0.0, vel: $0.1) }
+        guard !hits.isEmpty else { return }
+        let n = Set(hits.map(\.at)).count
+        model.tryOut(i, "a rhythm of \(n) tap\(n == 1 ? "" : "s")", seq) { $0.rhythm(from: range.lowerBound, to: range.upperBound, taps: hits, seed: $1) }
+    }
+
+    // --- modes, the rail, and the buttons that do what the hand does -----------------------------------------------------
+
+    private func modes(_ lane: ComposeModel.Lane) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 4) {
+                ForEach(Mode.allCases, id: \.self) { m in
+                    Chip(text: m.rawValue, on: mode == m, height: 44) { mode = m; taps = []; picked = nil }
+                        .accessibilityIdentifier("score.mode.\(m.rawValue)")
+                }
+            }
+            .fixedSize()
+            Text(mode.hint).font(Typeface.text(13)).foregroundStyle(c.quiet).lineLimit(1)
+            Spacer()
+            if let sp = span, let p = lane.phrase {
+                Text(TouchSurface.describe(sp, p)).font(Typeface.text(13)).foregroundStyle(c.accent)
+                Chip(text: "Whole phrase", on: false, height: 44) { span = nil }
+            }
+            Chip(text: "Other voices", on: others, height: 44) { others.toggle() }
+                .accessibilityIdentifier("score.others")
+            Chip(text: "Details", on: details, height: 44) { details.toggle() }
+                .accessibilityIdentifier("score.details")
+        }
+    }
+
+    private func rail(_ i: Int, _ trying: Bool) -> some View {
+        HStack(alignment: .center, spacing: 26) {
+            if trying {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Trying").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                    Text(model.trial?.what ?? "").font(Typeface.text(17, .medium)).foregroundStyle(c.accent).lineLimit(1)
+                        .accessibilityIdentifier("score.trying")
+                }
+                Spacer()
+                word("Another way") { model.tryAgain(seq) }
+                word("Keep", strong: true) { model.keepTrial(); lastStroke = [] }
+                word("Back") { model.backFromTrial(seq); lastStroke = [] }
+            } else {
+                word("Generate") { model.generate(i, seq) }
+                word("More like this") { model.more(i, seq) }
+                word("Develop") { model.develop(i, seq) }
+                word("Simplify") { model.simplify(i, seq) }
+                word("Answer") { model.answer(i, seq) }
+                word("Hold") { model.hold(i, seq) }
+                Spacer()
+                word("Undo") { model.undo(i, seq) }
+            }
+        }
+        .frame(minHeight: 52)
+    }
+
+    private func word(_ name: String, strong: Bool = false, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(name).font(Typeface.text(17, strong ? .semibold : .medium)).foregroundStyle(strong ? c.accent : c.ink)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("score.\(name)")
+    }
+
+    /// Move, without dragging: choose a note, then higher or lower.
+    private func moveByButtons(_ i: Int, _ lane: ComposeModel.Lane) -> some View {
+        let n = lane.phrase?.notes.count ?? 0
+        return HStack(spacing: 18) {
+            Text(n == 0 ? "No notes" : "Note \(min(focus, n - 1) + 1) of \(n)").font(Typeface.number(15)).foregroundStyle(c.ink)
+                .accessibilityIdentifier("score.move.note")
+            word("Previous note") { focus = max(0, focus - 1) }
+            word("Next note") { focus = min(max(0, n - 1), focus + 1) }
+            word("Higher") { if let p = lane.phrase, lane.process.kind == .none { moveNote(i, p, min(focus, n - 1), 1) } }
+            word("Lower") { if let p = lane.phrase, lane.process.kind == .none { moveNote(i, p, min(focus, n - 1), -1) } }
+            Spacer()
+        }
+    }
+}
+
+/// The phase ring: the phrase on the outer circle, its copy on the inner one, turned by how far ahead it is. Turn the
+/// inner ring by hand (hold, then drag round) and the copy glides to where you leave it; the exact place is read out.
+/// Where a note of the copy meets a note of the phrase, a fine line joins them across the rings.
+private struct PhaseRing: View {
+    let voice: Int
+    let phrase: Phrase?
+    @EnvironmentObject var seq: Sequencer
+    @Environment(\.palette) private var c
+    @State private var from: Double?                // the offset when the hand took the ring
+    @State private var last: Double?                // the hand's last angle
+    @State private var target: Double?
+    @State private var turned = 0.0                 // the angle turned through, unwrapped
+
+    var body: some View {
+        let v = seq.state.voices.indices.contains(voice) ? seq.state.voices[voice] : EngineState.VoiceState()
+        let steps = max(1, (phrase?.length ?? Phrase.tpq * 4) / (Phrase.tpq / 4))
+        HStack(alignment: .top, spacing: 30) {
+            TimelineView(.animation(paused: !seq.state.playing)) { _ in
+                let ph = voicePlayhead(seq, voice, at: ProcessInfo.processInfo.systemUptime)
+                GeometryReader { geo in
+                    let size = geo.size
+                    let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+                    Canvas { g, _ in ring(g, size, v, steps, ph) }
+                        .contentShape(Circle())
+                        .gesture(LongPressGesture(minimumDuration: 0.12).sequenced(before: DragGesture(minimumDistance: 0))
+                            .onChanged { value in
+                                guard case .second(true, let d?) = value else { return }
+                                let a = atan2(Double(d.location.y - centre.y), Double(d.location.x - centre.x))
+                                if from == nil { from = v.phaseState == 3 ? v.phaseGoal : v.phaseOffset; turned = 0; last = a }
+                                var da = a - (last ?? a)
+                                while da > .pi { da -= 2 * .pi }
+                                while da < -.pi { da += 2 * .pi }
+                                turned += da; last = a
+                                let raw = (from ?? 0) + turned / (2 * .pi) * Double(steps)
+                                let snapped = v.phaseMode == 2 ? raw.rounded() : (raw * 4).rounded() / 4
+                                target = max(-64, min(64, snapped))
+                            }
+                            .onEnded { _ in
+                                if let t = target { seq.phase(voice, .target, Int((t * 1000).rounded())) }
+                                target = nil; from = nil; last = nil; turned = 0
+                            })
+                }
+            }
+            .frame(width: 380, height: 380)
+            .accessibilityElement()
+            .accessibilityLabel("Phase ring: the phrase outside, its copy inside")
+            .accessibilityValue(PhasePanel.offset(v.phaseOffset))
+            .accessibilityAdjustableAction { d in seq.phase(voice, d == .increment ? .forward : .back) }
+            .accessibilityIdentifier("phase.ring")
+            VStack(alignment: .leading, spacing: 10) {
+                Text(PhasePanel.offset(target ?? v.phaseOffset)).font(Typeface.number(32)).foregroundStyle(target == nil ? c.ink : c.accent)
+                    .accessibilityIdentifier("phase.ring.readout")
+                Text(target != nil ? "Leave it here and the copy glides there"
+                     : v.phaseState == 3 && abs(v.phaseGoal - v.phaseOffset) > 0.01 ? "Gliding to " + PhasePanel.offset(v.phaseGoal).lowercased()
+                     : PhasePanel.state(v))
+                    .font(Typeface.text(15)).foregroundStyle(target != nil || v.phaseState == 3 ? c.accent : c.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("phase.ring.state")
+                Text("\(steps) steps round · \(v.phaseMode == 2 ? "whole steps" : "quarter steps")").font(Typeface.number(12)).foregroundStyle(c.quiet)
+                Text("Hold the ring, then turn it. The buttons below move it a step at a time.").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: 300, alignment: .leading)
+            .padding(.top, 40)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func ring(_ g: GraphicsContext, _ size: CGSize, _ v: EngineState.VoiceState, _ steps: Int, _ ph: Double?) {
+        let cx = size.width / 2, cy = size.height / 2
+        let R1 = min(size.width, size.height) * 0.43, R2 = R1 * 0.68
+        func at(_ step: Double, _ r: CGFloat) -> CGPoint {
+            let a = step / Double(steps) * 2 * .pi - .pi / 2
+            return CGPoint(x: cx + r * CGFloat(cos(a)), y: cy + r * CGFloat(sin(a)))
+        }
+        func circle(_ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)) }
+        g.stroke(circle(R1), with: .color(c.ink.opacity(0.7)), lineWidth: 0.8)
+        g.stroke(circle(R2), with: .color(c.cells.opacity(0.7)), lineWidth: 0.8)
+        for k in 0..<steps {                                                   // the steps round, beats longer
+            let beat = k % 4 == 0
+            let a = at(Double(k), R1 + 4), b = at(Double(k), R1 + (beat ? 14 : 8))
+            g.stroke(Path { $0.move(to: a); $0.addLine(to: b) }, with: .color(c.ink.opacity(beat ? 0.7 : 0.3)), lineWidth: beat ? 1 : 0.5)
+        }
+        guard let p = phrase, !p.notes.isEmpty else { return }
+        let step = Double(Phrase.tpq / 4)
+        let lead = p.notes.map { Double($0.at) / step }
+        func wrap(_ x: Double) -> Double { let m = x.truncatingRemainder(dividingBy: Double(steps)); return m < 0 ? m + Double(steps) : m }
+        let copy = lead.map { wrap($0 + v.phaseOffset) }
+        // where they meet: a line across the rings
+        for (k, s) in copy.enumerated() {
+            if let j = lead.firstIndex(where: { abs($0 - s) < 0.13 || abs($0 - s) > Double(steps) - 0.13 }) {
+                g.stroke(Path { $0.move(to: at(s, R2)); $0.addLine(to: at(lead[j], R1)) }, with: .color(c.ink.opacity(0.45)), lineWidth: 0.7)
+                _ = k
+            }
+        }
+        // the hands: the phrase's start, and the copy's, the arc between them how far ahead
+        let zero = at(0, R1 - 8), mine = at(v.phaseOffset, R2 - 8)
+        g.stroke(Path { $0.move(to: CGPoint(x: cx, y: cy)); $0.addLine(to: zero) }, with: .color(c.ink.opacity(0.6)), lineWidth: 0.7)
+        g.stroke(Path { $0.move(to: CGPoint(x: cx, y: cy)); $0.addLine(to: mine) }, with: .color(c.accent), lineWidth: 1.4)
+        let span = max(-Double(steps), min(Double(steps), v.phaseOffset)) / Double(steps) * 360
+        g.stroke(Path { $0.addArc(center: CGPoint(x: cx, y: cy), radius: 30, startAngle: .degrees(-90), endAngle: .degrees(-90 + span), clockwise: span < 0) },
+                 with: .color(c.accent), lineWidth: 1.4)
+        // the notes: the phrase on the outer ring, solid; the copy on the inner, olive
+        for (k, n) in p.notes.enumerated() {
+            let r = emphasis(n.vel) * 0.8
+            let o = at(lead[k], R1), i = at(copy[k], R2)
+            g.fill(Path(ellipseIn: CGRect(x: o.x - r, y: o.y - r, width: 2 * r, height: 2 * r)), with: .color(c.ink))
+            g.fill(Path(ellipseIn: CGRect(x: i.x - r * 0.85, y: i.y - r * 0.85, width: 1.7 * r, height: 1.7 * r)), with: .color(c.cells))
+        }
+        // where it is going: the copy outlined there
+        let goal: Double? = target ?? (v.phaseState == 3 && abs(v.phaseGoal - v.phaseOffset) > 0.01 ? v.phaseGoal : nil)
+        if let t = goal {
+            for (k, n) in p.notes.enumerated() {
+                let r = emphasis(n.vel) * 0.8 + 1.5
+                let q = at(wrap(lead[k] + t), R2)
+                g.stroke(Path(ellipseIn: CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r)), with: .color(c.accent.opacity(target == nil ? 0.6 : 1)), lineWidth: 1.2)
+            }
+            let hand = at(t, R2 + 10)
+            g.stroke(Path { $0.move(to: CGPoint(x: cx, y: cy)); $0.addLine(to: hand) }, with: .color(c.accent.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
+        // the play position, going round
+        if let ph {
+            let q = at(ph * Double(steps), R1)
+            g.fill(Path(ellipseIn: CGRect(x: q.x - 5, y: q.y - 5, width: 10, height: 10)), with: .color(c.accent))
+        }
+        g.fill(Path(ellipseIn: CGRect(x: cx - 2.5, y: cy - 2.5, width: 5, height: 5)), with: .color(c.ink))
+    }
+}
+
+/// An additive process as it grows: every stage a row, from the least at the top to the most below. Grow cells
+/// changes the pattern's length (rows of different lengths); Build up fills a fixed cycle, note for rest (rows of
+/// one length, the rests still to fill outlined). The stage playing is solid, what it brought in vermilion, the
+/// stages heard on the way faint, those to come outlined. Tap a stage, or hold and drag through them, to go there.
+private struct GrowthField: View {
+    let index: Int
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var cache = Rows()
+    @State private var aim: Int?
+
+    final class Rows {
+        var key: (Phrase, ComposeModel.ProcessKind, UInt32)?
+        var cached: [Phrase] = []
+        func rows(_ p: Phrase, _ pr: ComposeModel.Process) -> [Phrase] {
+            if let k = key, k.0 == p, k.1 == pr.kind, k.2 == pr.seed { return cached }
+            key = (p, pr.kind, pr.seed)
+            cached = pr.range(p).map { l in var x = pr; x.level = l; return x.apply(p) }
+            return cached
+        }
+    }
+
+    var body: some View {
+        let lane = model.lanes[index]
+        if let p = lane.phrase, lane.process.kind != .none {
+            let pr = lane.process
+            let r = pr.range(p)
+            let rows = cache.rows(p, pr)
+            let height = min(340, max(150, CGFloat(rows.count) * 20))
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(pr.kind == .cells ? "Growth" : "Build").font(Typeface.title(22)).foregroundStyle(c.ink)
+                    Text("Stage \(pr.level)").font(Typeface.number(15)).foregroundStyle(c.ink)
+                    Text(aim.map { a in var x = pr; x.level = a; return "To stage \(a): " + x.describe(p).lowercased() }
+                         ?? pr.describe(p) + (pr.auto ? (pr.direction > 0 ? " · growing" : " · shrinking") : " · staying"))
+                        .font(Typeface.text(14, aim == nil ? .regular : .medium)).foregroundStyle(aim == nil ? c.quiet : c.accent).lineLimit(1)
+                        .accessibilityIdentifier("lane\(index).growth.aim")
+                    Spacer()
+                }
+                TimelineView(.animation(paused: !seq.state.playing)) { _ in
+                    let ph = lanePlayhead(seq, lane, at: ProcessInfo.processInfo.systemUptime)
+                    GeometryReader { geo in
+                        let rowH = geo.size.height / CGFloat(max(1, rows.count))
+                        let pick = { (y: CGFloat) in r.lowerBound + min(rows.count - 1, max(0, Int(y / rowH))) }
+                        Canvas { g, size in draw(g, size, rows, pr, r, ph) }
+                            .contentShape(Rectangle())
+                            .gesture(SpatialTapGesture().onEnded { t in model.processTo(index, pick(t.location.y), seq) })
+                            .simultaneousGesture(LongPressGesture(minimumDuration: 0.15).sequenced(before: DragGesture(minimumDistance: 0))
+                                .onChanged { value in if case .second(true, let d?) = value { aim = pick(d.location.y) } }
+                                .onEnded { _ in if let a = aim { model.processTo(index, a, seq) }; aim = nil })
+                    }
+                }
+                .frame(height: height)
+                .accessibilityElement()
+                .accessibilityLabel(pr.kind == .cells ? "Growth: the stages of the cells" : "Build: the stages of the pattern")
+                .accessibilityValue("stage \(pr.level) of \(r.lowerBound) to \(r.upperBound)")
+                .accessibilityAdjustableAction { d in model.processTo(index, pr.level + (d == .increment ? 1 : -1), seq) }
+                .accessibilityIdentifier("lane\(index).growth")
+            }
+        }
+    }
+
+    private func draw(_ g: GraphicsContext, _ size: CGSize, _ rows: [Phrase], _ pr: ComposeModel.Process, _ r: ClosedRange<Int>, _ ph: Double?) {
+        let gutter: CGFloat = 40
+        let rowH = size.height / CGFloat(max(1, rows.count))
+        let longest = max(1, rows.map(\.length).max() ?? 1)
+        let W = size.width - gutter - 8
+        let now = pr.level - r.lowerBound, aimed = aim.map { $0 - r.lowerBound }
+        for (k, row) in rows.enumerated() {
+            let y = CGFloat(k) * rowH
+            let mid = y + rowH / 2
+            let scale = W / CGFloat(pr.kind == .cells ? longest : row.length)
+            let rowW = CGFloat(row.length) * scale
+            // the row's own line: its length (Grow cells) or the fixed cycle (Build up)
+            g.fill(Path(CGRect(x: gutter, y: y + rowH - 0.5, width: rowW, height: 0.5)), with: .color(c.rule))
+            if k == now || k == aimed || rowH >= 13 || k % 4 == 0 {
+                g.draw(Text("\(r.lowerBound + k)").font(Typeface.number(10)).foregroundColor(k == now ? c.ink : c.quiet), at: CGPoint(x: gutter - 16, y: mid))
+            }
+            let previous: Phrase? = k > 0 ? rows[k - 1] : nil
+            let bh = max(2, min(9, rowH * 0.5))
+            if pr.kind == .build, let full = rows.last {                   // the rests still to be filled: outlined
+                for n in full.notes where !row.notes.contains(where: { $0.at == n.at }) && k >= now {
+                    let rect = CGRect(x: gutter + CGFloat(n.at) * scale, y: mid - bh / 2, width: max(3, CGFloat(n.len) * scale - 2), height: bh)
+                    g.stroke(Path(rect), with: .color(c.ink.opacity(0.22)), lineWidth: 0.6)
+                }
+            }
+            for n in row.notes {
+                let rect = CGRect(x: gutter + CGFloat(n.at) * scale, y: mid - bh / 2, width: max(3, CGFloat(n.len) * scale - 2), height: bh)
+                let brought = pr.kind == .build && !(previous?.notes.contains(where: { $0.at == n.at }) ?? false)
+                if k == now {
+                    g.fill(Path(rect), with: .color(brought ? c.accent : c.ink))
+                } else if k < now {
+                    g.fill(Path(rect), with: .color(c.ink.opacity(0.22)))
+                } else {
+                    g.stroke(Path(rect), with: .color(c.ink.opacity(0.4)), lineWidth: 0.7)
+                }
+            }
+            if pr.kind == .cells, k == now, let prev = previous, row.length > prev.length {   // how much longer this stage is
+                let a = gutter + CGFloat(prev.length) * scale
+                g.fill(Path(CGRect(x: a, y: y + rowH - 2, width: rowW - (a - gutter), height: 2)), with: .color(c.accent))
+            }
+            if k == aimed {
+                g.stroke(Path(CGRect(x: gutter - 4, y: y + 1, width: W + 8, height: rowH - 2)), with: .color(c.accent), lineWidth: 1.2)
+            }
+            if k == now, let ph {
+                let x = gutter + CGFloat(ph) * rowW
+                g.fill(Path(ellipseIn: CGRect(x: x - 3.5, y: mid - 3.5, width: 7, height: 7)), with: .color(c.accent))
+            }
+        }
+    }
+}
+
+// MARK: - Ink studies (docs/INK.md) ---------------------------------------------------------------------------------
+//
+// The musical geometry is computed exactly (time, pitch, emphasis, phase, stage); only its drawing passes through
+// an Ink, which may vary width, taper ends, round forms a little off true and thin the ink a little. Every
+// irregularity comes from a seed tied to the mark's musical identity, never from time: a mark keeps the same
+// imperfections while the music plays, and they change only when the music does.
+
+enum InkNoise {
+    static func hash(_ i: Int, _ seed: UInt32) -> Double {
+        var x = (UInt64(bitPattern: Int64(i)) &* 0x9E3779B97F4A7C15) ^ (UInt64(seed) &* 0xC2B2AE3D27D4EB4F)
+        x ^= x >> 31; x = x &* 0xBF58476D1CE4E5B9; x ^= x >> 29
+        return Double(x % 10_000) / 10_000
+    }
+    /// Smooth noise in −1 … 1 along t.
+    static func smooth(_ t: Double, _ seed: UInt32) -> Double {
+        let i = Int(floor(t)), f = t - floor(t), u = f * f * (3 - 2 * f)
+        let a = hash(i, seed), b = hash(i + 1, seed)
+        return (a + (b - a) * u) * 2 - 1
+    }
+}
+
+struct Ink {
+    let level: Int                                        // 0 exact, 1 organic, 2 expressive
+    var wobble: Double { [0, 0.35, 1.0][level] }          // points off the true line
+    var widthVar: Double { [0, 0.14, 0.4][level] }        // of the width
+    var taper: Double { [0, 0.35, 0.85][level] }          // at a line's ends
+    var roundVar: Double { [0, 0.014, 0.045][level] }     // of a round form's radius
+    var density: Double { [0, 0.05, 0.12][level] }        // ink thinner here and there
+    var swell: Double { [0, 0.5, 1.3][level] }            // how far a melodic line swells toward its emphasis
+    var mass: Double { [0, 0.5, 1][level] }               // how far sustained and structural forms grow into masses
+    static let names = ["Exact", "Organic", "Expressive"]
+
+    func alpha(_ seed: UInt32) -> Double { 1 - density * InkNoise.hash(7, seed) }
+
+    /// Points along a smooth curve through `pts`, with each one's width interpolated from `widths`.
+    static func sampled(_ pts: [CGPoint], _ widths: [CGFloat], per: Int = 10) -> ([CGPoint], [CGFloat]) {
+        guard pts.count > 2 else { return (pts, widths) }
+        var out: [CGPoint] = [], ws: [CGFloat] = []
+        for i in 0..<(pts.count - 1) {
+            let p0 = pts[max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[min(pts.count - 1, i + 2)]
+            for k in 0..<per {
+                let t = CGFloat(k) / CGFloat(per), t2 = t * t, t3 = t2 * t
+                func cr(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> CGFloat {
+                    0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
+                }
+                out.append(CGPoint(x: cr(p0.x, p1.x, p2.x, p3.x), y: cr(p0.y, p1.y, p2.y, p3.y)))
+                ws.append(widths[i] + (widths[i + 1] - widths[i]) * t)
+            }
+        }
+        out.append(pts[pts.count - 1]); ws.append(widths[widths.count - 1])
+        return (out, ws)
+    }
+
+    /// A line of ink along points, its width given at each point, then varied and tapered; filled as one shape.
+    func stroke(_ g: GraphicsContext, _ pts: [CGPoint], widths: [CGFloat], _ color: Color, seed: UInt32, struck: Bool = false) {
+        guard pts.count > 1, widths.count == pts.count else { return }
+        var s: [Double] = [0]
+        for i in 1..<pts.count { s.append(s[i - 1] + Double(hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y))) }
+        let L = s[s.count - 1]
+        guard L > 0.5 else { return }
+        let e = min(36, L * 0.22)
+        func sm(_ x: Double) -> Double { let c = max(0, min(1, x)); return c * c * (3 - 2 * c) }
+        var left: [CGPoint] = [], right: [CGPoint] = []
+        for i in 0..<pts.count {
+            let a = pts[max(0, i - 1)], b = pts[min(pts.count - 1, i + 1)]
+            var tx = b.x - a.x, ty = b.y - a.y
+            let len = max(0.0001, hypot(tx, ty)); tx /= len; ty /= len
+            let nx = -ty, ny = tx
+            let tp = struck ? taper * 0.55 : taper
+            let tip = e > 0 ? (1 - tp) + tp * (struck ? 1 : sm(s[i] / e)) * sm((L - s[i]) / (struck ? min(L * 0.7, e * 2.5) : e)) : 1
+            let w = max(0.35, Double(widths[i]) * (1 + widthVar * InkNoise.smooth(s[i] / 38, seed)) * tip)
+            let off = wobble * InkNoise.smooth(s[i] / 70, seed &+ 11)
+            let cx = Double(pts[i].x) + Double(nx) * off, cy = Double(pts[i].y) + Double(ny) * off
+            left.append(CGPoint(x: cx + Double(nx) * w / 2, y: cy + Double(ny) * w / 2))
+            right.append(CGPoint(x: cx - Double(nx) * w / 2, y: cy - Double(ny) * w / 2))
+        }
+        var path = Path()
+        path.addLines(left + right.reversed())
+        path.closeSubpath()
+        g.fill(path, with: .color(color.opacity(alpha(seed))))
+    }
+
+    /// A straight line, divided finely enough for the ink to act on it.
+    func line(_ g: GraphicsContext, _ a: CGPoint, _ b: CGPoint, width: CGFloat, _ color: Color, seed: UInt32, struck: Bool = false) {
+        let n = max(2, Int(hypot(b.x - a.x, b.y - a.y) / 6))
+        let pts = (0...n).map { k in CGPoint(x: a.x + (b.x - a.x) * CGFloat(k) / CGFloat(n), y: a.y + (b.y - a.y) * CGFloat(k) / CGFloat(n)) }
+        stroke(g, pts, widths: Array(repeating: width, count: pts.count), color, seed: seed, struck: struck)
+    }
+
+    /// A round form a little off true (exactly round at the exact level).
+    func blob(_ c: CGPoint, _ r: CGFloat, seed: UInt32) -> Path {
+        if level == 0 { return Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
+        let p1 = InkNoise.hash(1, seed) * 2 * .pi, p2 = InkNoise.hash(2, seed) * 2 * .pi, p3 = InkNoise.hash(3, seed) * 2 * .pi
+        var path = Path()
+        for k in 0..<56 {
+            let th = Double(k) / 56 * 2 * .pi
+            let rr = Double(r) * (1 + roundVar * (0.55 * sin(2 * th + p1) + 0.3 * sin(3 * th + p2) + 0.15 * sin(5 * th + p3)))
+            let pt = CGPoint(x: Double(c.x) + rr * cos(th), y: Double(c.y) + rr * sin(th))
+            if k == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
+        path.closeSubpath()
+        return path
+    }
+    func disc(_ g: GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ color: Color, seed: UInt32) {
+        g.fill(blob(c, r, seed: seed), with: .color(color.opacity(alpha(seed))))
+    }
+    func circle(_ g: GraphicsContext, _ c: CGPoint, _ r: CGFloat, width: CGFloat, _ color: Color, seed: UInt32) {
+        arc(g, c, r, from: 0, to: 1, width: width, color, seed: seed)
+    }
+
+    /// A band of ink round a centre, from one fraction of the turn to another (0 at the top, clockwise), its width
+    /// varied along the turn; tapered at its ends when it is not whole.
+    func arc(_ g: GraphicsContext, _ c: CGPoint, _ r: CGFloat, from a0: Double, to a1: Double, width: CGFloat, _ color: Color, seed: UInt32) {
+        let whole = a1 - a0 >= 0.999
+        let n = max(8, Int(abs(a1 - a0) * 160))
+        let p1 = InkNoise.hash(4, seed) * 2 * .pi, p2 = InkNoise.hash(5, seed) * 2 * .pi
+        var outer: [CGPoint] = [], inner: [CGPoint] = []
+        for k in 0...n {
+            let f = a0 + (a1 - a0) * Double(k) / Double(n)
+            let th = f * 2 * .pi - .pi / 2
+            let rr = Double(r) * (1 + roundVar * 0.6 * sin(2 * th + p2))
+            var w = Double(width) * (1 + widthVar * 0.9 * sin(th + p1))
+            if !whole {
+                let len = Double(r) * 2 * .pi * abs(a1 - a0)
+                let u = Double(k) / Double(n), e = min(0.45, max(18, min(70, len * 0.18)) / max(1, len))
+                let x = min(1, min(u, 1 - u) / max(0.001, e)), tip = x * x * (3 - 2 * x)
+                w *= (1 - taper) + taper * tip
+            }
+            w = max(0.35, w)
+            outer.append(CGPoint(x: Double(c.x) + (rr + w / 2) * cos(th), y: Double(c.y) + (rr + w / 2) * sin(th)))
+            inner.append(CGPoint(x: Double(c.x) + (rr - w / 2) * cos(th), y: Double(c.y) + (rr - w / 2) * sin(th)))
+        }
+        var path = Path()
+        if whole {
+            path.addLines(outer); path.closeSubpath()
+            path.addLines(inner.reversed()); path.closeSubpath()
+            g.fill(path, with: .color(color.opacity(alpha(seed))), style: FillStyle(eoFill: true))
+        } else {
+            path.addLines(outer + inner.reversed()); path.closeSubpath()
+            g.fill(path, with: .color(color.opacity(alpha(seed))))
+        }
+    }
+}
+
+/// The studies' own grounds: nearly white paper and rich black ink, or the inverse; grey only where needed;
+/// vermilion only where something is happening to the music now.
+struct StudyPalette {
+    let ground, ink, gray, faint, accent: Color
+    static let light = StudyPalette(ground: Color(hex: 0xF5F3EE), ink: Color(hex: 0x131313), gray: Color(hex: 0x8E8B85),
+                                    faint: Color(hex: 0xDCD9D2), accent: Color(hex: 0xB2432B))
+    static let inverted = StudyPalette(ground: Color(hex: 0x111111), ink: Color(hex: 0xF0EDE6), gray: Color(hex: 0x77746E),
+                                       faint: Color(hex: 0x2C2B29), accent: Color(hex: 0xDD6A4C))
+}
+
+/// What the ensemble has actually played: each player's notes, as they sounded, over the last few bars.
+final class Heard {
+    struct Note { var start: Double; var end: Double?; let midi: Int }
+    var notes: [Int: [Note]] = [:]                 // player → notes
+    private var sounding: [Int: Set<Int>] = [:]
+    var lastPos = -1.0
+    var phrase: Phrase?
+    var cyclesAt = 0
+
+    @MainActor func listen(_ seq: Sequencer, _ model: ComposeModel, _ now: TimeInterval, window: Double) {
+        let s = seq.state
+        guard s.playing else { return }
+        let pos = s.position(at: now)
+        if pos < lastPos - 0.5 { notes = [:]; sounding = [:] }              // started again
+        lastPos = pos
+        for p in model.players {
+            var on: Set<Int> = []
+            for v in model.voices(p, seq) where s.voices.indices.contains(v) { on.formUnion(s.voices[v].notes.map(Int.init)) }
+            let was = sounding[p.id] ?? []
+            var list = notes[p.id] ?? []
+            for m in on.subtracting(was) { list.append(Note(start: pos, end: nil, midi: m)) }
+            for m in was.subtracting(on) { if let k = list.lastIndex(where: { $0.midi == m && $0.end == nil }) { list[k].end = pos } }
+            list.removeAll { $0.start < pos - window * 2 }
+            notes[p.id] = list
+            sounding[p.id] = on
+        }
+    }
+}
+
+private struct StudiesView: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @AppStorage("studyKind") private var study = 0
+    @AppStorage("studyInk") private var ink = 3
+    @AppStorage("studyInverted") private var inverted = false
+    @State private var heard = Heard()
+
+    private static let studies = ["A · The graphic score", "B · The living process", "C · The ensemble"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text("Ink studies").font(Typeface.title(30)).foregroundStyle(c.ink)
+                Text("The same music in three hands: exact, organic, expressive. Only the drawing differs.")
+                    .font(Typeface.text(14)).foregroundStyle(c.quiet)
+                Spacer()
+            }
+            HStack(spacing: 10) {
+                pick(Self.studies, $study, "study.kind")
+                Spacer()
+                pick(Ink.names + ["All three"], $ink, "study.ink")
+                Chip(text: inverted ? "Inverted" : "Light", on: inverted, height: 44) { inverted.toggle() }
+                    .accessibilityIdentifier("study.ground")
+            }
+            TimelineView(.animation(paused: !seq.state.playing)) { _ in
+                let now = ProcessInfo.processInfo.systemUptime
+                let _ = heard.listen(seq, model, now, window: window)
+                if ink == 3 {
+                    VStack(spacing: 3) { ForEach(0..<3, id: \.self) { k in panel(k, height: 272, now) } }
+                } else {
+                    panel(ink, height: 640, now)
+                }
+            }
+        }
+    }
+
+    private var window: Double { Double(max(1, seq.state.beatsPerBar) * 2) }
+
+    private func pick(_ names: [String], _ value: Binding<Int>, _ id: String) -> some View {
+        HStack(spacing: 4) {
+            ForEach(names.indices, id: \.self) { k in
+                Chip(text: names[k], on: value.wrappedValue == k, height: 44) { value.wrappedValue = k }
+                    .accessibilityIdentifier("\(id).\(k)")
+            }
+        }
+        .fixedSize()
+    }
+
+    private func panel(_ level: Int, height: CGFloat, _ now: TimeInterval) -> some View {
+        let pal = inverted ? StudyPalette.inverted : StudyPalette.light
+        return Canvas { g, size in
+            g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(pal.ground))
+            let k = Ink(level: level)
+            switch study {
+            case 0: scoreStudy(g, size, k, pal, now)
+            case 1: processStudy(g, size, k, pal, now)
+            default: ensembleStudy(g, size, k, pal, now)
+            }
+            g.draw(Text(Ink.names[level].uppercased()).font(Typeface.text(10, .medium)).foregroundColor(pal.gray),
+                   at: CGPoint(x: size.width - 16, y: size.height - 14), anchor: .trailing)
+        }
+        .frame(height: height)
+        .accessibilityElement()
+        .accessibilityLabel("\(Self.studies[study]), \(Ink.names[level].lowercased()) ink")
+        .accessibilityIdentifier("study.panel.\(level)")
+    }
+
+    private func caption(_ g: GraphicsContext, _ text: String, _ at: CGPoint, _ pal: StudyPalette) {
+        g.draw(Text(text).font(Typeface.text(11)).foregroundColor(pal.gray), at: at, anchor: .leading)
+    }
+
+    // --- A: the graphic score --------------------------------------------------------------------------------------
+    // The melody across time on its tonic axis (a long fine line, edge to edge). The contour is a line of ink that
+    // swells toward the emphasised notes; each note a point sized by its emphasis; a sustained note a band whose mass
+    // grows with its length and weight. The phrase's cycle is a ring the axis runs to: its black arc is how far the
+    // phrase has gone round this time; fine rings within, how many times it has come round as it is. The previous
+    // version stays as a grey afterimage. One long vertical: the next bar line, where any change will land.
+    private func scoreStudy(_ g: GraphicsContext, _ size: CGSize, _ k: Ink, _ pal: StudyPalette, _ now: TimeInterval) {
+        let lane = model.lanes[0]
+        guard let p = lane.shown, p.length > 0 else { return }
+        let W = size.width, H = size.height
+        let prev = lane.history.last.flatMap { $0 != lane.phrase ? $0 : nil }
+        let degs = (p.notes + (prev?.notes ?? [])).map(\.degree)
+        let lo = (degs.min() ?? 0) - 2, hi = (degs.max() ?? 7) + 2
+        let rows = max(9, hi - lo)
+        let n = max(1, Sequencer.scaleSteps(seq.state.scale).count)
+        let mid = Double(lo + hi) / 2
+        let axis = Int((mid / Double(n)).rounded()) * n
+        let x0 = W * 0.05, x1 = W * 0.60
+        let top = H * 0.1, bot = H * 0.9
+        func x(_ t: Double) -> CGFloat { x0 + CGFloat(t / Double(p.length)) * (x1 - x0) }
+        func y(_ d: Double) -> CGFloat { bot - CGFloat((d - Double(lo) + Double(rows - (hi - lo)) / 2) / Double(rows)) * (bot - top) }
+        let ay = y(Double(axis))
+        let ring = CGPoint(x: W * 0.79, y: ay), R = min(H * 0.3, W * 0.12)
+        let ph = lanePlayhead(seq, lane, at: now)
+        let seed = UInt32(truncatingIfNeeded: p.shape &+ p.surface &+ UInt32(p.notes.count))
+        // the axis, edge to edge
+        k.line(g, CGPoint(x: 0, y: ay), CGPoint(x: W, y: ay), width: 1.1 + CGFloat(k.mass) * 0.5, pal.ink, seed: 101)
+        // the next bar line
+        if let ph {
+            let t = ph * Double(p.length), bar = Double(max(Phrase.tpq, p.bar))
+            var nb = (t / bar).rounded(.up) * bar; if nb >= Double(p.length) { nb = 0 }
+            k.line(g, CGPoint(x: x(nb), y: H * 0.04), CGPoint(x: x(nb), y: H * 0.96), width: 0.6, pal.gray, seed: 202)
+        }
+        // the afterimage of what was
+        if let prev {
+            let pts = prev.notes.map { CGPoint(x: x(Double($0.at)), y: y(Double($0.degree) + Double($0.alter) * 0.5)) }
+            if pts.count > 1 { let (sp, sw) = Ink.sampled(pts, Array(repeating: 0.7, count: pts.count)); k.stroke(g, sp, widths: sw, pal.gray.opacity(0.6), seed: seed &+ 5) }
+            for (i, q) in pts.enumerated() { k.disc(g, q, 1.8, pal.gray, seed: seed &+ UInt32(i) &+ 300) }
+        }
+        // the notes: stems, bands, then the contour line, then the points
+        let em = p.notes.map { emphasis($0, bar: p.bar) }
+        let emMax = max(1, em.max() ?? 1)
+        let pts = p.notes.map { CGPoint(x: x(Double($0.at)), y: y(Double($0.degree) + Double($0.alter) * 0.5)) }
+        for (i, nt) in p.notes.enumerated() {
+            let q = pts[i]
+            k.line(g, q, CGPoint(x: q.x, y: ay), width: 0.45, pal.gray.opacity(0.7), seed: seed &+ UInt32(i) &+ 400)
+            let end = x(Double(nt.at) + Double(nt.len) * Double(max(100, nt.gate)) / 1000)
+            let sustain = min(1, Double(nt.len) / Double(Phrase.tpq * 2))
+            let hb = 2 + CGFloat(k.mass) * 12 * CGFloat(sustain) * em[i] / emMax
+            if end - q.x > 3 { k.line(g, q, CGPoint(x: end, y: q.y), width: hb, pal.ink, seed: seed &+ UInt32(i) &+ 500, struck: true) }
+        }
+        var runs: [[Int]] = [[]]
+        for i in p.notes.indices {
+            if i > 0, p.notes[i].at - (p.notes[i - 1].at + p.notes[i - 1].len) >= Phrase.tpq { runs.append([]) }
+            runs[runs.count - 1].append(i)
+        }
+        for (r, run) in runs.enumerated() where run.count > 1 {
+            let ws = run.map { 1.1 + CGFloat(k.swell) * 2.4 * em[$0] / emMax }
+            let (sp, sw) = Ink.sampled(run.map { pts[$0] }, ws)
+            k.stroke(g, sp, widths: sw, pal.ink, seed: seed &+ UInt32(r) &+ 600)
+        }
+        for (i, q) in pts.enumerated() { k.disc(g, q, em[i] * 1.15, pal.ink, seed: seed &+ UInt32(i) &+ 700) }
+        // the cycle: the arc gone round, and the rounds before
+        let s = seq.state
+        let cycles = s.voices.indices.contains(lane.voice) ? s.voices[lane.voice].cycles : 0
+        if heard.phrase != p { heard.phrase = p; heard.cyclesAt = cycles }
+        let rounds = max(0, cycles - heard.cyclesAt)
+        k.circle(g, ring, R, width: 1, pal.ink, seed: 800)
+        let heavy = R * CGFloat([0.16, 0.22, 0.32][k.level])
+        k.arc(g, ring, R, from: 0, to: max(0.002, ph ?? 1), width: heavy, pal.ink, seed: 801)
+        for j in 0..<min(7, rounds) {
+            let rr = R - heavy / 2 - 10 - CGFloat(j) * 7
+            guard rr > 8 else { break }
+            k.circle(g, ring, rr, width: 0.6, pal.ink.opacity(0.7), seed: 810 &+ UInt32(j))
+        }
+        // the play position: the one vermilion mark
+        if let ph { k.disc(g, CGPoint(x: x(ph * Double(p.length)), y: ay), 4.5, pal.accent, seed: 900) }
+        caption(g, "Melody · \(p.bars) bar\(p.bars == 1 ? "" : "s") · \(p.notes.count) notes" + (rounds > 0 ? " · heard \(rounds)× as it is" : ""), CGPoint(x: 16, y: H - 14), pal)
+    }
+
+    // --- B: the living process -------------------------------------------------------------------------------------
+    // Phase as an orbit: the phrase on the outer circle, its copy on the inner, turned by how far ahead it actually
+    // is; the black arc between them is that displacement, its mass growing as they part. Where a note of the copy
+    // meets a note of the phrase, a line crosses between the circles. The vermilion radius is the play position.
+    // Beside it, the additive process as a growing form: each stage a line of bands, the stage playing heavy, those
+    // heard before fine, those to come only as points.
+    private func processStudy(_ g: GraphicsContext, _ size: CGSize, _ k: Ink, _ pal: StudyPalette, _ now: TimeInterval) {
+        let W = size.width, H = size.height
+        let s = seq.state
+        let phasePlayer = model.players.first { $0.technique == .phase }
+        let pv = phasePlayer.flatMap { model.voices($0, seq).first }
+        let source = phasePlayer.flatMap { model.plays($0.source) } ?? model.lanes[0].shown
+        let v = pv.flatMap { s.voices.indices.contains($0) ? s.voices[$0] : nil }
+        let offset = v?.phaseOffset ?? 0
+        let c0 = CGPoint(x: W * 0.27, y: H * 0.5), R1 = min(H * 0.42, W * 0.22), R2 = R1 * 0.64
+        if let p = source, p.length > 0 {
+            let steps = Double(max(1, p.length / (Phrase.tpq / 4)))
+            func at(_ step: Double, _ r: CGFloat) -> CGPoint {
+                let a = step / steps * 2 * .pi - .pi / 2
+                return CGPoint(x: c0.x + r * CGFloat(cos(a)), y: c0.y + r * CGFloat(sin(a)))
+            }
+            func wrap(_ x: Double) -> Double { let m = x.truncatingRemainder(dividingBy: steps); return m < 0 ? m + steps : m }
+            let lead = p.notes.map { Double($0.at) / Double(Phrase.tpq / 4) }
+            let copy = lead.map { wrap($0 + offset) }
+            k.circle(g, c0, R1, width: 1.1 + CGFloat(k.mass) * 5, pal.ink, seed: 1001)
+            k.circle(g, c0, R2, width: 0.8 + CGFloat(k.mass) * 1.2, pal.ink.opacity(0.8), seed: 1002)
+            k.line(g, CGPoint(x: 0, y: c0.y), CGPoint(x: c0.x + R1 * 1.35, y: c0.y), width: 0.5, pal.gray, seed: 1003)
+            // the displacement, as mass
+            let frac = max(-1, min(1, offset / steps))
+            let Rm = (R1 + R2) / 2, wm = (R1 - R2) * CGFloat([0.35, 0.5, 0.72][k.level])
+            if abs(frac) > 0.002 { k.arc(g, c0, Rm, from: min(0, frac), to: max(0, frac), width: wm, pal.ink, seed: 1004) }
+            // where they meet
+            for (i, q) in copy.enumerated() {
+                if let j = lead.firstIndex(where: { abs($0 - q) < 0.13 || abs($0 - q) > steps - 0.13 }) {
+                    k.line(g, at(q, R2), at(lead[j], R1), width: 0.7, pal.ink, seed: 1100 &+ UInt32(i))
+                }
+            }
+            let em = p.notes.map { emphasis($0, bar: p.bar) }
+            for (i, _) in p.notes.enumerated() {
+                let r = em[i] * 0.85 + CGFloat(k.mass) * 2
+                k.disc(g, at(lead[i], R1), r, pal.ink, seed: 1200 &+ UInt32(i))
+                let q = at(copy[i], R2)
+                k.disc(g, q, r * 0.8 + 1.5, pal.ground, seed: 1300 &+ UInt32(i))
+                k.circle(g, q, r * 0.8, width: 1.2, pal.ink, seed: 1400 &+ UInt32(i))
+            }
+            if let ph = pv.flatMap({ voicePlayhead(seq, $0, at: now) }) ?? lanePlayhead(seq, model.lanes[0], at: now) {
+                k.line(g, c0, at(ph * steps, R1 * 1.12), width: 1.2, pal.accent, seed: 1500)
+            }
+            k.disc(g, c0, 3, pal.ink, seed: 1501)
+            caption(g, phasePlayer == nil ? "Phase · no phase player: the copy rests on the phrase"
+                    : "Phase · " + PhasePanel.offset(offset).lowercased() + (v.map { " · " + PhasePanel.state($0).lowercased() } ?? ""),
+                    CGPoint(x: 16, y: H - 14), pal)
+        }
+        // growth
+        let li = model.lanes.indices.first { model.lanes[$0].process.kind != .none }
+        var pr = li.map { model.lanes[$0].process } ?? ComposeModel.Process()
+        guard let base = li.flatMap({ model.lanes[$0].phrase }) ?? model.lanes[0].phrase else { return }
+        if li == nil { pr.kind = .cells; pr.level = 0 }
+        let range = pr.range(base)
+        let rows = range.map { l -> Phrase in var x = pr; x.level = l; return x.apply(base) }
+        guard !rows.isEmpty else { return }
+        let gx0 = W * 0.58, gx1 = W * 0.97, gy0 = H * 0.1, gy1 = H * 0.86
+        let step = min(26, (gy1 - gy0) / CGFloat(max(1, rows.count)))
+        let longest = Double(max(1, rows.map(\.length).max() ?? 1))
+        let now0 = pr.level - range.lowerBound
+        let ph = li.flatMap { lanePlayhead(seq, model.lanes[$0], at: now) }
+        for (r, row) in rows.enumerated() {
+            let yy = gy0 + CGFloat(r) * step + step / 2
+            let scale = (gx1 - gx0) / CGFloat(pr.kind == .cells ? longest : Double(max(1, row.length)))
+            let rseed = UInt32(2000 + r * 37)
+            if r < now0 {
+                k.line(g, CGPoint(x: gx0, y: yy), CGPoint(x: gx0 + CGFloat(row.length) * scale, y: yy), width: 0.5, pal.gray, seed: rseed)
+                for (i, n) in row.notes.enumerated() { k.disc(g, CGPoint(x: gx0 + CGFloat(n.at) * scale, y: yy), 1.4, pal.gray, seed: rseed &+ UInt32(i)) }
+            } else if r == now0 {
+                k.line(g, CGPoint(x: gx0, y: yy), CGPoint(x: gx0 + CGFloat(row.length) * scale, y: yy), width: 0.8, pal.ink, seed: rseed)
+                for (i, n) in row.notes.enumerated() {
+                    let a = CGPoint(x: gx0 + CGFloat(n.at) * scale, y: yy), b = CGPoint(x: gx0 + CGFloat(n.at + n.len) * scale - 2, y: yy)
+                    k.line(g, a, b, width: 5 + CGFloat(k.mass) * 7, pal.ink, seed: rseed &+ UInt32(i) &+ 50, struck: true)
+                }
+                if let ph { k.disc(g, CGPoint(x: gx0 + CGFloat(ph) * CGFloat(row.length) * scale, y: yy - 11), 3.5, pal.accent, seed: 2999) }
+            } else {
+                for (i, n) in row.notes.enumerated() { k.disc(g, CGPoint(x: gx0 + CGFloat(n.at) * scale, y: yy), 1.1, pal.ink.opacity(0.55), seed: rseed &+ UInt32(i)) }
+            }
+        }
+        caption(g, (li == nil ? "Grow cells on the melody, as it would go · " : "\(pr.kind.name) · ") + "stage \(pr.level), from \(range.lowerBound) to \(range.upperBound)",
+                CGPoint(x: gx0, y: H - 14), pal)
+    }
+
+    // --- C: the ensemble -------------------------------------------------------------------------------------------
+    // What each player actually played over the last two bars, drawn where and when it sounded: time across (the
+    // two bars come round and are drawn over, the pass before left as an afterimage), pitch up. Each technique has
+    // its own quality of line: the melody a substantial line; a second melody the same, lighter; the counter-line
+    // a firm line of open points; the T-voice a fine line close beneath; canon and phase the melody's line again,
+    // thinner and grey; harmony as sustained masses behind; ostinato short repeated strokes; a process fine points.
+    // Where the melody and another line cross in pitch, an open circle marks the crossing.
+    private func ensembleStudy(_ g: GraphicsContext, _ size: CGSize, _ k: Ink, _ pal: StudyPalette, _ now: TimeInterval) {
+        let W = size.width, H = size.height
+        let s = seq.state
+        let win = window
+        let pos = s.playing ? s.position(at: now) : heard.lastPos
+        var start = floor(pos / win) * win - win                      // the last two bars heard whole
+        let all0 = heard.notes.values.flatMap { $0 }
+        if !all0.contains(where: { $0.start < start + win && $0.start >= start }) { start += win }   // none yet: what there is
+        let pass = { (n: Heard.Note) in n.start >= start && n.start < start + win }
+        let all = all0.filter(pass)
+        guard !all.isEmpty else { caption(g, "Press Play: the ensemble is drawn as it plays", CGPoint(x: 16, y: H / 2), pal); return }
+        let lo = Double((all.map(\.midi).min() ?? 48) - 2), hi = Double((all.map(\.midi).max() ?? 72) + 2)
+        let x0 = W * 0.05, x1 = W * 0.95, top = H * 0.1, bot = H * 0.84
+        func x(_ b: Double) -> CGFloat { x0 + CGFloat(max(0, min(1, (b - start) / win))) * (x1 - x0) }
+        func y(_ m: Int) -> CGFloat { bot - CGFloat((Double(m) - lo) / max(1, hi - lo)) * (bot - top) }
+        func endX(_ n: Heard.Note) -> CGFloat { x(min(n.end ?? pos, start + win)) }
+        // time: a fine line beneath, the bar between the two
+        k.line(g, CGPoint(x: 0, y: bot + 18), CGPoint(x: W, y: bot + 18), width: 0.6, pal.gray, seed: 3001)
+        let mid = x0 + (x1 - x0) / 2
+        k.line(g, CGPoint(x: mid, y: top - 14), CGPoint(x: mid, y: bot + 24), width: 0.5, pal.gray.opacity(0.7), seed: 3002)
+        var melodyLine: [CGPoint] = []
+        var others: [[CGPoint]] = []
+        var labels: [CGRect] = []
+        func label(_ text: String, _ at: CGPoint) {
+            var r = CGRect(x: at.x + 6, y: at.y - 20, width: CGFloat(text.count) * 6.5 + 4, height: 14)
+            while labels.contains(where: { $0.intersects(r) }) { r.origin.y -= 14 }
+            labels.append(r)
+            g.draw(Text(text).font(Typeface.text(11)).foregroundColor(pal.gray), at: CGPoint(x: r.minX, y: r.midY), anchor: .leading)
+        }
+        let order = model.players.sorted { a, b in a.technique == .harmony && b.technique != .harmony }   // masses first, behind
+        for p in order {
+            let cur = (heard.notes[p.id] ?? []).filter(pass).sorted { $0.start < $1.start }
+            guard !cur.isEmpty else { continue }
+            let sd = UInt32(truncatingIfNeeded: p.id &* 977)
+            switch p.technique {
+            case .harmony:
+                // sustained harmony as mass: each chord a block from its lowest tone to its highest, for as long as it
+                // sounds; its top voice the firm edge
+                var groups: [[Heard.Note]] = []
+                for n in cur { if let l = groups.last?.first, abs(l.start - n.start) < 0.06 { groups[groups.count - 1].append(n) } else { groups.append([n]) } }
+                for (gi, gr) in groups.enumerated() {
+                    guard let a = gr.map(\.midi).min(), let b = gr.map(\.midi).max() else { continue }
+                    let xa = x(gr[0].start), xb = max(xa + 4, gr.map(endX).max() ?? xa + 4)
+                    // a faint vertical tie from the lowest tone to the highest, each tone a struck band beneath it
+                    k.line(g, CGPoint(x: xa, y: y(a)), CGPoint(x: xa, y: y(b)), width: 0.6 + CGFloat(k.mass), pal.gray, seed: sd &+ UInt32(gi) &+ 5)
+                    for (ti, n) in gr.enumerated() {
+                        let top = n.midi == b
+                        k.line(g, CGPoint(x: xa, y: y(n.midi)), CGPoint(x: xb - 2, y: y(n.midi)),
+                               width: (top ? 2.2 : 1.6) + CGFloat(k.mass) * (top ? 4 : 2.5),
+                               pal.ink.opacity(top ? 0.7 : [0.28, 0.34, 0.42][k.level]), seed: sd &+ UInt32(gi * 8 + ti) &+ 10, struck: true)
+                    }
+                }
+                if let f = groups.first?.first { label(p.name, CGPoint(x: x(f.start), y: y(groups[0].map(\.midi).max() ?? f.midi))) }
+            case .ostinato:
+                for (i, n) in cur.enumerated() {
+                    k.line(g, CGPoint(x: x(n.start), y: y(n.midi)), CGPoint(x: max(x(n.start) + 5, min(endX(n), x(n.start) + 14)), y: y(n.midi)), width: 3, pal.ink, seed: sd &+ UInt32(i), struck: true)
+                }
+                label(p.name, CGPoint(x: x(cur[0].start), y: y(cur[0].midi)))
+            default:
+                let pts = cur.map { CGPoint(x: x($0.start), y: y($0.midi)) }
+                let main = p.technique == .melody || p.technique == .second
+                let follower = p.technique == .canon || p.technique == .phase
+                let colour = follower ? pal.gray : (p.technique == .second ? pal.ink.opacity(0.75) : pal.ink)
+                let w: CGFloat = main ? 1.6 + CGFloat(k.swell) * 0.8 : (p.technique == .counter ? 1.1 : (p.technique == .process ? 0.4 : 0.7))
+                if pts.count > 1, p.technique != .process {
+                    let (sp, sw) = Ink.sampled(pts, pts.indices.map { i in main ? w * (1 + CGFloat(k.swell) * 0.5 * CGFloat(i % 2)) : w })
+                    k.stroke(g, sp, widths: sw, colour, seed: sd &+ 2)
+                }
+                for (i, n) in cur.enumerated() {
+                    let q = pts[i]
+                    if main, endX(n) - q.x > 6 { k.line(g, q, CGPoint(x: endX(n), y: q.y), width: 2 + CGFloat(k.mass) * 5, colour, seed: sd &+ UInt32(i) &+ 30, struck: true) }
+                    switch p.technique {
+                    case .counter:
+                        k.disc(g, q, 4.2, pal.ground, seed: sd &+ UInt32(i))
+                        k.circle(g, q, 3.6, width: 1.1, pal.ink, seed: sd &+ UInt32(i) &+ 60)
+                    case .tvoice: k.disc(g, q, 2.2, pal.ink, seed: sd &+ UInt32(i))
+                    case .process: k.disc(g, q, 1.8, pal.ink, seed: sd &+ UInt32(i))
+                    default: k.disc(g, q, main ? 5 + CGFloat(k.mass) * 2 : 2.6, colour, seed: sd &+ UInt32(i))
+                    }
+                }
+                if p.technique == .melody { melodyLine = pts } else if p.technique != .process && !follower { others.append(pts) }
+                label(p.name, pts[0])
+            }
+        }
+        // crossings: where the melody and another line pass through the same pitch at the same time
+        if melodyLine.count > 1 {
+            for (oi, line) in others.enumerated() where line.count > 1 {
+                for i in 0..<(melodyLine.count - 1) {
+                    for j in 0..<(line.count - 1) {
+                        if let q = Self.cross(melodyLine[i], melodyLine[i + 1], line[j], line[j + 1]) {
+                            k.disc(g, q, 5, pal.ground, seed: UInt32(oi * 1000 + i * 31 + j))
+                            k.circle(g, q, 4.4, width: 1, pal.ink, seed: UInt32(oi * 1000 + i * 31 + j) &+ 7)
+                        }
+                    }
+                }
+            }
+        }
+        if s.playing {
+            let ph = (pos - floor(pos / win) * win) / win
+            k.disc(g, CGPoint(x: x0 + CGFloat(ph) * (x1 - x0), y: bot + 18), 4, pal.accent, seed: 3999)
+        }
+        caption(g, "The ensemble as it played · the last two bars, drawn whole", CGPoint(x: 16, y: H - 14), pal)
+    }
+
+    static func cross(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint) -> CGPoint? {
+        let r = CGPoint(x: b.x - a.x, y: b.y - a.y), s = CGPoint(x: d.x - c.x, y: d.y - c.y)
+        let den = r.x * s.y - r.y * s.x
+        guard abs(den) > 0.0001 else { return nil }
+        let t = ((c.x - a.x) * s.y - (c.y - a.y) * s.x) / den
+        let u = ((c.x - a.x) * r.y - (c.y - a.y) * r.x) / den
+        guard t > 0.02, t < 0.98, u > 0.02, u < 0.98 else { return nil }
+        return CGPoint(x: a.x + t * r.x, y: a.y + t * r.y)
     }
 }

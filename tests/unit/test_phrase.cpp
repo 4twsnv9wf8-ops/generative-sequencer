@@ -261,8 +261,14 @@ TEST_CASE("phrase gestures: a traced contour is followed; the rhythm and what li
         for (std::size_t i = 0; i < out.notes.size(); ++i) {
             CHECK_EQ(out.notes[i].at, p.notes[i].at);                   // the rhythm stays
             CHECK_EQ(out.notes[i].len, p.notes[i].len);
-            if (i) CHECK(out.notes[i].degree > out.notes[i - 1].degree);   // eight notes over a rise of an octave: each higher
         }
+        int ups = 0;                                                    // read as a shape: it rises overall,
+        for (std::size_t i = 1; i < out.notes.size(); ++i) if (out.notes[i].degree > out.notes[i - 1].degree) ++ups;
+        CHECK(out.notes.back().degree - out.notes[0].degree >= 5);
+        CHECK(ups >= 4);
+        for (std::size_t i = 1; i < out.notes.size(); ++i) CHECK(out.notes[i].degree - out.notes[i - 1].degree <= 4);   // no wild leaps
+        const int pc = ((out.notes.back().degree % 7) + 7) % 7;          // and the phrase ends somewhere stable
+        CHECK((pc == 0 || pc == 2 || pc == 4));
         REQUIRE(phraseContour(p, 0, p.length, arch, 3, seed, out));
         int top = 0;
         for (std::size_t i = 1; i < out.notes.size(); ++i) if (out.notes[i].degree > out.notes[static_cast<std::size_t>(top)].degree) top = static_cast<int>(i);
@@ -303,4 +309,51 @@ TEST_CASE("phrase gestures: a tapped rhythm puts a note at each tap, the span's 
     CHECK_EQ(out.notes.size(), 3u);
     CHECK_EQ(out.notes[0].degree, 0);
     CHECK_EQ(out.notes[0].len, 2 * kPhraseTPQ);
+}
+
+TEST_CASE("phrase gestures: a contour is read as an overall shape, the phrase's own detail kept on it") {
+    // a line with a turn in it: up, a neighbour back, up again
+    Phrase p;
+    p.length = p.bar = 4 * kPhraseTPQ;
+    const int deg[8] = {0, 2, 1, 3, 2, 4, 3, 5};
+    for (int i = 0; i < 8; ++i) { PhraseNote x; x.degree = static_cast<int16_t>(deg[i]); x.at = i * kPhraseTPQ / 2; x.len = kPhraseTPQ / 2; p.notes.push_back(x); }
+    const float rising[2] = {0.1f, 0.9f};
+    int notEveryHigher = 0;
+    for (uint32_t seed : {0u, 1u, 7u, 99u}) {
+        Phrase out;
+        REQUIRE(phraseContour(p, 0, p.length, rising, 2, seed, out));
+        CHECK(out.notes.back().degree > out.notes[0].degree);           // it rises overall
+        bool all = true;
+        for (std::size_t i = 1; i < out.notes.size(); ++i) if (out.notes[i].degree <= out.notes[i - 1].degree) all = false;
+        if (!all) ++notEveryHigher;
+    }
+    CHECK(notEveryHigher >= 2);                                          // the turns survive, not a literal staircase
+}
+
+TEST_CASE("phrase gestures: a tapped rhythm keeps the pitch sequence") {
+    Phrase p;
+    p.length = p.bar = 4 * kPhraseTPQ;
+    const int deg[4] = {0, 4, 2, 7};
+    for (int i = 0; i < 4; ++i) { PhraseNote x; x.degree = static_cast<int16_t>(deg[i]); x.alter = static_cast<int8_t>(i == 2 ? 1 : 0); x.at = i * kPhraseTPQ; x.len = kPhraseTPQ; p.notes.push_back(x); }
+    // as many taps as notes: the same pitches, alterations included, in the new rhythm
+    const int32_t four[4] = {0, kPhrase16 * 3, kPhraseTPQ * 2, kPhraseTPQ * 2 + kPhrase16 * 2};
+    const uint8_t vel[6] = {100, 70, 90, 60, 80, 80};
+    Phrase out;
+    REQUIRE(phraseRhythm(p, 0, p.length, four, vel, 4, 5, out));
+    REQUIRE(out.notes.size() == 4u);
+    for (int i = 0; i < 4; ++i) { CHECK_EQ(int(out.notes[static_cast<std::size_t>(i)].degree), deg[i]); CHECK_EQ(out.notes[static_cast<std::size_t>(i)].at, four[i]); }
+    CHECK_EQ(int(out.notes[2].alter), 1);
+    // more taps: every pitch still there, in order
+    const int32_t six[6] = {0, kPhrase16 * 2, kPhraseTPQ, kPhraseTPQ * 2, kPhraseTPQ * 3, kPhraseTPQ * 3 + kPhrase16 * 2};
+    REQUIRE(phraseRhythm(p, 0, p.length, six, vel, 6, 0, out));
+    REQUIRE(out.notes.size() == 6u);
+    int j = 0;
+    for (const auto& x : out.notes) if (j < 4 && x.degree == deg[j]) ++j;
+    CHECK_EQ(j, 4);
+    // fewer taps: the strongest notes stay (the downbeat and beat three), in order
+    const int32_t two[2] = {kPhrase16, kPhraseTPQ * 2};
+    REQUIRE(phraseRhythm(p, 0, p.length, two, vel, 2, 0, out));
+    REQUIRE(out.notes.size() == 2u);
+    CHECK_EQ(int(out.notes[0].degree), 0);
+    CHECK_EQ(int(out.notes[1].degree), 2);
 }
