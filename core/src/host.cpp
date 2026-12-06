@@ -1,6 +1,7 @@
 #include "genseq/host.hpp"
 #include "genseq/phrase.hpp"
 #include "genseq/notation.hpp"
+#include "genseq/harmonize.hpp"
 #include <vector>
 #include <cmath>
 #include <chrono>
@@ -1030,6 +1031,27 @@ int gs_score_midi(const gs_phrase* const* phrases, const int* register_bases, co
     const std::vector<uint8_t> f = genseq::scoreMidiFile(parts, {tonic, scale}, bpm);
     if (out && cap >= static_cast<int>(f.size())) std::memcpy(out, f.data(), f.size());
     return static_cast<int>(f.size());
+}
+int gs_phrase_harmonize(const gs_phrase* melody, int scale, int style, int texture, int slot_len, uint32_t seed,
+                        gs_phrase* upper, gs_phrase* middle, gs_phrase* bass, gs_harmony_info* info) {
+    if (!melody || style < 0 || style >= static_cast<int>(genseq::HarmonyStyle::Count) || texture < 0 || texture > 1) return 0;
+    const auto& lib = genseq::ScaleLibrary::builtin();
+    const genseq::ScaleShape sh = genseq::ScaleShape::fromSet(lib.at(scale >= 0 && scale < lib.size() ? scale : 0).pcs);
+    genseq::Phrase m; fromC(melody, m);
+    genseq::Harmonization h;
+    if (!genseq::harmonize(m, sh.offs.data(), sh.n, static_cast<genseq::HarmonyStyle>(style), static_cast<genseq::HarmonyTexture>(texture), slot_len, seed, h)) return 0;
+    if (upper) toC(h.upper, upper);
+    if (middle) toC(h.middle, middle);
+    if (bass) toC(h.bass, bass);
+    if (info) {
+        *info = gs_harmony_info{};
+        info->slots = h.slots; info->slot_len = h.slotLen;
+        for (int i = 0; i < h.slots && i < 64; ++i) {
+            const auto u = static_cast<std::size_t>(i);
+            info->root[i] = h.root[u]; info->quality[i] = h.quality[u]; info->seventh[i] = h.seventh[u];
+        }
+    }
+    return 1;
 }
 void gs_phrase_cells_range(const gs_phrase* in, int* lo, int* hi) {
     if (!in) return;

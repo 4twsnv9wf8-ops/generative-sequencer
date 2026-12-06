@@ -76,6 +76,28 @@ public struct Phrase: Equatable, Codable, Sendable {
         return Phrase(out)
     }
 
+    /// A reading of this melody in chords: three phrases below it and the chords, one per slot.
+    public struct Harmony: Equatable, Sendable {
+        public var upper: Phrase, middle: Phrase, bass: Phrase
+        public var chords: [(root: Int, quality: Int, seventh: Bool)]
+        public var slotLen: Int
+        public static func == (a: Harmony, b: Harmony) -> Bool {
+            a.upper == b.upper && a.middle == b.middle && a.bass == b.bass && a.slotLen == b.slotLen &&
+                a.chords.map(\.root) == b.chords.map(\.root) && a.chords.map(\.seventh) == b.chords.map(\.seventh)
+        }
+    }
+    /// style 0 plain, 1 modal, 2 rich, 3 pedal; texture 0 held, 1 pulsed; seed 0 the plainest reading.
+    public func harmonized(scale: Int, style: Int, texture: Int, slotLen: Int, seed: UInt32) -> Harmony? {
+        var m = c, u = gs_phrase(), mi = gs_phrase(), b = gs_phrase(), info = gs_harmony_info()
+        guard gs_phrase_harmonize(&m, Int32(scale), Int32(style), Int32(texture), Int32(slotLen), seed, &u, &mi, &b, &info) == 1 else { return nil }
+        let n = Int(info.slots)
+        let roots = withUnsafeBytes(of: info.root) { Array($0.bindMemory(to: Int8.self).prefix(n)) }
+        let qs = withUnsafeBytes(of: info.quality) { Array($0.bindMemory(to: UInt8.self).prefix(n)) }
+        let ss = withUnsafeBytes(of: info.seventh) { Array($0.bindMemory(to: UInt8.self).prefix(n)) }
+        return Harmony(upper: Phrase(u), middle: Phrase(mi), bass: Phrase(b),
+                       chords: (0..<n).map { (Int(roots[$0]), Int(qs[$0]), ss[$0] != 0) }, slotLen: Int(info.slot_len))
+    }
+
     public init() {}
 
     private enum Keys: String, CodingKey { case notes, length, bar, kind, character, shape, surface, steps }

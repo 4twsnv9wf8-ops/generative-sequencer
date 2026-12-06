@@ -312,6 +312,53 @@ final class NumerusUITests: XCTestCase {
 
     /// The Compose page: generate, adopt at the bar line, develop, simplify, answer, hold, undo, keep, and a
     /// second voice with a phrase of its own; the music plays on throughout.
+    func testHarmonizeAndKey() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        tap("Harmonize")
+        let chords = app.staticTexts["harmony.chords"].firstMatch
+        XCTAssertTrue(chords.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "label CONTAINS[c] 'i'"), evaluatedWith: chords)
+        waitForExpectations(timeout: 5)
+        tap("Rich")
+        expectation(for: NSPredicate(format: "label CONTAINS '7'"), evaluatedWith: chords)
+        waitForExpectations(timeout: 5)
+        tap("Another reading")
+        tap("Pulsed")
+        tap("Half bar")
+        tap("Pedal")
+        stillPlaying()
+        sleep(3)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-harmony.png"))
+
+        let note = app.staticTexts["key.note"].firstMatch
+        app.buttons["key"].firstMatch.tap()
+        tap("Brighter")
+        expectation(for: NSPredicate(format: "label CONTAINS 'Brighter'"), evaluatedWith: note)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Dorian'")).firstMatch.waitForExistence(timeout: 6), "the key did not become A Dorian")
+        tap("Relative")
+        tap("Up a fifth")
+        let moves = app.switches["key.moves"].firstMatch
+        XCTAssertTrue(moves.waitForExistence(timeout: 3))
+        moves.switches.firstMatch.exists ? moves.switches.firstMatch.tap() : moves.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS 'by itself'"), evaluatedWith: note)
+        waitForExpectations(timeout: 5)
+        tap("Whole tone")
+        expectation(for: NSPredicate(format: "label CONTAINS 'Open'"), evaluatedWith: note)
+        waitForExpectations(timeout: 5)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-key.png"))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Home'")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Aeolian'")).firstMatch.waitForExistence(timeout: 6), "not home")
+        app.tap()                                                          // close the panel
+        app.buttons["lane0.Generate"].firstMatch.tap()
+        stillPlaying()
+    }
+
     func testNotation() {
         app.terminate()
         app.launchArguments = []

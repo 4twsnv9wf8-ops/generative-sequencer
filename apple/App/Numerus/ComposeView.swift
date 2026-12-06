@@ -6,16 +6,17 @@ import GenSeqKit
 @MainActor
 final class ComposeModel: ObservableObject {
     /// The Compose scene's voices (presets/compose.json).
-    enum V { static let phrase = 0, tint = 1, counter = 2, canon = 3, second = 4, keys = 5, take = 6, phase = 7 }
+    enum V { static let phrase = 0, tint = 1, counter = 2, canon = 3, second = 4, keys = 5, take = 6, phase = 7, upper = 8, middle = 9, low = 10 }
 
     enum Accompaniment: Int, CaseIterable, Codable {
-        case tvoice, counter, canon, phase, phrase, none
-        var name: String { ["T-voice", "Counter-line", "Canon", "Phase", "Its own phrase", "None"][rawValue] }
+        case tvoice, counter, canon, phase, harmony, phrase, none
+        var name: String { ["T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Its own phrase", "None"][rawValue] }
         var about: String {
             ["Pärt’s tintinnabuli: each note answered by the nearest tone of the triad below it.",
              "A second line below, moving against the phrase by the rules of counterpoint.",
              "The phrase itself, an octave lower and two beats later.",
              "Reich’s phasing: the phrase against a copy of itself that drifts out of line, step by step, and back.",
+             "The phrase in chords: three parts below it. The melody stays as it is; Another reading finds other chords.",
              "A phrase of its own: a bass line or an ostinato under the first.",
              "The phrase alone."][rawValue]
         }
@@ -106,6 +107,23 @@ final class ComposeModel: ObservableObject {
     @Published var lanes = [Lane(voice: V.phrase, kind: .motif), Lane(voice: V.second, kind: .bass)]
     @Published var accompaniment = Accompaniment.tvoice
     @Published var library: [Kept] = []
+
+    /// Harmonize: how the first voice's phrase is read in chords.
+    struct HarmonySettings: Equatable {
+        var style = 0                    // 0 plain, 1 modal, 2 rich, 3 pedal
+        var texture = 0                  // 0 held, 1 pulsed
+        var halfBar = false              // a chord every half bar (else every bar)
+        var seed: UInt32 = 0             // 0 the plainest reading
+        static let styles = ["Plain", "Modal", "Rich", "Pedal"]
+    }
+    @Published var harmony = HarmonySettings()
+    @Published var reading: Phrase.Harmony?
+
+    /// The key: set by hand, moving by itself, or open (no home).
+    @Published var keyMoves = false
+    @Published var keyOpen = false
+    @Published var keyNote = ""
+    private var keyBar = -1
     private var ready = false
 
     init() {
@@ -148,12 +166,15 @@ final class ComposeModel: ObservableObject {
         }
         let ok = seq.setPhrase(lanes[i].voice, play, when: 2)
         if i == 0 { _ = seq.setPhrase(V.phase, play, when: 2) }              // the phasing copy follows the first voice
+        if i == 0 { reharmonize(seq, when: 2) }
         lanes[i].status = ok ? (seq.state.playing ? "\(what) · at the next bar line" : what) : "Not taken: try again"
     }
 
     func generate(_ i: Int, _ seq: Sequencer) {
         let l = lanes[i]
-        let p = Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar))
+        var p = Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar))
+        let n = max(1, Sequencer.scaleSteps(seq.state.scale).count)
+        if keyOpen, let last = p.notes.indices.last, ((p.notes[last].degree % n) + n) % n == 0 { p.notes[last].degree += 1 }   // no home to close on
         adopt(i, p, "New \(l.kind.name.lowercased()), \(l.character.name.lowercased())", seq)
     }
     func more(_ i: Int, _ seq: Sequencer) {
@@ -216,7 +237,7 @@ final class ComposeModel: ObservableObject {
         lanes[i].process.stage = s
         lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
         _ = seq.setPhrase(lanes[i].voice, s, when: 3)
-        if i == 0 { _ = seq.setPhrase(V.phase, s, when: 3) }
+        if i == 0 { _ = seq.setPhrase(V.phase, s, when: 3); reharmonize(seq, when: 3) }
     }
     func setProcess(_ i: Int, _ k: ProcessKind, _ seq: Sequencer) {
         guard let p = lanes[i].phrase else { return }
@@ -281,13 +302,146 @@ final class ComposeModel: ObservableObject {
         accompaniment = a
         applyAccompaniment(seq)
         if a == .phrase && lanes[1].phrase == nil { generate(1, seq) }
+        if a == .harmony, let m = lanes[0].shown {                          // the melody begins again with its chords
+            _ = seq.setPhrase(V.phrase, m, when: 2)
+            _ = seq.setPhrase(V.phase, m, when: 2)
+            reharmonize(seq, when: 2)
+        }
     }
+
+    // --- Harmonize ------------------------------------------------------------------------------------------
+    /// The first voice's phrase read in chords, landing with it.
+    func reharmonize(_ seq: Sequencer, when: Int32) {
+        guard accompaniment == .harmony, let m = lanes[0].shown else { return }
+        let slot = harmony.halfBar ? max(Phrase.tpq, m.bar / 2) : m.bar
+        guard let h = m.harmonized(scale: seq.state.scale, style: harmony.style, texture: harmony.texture, slotLen: slot, seed: harmony.seed) else { return }
+        reading = h
+        _ = seq.setPhrase(V.upper, h.upper, when: when)
+        _ = seq.setPhrase(V.middle, h.middle, when: when)
+        _ = seq.setPhrase(V.low, h.bass, when: when)
+    }
+    func setHarmony(_ seq: Sequencer, _ change: (inout HarmonySettings) -> Void) {
+        change(&harmony)
+        reharmonize(seq, when: 2)
+    }
+    /// Another reading of the same melody: other chords that still hold it.
+    func anotherReading(_ seq: Sequencer) {
+        let before = reading.map { $0.chords.map(\.root) }
+        for _ in 0..<12 {
+            harmony.seed = .random(in: 1...UInt32.max)
+            reharmonize(seq, when: 2)
+            if reading.map({ $0.chords.map(\.root) }) != before { break }
+        }
+    }
+    /// The chords as Roman numerals in the key that sounds now.
+    func chordNames(_ seq: Sequencer) -> String {
+        guard let r = reading else { return "" }
+        let steps = Sequencer.scaleSteps(seq.state.scale)
+        let n = steps.count
+        let numerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
+        func semis(_ d: Int) -> Int { steps[((d % n) + n) % n] + 12 * (d >= 0 ? d / n : -((-d + n - 1) / n)) }
+        var out: [String] = []
+        for ch in r.chords {
+            let t = semis(ch.root + 2) - semis(ch.root), f = semis(ch.root + 4) - semis(ch.root)
+            var name = n == 7 ? numerals[ch.root] : "\(ch.root + 1)"
+            if t == 3 { name = name.lowercased() }
+            if t == 3 && f == 6 { name += "°" } else if t == 4 && f == 8 { name += "+" }
+            if ch.seventh { name += "7" }
+            out.append(name)
+        }
+        var merged: [String] = []                                           // a chord held over slots is said once
+        for c in out where merged.last != c { merged.append(c) }
+        return merged.joined(separator: " – ")
+    }
+
+    // --- the key -------------------------------------------------------------------------------------------
+    static let modes = ["lydian", "ionian", "mixolydian", "dorian", "aeolian", "phrygian", "locrian"]   // bright to dark
+    static let modeOffset = ["ionian": 0, "dorian": 2, "phrygian": 4, "lydian": 5, "mixolydian": 7, "aeolian": 9, "locrian": 11]
+    private static let indexByKey: [String: Int] = {
+        var d: [String: Int] = [:]
+        for i in 0..<512 { let k = Sequencer.scaleKey(i); if k.isEmpty { if i > 0 { break } else { continue } }; if d[k] == nil { d[k] = i } }
+        return d
+    }()
+    static func scaleIndex(_ key: String) -> Int? { indexByKey[key] }
+    /// Which diatonic mode sounds now, if one does.
+    static func mode(_ scale: Int) -> String? {
+        let pcs = Sequencer.scaleSteps(scale)
+        return modes.first { scaleIndex($0).map(Sequencer.scaleSteps) == pcs }
+    }
+    private func key(_ seq: Sequencer, tonic: Int, scale: String, _ note: String) {
+        guard let i = Self.scaleIndex(scale) else { return }
+        keyOpen = false
+        seq.setKey(tonic: ((tonic % 12) + 12) % 12, scale: i, .bar)
+        keyNote = note
+    }
+    func keyBrighter(_ seq: Sequencer) {
+        guard let m = Self.mode(seq.state.scale), let k = Self.modes.firstIndex(of: m), k > 0 else { keyNote = "As bright as it goes"; return }
+        key(seq, tonic: seq.state.tonic, scale: Self.modes[k - 1], "Brighter: \(Self.modes[k - 1].capitalized)")
+    }
+    func keyDarker(_ seq: Sequencer) {
+        guard let m = Self.mode(seq.state.scale), let k = Self.modes.firstIndex(of: m), k < Self.modes.count - 1 else { keyNote = "As dark as it goes"; return }
+        key(seq, tonic: seq.state.tonic, scale: Self.modes[k + 1], "Darker: \(Self.modes[k + 1].capitalized)")
+    }
+    func keyFifth(_ seq: Sequencer, up: Bool) {
+        let m = Self.mode(seq.state.scale) ?? "aeolian"
+        key(seq, tonic: seq.state.tonic + (up ? 7 : 5), scale: m, up ? "Up a fifth" : "Down a fifth")
+    }
+    func keyRelative(_ seq: Sequencer) {
+        let m = Self.mode(seq.state.scale) ?? "aeolian"
+        let off = Self.modeOffset[m] ?? 0
+        if m == "ionian" { key(seq, tonic: seq.state.tonic + 9, scale: "aeolian", "Relative minor") }
+        else { key(seq, tonic: seq.state.tonic - off, scale: "ionian", "Relative major") }
+    }
+    func keyHome(_ seq: Sequencer) {
+        keyOpen = false
+        seq.setKey(tonic: nil, scale: nil, .bar)
+        keyNote = "Home"
+    }
+    func keyChoose(_ seq: Sequencer, tonic: Int?, scale: Int?) {
+        keyOpen = false
+        seq.setKey(tonic: tonic ?? seq.state.tonic, scale: scale ?? seq.state.scale, .bar)
+        keyNote = ""
+    }
+    /// A collection with no home note: the phrase floats; new phrases do not close on the tonic.
+    func keyOpen(_ seq: Sequencer, _ scale: String, _ name: String) {
+        guard let i = Self.scaleIndex(scale) else { return }
+        seq.setKey(tonic: seq.state.tonic, scale: i, .bar)
+        keyOpen = true
+        keyNote = "Open: \(name)"
+    }
+    /// The key moving by itself: every eight bars, to a near key (a mode brighter or darker, a fifth, the relative),
+    /// drawn back toward home the further it has gone.
+    func keyTick(_ seq: Sequencer) {
+        guard keyMoves, seq.state.playing else { return }
+        let bar = seq.state.bar
+        guard bar > 0, bar % 8 == 7, bar != keyBar else { return }
+        keyBar = bar
+        let s = seq.state
+        if keyOpen {                                                        // open: the collection drifts, no home to return to
+            let step = [-2, -1, 1, 2].randomElement() ?? 2
+            seq.setKey(tonic: ((s.tonic + step) % 12 + 12) % 12, scale: s.scale, .bar)
+            keyNote = "Moving by itself: open, \(step > 0 ? "up" : "down") \(abs(step) == 1 ? "a half step" : "a whole step")"
+            return
+        }
+        let f = (((s.tonic - s.sceneTonic) * 7) % 12 + 12) % 12
+        let away = min(f, 12 - f)                                           // fifths from home
+        let atHome = s.tonic == s.sceneTonic && Sequencer.scaleSteps(s.scale) == Sequencer.scaleSteps(s.sceneScale)
+        if !atHome && Int.random(in: 0..<4) < away + 1 { keyHome(seq); keyNote = "Moving by itself: home"; return }
+        let m = Self.mode(s.scale) ?? "aeolian"
+        var moves: [() -> Void] = [{ self.keyFifth(seq, up: true) }, { self.keyFifth(seq, up: false) }, { self.keyRelative(seq) }]
+        if m != "lydian" && m != "ionian" { moves.append { self.keyBrighter(seq) } }
+        if m != "phrygian" && m != "locrian" { moves.append { self.keyDarker(seq) } }
+        moves.randomElement()?()
+        keyNote = "Moving by itself: " + keyNote.lowercased()
+    }
+
     private func applyAccompaniment(_ seq: Sequencer) {
         seq.setMuted(voice: V.tint, accompaniment != .tvoice)
         seq.setMuted(voice: V.counter, accompaniment != .counter)
         seq.setMuted(voice: V.canon, accompaniment != .canon)
         seq.setMuted(voice: V.second, accompaniment != .phrase)
         seq.setMuted(voice: V.phase, accompaniment != .phase)
+        for v in [V.upper, V.middle, V.low] { seq.setMuted(voice: v, accompaniment != .harmony) }
         if accompaniment != .phase { seq.phase(V.phase, .hold); seq.phase(V.phase, .returnToUnison) }   // back in line when left
     }
 
@@ -300,6 +454,11 @@ final class ComposeModel: ObservableObject {
         for (i, l) in lanes.enumerated() {
             guard let p = l.shown, i == 0 || accompaniment == .phrase, s.voices.indices.contains(l.voice) else { continue }
             parts.append(Score.Part(phrase: p, registerBase: s.voices[l.voice].registerBase, name: names[i], channel: s.voices[l.voice].channel))
+        }
+        if accompaniment == .harmony, let h = reading, s.voices.indices.contains(V.low) {
+            for (p, name, v) in [(h.upper, "Harmony upper", V.upper), (h.middle, "Harmony middle", V.middle), (h.bass, "Harmony bass", V.low)] {
+                parts.append(Score.Part(phrase: p, registerBase: s.voices[v].registerBase, name: name, channel: s.voices[v].channel))
+            }
         }
         guard !parts.isEmpty else { return [] }
         let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateTimeSeparator(.space))
@@ -348,6 +507,7 @@ struct ComposeView: View {
                 LaneView(index: 0, title: "First voice").padding(.top, 26)
                 accompaniment.padding(.top, 30)
                 if model.accompaniment == .phase { PhasePanel().padding(.top, 18) }
+                if model.accompaniment == .harmony { HarmonyPanel().padding(.top, 18) }
                 if model.accompaniment == .phrase { LaneView(index: 1, title: "Second voice").padding(.top, 18) }
                 library.padding(.top, 30)
             }
@@ -361,6 +521,7 @@ struct ComposeView: View {
             ShareSheet(items: exported).ignoresSafeArea()
         }
         .onChange(of: seq.state.voices.map(\.cycles)) { _, _ in model.tick(seq) }
+        .onChange(of: seq.state.bar) { _, _ in model.keyTick(seq) }
         .onChange(of: seq.state.voices.map(\.varPending)) { _, _ in model.tick(seq) }
     }
 
@@ -392,10 +553,7 @@ struct ComposeView: View {
                 Text("bar · beat").font(Typeface.text(12)).foregroundStyle(c.quiet)
                 Text(String(format: "%d·%d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.number(28)).foregroundStyle(c.ink).frame(minWidth: 80, alignment: .leading)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("key").font(Typeface.text(12)).foregroundStyle(c.quiet)
-                Text("\(Self.noteName(s.tonic)) \(Sequencer.scaleName(s.scale))").font(Typeface.text(20)).foregroundStyle(c.ink)
-            }
+            KeyMenu()
             Spacer()
             Button { exported = model.exportScore(seq) } label: {
                 VStack(spacing: 3) {
@@ -820,4 +978,152 @@ struct ShareSheet: UIViewControllerRepresentable {
     let items: [URL]
     func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+/// The key, directed: brighter or darker, by fifths, to the relative, home; left to move by itself; or open.
+private struct KeyMenu: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var shown = false
+
+    var body: some View {
+        let s = seq.state
+        Button { shown = true } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("key").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                HStack(spacing: 6) {
+                    Text("\(ComposeView.noteName(s.tonic)) \(Sequencer.scaleName(s.scale))").font(Typeface.text(20)).foregroundStyle(c.ink)
+                    Image(systemName: "chevron.down").font(.system(size: 12)).foregroundStyle(c.quiet)
+                }
+                Text(model.keyNote).font(Typeface.text(12)).foregroundStyle(model.keyMoves ? c.accent : c.quiet).lineLimit(1)
+                    .accessibilityIdentifier("key.note")
+            }
+            .frame(minWidth: 170, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("key")
+        .popover(isPresented: $shown) { KeyPanel().environmentObject(seq).environmentObject(model).padding(20).frame(width: 440) }
+    }
+}
+
+private struct KeyPanel: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    private static let open = [("major-pentatonic", "Pentatonic"), ("whole-tone", "Whole tone"), ("half-whole-dim", "Octatonic")]
+    private static let choices = ["ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian", "harmonic-minor", "melodic-minor", "major-pentatonic", "minor-pentatonic"]
+
+    var body: some View {
+        let s = seq.state
+        VStack(alignment: .leading, spacing: 14) {
+            Text("\(ComposeView.noteName(s.tonic)) \(Sequencer.scaleName(s.scale))").font(Typeface.title(24)).foregroundStyle(c.ink)
+            Text("Changes land at the next bar line. The phrases keep their degrees, so they follow.")
+                .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+            section("Direct it") {
+                HStack(spacing: 6) {
+                    button("Brighter") { model.keyBrighter(seq) }
+                    button("Darker") { model.keyDarker(seq) }
+                    button("Up a fifth") { model.keyFifth(seq, up: true) }
+                    button("Down a fifth") { model.keyFifth(seq, up: false) }
+                }
+                HStack(spacing: 6) {
+                    button("Relative") { model.keyRelative(seq) }
+                    button("Home: \(ComposeView.noteName(s.sceneTonic)) \(Sequencer.scaleName(s.sceneScale))") { model.keyHome(seq) }
+                }
+            }
+            Toggle("Let it move by itself, every eight bars", isOn: Binding(get: { model.keyMoves }, set: {
+                model.keyMoves = $0
+                model.keyNote = $0 ? "Moving by itself every eight bars" : ""
+            }))
+            .font(Typeface.text(15)).tint(c.accent)
+            .accessibilityIdentifier("key.moves")
+            section("Open: no home note") {
+                HStack(spacing: 6) { ForEach(Self.open, id: \.0) { k in button(k.1) { model.keyOpen(seq, k.0, k.1) } } }
+            }
+            section("Choose") {
+                HStack(spacing: 12) {
+                    Picker("Tonic", selection: Binding(get: { s.tonic }, set: { model.keyChoose(seq, tonic: $0, scale: nil) })) {
+                        ForEach(0..<12, id: \.self) { t in Text(ComposeView.noteName(t)).tag(t) }
+                    }
+                    .accessibilityIdentifier("key.tonic")
+                    Picker("Mode", selection: Binding(get: { s.scale }, set: { model.keyChoose(seq, tonic: nil, scale: $0) })) {
+                        ForEach(Self.choices, id: \.self) { k in
+                            if let i = ComposeModel.scaleIndex(k) { Text(Sequencer.scaleName(i)).tag(i) }
+                        }
+                        if !Self.choices.compactMap(ComposeModel.scaleIndex).contains(s.scale) { Text(Sequencer.scaleName(s.scale)).tag(s.scale) }
+                    }
+                    .accessibilityIdentifier("key.mode")
+                }
+                .pickerStyle(.menu).tint(c.ink)
+            }
+        }
+    }
+
+    private func section<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            content()
+        }
+    }
+    private func button(_ name: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(name).font(Typeface.text(14)).foregroundStyle(c.ink).lineLimit(1)
+                .padding(.horizontal, 10).frame(minHeight: 40)
+                .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+    }
+}
+
+/// Harmonize: the style of the reading, its texture and pace, another reading, and the chords as numerals.
+private struct HarmonyPanel: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        let h = model.harmony
+        VStack(alignment: .leading, spacing: 12) {
+            Text(model.chordNames(seq)).font(Typeface.text(22)).foregroundStyle(c.ink)
+                .accessibilityIdentifier("harmony.chords")
+            HStack(alignment: .top, spacing: 24) {
+                group("Style") {
+                    ForEach(ComposeModel.HarmonySettings.styles.indices, id: \.self) { i in
+                        Chip(text: ComposeModel.HarmonySettings.styles[i], on: h.style == i) { model.setHarmony(seq) { $0.style = i } }
+                    }
+                }
+                group("Texture") {
+                    Chip(text: "Held", on: h.texture == 0) { model.setHarmony(seq) { $0.texture = 0 } }
+                    Chip(text: "Pulsed", on: h.texture == 1) { model.setHarmony(seq) { $0.texture = 1 } }
+                }
+                group("A chord every") {
+                    Chip(text: "Bar", on: !h.halfBar) { model.setHarmony(seq) { $0.halfBar = false } }
+                    Chip(text: "Half bar", on: h.halfBar) { model.setHarmony(seq) { $0.halfBar = true } }
+                }
+                Spacer()
+                Button { model.anotherReading(seq) } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16))
+                        Text("Another reading").font(Typeface.text(12))
+                    }
+                    .foregroundStyle(c.ink).frame(width: 120, height: 56)
+                    .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Another reading")
+            }
+        }
+    }
+
+    private func group<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            HStack(spacing: 6) { content() }.fixedSize()
+        }
+    }
 }

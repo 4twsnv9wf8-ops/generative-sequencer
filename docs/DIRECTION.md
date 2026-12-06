@@ -524,6 +524,23 @@ The prototype is judged by the brief's own measures:
     4.0 and as a standard MIDI file, and opens the share sheet (Files, AirDrop, a notation app). Each phrase
     repeats to the length of the longest. Accompaniments made by the engine as it plays (T-voice, Counter-line,
     Canon) are not in the score yet.
+- **Harmonize** (second voice): the first voice's phrase read in chords, played as three phrases below it (upper,
+  middle, bass on channel 3), so the chords notate and export like any phrase (core `harmonize.hpp`). The melody is
+  never changed. A reading chooses a chord for every slot (a bar, or half a bar) for the whole phrase at once: the
+  chord that holds the melody's long and strong notes, moving to the next as the style prefers.
+  - Styles: *Plain* (functional: fifths down, home at both ends), *Modal* (stepwise and plagal motion, no pull to a
+    dominant), *Rich* (sevenths, a change on every slot), *Pedal* (the tonic held in the bass).
+  - Texture: *Held* chords or *Pulsed* (eighths above, quarters in the bass). *Another reading* finds other chords
+    that still hold the melody. The chords are shown as Roman numerals in the key that sounds.
+  - It follows the melody: a new phrase, a development or a process stage is harmonized again and lands with it.
+- **Key** (the key in the transport opens a panel). Nothing requires setting it; the scene starts in A Aeolian.
+  - *Direct it*: Brighter and Darker (the next mode around the same tonic: Lydian … Locrian), Up or Down a fifth,
+    Relative (major or minor), Home. Changes land at the next bar line; phrases are in degrees, so they follow.
+  - *Let it move by itself*: every eight bars a near key (a mode brighter or darker, a fifth, the relative), drawn
+    home the further it has gone.
+  - *Open: no home note*: pentatonic, whole tone or octatonic. New phrases do not close on the tonic, and moving by
+    itself drifts the collection by a half or whole step.
+  - *Choose*: any tonic and mode by hand.
 
 ## 6. Open questions for you
 

@@ -273,6 +273,17 @@ int gs_score_musicxml(const gs_phrase* const* phrases, const int* register_bases
                       int tonic, int scale, double bpm, char* out, int cap);
 int gs_score_midi(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, const int* channels,
                   int n, int tonic, int scale, double bpm, uint8_t* out, int cap);
+/* Harmonize (harmonize.hpp): a reading of the melody in the scale (an index), in a style (0 plain, 1 modal, 2 rich,
+   3 pedal) and texture (0 held, 1 pulsed), a chord every slot_len ticks; seed 0 the plainest, others other readings.
+   The chords come back as three phrases below the melody. 0 if the melody is empty. */
+typedef struct {
+    int32_t slots, slot_len;
+    int8_t root[64];             /* scale degree */
+    uint8_t quality[64];         /* 0 major, 1 minor, 2 diminished, 3 augmented, 4 other */
+    uint8_t seventh[64];
+} gs_harmony_info;
+int gs_phrase_harmonize(const gs_phrase* melody, int scale, int style, int texture, int slot_len, uint32_t seed,
+                        gs_phrase* upper, gs_phrase* middle, gs_phrase* bass, gs_harmony_info* info);
 /* Glass's cells: level 0 as written, > 0 cells repeated, < 0 cells shortened (see phrase.hpp). */
 void gs_phrase_cells_range(const gs_phrase* in, int* lo, int* hi);
 int gs_phrase_cells(const gs_phrase* in, int level, gs_phrase* out);                /* 0: level out of range */

@@ -25,6 +25,7 @@ add_library(genseq
   core/src/variation.cpp
   core/src/phrase.cpp
   core/src/notation.cpp
+  core/src/harmonize.cpp
   core/src/midi.cpp
   core/src/host.cpp
   core/src/live_scene.cpp
