@@ -5,11 +5,22 @@ import CoreMIDI
 /// The window: the wordmark, the two pages, MIDI out and appearance; then the page.
 struct RootView: View {
     @EnvironmentObject var app: AppModel
-    @Environment(\.palette) private var c
+    @Environment(\.palette) private var outer
+    @AppStorage("shell") private var shell = Shell.classic.rawValue
+    @AppStorage("appearance") private var appearance = Appearance.light.rawValue
+
+    /// The ink shell is a prototype for the Compose page only; Performance and Scenes keep their palette.
+    private var ink: Bool { shell == Shell.ink.rawValue && app.page == .compose }
+    private var c: Palette { ink ? Palette.ink(Appearance(rawValue: appearance) ?? .light) : outer }
 
     var body: some View {
-        FitWidth { page }
+        Typeface.ink = ink
+        return FitWidth { page.id(ink) }                                // a new shell: the page drawn afresh in its type
             .background(c.ground.ignoresSafeArea())
+            .environment(\.palette, c)
+            .environment(\.inkShell, ink)
+            .preferredColorScheme(c.scheme)
+            .tint(c.accent)
     }
 
     private var page: some View {
@@ -39,13 +50,15 @@ struct RootView: View {
 private struct TopBar: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.palette) private var c
+    @Environment(\.inkShell) private var ink
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
+    @AppStorage("shell") private var shell = Shell.classic.rawValue
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("numerus").font(Typeface.text(22, .semibold)).foregroundStyle(c.ink)
-                Text("composition instrument").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                if !ink { Text("composition instrument").font(Typeface.text(13)).foregroundStyle(c.quiet) }
             }
             Spacer()
             HStack(spacing: 28) {
@@ -54,9 +67,10 @@ private struct TopBar: View {
                     Button { app.page = p } label: {
                         Text(p.rawValue).font(Typeface.text(16, on ? .medium : .regular)).foregroundStyle(on ? c.ink : c.quiet)
                             .frame(minHeight: 44)
-                            .overlay(alignment: .bottom) { Rectangle().fill(on ? c.accent : Color.clear).frame(height: 2).offset(y: -4) }
+                            .overlay(alignment: .bottom) { Rectangle().fill(on ? (ink ? c.ink : c.accent) : Color.clear).frame(height: ink ? 1.5 : 2).offset(y: -4) }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             Spacer()
@@ -65,6 +79,9 @@ private struct TopBar: View {
                 Menu {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
+                    }
+                    Picker("Compose shell", selection: $shell) {
+                        ForEach(Shell.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                 } label: {
                     Text("Settings").font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 10).frame(minHeight: 44)

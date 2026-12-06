@@ -761,6 +761,69 @@ final class NumerusUITests: XCTestCase {
         app.buttons["Controls"].firstMatch.tap()
     }
 
+    /// The ink shell (docs/UNIFIED.md): navigation in words, the player index, the focused phase space and its
+    /// dismissal, targets of 44 points; screenshots of the page, light and inverted, and of the phase space.
+    func testInkShell() {
+        for dark in [false, true] {
+            app.terminate()
+            app.launchArguments = ["-freshEnsemble", "-shell", "ink"] + (dark ? ["-appearance", "dark"] : [])
+            app.launch()
+            tap("Compose", wait: 10)
+            let score = app.buttons["Score"].firstMatch
+            XCTAssertTrue(score.waitForExistence(timeout: 10))
+            app.buttons["Touch"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["Touch"].firstMatch.isSelected, "surface tabs: Touch not shown as chosen")
+            score.tap()
+            XCTAssertTrue(score.isSelected)
+            XCTAssertFalse(app.buttons["Touch"].firstMatch.isSelected)
+            XCTAssertTrue(app.otherElements["score.field"].firstMatch.waitForExistence(timeout: 5) || app.descendants(matching: .any)["score.field"].firstMatch.exists)
+            let play = app.buttons["Play"].firstMatch
+            XCTAssertGreaterThanOrEqual(play.frame.width, 44); XCTAssertGreaterThanOrEqual(play.frame.height, 44)
+            for name in ["Record", "Export score", "Slower", "Faster", "Add a player"] {
+                let b = app.buttons[name].firstMatch
+                if b.exists { XCTAssertGreaterThanOrEqual(b.frame.height, 44, "\(name) under 44 points") }
+            }
+            play.tap()
+            for _ in 0..<3 where !app.buttons["Add a player"].firstMatch.isHittable { app.swipeUp() }
+            add("T-voice")
+            add("Phase")
+            let phase = app.buttons["player.Phase"].firstMatch
+            XCTAssertTrue(phase.waitForExistence(timeout: 5))
+            if !phase.isSelected { phase.tap() }
+            XCTAssertTrue(phase.isSelected, "the chosen player is marked")
+            XCTAssertFalse(app.buttons["player.T-voice"].firstMatch.isSelected)
+            XCTAssertNotNil(app.buttons["player.Melody"].firstMatch.value as? String, "activity is stated, not only drawn")
+            app.buttons["phase.Step ahead"].firstMatch.tap()
+            for _ in 0..<6 { app.swipeDown() }
+            sleep(3)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ink-\(dark ? "inverted" : "light").png"))
+            for _ in 0..<3 { app.swipeUp() }
+            sleep(1)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ink-\(dark ? "inverted" : "light")-lower.png"))
+            let open = app.buttons["phase.open"].firstMatch
+            for _ in 0..<4 where !open.isHittable { app.swipeUp() }
+            open.tap()
+            let done = app.buttons["phase.done"].firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), "the phase space did not open")
+            XCTAssertGreaterThanOrEqual(done.frame.height, 44)
+            app.buttons["space.Step ahead"].firstMatch.tap()
+            let offset = app.descendants(matching: .any)["space.offset"].firstMatch
+            XCTAssertTrue(offset.waitForExistence(timeout: 5))
+            sleep(3)
+            XCTAssertTrue(offset.label.contains("ahead"), "offset reads \(offset.label)")
+            app.buttons["space.settings"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["phase.drift"].firstMatch.waitForExistence(timeout: 5), "drift settings a tap away")
+            sleep(1)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ink-phase-\(dark ? "inverted" : "light").png"))
+            done.tap()
+            XCTAssertTrue(app.buttons["Add a player"].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["phase.done"].firstMatch.exists, "the phase space did not close")
+            tap("Stop")
+            for _ in 0..<6 { app.swipeDown() }
+            app.buttons["Controls"].firstMatch.tap()                    // leave the surface as the other tests expect it
+        }
+    }
+
     func testKeyMotion() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]

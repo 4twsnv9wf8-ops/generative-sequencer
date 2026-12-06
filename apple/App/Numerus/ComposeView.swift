@@ -1171,10 +1171,12 @@ struct ComposeView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
+    @Environment(\.inkShell) private var ink
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if ink { inkPage } else {
                 transport
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 surfaceSwitch.padding(.top, 22)
@@ -1185,8 +1187,9 @@ struct ComposeView: View {
                 EnsembleStrip().padding(.top, 30)
                 if let id = model.selected, id != 0, model.player(id) != nil { PlayerPanel(id: id).padding(.top, 18) }
                 library.padding(.top, 30)
+                }
             }
-            .padding(.horizontal, 36)
+            .padding(.horizontal, ink ? 48 : 36)
             .padding(.top, 22)
             .padding(.bottom, 36)
         }
@@ -1250,11 +1253,105 @@ struct ComposeView: View {
                     Text("Export").font(Typeface.text(12))
                 }
                 .foregroundStyle(c.ink).frame(width: 96, height: 56)
-                .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                .modifier(Boxed())
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Export score")
+        }
+    }
+
+    // --- the ink shell (docs/UNIFIED.md) -------------------------------------------------------------------------------
+    // One composed page: a score header, the surfaces named in words, the music as the largest thing on the page,
+    // then a quiet index of the players and the chosen one's own form. Rules, not boxes; vermilion only for
+    // intervention.
+
+    @ViewBuilder private var inkPage: some View {
+        scoreHeader
+        if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
+        Rectangle().fill(c.rule).frame(height: 1).padding(.top, 16)
+        surfaceTabs.padding(.top, 6)
+        Group {
+            if surface == "touch" { TouchSurface() }
+            else if surface == "controls" { LaneView(index: 0, title: "Melody") }
+            else if surface == "studies" { StudiesView() }
+            else { ScoreSurface() }
+        }
+        .padding(.top, 14)
+        Rectangle().fill(c.rule).frame(height: 1).padding(.top, 34)
+        PlayerIndex().padding(.top, 16)
+        if let id = model.selected, id != 0, model.player(id) != nil { PlayerPanel(id: id).padding(.top, 24) }
+        Rectangle().fill(c.rule).frame(height: 1).padding(.top, 34)
+        library.padding(.top, 16)
+    }
+
+    private var scoreHeader: some View {
+        let s = seq.state
+        let rec = s.recording
+        return HStack(alignment: .center, spacing: 34) {
+            Button { s.playing ? seq.stop() : seq.play() } label: {
+                ZStack {
+                    Rectangle().fill(c.ink)
+                    Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 19)).foregroundStyle(c.ground)
+                }
+                .frame(width: 56, height: 56)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(s.playing ? "Stop" : "Play")
+            HStack(alignment: .center, spacing: 2) {
+                Button { seq.setTempo(max(30, s.bpm - 4)) } label: { Image(systemName: "minus").font(.system(size: 14)).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel("Slower")
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("\(Int(s.bpm.rounded()))").font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink).frame(minWidth: 62, alignment: .trailing)
+                    Text("bpm").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                }
+                Button { seq.setTempo(min(240, s.bpm + 4)) } label: { Image(systemName: "plus").font(.system(size: 14)).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel("Faster")
+            }
+            .buttonStyle(.plain).foregroundStyle(c.quiet)
+            Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink)
+                .frame(minWidth: 116, alignment: .leading)
+                .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
+            KeyMenu()
+            Spacer()
+            Button { model.record(seq) } label: {
+                HStack(spacing: 8) {
+                    // filled while recording, open while not: the state is in the shape and the word, not only the colour
+                    Circle().fill(rec == .off ? Color.clear : c.accent).overlay(Circle().strokeBorder(rec == .off ? c.ink : c.accent, lineWidth: 1.4))
+                        .frame(width: 11, height: 11)
+                    Text(rec == .off ? "Record" : rec == .waiting ? "From the bar" : rec == .full ? "Full" : "Recording").font(Typeface.text(16, rec == .off ? .regular : .semibold))
+                }
+                .foregroundStyle(rec == .off ? c.ink : c.accent).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(rec == .off ? "Record" : "Stop recording")
+            Button { exported = model.exportScore(seq) } label: {
+                Text("Export").font(Typeface.text(16)).foregroundStyle(c.ink).frame(minWidth: 56, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Export score")
+        }
+    }
+
+    private var surfaceTabs: some View {
+        let bars = model.lanes.first?.phrase?.bars ?? 0
+        let n = model.players.count
+        return HStack(alignment: .center, spacing: 22) {
+            ForEach([("score", "Score"), ("touch", "Touch"), ("controls", "Controls"), ("studies", "Studies")], id: \.0) { key, name in
+                let on = surface == key || (key == "score" && !["touch", "controls", "studies"].contains(surface))
+                Button { surface = key } label: {
+                    Text(name).font(Typeface.text(16, on ? .semibold : .regular)).foregroundStyle(on ? c.ink : c.quiet)
+                        .frame(minHeight: 44)
+                        .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : Color.clear).frame(height: 1.5).offset(y: -6) }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Spacer()
+            Text("\(bars) bar\(bars == 1 ? "" : "s")  /  \(n) player\(n == 1 ? "" : "s")").font(Typeface.text(13)).foregroundStyle(c.quiet)
         }
     }
 
@@ -1320,7 +1417,8 @@ struct ComposeView: View {
                             }
                             .padding(10)
                             .frame(width: 230)
-                            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                            .overlay(Rectangle().strokeBorder(ink ? Color.clear : c.rule, lineWidth: 1))
+                            .overlay(alignment: .leading) { if ink { Rectangle().fill(c.rule).frame(width: 1) } }
                         }
                     }
                 }
@@ -1348,7 +1446,7 @@ private struct EnsembleStrip: View {
                     Button { adding = true } label: {
                         Image(systemName: "plus").font(.system(size: 18)).foregroundStyle(c.ink)
                             .frame(width: 56, height: 56)
-                            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                            .modifier(Boxed())
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1382,6 +1480,90 @@ private struct EnsembleStrip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(p.name)
+        .accessibilityIdentifier("player.\(p.name)")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// The ink shell's ensemble: an index, not tiles. Each player by name and channel, a mark for what it is doing
+/// (filled: sounding; open: silent; a dash: muted) and a rule under the one chosen; the words say mute and solo too.
+private struct PlayerIndex: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var adding = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Ensemble").font(Typeface.text(16, .semibold)).foregroundStyle(c.ink)
+                Spacer()
+                legend
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .leading), count: 4), alignment: .leading, spacing: 6) {
+                ForEach(model.players) { p in entry(p) }
+            }
+            HStack {
+                if model.players.count < ComposeModel.maxPlayers {
+                    Button { adding = true } label: {
+                        Text("+  Add player").font(Typeface.text(15)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add a player")
+                    .popover(isPresented: $adding) { AddPanel(close: { adding = false }).environmentObject(seq).environmentObject(model).padding(20).frame(width: 520) }
+                }
+                Spacer()
+                if let id = model.selected, id != 0, let p = model.player(id) {
+                    Text("\(p.name): its settings below").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                } else {
+                    Text("Choose a player to see its form and settings").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                }
+            }
+        }
+    }
+
+    private var legend: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 5) { mark(.sounding); Text("sounding") }
+            HStack(spacing: 5) { mark(.silent); Text("silent") }
+            HStack(spacing: 5) { mark(.muted); Text("muted") }
+        }
+        .font(Typeface.text(12)).foregroundStyle(c.quiet)
+        .accessibilityHidden(true)
+    }
+
+    enum Activity { case sounding, silent, muted }
+
+    @ViewBuilder private func mark(_ a: Activity) -> some View {
+        switch a {
+        case .sounding: Circle().fill(c.ink).frame(width: 9, height: 9)
+        case .silent: Circle().strokeBorder(c.ink, lineWidth: 1.2).frame(width: 9, height: 9)
+        case .muted: Rectangle().fill(c.quiet).frame(width: 10, height: 1.5).frame(width: 10, height: 9)
+        }
+    }
+
+    private func entry(_ p: Player) -> some View {
+        let on = model.selected == p.id || (p.id == 0 && model.selected == nil)
+        let sounding = model.voices(p, seq).contains { seq.state.voices.indices.contains($0) && !seq.state.voices[$0].notes.isEmpty }
+        let a: Activity = !model.audible(p) ? .muted : sounding ? .sounding : .silent
+        let waiting = model.isEntering(p.id)
+        let detail = waiting ? "coming in" : String(format: "ch %02d", p.channel) + (model.solo == p.id ? " · solo" : p.muted ? " · muted" : "")
+        return Button { model.selected = p.id == 0 ? nil : (model.selected == p.id ? nil : p.id) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 9) {
+                    mark(a)
+                    Text(p.name).font(Typeface.text(16, on ? .semibold : .regular)).foregroundStyle(a == .muted ? c.quiet : c.ink).lineLimit(1)
+                }
+                Text(detail).font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1).padding(.leading, 18)
+            }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .overlay(alignment: .bottomLeading) { Rectangle().fill(on ? c.ink : Color.clear).frame(width: 78, height: 2).padding(.leading, 18) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(p.name)
+        .accessibilityValue(a == .muted ? "muted" : a == .sounding ? "sounding" : "silent")
         .accessibilityIdentifier("player.\(p.name)")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -1426,6 +1608,8 @@ private struct AddPanel: View {
 /// One player, open: what it follows, its channel and octave, mute and solo, and its technique's own controls.
 private struct PlayerPanel: View {
     @AppStorage("composeSurface") private var surface = "controls"
+    @Environment(\.inkShell) private var ink
+    @State private var focused = false
     let id: Int
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
@@ -1441,9 +1625,9 @@ private struct PlayerPanel: View {
                     Text(p.technique.about).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(2)
                     Spacer()
                     Button { model.remove(id, seq) } label: {
-                        Label("Remove", systemImage: "xmark").font(Typeface.text(13)).foregroundStyle(c.quiet)
-                            .padding(.horizontal, 10).frame(minHeight: 36)
-                            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                        Label("Remove", systemImage: "xmark").font(Typeface.text(ink ? 15 : 13)).foregroundStyle(c.quiet)
+                            .padding(.horizontal, 10).frame(minHeight: ink ? 44 : 36)
+                            .modifier(Boxed())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(p.name)")
@@ -1512,7 +1696,19 @@ private struct PlayerPanel: View {
             if let v = model.voices(p, seq).first {
                 VStack(alignment: .leading, spacing: 14) {
                     if surface == "touch" { PhaseStrip(voice: v, phrase: model.plays(p.source)) }
-                    if surface == "score" { PhaseRing(voice: v, phrase: model.plays(p.source)) }
+                    if surface == "score" || ink { PhaseRing(voice: v, phrase: model.plays(p.source)) }
+                    if ink {
+                        Button { focused = true } label: {
+                            Text("Open the phase space  →").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("phase.open")
+                        .fullScreenCover(isPresented: $focused) {
+                            PhaseSpace(voice: v, phrase: model.plays(p.source), source: model.player(p.source)?.name ?? "Melody") { focused = false }
+                                .environmentObject(seq).environmentObject(model)
+                                .environment(\.palette, Palette.inkDark).environment(\.inkShell, true)
+                        }
+                    }
                     PhasePanel(voice: v)
                 }
             }
@@ -1665,7 +1861,7 @@ private extension LaneView {
             }
             .foregroundStyle(c.ink)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .modifier(Boxed())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1680,7 +1876,19 @@ private struct Chip: View {
     var height: CGFloat = 40
     let action: () -> Void
     @Environment(\.palette) private var c
+    @Environment(\.inkShell) private var ink
     var body: some View {
+        if ink {
+            Button(action: action) {
+                Text(text).font(Typeface.text(15, on ? .semibold : .regular))
+                    .foregroundStyle(on ? c.ink : c.quiet)
+                    .padding(.horizontal, 9).frame(minHeight: max(44, height))
+                    .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : Color.clear).frame(height: 1.5).padding(.horizontal, 9).offset(y: -6) }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(on ? .isSelected : [])
+        } else {
         Button(action: action) {
             Text(text).font(Typeface.text(14, on ? .medium : .regular))
                 .foregroundStyle(on ? c.ground : c.ink)
@@ -1691,6 +1899,7 @@ private struct Chip: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
+        }
     }
 }
 
@@ -1737,8 +1946,10 @@ private struct Roll: View {
 /// Piano Phase) or by whole steps (discrete), on its own or one step at a time, and returns to unison.
 private struct PhasePanel: View {
     let voice: Int
+    var settingsOnly = false
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
+    @Environment(\.inkShell) private var ink
     private static let drifts: [Double] = [0.5, 1, 2, 4, 8, 16]      // bars
     private static let holds: [Double] = [0, 0.5, 1, 2, 4, 8]        // bars
 
@@ -1747,8 +1958,9 @@ private struct PhasePanel: View {
         let bpb = Double(max(1, seq.state.beatsPerBar))
         let discrete = v.phaseMode == 2
         VStack(alignment: .leading, spacing: 14) {
+            if !settingsOnly {
             HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text(Self.offset(v.phaseOffset)).font(Typeface.number(28)).foregroundStyle(c.ink)
+                Text(Self.offset(v.phaseOffset)).font(ink ? Typeface.title(28) : Typeface.number(28)).foregroundStyle(c.ink)
                     .accessibilityIdentifier("phase.offset")
                 Text(Self.state(v)).font(Typeface.text(14)).foregroundStyle(c.quiet)
                     .accessibilityIdentifier("phase.state")
@@ -1760,6 +1972,7 @@ private struct PhasePanel: View {
                 act("Step behind", "chevron.left") { seq.phase(voice, .back) }
                 act("Return", "arrow.uturn.backward") { seq.phase(voice, .returnToUnison) }
                 act("Reverse", "arrow.left.arrow.right") { seq.phase(voice, .reverse) }
+            }
             }
             HStack(alignment: .top, spacing: 28) {
                 group("Drift") {
@@ -1824,12 +2037,102 @@ private struct PhasePanel: View {
             }
             .foregroundStyle(c.ink)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .modifier(Boxed())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)
         .accessibilityIdentifier("phase.\(name)")
+    }
+}
+
+/// Phase, as an interior space: an inverted field with the ring at full size, the offset and where it is going,
+/// the essential directions, and the drift settings a tap away. Done returns to the page.
+private struct PhaseSpace: View {
+    let voice: Int
+    let phrase: Phrase?
+    let source: String
+    let close: () -> Void
+    @EnvironmentObject var seq: Sequencer
+    @Environment(\.palette) private var c
+    @State private var settings = false
+
+    var body: some View {
+        let v = seq.state.voices.indices.contains(voice) ? seq.state.voices[voice] : EngineState.VoiceState()
+        let moving = v.phaseState == 1 || v.phaseState == 3
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Phase").font(Typeface.title(64)).tracking(Typeface.tight(64)).foregroundStyle(c.ink)
+                    Text("SOURCE / \(source.uppercased())").font(Typeface.text(11)).tracking(2.6).foregroundStyle(c.quiet)
+                }
+                Spacer()
+                Button(action: close) {
+                    Text("Done").font(Typeface.text(18, .medium)).foregroundStyle(c.ink).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("phase.done")
+            }
+            Spacer(minLength: 20)
+            // one prominent value beside the ring, what it means beneath, the motion in vermilion only while it moves
+            let (value, meaning) = Self.split(PhasePanel.offset(v.phaseOffset))
+            HStack(alignment: .center, spacing: 56) {
+                PhaseRing(voice: voice, phrase: phrase, size: 540, readout: false)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(value).font(Typeface.title(120)).tracking(Typeface.tight(120)).foregroundStyle(c.ink)
+                    Text(meaning).font(Typeface.text(26)).foregroundStyle(c.ink)
+                    Text(PhasePanel.state(v).prefix(1).uppercased() + PhasePanel.state(v).dropFirst()).font(Typeface.text(17))
+                        .foregroundStyle(moving ? c.accent : c.quiet)
+                        .accessibilityIdentifier("space.state")
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(PhasePanel.offset(v.phaseOffset))
+                .accessibilityIdentifier("space.offset")
+                Spacer(minLength: 0)
+            }
+            Spacer(minLength: 20)
+            Rectangle().fill(c.rule).frame(height: 1)
+            HStack(spacing: 0) {
+                if v.phaseState == 2 { act("Hold") { seq.phase(voice, .hold) } } else { act("Drift") { seq.phase(voice, .go) } }
+                Spacer()
+                act("Step behind") { seq.phase(voice, .back) }
+                Spacer()
+                act("Step ahead") { seq.phase(voice, .forward) }
+                Spacer()
+                act("Return") { seq.phase(voice, .returnToUnison) }
+                Spacer()
+                act("Reverse") { seq.phase(voice, .reverse) }
+            }
+            .padding(.top, 6)
+            Rectangle().fill(c.rule).frame(height: 1).padding(.top, 6)
+            HStack {
+                Spacer()
+                Button { withAnimation(.easeOut(duration: 0.2)) { settings.toggle() } } label: {
+                    Text(settings ? "Hide drift settings" : "Drift settings").font(Typeface.text(15)).foregroundStyle(c.quiet).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("space.settings")
+            }
+            if settings { PhasePanel(voice: voice, settingsOnly: true).padding(.top, 6) }
+        }
+        .padding(.horizontal, 56).padding(.vertical, 44)
+        .background(c.ground.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .accessibilityAction(.escape, close)
+    }
+
+    /// "1¾ steps ahead" → ("1¾", "steps ahead"); "In unison" → ("0", "in unison").
+    static func split(_ s: String) -> (String, String) {
+        guard let f = s.first, f.isNumber || "¼½¾".contains(f), let sp = s.firstIndex(of: " ") else { return ("0", s.lowercased()) }
+        return (String(s[..<sp]), String(s[s.index(after: sp)...]))
+    }
+
+    private func act(_ name: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(name).font(Typeface.text(17, .medium)).foregroundStyle(c.ink).padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("space.\(name)")
     }
 }
 
@@ -1905,7 +2208,7 @@ private struct ProcessRow: View {
             }
             .foregroundStyle(c.ink)
             .frame(minWidth: 72, maxWidth: .infinity, minHeight: 48)
-            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .modifier(Boxed())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1941,13 +2244,14 @@ private struct KeyMenu: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
+    @Environment(\.inkShell) private var ink
     @State private var shown = false
 
     var body: some View {
         let s = seq.state
         Button { shown = true } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text("key").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                Text(ink ? "KEY" : "key").font(Typeface.text(ink ? 10 : 12)).tracking(ink ? 2.2 : 0).foregroundStyle(c.quiet)
                 HStack(spacing: 6) {
                     Text("\(ComposeView.noteName(s.tonic)) \(Sequencer.scaleName(s.scale))").font(Typeface.text(20)).foregroundStyle(c.ink)
                     Image(systemName: "chevron.down").font(.system(size: 12)).foregroundStyle(c.quiet)
@@ -2079,7 +2383,7 @@ private struct KeyPanel: View {
         Button(action: f) {
             Text(name).font(Typeface.text(14)).foregroundStyle(c.ink).lineLimit(1)
                 .padding(.horizontal, 10).frame(minHeight: 40)
-                .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                .modifier(Boxed())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2132,7 +2436,7 @@ private struct HarmonyPanel: View {
                         Text("Another reading").font(Typeface.text(12))
                     }
                     .foregroundStyle(c.ink).frame(width: 120, height: 56)
-                    .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                    .modifier(Boxed())
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -2168,7 +2472,7 @@ private struct OstinatoPanel: View {
             let o = p.ost
             VStack(alignment: .leading, spacing: 14) {
                 Roll(phrase: model.ostinatoPhrase(p, seq), playhead: nil, echoes: model.ostinatoEchoes(p, seq)).frame(height: 90)
-                    .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                    .modifier(Boxed())
                     .accessibilityIdentifier("ostinato.roll")
                     .accessibilityValue("\(model.ostinatoEchoes(p, seq).count) echoes")
                 VStack(alignment: .leading, spacing: 6) {
@@ -2330,7 +2634,7 @@ private struct OstinatoPanel: View {
             }
             .foregroundStyle(c.ink)
             .frame(minWidth: 72, maxWidth: .infinity, minHeight: 48)
-            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .modifier(Boxed())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2368,7 +2672,7 @@ private struct VocabularyPanel: View {
             Button { model.startVocabularyAgain() } label: {
                 Text("Start learning again").font(Typeface.text(14)).foregroundStyle(c.ink)
                     .padding(.horizontal, 10).frame(minHeight: 40)
-                    .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                    .modifier(Boxed())
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -2630,7 +2934,7 @@ private struct TouchSurface: View {
             }
             .foregroundStyle(c.ink)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .modifier(Boxed())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2744,7 +3048,7 @@ private struct PhaseStrip: View {
                 .accessibilityIdentifier("phase.strip")
             }
             .frame(height: 96)
-            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .modifier(Boxed())
         }
     }
 }
@@ -3284,8 +3588,11 @@ private struct ScoreSurface: View {
 private struct PhaseRing: View {
     let voice: Int
     let phrase: Phrase?
+    var size: CGFloat = 380
+    var readout = true
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
+    @Environment(\.inkShell) private var ink
     @State private var from: Double?                // the offset when the hand took the ring
     @State private var last: Double?                // the hand's last angle
     @State private var target: Double?
@@ -3321,14 +3628,15 @@ private struct PhaseRing: View {
                             })
                 }
             }
-            .frame(width: 380, height: 380)
+            .frame(width: size, height: size)
             .accessibilityElement()
             .accessibilityLabel("Phase ring: the phrase outside, its copy inside")
             .accessibilityValue(PhasePanel.offset(v.phaseOffset))
             .accessibilityAdjustableAction { d in seq.phase(voice, d == .increment ? .forward : .back) }
             .accessibilityIdentifier("phase.ring")
+            if readout {
             VStack(alignment: .leading, spacing: 10) {
-                Text(PhasePanel.offset(target ?? v.phaseOffset)).font(Typeface.number(32)).foregroundStyle(target == nil ? c.ink : c.accent)
+                Text(PhasePanel.offset(target ?? v.phaseOffset)).font(ink ? Typeface.title(34) : Typeface.number(32)).foregroundStyle(target == nil ? c.ink : c.accent)
                     .accessibilityIdentifier("phase.ring.readout")
                 Text(target != nil ? "Leave it here and the copy glides there"
                      : v.phaseState == 3 && abs(v.phaseGoal - v.phaseOffset) > 0.01 ? "Gliding to " + PhasePanel.offset(v.phaseGoal).lowercased()
@@ -3343,6 +3651,7 @@ private struct PhaseRing: View {
             .frame(maxWidth: 300, alignment: .leading)
             .padding(.top, 40)
             Spacer(minLength: 0)
+            }
         }
     }
 
@@ -4064,4 +4373,11 @@ private struct StudiesView: View {
         guard t > 0.02, t < 0.98, u > 0.02, u < 0.98 else { return nil }
         return CGPoint(x: a.x + t * r.x, y: a.y + t * r.y)
     }
+}
+
+/// The classic shell's fine outline round a control; the ink shell draws none (rules, not boxes).
+struct Boxed: ViewModifier {
+    @Environment(\.palette) private var c
+    @Environment(\.inkShell) private var ink
+    func body(content: Content) -> some View { content.overlay(Rectangle().strokeBorder(ink ? Color.clear : c.rule, lineWidth: 1)) }
 }

@@ -24,6 +24,36 @@ struct Palette {
         scheme: .dark)
 
     static func of(_ a: Appearance) -> Palette { a == .light ? .light : .dark }
+
+    /// The ink shell (docs/UNIFIED.md): near-white paper and rich black, restrained greys, vermilion only for
+    /// active intervention; inverted, the same page in light ink on a black field.
+    static let inkLight = Palette(
+        ground: Color(hex: 0xF8F7F2), surface: Color(hex: 0xEEEDE7), ink: Color(hex: 0x141414), quiet: Color(hex: 0x656460),
+        rule: Color(hex: 0xCBC9C3), faint: Color(hex: 0xE9E8E2), after: Color(hex: 0xF1F0EA), track: Color(hex: 0xA9A7A1),
+        band: Color(hex: 0x141414).opacity(0.07), accent: Color(hex: 0xA43D2A), cells: Color(hex: 0x6E6D69), pad: Color(hex: 0x8E8C86),
+        scheme: .light)
+    static let inkDark = Palette(
+        ground: Color(hex: 0x141414), surface: Color(hex: 0x1F1F1E), ink: Color(hex: 0xF0EEE8), quiet: Color(hex: 0x9C9A94),
+        rule: Color(hex: 0x3B3A37), faint: Color(hex: 0x262625), after: Color(hex: 0x1A1A19), track: Color(hex: 0x6A6964),
+        band: Color(hex: 0xF0EEE8).opacity(0.09), accent: Color(hex: 0xD8664B), cells: Color(hex: 0xA3A19B), pad: Color(hex: 0x77756F),
+        scheme: .dark)
+    static func ink(_ a: Appearance) -> Palette { a == .light ? .inkLight : .inkDark }
+}
+
+/// Which shell the Compose page wears: "classic" (boxed controls on Paper or Studio) or "ink" (one composed page).
+enum Shell: String, CaseIterable, Identifiable {
+    case classic, ink
+    var id: String { rawValue }
+    var name: String { self == .classic ? "Classic" : "Ink (prototype)" }
+}
+
+private struct InkShellKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// True inside the ink shell: chips become words with a rule under the chosen one, outlined buttons plain words.
+    var inkShell: Bool {
+        get { self[InkShellKey.self] }
+        set { self[InkShellKey.self] = newValue }
+    }
 }
 
 private struct PaletteKey: EnvironmentKey { static let defaultValue = Palette.light }
@@ -40,20 +70,41 @@ extension Color {
     }
 }
 
-/// Avenir Next for text, New York for composition titles, system monospaced digits for numbers.
+/// Avenir Next for text, New York for composition titles, system monospaced digits for numbers. In the ink shell
+/// (docs/UNIFIED.md, typography): one restrained sans in two weights, regular and medium, its figures tabular —
+/// a disciplined counterpoint to the organic ink. Helvetica Neue for now, standing in for the face to be chosen
+/// (ABC Diatype preferred); `inkFace` is the one place to change it. Notation keeps Bravura.
 enum Typeface {
+    /// Set by the root view for the page it is showing: true on the Compose page in the ink shell.
+    static var ink = false
+    static let inkFace = (regular: "HelveticaNeue", medium: "HelveticaNeue-Medium")
+
     static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        if ink { return .custom(weight == .regular || weight == .light ? inkFace.regular : inkFace.medium, size: size).monospacedDigit() }
         let name = weight == .semibold || weight == .bold ? "AvenirNext-DemiBold" : (weight == .medium ? "AvenirNext-Medium" : "AvenirNext-Regular")
         return .custom(name, size: size)
     }
-    static func title(_ size: CGFloat) -> Font { .system(size: size, weight: .regular, design: .serif) }
-    static func number(_ size: CGFloat) -> Font { .system(size: size, weight: .regular, design: .monospaced) }
+    static func title(_ size: CGFloat) -> Font { ink ? .custom(inkFace.regular, size: size).monospacedDigit() : .system(size: size, weight: .regular, design: .serif) }
+    static func number(_ size: CGFloat) -> Font { ink ? .custom(inkFace.regular, size: size).monospacedDigit() : .system(size: size, weight: .regular, design: .monospaced) }
+    /// Tracking for large titles in the ink shell: tight, optical.
+    static func tight(_ size: CGFloat) -> CGFloat { ink ? -size * 0.022 : 0 }
 }
 
 /// A plain text button with a fine outline: 44 points tall.
 struct OutlineButtonStyle: ButtonStyle {
     @Environment(\.palette) private var c
+    @Environment(\.inkShell) private var ink
     func makeBody(configuration: Configuration) -> some View {
+        if ink {
+            configuration.label
+                .font(Typeface.text(15, .medium))
+                .foregroundStyle(c.ink)
+                .padding(.horizontal, 6)
+                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity)
+                .background(configuration.isPressed ? c.faint : Color.clear)
+                .contentShape(Rectangle())
+        } else {
         configuration.label
             .font(Typeface.text(15))
             .foregroundStyle(c.ink)
@@ -63,6 +114,7 @@ struct OutlineButtonStyle: ButtonStyle {
             .background(configuration.isPressed ? c.faint : Color.clear)
             .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
             .contentShape(Rectangle())
+        }
     }
 }
 

@@ -1,0 +1,47 @@
+# One instrument, one language: the ink shell
+
+A prototype of the Compose page as one composed object rather than a graphic score inside an application shell.
+Settings → Compose shell → Ink (prototype). Classic is unchanged; Performance and Scenes are not affected.
+Launch argument for tests and screenshots: `-shell ink`.
+
+## Rules
+
+- **One field, no cards.** A score header, a rule, the surfaces named in words, the music as the largest element,
+  a rule, the player index, the chosen player's form and settings, a rule, the library.
+- **Quiet structure.** Chips are words with a rule under the chosen one; outlined buttons are plain words in
+  medium weight; boxes round controls are gone (`Boxed`). Ink rendering is reserved for musical forms.
+- **Palette** (`Palette.inkLight` / `inkDark`): paper F8F7F2, ink 141414, secondary 656460, rules CBC9C3,
+  intervention A43D2A. Inverted is the whole page in light ink on 141414, not a dark rectangle in beige chrome.
+- **Vermilion means intervention**: the candidate, the target, the play position, recording. The top navigation's
+  active rule is ink, not vermilion.
+- **State without colour alone.** Record: an open circle, filled while recording, and the word changes. Players:
+  filled mark sounding, open silent, a dash muted, with the words "muted" / "solo" and accessibility values;
+  the chosen player has a rule beneath it and the selected trait.
+- **Targets** stay at least 44 points.
+
+## Typography
+
+A disciplined counterpoint to the organic ink: one restrained sans in regular and medium, tabular figures, no
+serif titles and no typewriter numbers. Helvetica Neue stands in for the face to be chosen (ABC Diatype
+preferred; licence needed before distribution). `Typeface.inkFace` is the one place to change it. Large titles
+are tracked tight (`Typeface.tight`); secondary structural labels are small spaced capitals. Notation keeps Bravura.
+
+## Player index
+
+Name, channel, activity mark, selection rule. Choosing a player shows its form and settings beneath (one tap);
+adding, removing, mute, solo and routing are where they were.
+
+## Focused process: Phase
+
+"Open the phase space" on a phase player: an inverted, full-screen field. The ring at full size (press, turn,
+release to glide; the target outlined in vermilion), one prominent value beside it ("1¾ / steps ahead"), the
+state in vermilion only while moving, then Drift/Hold, Step behind, Step ahead, Return, Reverse under a rule.
+Drift settings are a tap away. Done (or the escape gesture) returns to the page.
+
+Growth, ostinato and harmony are to follow the same pattern.
+
+## Not yet
+
+- The page still scrolls as one; the field's gestures take priority over scrolling.
+- Library cards, Touch, Controls and Studies take the palette and type but were not otherwise recomposed.
+- Play/Edit consolidation is not attempted.
