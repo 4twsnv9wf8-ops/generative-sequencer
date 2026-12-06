@@ -864,6 +864,14 @@ void Engine::landVariation(Voice& v, MusicalTime t) {
     }
 }
 
+bool Engine::setChordTrack(int voice, const Pattern::ChordTrack& ct, bool withPending) {
+    if (voice < 0 || voice >= nVoices_) return false;
+    Voice& v = (*voices_)[static_cast<std::size_t>(voice)];
+    v.var.incoming.p.chords = ct;
+    if (!withPending || !v.var.pending) v.mem.currentMutable().chords = ct;
+    return true;
+}
+
 bool Engine::stagePhrase(int voice, const Pattern& p) {
     if (voice < 0 || voice >= nVoices_) return false;
     Voice& v = (*voices_)[static_cast<std::size_t>(voice)];
@@ -879,6 +887,25 @@ void Engine::landPending(int voice) {
     if (voice < 0 || voice >= nVoices_) return;
     Voice& v = (*voices_)[static_cast<std::size_t>(voice)];
     if (v.var.pending) landVariation(v, now_);
+}
+
+int Engine::chordTrackShift(const Pattern& p, MusicalTime t) const {
+    if (p.chords.voice < 0 || p.chords.voice >= nVoices_) return 0;
+    const Voice& f = (*voices_)[static_cast<std::size_t>(p.chords.voice)];
+    const auto& ct = p.chords.roots.empty() ? f.mem.current().chords : p.chords;   // its own roots, else the voice's
+    if (ct.roots.empty() || ct.slot == 0 || f.cycleStart < 0 || f.cfg.stepLen <= 0) return 0;
+    const MusicalTime cs = f.cycleStart <= t ? f.cycleStart : (f.cycleStartBefore >= 0 && f.cycleStartBefore <= t ? f.cycleStartBefore : -1);
+    if (cs < 0) return 0;
+    const auto& rh = f.mem.current().rhythm;
+    int64_t len = 0;
+    for (int k = 0; k < rh.length; ++k) len += std::max<int>(1, rh.at(k).duration);
+    if (len <= 0) return 0;
+    const int64_t pos = ((t - cs) / f.cfg.stepLen) % len;
+    const int root = ct.roots[static_cast<std::size_t>((pos / ct.slot) % static_cast<int64_t>(ct.roots.size()))];
+    const int n = std::max<int>(1, global_.scale.n);
+    int d = ((root % n) + n) % n;
+    if (d > n / 2) d -= n;                                   // the smaller way round
+    return d;
 }
 
 void Engine::stepVoice(Voice& v, MusicalTime t) {
@@ -998,6 +1025,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             MusicalTime perfOff = hold ? kNever : v.clock.masterTimeOf(onV + durV) + c.microOffset;
             RealizeArgs ra{c.registerBase, c.remap, v.prevPitch, v.prevDir};
             bool first = true;
+            const int chordShift = chordTrackShift(pp, t);
             const int pidx = v.ppos % pp.pitch.length;
             const bool phraseStart = (c.engine == EngineType::TintMelody && !c.explicitLayers.hasPitch)
                                          ? v.phraseStart.test(static_cast<std::size_t>(pidx)) : pidx == 0;
@@ -1006,7 +1034,9 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
             int noteIndex = -1, ornLast = -1, motifShift = 0;
             for (const PitchRef& ref : ps.notes) {
                 ++noteIndex;
-                int m = realize(ref, pp.authored, v.ctx, ra);  // the rule's pitch: drives all state below
+                PitchRef moved = ref;
+                moved.degree = static_cast<int16_t>(moved.degree + chordShift);
+                int m = realize(moved, pp.authored, v.ctx, ra);  // the rule's pitch: drives all state below
                 if (c.engine == EngineType::Motif) {           // a developed motif: its line stays in range; a chord under it moves with it
                     if (noteIndex == 0 && m >= 0) {
                         const int m0 = m;
@@ -1014,7 +1044,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                         while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
                         motifShift = m - m0;
                     } else if (m >= 0) m = clampv(m + motifShift, 0, 127);
-                } else if (m >= 0 && c.constraints.chordFollow && pp.authored.chordRootDegree != v.ctx.chordRootDegree) {   // moved with the chord: stay in range
+                } else if (m >= 0 && ((c.constraints.chordFollow && pp.authored.chordRootDegree != v.ctx.chordRootDegree) || chordShift)) {   // moved with the chord: stay in range
                     while (m > c.constraints.high && m - 12 >= c.constraints.low) m -= 12;
                     while (m < c.constraints.low && m + 12 <= c.constraints.high) m += 12;
                 }

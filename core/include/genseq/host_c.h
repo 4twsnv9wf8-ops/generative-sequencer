@@ -311,9 +311,20 @@ typedef struct {
     int32_t pedal, pedal_every;                    /* degree; every k-th note (0 none) */
     int32_t delay_steps, delay_repeats;            /* an external delay: echoes every n sixteenths, how many heard */
     int32_t vel_low, vel_high, gate;
+    uint32_t drawn;                                /* a rhythm drawn by hand: bit i a note on sixteenth i (0: Euclidean) */
+    int32_t avoid_echoes;                          /* 1: the line moves off a second or seventh with an echo still sounding */
+    /* Chords to follow (set_ostinato only): the root of each slot of voice chord_voice's cycle, slot = chord_slot of
+       its steps; the notes move with the root. chord_count 0: the roots that voice holds (gs_host_voice_chords).
+       chord_voice −1: the key alone. */
+    int32_t chord_voice, chord_slot, chord_count;
+    int8_t chord_roots[64];
 } gs_ostinato;
 /* The ostinato to a voice, landing as a phrase does (when: 2 the bar, 3 the voice's cycle). */
 int gs_host_voice_set_ostinato(gs_host* h, int voice, const gs_ostinato* o, int when);
+/* The chords a voice follows (as gs_ostinato's chord_*), changed without restarting what it plays; chord_voice −1
+   with roots: roots the voice holds for others to follow. with_phrase 1: they land with a phrase waiting to (as a
+   Harmonize reading's chords with its bass), else at once. */
+int gs_host_voice_chords(gs_host* h, int voice, int chord_voice, int slot, const int8_t* roots, int count, int with_phrase);
 int64_t gs_ostinato_period(const gs_ostinato* o);                 /* sixteenths until everything lines up again */
 int gs_ostinato_onsets(const gs_ostinato* o, uint8_t* on);        /* one rhythm cycle (steps entries); the notes */
 void gs_ostinato_phrase(const gs_ostinato* o, int steps, int bar_ticks, int scale_size, gs_phrase* out);

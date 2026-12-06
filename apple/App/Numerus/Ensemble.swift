@@ -61,6 +61,8 @@ struct Player: Identifiable, Equatable, Codable {
     var delayRepeats = 2                 // echoes heard
     var delayMIDI = false                // the echoes written as notes (else: your own delay makes them)
     var pedalHeld = false                // a held pedal below, on its own voice
+    var ostChords: Bool?                 // follows the Harmonize chords (nil: yes)
+    var followsChords: Bool { ostChords ?? true }
 
     /// The ostinato as it plays now: at its stage of development, with the delay counted in.
     var ostinatoNow: Ostinato {
@@ -76,7 +78,7 @@ struct Player: Identifiable, Equatable, Codable {
     private enum CodingKeys: String, CodingKey {
         case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
-             delayRepeats, delayMIDI, pedalHeld
+             delayRepeats, delayMIDI, pedalHeld, ostChords
     }
 
     /// The ids of its voices in the scene; the first is the one others follow.

@@ -406,6 +406,12 @@ void EngineHost::answerPhrase() {
     int w = phrWant_.load(std::memory_order_acquire);
     if (w < 0 || !eng_ || !phrWant_.compare_exchange_strong(w, -2, std::memory_order_acq_rel)) return;   // −2: being taken
     const int v = w & 31, when = (w >> 5) & 7;
+    if (when >= 6) {                                  // the chords alone (7 at once, 6 with a phrase waiting): what plays carries on
+        const bool ok = eng_->setChordTrack(v, phrIn_.chords, when == 6);
+        phrDone_.store(ok ? (w >> 8) : -(w >> 8), std::memory_order_release);
+        phrWant_.store(-1, std::memory_order_release);
+        return;
+    }
     bool ok = eng_->stagePhrase(v, phrIn_);
     if (ok) {
         eng_->apply(cmdVaryMemory(v, VaryMemOp::Phrase, 0, playing_ ? static_cast<VaryWhen>(when) : VaryWhen::Step), buf_);
@@ -416,7 +422,7 @@ void EngineHost::answerPhrase() {
 }
 
 bool EngineHost::setVoicePhrase(int v, const Pattern& p, int when) {
-    if (v < 0 || v >= 32 || when < 0 || when > 4) return false;
+    if (v < 0 || v >= 32 || when < 0 || when == 5 || when > 7) return false;
     for (int k = 0; k < 100 && phrWant_.load(std::memory_order_acquire) != -1; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     if (phrWant_.load(std::memory_order_acquire) != -1) return false;
     phrIn_ = p;                                       // the real-time thread reads it only once phrWant_ is set
@@ -1124,6 +1130,7 @@ void ostFromC(const gs_ostinato* o, genseq::OstinatoSpec& s) {
     s.pedal = o->pedal; s.pedalEvery = o->pedal_every;
     s.delaySteps = o->delay_steps; s.delayRepeats = o->delay_repeats;
     s.velLow = o->vel_low; s.velHigh = o->vel_high; s.gate = o->gate;
+    s.drawn = o->drawn; s.avoidEchoes = o->avoid_echoes != 0;
 }
 void ostToC(const genseq::OstinatoSpec& s, gs_ostinato* o) {
     *o = gs_ostinato{};
@@ -1135,13 +1142,32 @@ void ostToC(const genseq::OstinatoSpec& s, gs_ostinato* o) {
     o->pedal = s.pedal; o->pedal_every = s.pedalEvery;
     o->delay_steps = s.delaySteps; o->delay_repeats = s.delayRepeats;
     o->vel_low = s.velLow; o->vel_high = s.velHigh; o->gate = s.gate;
+    o->drawn = s.drawn; o->avoid_echoes = s.avoidEchoes ? 1 : 0;
+    o->chord_voice = -1;
 }
 } // namespace
+int gs_host_voice_chords(gs_host* h, int v, int chord_voice, int slot, const int8_t* roots, int count, int with_phrase) {
+    if (!h || (count > 0 && !roots)) return 0;
+    auto pat = std::make_unique<genseq::Pattern>();
+    pat->chords.voice = static_cast<int8_t>(std::clamp(chord_voice, -1, 127));
+    if (count > 0 && slot > 0) {
+        pat->chords.slot = static_cast<uint16_t>(std::min(slot, 65535));
+        for (int i = 0; i < std::min(count, 64); ++i) pat->chords.roots.push_back(roots[i]);
+    }
+    return h->h.setVoicePhrase(v, *pat, with_phrase ? 6 : 7) ? 1 : 0;
+}
 int gs_host_voice_set_ostinato(gs_host* h, int v, const gs_ostinato* o, int when) {
     if (!h || !o) return 0;
     genseq::OstinatoSpec s; ostFromC(o, s);
     auto pat = std::make_unique<genseq::Pattern>();
     genseq::ostinatoPattern(s, *pat);
+    if (o->chord_voice >= 0) {
+        pat->chords.voice = static_cast<int8_t>(std::min(o->chord_voice, 127));
+        if (o->chord_count > 0 && o->chord_slot > 0) {
+            pat->chords.slot = static_cast<uint16_t>(std::min(o->chord_slot, 65535));
+            for (int i = 0; i < std::min<int>(o->chord_count, 64); ++i) pat->chords.roots.push_back(o->chord_roots[i]);
+        }
+    }
     return h->h.setVoicePhrase(v, *pat, when) ? 1 : 0;
 }
 int64_t gs_ostinato_period(const gs_ostinato* o) {

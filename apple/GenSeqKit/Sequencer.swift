@@ -589,9 +589,22 @@ public final class Sequencer: ObservableObject {
     }
     /// The ostinato to a voice, landing as a phrase does (2 the bar, 3 the voice's cycle).
     @discardableResult
-    public func setOstinato(_ v: Int, _ o: Ostinato, when: Int32 = 2) -> Bool {
+    public func setOstinato(_ v: Int, _ o: Ostinato, when: Int32 = 2, following chordVoice: Int = -1) -> Bool {
         var c = o.c
+        c.chord_voice = Int32(chordVoice)
         return gs_host_voice_set_ostinato(host, Int32(v), &c, when) == 1
+    }
+    /// The voice follows the chords another voice holds (−1: the key alone), without starting again.
+    @discardableResult
+    public func follow(_ v: Int, chordsOf chordVoice: Int) -> Bool {
+        gs_host_voice_chords(host, Int32(v), Int32(chordVoice), 0, nil, 0, 0) == 1
+    }
+    /// The chords a voice holds for others to follow: a root (scale degree) every `slot` of its steps, landing with
+    /// the phrase it waits to play, if any.
+    @discardableResult
+    public func hold(_ v: Int, chordRoots roots: [Int], slot: Int) -> Bool {
+        let r = roots.prefix(64).map { Int8(clamping: $0) }
+        return r.withUnsafeBufferPointer { gs_host_voice_chords(host, Int32(v), -1, Int32(slot), $0.baseAddress, Int32($0.count), 1) == 1 }
     }
     /// What the voice plays now, read as a phrase.
     public func phrase(_ v: Int) -> Phrase? {

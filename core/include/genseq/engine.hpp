@@ -385,6 +385,9 @@ public:
     // A phrase handed in for a voice (the real-time thread, or with none running): kept as the voice's incoming
     // material, adopted by a VaryMemory Phrase command. landPending: a request waiting lands now (stopped).
     bool stagePhrase(int voice, const Pattern& p);
+    // The chords a voice follows (or holds, for others to follow): at once, or (withPending) with the phrase waiting
+    // to land, if one is.
+    bool setChordTrack(int voice, const Pattern::ChordTrack& t, bool withPending);
     void landPending(int voice);
     SpscQueue<Command, 1024>& commands() { return queue_; }
     // Live MIDI input: the platform pushes messages here (from its MIDI thread); render reads them.
@@ -459,6 +462,7 @@ public:
 private:
     friend struct EngineAccess;
     void stepVoice(Voice& v, MusicalTime t);
+    int chordTrackShift(const Pattern& p, MusicalTime t) const;   // degrees the chord track moves the pitches now
     void landVariation(Voice& v, MusicalTime t);                          // a variation (or a recall) whose moment has come
     void runTransformer(Voice& v);
     void counterpointInput(Voice& v);

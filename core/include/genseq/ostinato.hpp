@@ -27,6 +27,9 @@ struct OstinatoSpec {
     int delayRepeats = 0;                  // echoes that are heard
     int velLow = 72, velHigh = 104;        // unaccented and accented
     int gate = 450;                        // per mille of a sixteenth's span to the next note
+    uint32_t drawn = 0;                    // a rhythm drawn by hand: bit i a note on sixteenth i (0: the Euclidean one)
+    bool avoidEchoes = true;               // a note of the line that would make a second or seventh with an echo still
+                                           // sounding takes the nearest note of the vocabulary that does not
 };
 
 // The onsets of one rhythm cycle (1 a note), after rotation, syncopation and the room left for the delay's echoes:
@@ -35,6 +38,9 @@ int ostinatoOnsets(const OstinatoSpec& s, uint8_t* on);
 // Notes in the pitch layer's cycle (the line and the pedal together), and what the n-th note plays.
 int ostinatoPitchCycle(const OstinatoSpec& s);
 PitchRef ostinatoPitch(const OstinatoSpec& s, int n);
+// The pitch layer as played: the pitch cycle, or, where notes are moved away from the echoes, as many notes as
+// take the pitches and the rhythm round together (when that fits in `cap`). Returns its length.
+int ostinatoLine(const OstinatoSpec& s, PitchRef* out, int cap);
 void ostinatoPattern(const OstinatoSpec& s, Pattern& out);
 // Sixteenths until notes, rhythm, accents and octaves line up again.
 int64_t ostinatoPeriod(const OstinatoSpec& s);

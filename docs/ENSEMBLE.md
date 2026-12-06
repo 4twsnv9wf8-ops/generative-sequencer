@@ -200,8 +200,23 @@ independent material; channels are given 1, 2, 3 … in order of adding.
   accents, octaves, pedal, delay; Develop / Stay, Stage back, Stage on, Turn round, As written, Another way, and how
   many cycles each stage plays. Changes land at the next bar line.
 - Line-ups "Ostinato and bass" and "Through a delay". UI test `testOstinato`.
-- Not yet: a rhythm drawn by hand; pitches chosen to avoid echoes still sounding; echoes drawn in the roll; notes
-  following chord changes (they follow the key's degrees).
+- A rhythm drawn by hand: a row of sixteenths under the roll; a tap turns one on or off. What plays (turned,
+  syncopated) becomes the drawn rhythm, so the tap changes what is heard. A drawn rhythm is not thinned for the
+  echoes; development adds or takes out one of its notes (never the downbeat), or turns it. "Spread evenly" goes back
+  to the Euclidean rhythm, as does changing the number of notes. (`OstinatoSpec::drawn`.)
+- Pitches against the echoes ("A note against an echo": Step aside / Clash): a note of the line that would make a
+  second or a seventh with an echo still sounding (an echo sounds as long as its note did) takes the nearest note of
+  the vocabulary that does not; the pedal never moves. The pitch layer becomes as long as pitches and rhythm take to
+  come round together, when that is 128 notes or fewer; otherwise the line stays as written. (`ostinatoLine`.)
+- Echoes drawn in the roll as outlines, quieter with each repeat, those of the end of the drawn span coming in at
+  its start when it loops.
+- Following the chords ("With the Harmonize chords": Follow them / Stay in the key; shown when there is a Harmonize
+  player). The Harmonize bass voice holds its reading's roots, one a slot, landing with its phrase; the ostinato
+  reads, at each note, where that voice is in its cycle and moves its notes by the root, the shorter way round (v
+  from i down a fourth, not up a fifth). Its own cycles carry on: nothing restarts when the chords change.
+  (`Pattern::chords`, `gs_host_voice_chords`, `Engine::chordTrackShift`.) The score export writes the ostinato in
+  the key; the recording's score has what was played.
+- UI test `testOstinatoDrawnEchoesChords`; core tests for each.
 
 ## 9c. Stage C as built
 

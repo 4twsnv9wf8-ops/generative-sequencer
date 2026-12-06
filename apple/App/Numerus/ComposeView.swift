@@ -321,7 +321,7 @@ final class ComposeModel: ObservableObject {
             if let p = lanes[i].shown, lanes[i].voice >= 0 { _ = seq.setPhrase(lanes[i].voice, p, when: 2) }
             propagate(lanes[i].player, seq, when: 2)
         }
-        for p in players where p.technique == .ostinato { if let v = voices(p, seq).first { seq.setOstinato(v, p.ostinatoNow, when: 2) } }
+        for p in players where p.technique == .ostinato { if let v = voices(p, seq).first { sendOst(p, v, seq, when: 2) } }
         applyLive(seq)
     }
     /// The scene playing changed: each lane's voice by its new index, and what was set live set again.
@@ -331,10 +331,11 @@ final class ComposeModel: ObservableObject {
             lanes[i].voice = voice(p.voiceIds[0], seq) ?? -1
         }
         applyLive(seq)
+        refollow(seq)
         for (id, _) in entering {
             guard let p = player(id), p.technique == .ostinato, let v = voices(p, seq).first else { continue }
             entering[id] = nil
-            seq.setOstinato(v, p.ostinatoNow, when: 2)
+            sendOst(p, v, seq, when: 2)
             if let i = pi(id) { players[i].ostStatus = "In at the next bar line" }
         }
         for (id, _) in entering {
@@ -654,6 +655,47 @@ final class ComposeModel: ObservableObject {
 
     // --- the ostinato ---------------------------------------------------------------------------------------
     static let ostStages = 24
+    /// The voice holding the chords an ostinato follows: the bass of the first Harmonize player playing (−1: none).
+    func chordVoice(for p: Player, _ seq: Sequencer) -> Int {
+        guard p.followsChords else { return -1 }
+        for q in players where q.technique == .harmony && q.reading != nil && entering[q.id] == nil {
+            let vs = voices(q, seq)
+            if vs.count == 3 { return vs[2] }
+        }
+        return -1
+    }
+    /// An ostinato to its voice, following the chords if there are chords to follow.
+    @discardableResult
+    func sendOst(_ p: Player, _ v: Int, _ seq: Sequencer, when: Int32) -> Bool {
+        seq.setOstinato(v, p.ostinatoNow, when: when, following: chordVoice(for: p, seq))
+    }
+    /// Every ostinato told again which voice holds the chords (voices are numbered anew when the scene changes).
+    func refollow(_ seq: Sequencer) {
+        for p in players where p.technique == .ostinato && entering[p.id] == nil {
+            if let v = voices(p, seq).first { seq.follow(v, chordsOf: chordVoice(for: p, seq)) }
+        }
+    }
+    /// The echoes the delay makes of the notes drawn, for the roll: each repeat quieter.
+    func ostinatoEchoes(_ p: Player, _ seq: Sequencer) -> [Phrase.Note] {
+        guard p.delayTime > 0 else { return [] }
+        let ph = ostinatoPhrase(p, seq)
+        let d = p.delayTime * Phrase.tpq / 4
+        var out: [Phrase.Note] = []
+        let looped = p.ostinatoNow.period <= 32                // what is drawn comes round: echoes of its end come in at the start
+        for n in ph.notes {
+            for r in 1...max(1, p.delayRepeats) {
+                for shift in looped ? [0, -ph.length] : [0] {
+                    var e = n
+                    e.at = n.at + r * d + shift
+                    guard e.at >= 0, e.at < ph.length else { continue }
+                    e.len = min(n.len, ph.length - e.at)
+                    e.vel = Int(Double(n.vel) * pow(0.6, Double(r)))
+                    out.append(e)
+                }
+            }
+        }
+        return out
+    }
     /// A setting of the ostinato: heard from the next bar line. Echoes from MIDI and the held pedal are voices of
     /// their own, so those write the scene again.
     func setOst(_ id: Int, _ seq: Sequencer, _ change: (inout Player) -> Void) {
@@ -662,7 +704,7 @@ final class ComposeModel: ObservableObject {
         change(&players[i])
         let p = players[i]
         if p.voiceIds != before.voiceIds || (p.delayTime != before.delayTime && !p.delayMIDI) { rebuild(seq) }
-        if entering[id] == nil, let v = voices(p, seq).first { seq.setOstinato(v, p.ostinatoNow, when: 2) }
+        if entering[id] == nil, let v = voices(p, seq).first { sendOst(p, v, seq, when: 2) }
         players[i].ostStagedAt = cycles(voices(p, seq).first ?? -1, seq)
     }
     /// The development at a stage, landing where the rhythm comes round.
@@ -674,7 +716,7 @@ final class ComposeModel: ObservableObject {
         players[i].ostStatus = "Stage \(s): \(what)"
         guard entering[id] == nil, let v = voices(players[i], seq).first else { return }
         players[i].ostStagedAt = cycles(v, seq)
-        seq.setOstinato(v, players[i].ostinatoNow, when: 3)
+        sendOst(players[i], v, seq, when: 3)
     }
     func ostGo(_ id: Int, _ on: Bool) { if let i = pi(id) { players[i].ostAuto = on } }
     func ostStep(_ id: Int, _ d: Int, _ seq: Sequencer) {
@@ -728,6 +770,8 @@ final class ComposeModel: ObservableObject {
         _ = seq.setPhrase(vs[0], h.upper, when: when)
         _ = seq.setPhrase(vs[1], h.middle, when: when)
         _ = seq.setPhrase(vs[2], h.bass, when: when)
+        seq.hold(vs[2], chordRoots: h.chords.map(\.root), slot: max(1, h.slotLen / (Phrase.tpq / 4)))
+        refollow(seq)
     }
     func setHarmony(_ id: Int, _ seq: Sequencer, _ change: (inout HarmonySettings) -> Void) {
         guard let i = pi(id) else { return }
@@ -1543,6 +1587,7 @@ private struct Roll: View {
     let phrase: Phrase?
     let playhead: Double?
     var waiting = false
+    var echoes: [Phrase.Note] = []                                       // drawn faintly, as outlines
     @Environment(\.palette) private var c
 
     var body: some View {
@@ -1558,6 +1603,10 @@ private struct Roll: View {
             let lo = (p.notes.map(\.degree).min() ?? 0) - 1, hi = (p.notes.map(\.degree).max() ?? 0) + 1
             let rows = CGFloat(max(4, hi - lo + 1))
             let h = size.height / rows
+            for n in echoes {
+                let r = CGRect(x: CGFloat(n.at) * w + 1, y: size.height - CGFloat(n.degree - lo + 1) * h, width: max(2, CGFloat(n.len) * w - 2), height: max(3, h * 0.8))
+                g.stroke(Path(r.insetBy(dx: 0.5, dy: 0.5)), with: .color(c.ink.opacity(0.12 + 0.4 * Double(n.vel) / 127)), lineWidth: 1)
+            }
             for n in p.notes {
                 let r = CGRect(x: CGFloat(n.at) * w + 1, y: size.height - CGFloat(n.degree - lo + 1) * h, width: max(2, CGFloat(n.len) * w - 2), height: max(3, h * 0.8))
                 g.fill(Path(r), with: .color(c.ink.opacity(0.35 + 0.65 * Double(n.vel) / 127)))
@@ -2006,8 +2055,32 @@ private struct OstinatoPanel: View {
         if let p = model.player(id) {
             let o = p.ost
             VStack(alignment: .leading, spacing: 14) {
-                Roll(phrase: model.ostinatoPhrase(p, seq), playhead: nil).frame(height: 90)
+                Roll(phrase: model.ostinatoPhrase(p, seq), playhead: nil, echoes: model.ostinatoEchoes(p, seq)).frame(height: 90)
                     .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                    .accessibilityIdentifier("ostinato.roll")
+                    .accessibilityValue("\(model.ostinatoEchoes(p, seq).count) echoes")
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(o.drawn != 0 ? "The rhythm, as you drew it: tap a sixteenth" : "The rhythm: tap a sixteenth to draw your own")
+                            .font(Typeface.text(12)).foregroundStyle(c.quiet)
+                        Spacer()
+                        if o.drawn != 0 { Chip(text: "Spread evenly", on: false) { set { $0.ost.drawn = 0 } } }
+                    }
+                    let on = o.onsets
+                    HStack(spacing: 2) {
+                        ForEach(on.indices, id: \.self) { i in
+                            Button { set { $0.ost.toggle(step: i) } } label: {
+                                Rectangle().fill(on[i] ? c.ink : c.surface)
+                                    .overlay(Rectangle().strokeBorder(i % 4 == 0 ? c.ink.opacity(0.5) : c.rule, lineWidth: 1))
+                                    .frame(height: 30).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Sixteenth \(i + 1)")
+                            .accessibilityValue(on[i] ? "note" : "rest")
+                            .accessibilityIdentifier("ostinato.step.\(i)")
+                        }
+                    }
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     let period = p.ostinatoNow.period
                     let bars = Double(period) / Double(max(1, seq.state.beatsPerBar) * 4)
@@ -2032,7 +2105,9 @@ private struct OstinatoPanel: View {
                 }
                 HStack(alignment: .top, spacing: 24) {
                     group("Notes in the rhythm") {
-                        stepper("\(o.pulses)", "notes", o.pulses > 2, o.pulses < o.steps - 1) { d in set { $0.ost.pulses += d } }
+                        stepper("\(o.onsets.filter { $0 }.count)", "notes", o.pulses > 2, o.pulses < o.steps - 1) { d in
+                            set { if $0.ost.drawn != 0 { $0.ost.pulses = $0.ost.onsets.filter { $0 }.count }; $0.ost.drawn = 0; $0.ost.pulses += d }
+                        }
                     }
                     group("Sixteenths in it") {
                         stepper("\(o.steps)", "sixteenths", o.steps > 5, o.steps < 32) { d in set { $0.ost.steps += d; $0.ost.pulses = min($0.ost.pulses, $0.ost.steps - 1) } }
@@ -2069,6 +2144,23 @@ private struct OstinatoPanel: View {
                         group("Echoes from") {
                             Chip(text: "Your delay", on: !p.delayMIDI) { set { $0.delayMIDI = false } }
                             Chip(text: "MIDI", on: p.delayMIDI) { set { $0.delayMIDI = true } }
+                        }
+                    }
+                }
+                let harmonized = model.players.contains(where: { $0.technique == .harmony })
+                if p.delayTime > 0 || harmonized {
+                    HStack(alignment: .top, spacing: 24) {
+                        if p.delayTime > 0 {
+                            group("A note against an echo") {
+                                Chip(text: "Step aside", on: o.avoidEchoes) { set { $0.ost.avoidEchoes = true } }
+                                Chip(text: "Clash", on: !o.avoidEchoes) { set { $0.ost.avoidEchoes = false } }
+                            }
+                        }
+                        if harmonized {
+                            group("With the Harmonize chords") {
+                                Chip(text: "Follow them", on: p.followsChords) { set { $0.ostChords = true } }
+                                Chip(text: "Stay in the key", on: !p.followsChords) { set { $0.ostChords = false } }
+                            }
                         }
                     }
                 }

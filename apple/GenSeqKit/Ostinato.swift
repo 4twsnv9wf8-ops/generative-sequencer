@@ -13,7 +13,48 @@ public struct Ostinato: Equatable, Codable, Sendable {
     public var pedal = 0, pedalEvery = 0
     public var delaySteps = 0, delayRepeats = 0
     public var velLow = 72, velHigh = 104, gate = 450
+    public var drawn = 0                           // a rhythm drawn by hand: bit i a note on sixteenth i (0: Euclidean)
+    public var avoidEchoes = true                  // the line moves off a second or seventh with an echo still sounding
     public init() {}
+
+    private enum Keys: String, CodingKey {
+        case vocab, order, steps, pulses, rotation, syncopation, accents, octaves, pedal, pedalEvery, delaySteps, delayRepeats,
+             velLow, velHigh, gate, drawn, avoidEchoes
+    }
+    /// Ostinatos kept before a setting existed are read with its default.
+    public init(from d: Decoder) throws {
+        let k = try d.container(keyedBy: Keys.self)
+        func get<T: Decodable>(_ key: Keys, _ fallback: T) throws -> T { try k.decodeIfPresent(T.self, forKey: key) ?? fallback }
+        vocab = try get(.vocab, vocab); order = try get(.order, order)
+        steps = try get(.steps, steps); pulses = try get(.pulses, pulses); rotation = try get(.rotation, rotation)
+        syncopation = try get(.syncopation, syncopation); accents = try get(.accents, accents); octaves = try get(.octaves, octaves)
+        pedal = try get(.pedal, pedal); pedalEvery = try get(.pedalEvery, pedalEvery)
+        delaySteps = try get(.delaySteps, delaySteps); delayRepeats = try get(.delayRepeats, delayRepeats)
+        velLow = try get(.velLow, velLow); velHigh = try get(.velHigh, velHigh); gate = try get(.gate, gate)
+        drawn = try get(.drawn, drawn); avoidEchoes = try get(.avoidEchoes, avoidEchoes)
+    }
+    public func encode(to e: Encoder) throws {
+        var k = e.container(keyedBy: Keys.self)
+        try k.encode(vocab, forKey: .vocab); try k.encode(order, forKey: .order)
+        try k.encode(steps, forKey: .steps); try k.encode(pulses, forKey: .pulses); try k.encode(rotation, forKey: .rotation)
+        try k.encode(syncopation, forKey: .syncopation); try k.encode(accents, forKey: .accents); try k.encode(octaves, forKey: .octaves)
+        try k.encode(pedal, forKey: .pedal); try k.encode(pedalEvery, forKey: .pedalEvery)
+        try k.encode(delaySteps, forKey: .delaySteps); try k.encode(delayRepeats, forKey: .delayRepeats)
+        try k.encode(velLow, forKey: .velLow); try k.encode(velHigh, forKey: .velHigh); try k.encode(gate, forKey: .gate)
+        try k.encode(drawn, forKey: .drawn); try k.encode(avoidEchoes, forKey: .avoidEchoes)
+    }
+
+    /// The rhythm with one sixteenth turned on or off. What plays (turned, syncopated) becomes the drawn rhythm
+    /// first, so the change is to what is heard.
+    public mutating func toggle(step i: Int) {
+        let n = max(2, min(32, steps))
+        guard i >= 0, i < n else { return }
+        var bits = 0
+        for (k, on) in onsets.enumerated() where on { bits |= 1 << k }
+        bits ^= 1 << i
+        if bits & ((1 << n) - 1) == 0 { return }               // never silent
+        drawn = bits; rotation = 0; syncopation = 0
+    }
 
     var c: gs_ostinato {
         var o = gs_ostinato()
@@ -25,6 +66,8 @@ public struct Ostinato: Equatable, Codable, Sendable {
         o.pedal = Int32(pedal); o.pedal_every = Int32(pedalEvery)
         o.delay_steps = Int32(delaySteps); o.delay_repeats = Int32(delayRepeats)
         o.vel_low = Int32(velLow); o.vel_high = Int32(velHigh); o.gate = Int32(gate)
+        o.drawn = UInt32(truncatingIfNeeded: drawn); o.avoid_echoes = avoidEchoes ? 1 : 0
+        o.chord_voice = -1
         return o
     }
     init(_ o: gs_ostinato) {
@@ -37,6 +80,7 @@ public struct Ostinato: Equatable, Codable, Sendable {
         pedal = Int(o.pedal); pedalEvery = Int(o.pedal_every)
         delaySteps = Int(o.delay_steps); delayRepeats = Int(o.delay_repeats)
         velLow = Int(o.vel_low); velHigh = Int(o.vel_high); gate = Int(o.gate)
+        drawn = Int(o.drawn); avoidEchoes = o.avoid_echoes != 0
     }
     private static func fill<T, E>(_ tuple: inout T, _ values: [E]) {
         withUnsafeMutableBytes(of: &tuple) { raw in

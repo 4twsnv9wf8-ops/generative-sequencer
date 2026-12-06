@@ -546,6 +546,42 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ostinato2.png"))
     }
 
+    func testOstinatoDrawnEchoesChords() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Ostinato")
+        XCTAssertTrue(app.staticTexts["ostinato.status"].firstMatch.waitForExistence(timeout: 10))
+        let step = app.buttons["ostinato.step.1"].firstMatch
+        XCTAssertTrue(step.waitForExistence(timeout: 5))
+        XCTAssertEqual(step.value as? String, "rest")
+        step.tap()                                                         // a note drawn on the second sixteenth
+        XCTAssertEqual(app.buttons["ostinato.step.1"].firstMatch.value as? String, "note")
+        XCTAssertEqual(app.staticTexts["ostinato.notes"].firstMatch.label, "8")
+        XCTAssertTrue(app.buttons["Spread evenly"].firstMatch.exists)
+        tap("¼")
+        let roll = app.otherElements["ostinato.roll"].firstMatch
+        XCTAssertTrue(roll.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(roll.value as? String, "0 echoes")
+        XCTAssertEqual(app.buttons["ostinato.step.1"].firstMatch.value as? String, "note", "a drawn rhythm is not thinned for the echoes")
+        tap("Clash")
+        tap("Step aside")
+        tap("Spread evenly")
+        XCTAssertFalse(app.buttons["Spread evenly"].firstMatch.exists)
+        add("Harmonize")
+        app.buttons["player.Ostinato"].firstMatch.tap()
+        let follow = app.buttons["Follow them"].firstMatch
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        tap("Stay in the key")
+        tap("Follow them")
+        sleep(4)
+        stillPlaying()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ostinato-drawn.png"))
+    }
+
     func testKeyMotion() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]

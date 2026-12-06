@@ -86,8 +86,21 @@ struct Pattern {
     Layer<ArticStep> artic;
     Layer<ProbStep> prob;
     HarmonicContext authored;      // context the pitch layer was written in
+    // Chords to follow: the root (a scale degree) of each slot of another voice's cycle, read where that voice is
+    // now; with no roots of its own, the roots that voice holds. The pitches move with the root by the smaller way
+    // round. Live only; not kept in scenes.
+    struct ChordTrack {
+        int8_t voice = -1;         // whose cycle (−1: none; a voice may hold roots for others to follow)
+        uint16_t slot = 0;         // the voice's steps a chord lasts
+        FixedVector<int8_t, 64> roots;
+        bool operator==(const ChordTrack& o) const {
+            if (voice != o.voice || slot != o.slot || roots.size() != o.roots.size()) return false;
+            for (std::size_t i = 0; i < roots.size(); ++i) if (roots[i] != o.roots[i]) return false;
+            return true;
+        }
+    } chords;
     bool operator==(const Pattern& o) const {
-        return pitch == o.pitch && rhythm == o.rhythm && velocity == o.velocity && artic == o.artic && prob == o.prob;
+        return pitch == o.pitch && rhythm == o.rhythm && velocity == o.velocity && artic == o.artic && prob == o.prob && chords == o.chords;
     }
     Pattern() {
         // sensible defaults: single-step layers so that the shortest cycle is explicit
