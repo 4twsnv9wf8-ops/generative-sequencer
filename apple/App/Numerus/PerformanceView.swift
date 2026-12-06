@@ -1,12 +1,10 @@
 import SwiftUI
 import GenSeqKit
 
-/// The performance page (docs/DESIGN.md): the composition, where the form is, what each voice is
-/// playing, and the controls pinned for this scene.
+/// The performance page: the piece, its harmony, and what each voice is playing, to listen to and conduct.
 struct PerformanceView: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
-    @State private var editForm = false
     @EnvironmentObject var app: AppModel
 
     var body: some View {
@@ -14,33 +12,14 @@ struct PerformanceView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Header()
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
-                if !seq.sections.isEmpty { FormTimeline().padding(.top, 26) }
-                else {
-                    HStack {
-                        Text("Form").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
-                        Text("none: the scene plays on as it is").font(Typeface.text(14)).foregroundStyle(c.quiet)
-                        Spacer()
-                        Button("Add a form") { editForm = true }.font(Typeface.text(14)).foregroundStyle(c.accent).frame(minHeight: 44)
-                    }
-                    .padding(.top, 18)
-                }
                 HarmonyStrip().padding(.top, 22)
                 VoiceRolls().padding(.top, 26)
-                PerformancePanel().padding(.top, 30)
             }
             .padding(.horizontal, 36)
             .padding(.top, 22)
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
-        .sheet(isPresented: $editForm) { FormEditor(form: nil).themed(c).pageSized() }
-        .sheet(item: $app.editVoice) { e in VoiceEditor(voiceID: e.id, definition: e.definition).themed(c).pageSized() }
-        .task {
-            guard Screenshot.wants("voice-editor") || Screenshot.wants("voice-pattern") else { return }
-            try? await Task.sleep(for: .seconds(1))
-            if let v = seq.voices.first, case .success(let s) = seq.sceneWithLive(name: seq.sceneName),
-               let d = Sequencer.voiceDefinition(s, v.id) { app.editVoice = .init(id: v.id, definition: d) }
-        }
     }
 }
 
@@ -49,7 +28,6 @@ struct PerformanceView: View {
 private struct Header: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var app: AppModel
-    @EnvironmentObject var library: SceneLibrary
     @Environment(\.palette) private var c
 
     static let pcNames = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
@@ -66,15 +44,6 @@ private struct Header: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     Text(preset?.title ?? seq.sceneName).font(Typeface.title(34)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.6)
-                    if let p = preset {
-                        Button { library.toggleFavourite(p.id) } label: {
-                            Image(systemName: library.isFavourite(p.id) ? "star.fill" : "star")
-                                .font(.system(size: 18)).foregroundStyle(library.isFavourite(p.id) ? c.accent : c.quiet)
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(library.isFavourite(p.id) ? "Remove from favourites" : "Add to favourites")
-                    }
                     Button { saveName = preset.map { $0.mine ? $0.title : "\($0.title), mine" } ?? seq.sceneName; saving = true } label: {
                         Text(app.edited ? "Save… (changed)" : "Save…").font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
                     }
@@ -86,9 +55,6 @@ private struct Header: View {
                         .buttonStyle(.plain).padding(.leading, 6)
                         .accessibilityLabel("Undo the last change to the scene")
                     }
-                }
-                if let p = preset {
-                    Text((p.tags + library.tags(p.id)).joined(separator: " · ")).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(1)
                 }
             }
             Spacer(minLength: 24)
@@ -136,7 +102,7 @@ private struct Header: View {
         .sheet(item: $recordedFile) { f in RecordingSheet(file: f).themed(c) }
         .ask($saving, palette: c) {
             Ask(title: "Save the scene",
-                message: "With the key, tempo, macros and their modulation, the harmony and character controls, and each voice's settings as they are now.",
+                message: "With the key, tempo, the harmony and character controls, and each voice's settings as they are now.",
                 field: $saveName,
                 choices: preset?.mine == true
                     ? [.init(label: "Replace “\(preset!.title)”") { app.save(as: saveName, replace: true) },
@@ -199,80 +165,18 @@ struct TempoReadout: View {
 // MARK: Form
 
 /// The scene's sections in proportion, with where the music is. Tap a section to go to it.
-private struct FormTimeline: View {
-    @EnvironmentObject var seq: Sequencer
-    @Environment(\.palette) private var c
-    @State private var editing = false
-
-    var body: some View {
-        let s = seq.state
-        let total = max(1, seq.sections.map(\.bars).reduce(0, +))
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Form").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
-                Text(status(s)).font(Typeface.text(14)).foregroundStyle(c.quiet).padding(.leading, 8)
-                Spacer()
-                Button("Edit") { editing = true }.font(Typeface.text(14)).foregroundStyle(c.accent).frame(minHeight: 32)
-            }
-            GeometryReader { g in
-                HStack(spacing: 0) {
-                    ForEach(Array(seq.sections.enumerated()), id: \.offset) { i, sec in
-                        let w = g.size.width * CGFloat(sec.bars) / CGFloat(total)
-                        let current = i == s.formSection
-                        ZStack(alignment: .topLeading) {
-                            Rectangle().fill(current ? c.faint : Color.clear)
-                            Rectangle().fill(c.rule).frame(width: 1)
-                            Text(sec.name).font(Typeface.text(14, current ? .medium : .regular))
-                                .foregroundStyle(current ? c.ink : c.quiet).lineLimit(1).padding(.leading, 8).padding(.top, 8)
-                            if current {                         // below the name, so it never crosses it
-                                Rectangle().fill(c.accent).frame(width: 2, height: 16)
-                                    .offset(x: w * CGFloat(s.formBar) / CGFloat(max(1, sec.bars)), y: 28)
-                            }
-                        }
-                        .frame(width: w)
-                        .contentShape(Rectangle())
-                        .onTapGesture { seq.goToSection(i) }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(sec.name), \(sec.bars) bars")
-                        .accessibilityAddTraits(.isButton)
-                    }
-                }
-                .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
-                .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
-                .overlay(alignment: .trailing) { Rectangle().fill(c.rule).frame(width: 1) }
-            }
-            .frame(height: 44)
-        }
-        .sheet(isPresented: $editing) { FormEditor(form: FormModel.of(seq.sceneJSON)).themed(c).pageSized() }
-        .onAppear { if Screenshot.wants("form") { editing = true } }
-    }
-
-    private func status(_ s: EngineState) -> String {
-        if s.formEnded { return "Ended" }
-        guard s.formSection >= 0, s.formSection < seq.sections.count else { return "" }
-        let sec = seq.sections[s.formSection]
-        var t = "\(sec.name), bar \(s.formBar + 1) of \(sec.bars)"
-        if s.formPasses > 0 { t += " · pass \(s.formPasses + 1)" }
-        return t
-    }
-}
-
-// MARK: Voices
-
-/// Each voice as a roll of what it played over the last bars, the playhead two thirds across.
 private struct VoiceRolls: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @State private var open: VoiceRef?
-    @State private var adding = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Voices").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
                 Spacer()
-                Button("Add a voice") { adding = true }.font(Typeface.text(14)).foregroundStyle(c.accent).frame(minHeight: 44)
             }
+            .frame(minHeight: 44)
             ForEach(seq.voices) { v in
                 let st = v.index < seq.state.voices.count ? seq.state.voices[v.index] : EngineState.VoiceState()
                 HStack(spacing: 16) {
@@ -337,11 +241,7 @@ private struct VoiceRolls: View {
             }
         }
         .sheet(item: $open) { r in VoiceSheet(index: r.id).themed(c) }
-        .sheet(isPresented: $adding) { AddVoiceSheet().themed(c).pageSized() }
-        .onAppear {
-            if Screenshot.wants("voice") { open = VoiceRef(id: 0) }
-            if Screenshot.wants("add-voice") { adding = true }
-        }
+        .onAppear { if Screenshot.wants("voice") { open = VoiceRef(id: 0) } }
     }
 }
 
@@ -390,90 +290,6 @@ private struct Roll: View {
     }
 }
 
-// MARK: Controls
-
-/// The pinned faders, the controls that are moving but not pinned, and the ways in to the rest.
-private struct PerformancePanel: View {
-    @EnvironmentObject var seq: Sequencer
-    @EnvironmentObject var layout: PerformanceLayout
-    @Environment(\.palette) private var c
-    @State private var customize = false
-    @State private var all = false
-    @State private var modulateAll = false
-
-    var body: some View {
-        let scene = seq.sceneName
-        let pinned = layout.pinned(scene)
-        let moving = layout.showMoving(scene) ? ControlID.allCases.filter { !pinned.contains($0) && $0.reading(seq.state).moving } : []
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Performance").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
-                Spacer()
-            }
-            .padding(.bottom, 14)
-            HStack(alignment: .top, spacing: 30) {
-                HStack(alignment: .top, spacing: 6) {
-                    ForEach(pinned) { id in Fader(id: id).frame(width: 96) }
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    if !moving.isEmpty {
-                        Text("Also moving").font(Typeface.text(14, .medium)).foregroundStyle(c.accent).padding(.bottom, 6)
-                        ForEach(moving) { id in MovingRow(id: id) }
-                    }
-                    Spacer(minLength: 16)
-                    VStack(spacing: 8) {
-                        StableMenu {
-                            Section("Every macro, from the next bar") {
-                                ForEach([1, 2, 4, 8, 16], id: \.self) { b in
-                                    Button("\(b) bar\(b == 1 ? "" : "s")") { seq.recordAutomation(macro: nil, bars: b) }
-                                }
-                            }
-                            Button { seq.automation(macro: nil, .play) } label: { Label("Play every loop", systemImage: "play") }
-                            Button { seq.automation(macro: nil, .stop) } label: { Label("Stop every loop", systemImage: "pause") }
-                            Button(role: .destructive) { seq.automation(macro: nil, .clear) } label: { Label("Clear every loop", systemImage: "trash") }
-                        } label: { Text("Record moves").frame(maxWidth: .infinity) }
-                        .equatable()
-                        .buttonStyle(OutlineButtonStyle())
-                        Button("Modulate…") { modulateAll = true }.buttonStyle(OutlineButtonStyle())
-                            .popover(isPresented: $modulateAll) { LFOEditor(macro: nil).environmentObject(seq).environment(\.palette, c) }
-                        HStack(spacing: 8) {
-                            Button("Customize") { customize = true }.buttonStyle(OutlineButtonStyle())
-                            Button("All controls") { all = true }.buttonStyle(OutlineButtonStyle())
-                        }
-                    }
-                }
-                .frame(minWidth: 300, maxWidth: 420, minHeight: 300, alignment: .topLeading)
-            }
-        }
-        .sheet(isPresented: $customize) { CustomizeSheet().themed(c) }
-        .sheet(isPresented: $all) { AllControlsSheet().themed(c) }
-    }
-}
-
-private struct MovingRow: View {
-    @EnvironmentObject var seq: Sequencer
-    @EnvironmentObject var layout: PerformanceLayout
-    @Environment(\.palette) private var c
-    let id: ControlID
-
-    var body: some View {
-        let r = id.reading(seq.state)
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(id.name).font(Typeface.text(15)).foregroundStyle(c.ink).lineLimit(1)
-                Text(r.caption).font(Typeface.text(12)).foregroundStyle(c.accent).lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            MiniMeter(r: r)
-            Button("Pin") { layout.pin(id, seq.sceneName) }
-                .font(Typeface.text(14)).foregroundStyle(c.accent).frame(width: 48, height: 44)
-                .buttonStyle(.plain)
-                .disabled(layout.pinned(seq.sceneName).count >= ControlID.maxPinned)
-        }
-        .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
-    }
-}
-
 extension View {
     /// Sheets and popovers are new presentations: they take the palette, objects and scheme again.
     /// A sheet as large as a page (the editors and catalogs need the width), where the system offers it.
@@ -486,7 +302,7 @@ extension View {
     }
 }
 
-/// Launch arguments that open a sheet, for screenshots: --show form|voice|add-voice|new-scene.
+/// Launch arguments that open a sheet, for screenshots: --show voice.
 enum Screenshot {
     /// `--width N`: the window drawn N points wide, as Split View or a resized window would make it.
     static var narrowWidth: CGFloat? {

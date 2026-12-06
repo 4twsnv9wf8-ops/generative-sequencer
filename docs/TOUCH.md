@@ -1,3 +1,7 @@
+> **Status.** The Touch surface was removed once the Score surface (docs/SCORE.md) carried everything it did:
+> contour and rhythm by hand, Try / Another way / Keep / Back, phase by direct manipulation. The longer-term
+> objectives below still stand. The surface itself is recoverable from the tag `checkpoint-before-pruning`.
+
 # Touch: playing the phrase by hand (an experiment)
 
 From the brief "The screen is the instrument": an interaction layer over what Numerus already does, not a

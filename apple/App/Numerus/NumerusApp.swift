@@ -5,7 +5,6 @@ import GenSeqKit
 struct NumerusApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var library = SceneLibrary()
-    @StateObject private var layout = PerformanceLayout()
     @StateObject private var compose = ComposeModel()
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
@@ -35,7 +34,6 @@ struct NumerusApp: App {
             }
             .environmentObject(model)
             .environmentObject(library)
-            .environmentObject(layout)
             .environmentObject(compose)
             .environment(\.palette, c)
             .preferredColorScheme(c.scheme)
@@ -63,7 +61,6 @@ final class AppModel: ObservableObject {
     /// The scene as it was before each change (form, voices, definitions), the latest last.
     @Published private(set) var undoStack: [String] = []
     /// The voice whose definition is being edited (VoiceEditor, over the performance page).
-    @Published var editVoice: VoiceSheet.EditRef?
     weak var library: SceneLibrary?
 
     var current: Preset? { presets.first { $0.id == currentID } }

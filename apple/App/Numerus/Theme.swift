@@ -40,13 +40,6 @@ struct Palette {
     static func ink(_ a: Appearance) -> Palette { a == .light ? .inkLight : .inkDark }
 }
 
-/// Which shell the Compose page wears: "classic" (boxed controls on Paper or Studio) or "ink" (one composed page).
-enum Shell: String, CaseIterable, Identifiable {
-    case classic, ink
-    var id: String { rawValue }
-    var name: String { self == .classic ? "Classic" : "Ink (prototype)" }
-}
-
 private struct InkShellKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     /// True inside the ink shell: chips become words with a rule under the chosen one, outlined buttons plain words.

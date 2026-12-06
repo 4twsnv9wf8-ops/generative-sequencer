@@ -1,7 +1,8 @@
 # Numerus: from generator to instrument
 
-Status: **proposal for review**. Nothing listed for removal has been removed. The checkpoint before any deletion is
-the git tag `checkpoint-before-collaborative`.
+Status: **in progress**. First round of removals done (app surfaces only; see §3.7). The engine, scene format and
+plug-in are unchanged. Checkpoints: `checkpoint-before-collaborative` (before the new direction) and
+`checkpoint-before-pruning` (before the first removals).
 
 Sources: the briefs *From generator to instrument* (01–07), *Musical seeds & collaborative architecture*, and the
 notes that followed them (three responsibilities, constrained unpredictability, continuous processes, harmonic
@@ -410,6 +411,20 @@ in the requirements survives with its full capability.
 My estimate, not yet measured: the engine's C++ shrinks by about 40%. Scene parsing (3,100 lines) shrinks the most.
 
 ---
+
+### 3.7 Removed, first round (app surfaces)
+
+- Compose: the classic boxed shell and its shell setting (the ink page is the page); the Touch surface (the Score
+  surface does everything it did).
+- Performance: the macro panel (pinned faders, *Also moving*, Record moves, Modulate, Customize, All controls),
+  the form timeline and form editor, the voice catalog (*Add a voice*), the voice-definition editor and its
+  pattern page, favourites and tags in the header.
+- Scenes: the built-in preset library, its tags, favourites, recent list and search, and *New scene*. The page
+  lists your own scenes to open, rename and delete. The built-in scenes stay in the app: Compose starts from one.
+- Files: Controls.swift, FormEditor.swift, VoiceCatalog.swift, VoiceEditor.swift. The self-test's form, catalog
+  and definition checks went with them.
+
+Still to come (engine, scene format, presets, plug-in): §3.1–3.4 and §3.6, in a later round.
 
 ## 4. Compatibility and migration
 

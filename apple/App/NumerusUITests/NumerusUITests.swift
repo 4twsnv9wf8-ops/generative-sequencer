@@ -23,56 +23,21 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(button("Stop").waitForExistence(timeout: 3), "the scene stopped", file: file, line: line)
     }
 
+    /// The Performance page as it now is: play, a voice's sheet (Vary), the scenes page, back, still playing.
     func testPerformanceFlow() {
         tap("Play")
         stillPlaying()
         XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 5))
-
-        // a voice's sheet: vary it, close it
         voiceRow("Figure").tap()
         tap("Vary")
         tap("Done")
-
-        // add a voice from the catalog
-        tap("Add a voice")
-        let search = app.textFields["Search voices"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        search.tap(); search.typeText("Bass")
-        let pick = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Bass'")).firstMatch
-        XCTAssertTrue(pick.waitForExistence(timeout: 5), "no Bass voice in the catalog")
-        pick.tap()
-        XCTAssertTrue(voiceRow("Bass").waitForExistence(timeout: 6), "the added voice is not listed")
         stillPlaying()
-
-        // edit its definition: a new name
-        voiceRow("Bass").tap()
-        tap("Edit the definition…")
-        let name = app.textFields["Name"].firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap()
-        name.press(forDuration: 1.0)
-        if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
-        name.typeText("Low line")
-        tap("Apply")
-        XCTAssertTrue(voiceRow("Low line").waitForExistence(timeout: 6), "the renamed voice is not listed")
-        stillPlaying()
-
-        // a form of two sections
-        tap("Add a form")
-        tap("Add")
-        tap("Apply")
-        XCTAssertTrue(button("Edit").waitForExistence(timeout: 6), "no form after Apply")
-        stillPlaying()
-
-        // undo the form
-        tap("Undo the last change to the scene")
-        XCTAssertTrue(button("Add a form").waitForExistence(timeout: 6), "the form is still there after undo")
-        stillPlaying()
-
-        // the scenes page and the new-scene sheet
+        XCTAssertFalse(button("Add a voice").exists, "the voice catalog is gone")
+        XCTAssertFalse(button("Add a form").exists, "the form is gone")
+        XCTAssertFalse(button("Customize").exists, "the macro panel is gone")
         tap("Scenes")
-        tap("New scene")
-        tap("Cancel")
+        XCTAssertTrue(app.staticTexts["Your scenes"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(button("New scene").exists, "the new-scene sheet is gone")
         tap("Performance")
         stillPlaying()
         tap("Stop")
@@ -90,17 +55,9 @@ final class NumerusUITests: XCTestCase {
         field.typeText(text)
     }
 
-    func testControlsPatternTakeAndSave() {
+    func testTakeRecordAndSave() {
         tap("Play")
         stillPlaying()
-
-        // a macro fader: dragged up, its value moves
-        let density = app.descendants(matching: .any)["Density"].firstMatch
-        XCTAssertTrue(density.waitForExistence(timeout: 5), "no Density fader")
-        let before = density.value as? String
-        density.swipeUp()
-        let moved = NSPredicate { _, _ in (density.value as? String) != before }
-        expectation(for: moved, evaluatedWith: nil); waitForExpectations(timeout: 3)
 
         // the key: E, then back to the scene's key
         beginning("Key: ").tap()
@@ -118,23 +75,6 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(button("Release").waitForExistence(timeout: 8), "the take did not start")
         tap("Release")
         tap("Done")
-
-        // the pattern editor: a rhythm step changed, applied while playing
-        voiceRow("Figure").tap()
-        tap("Edit the definition…")
-        tap("Pattern")
-        let step = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Step 1:'")).firstMatch
-        if !step.waitForExistence(timeout: 3) {
-            // no rhythm written yet: give it eight steps
-            tap("8")
-        }
-        XCTAssertTrue(step.waitForExistence(timeout: 5), "no rhythm steps")
-        let was = step.label
-        step.tap()
-        XCTAssertNotEqual(step.label, was, "the step did not change")
-        tap("Apply")
-        XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 6))
-        stillPlaying()
 
         // record a few bars, stop: the recording is offered to share
         tap("Record")
@@ -155,7 +95,6 @@ final class NumerusUITests: XCTestCase {
 
         // and delete it from the scenes page
         tap("Scenes")
-        if beginning("Your scenes").waitForExistence(timeout: 2) { beginning("Your scenes").tap() }
         let row = beginning("UI test scene")
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the saved scene is not listed")
         row.press(forDuration: 1.2)
@@ -186,40 +125,29 @@ final class NumerusUITests: XCTestCase {
             stillPlaying()
         }
 
-        // 1. the Performance page, a scene with a form
-        relaunch("form_arc.json")
-        shot("1-performance")
+        // 1. the Compose page
+        relaunch("glass_canon.json")
+        tap("Compose")
+        shot("1-compose")
 
-        // 2. a voice's sheet
+        // 2. the Performance page
+        tap("Performance")
+        shot("2-performance")
+
+        // 3. a voice's sheet
         let firstVoice = app.buttons.matching(NSPredicate(format: "label ENDSWITH ': open the voice'")).firstMatch
         XCTAssertTrue(firstVoice.waitForExistence(timeout: 5))
         firstVoice.tap()
         XCTAssertTrue(button("Done").waitForExistence(timeout: 5))
-        shot("2-voice")
+        shot("3-voice")
         tap("Done")
 
-        // 3. the form editor
-        if button("Edit").waitForExistence(timeout: 3) {
-            tap("Edit")
-            shot("3-form")
-            if button("Cancel").exists { tap("Cancel") } else { tap("Apply") }
-        }
-
-        // 4. the voice catalog, in another scene
-        relaunch("glass_canon.json")
-        tap("Add a voice")
-        XCTAssertTrue(app.textFields["Search voices"].firstMatch.waitForExistence(timeout: 5))
-        shot("4-catalog")
-        if button("Cancel").exists { tap("Cancel") } else { app.swipeDown() }
-
-        // 5. the scenes page
+        // 4. the scenes page
         tap("Scenes")
-        shot("5-scenes")
+        shot("4-scenes")
         tap("Performance")
     }
 
-    /// Modulate…: a rate chosen from its menu, with the modulator off, turns it on at that rate (the caption
-    /// under each fader says what the music uses).
     /// Vary from the Performance page lands at the next bar and can be undone; the voice page's settings apply.
     func testVariation() {
         tap("Play")
@@ -288,27 +216,6 @@ final class NumerusUITests: XCTestCase {
         stillPlaying()
     }
 
-    func testModulationRate() {
-        tap("Modulate…")
-        let toggle = app.switches["Modulate"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "no Modulate switch")
-        if (toggle.value as? String) == "1" { toggle.tap() }          // off: as a scene without modulation opens it
-        let pop = app.popovers.firstMatch
-        let eight = pop.buttons["Rate 8"].firstMatch
-        XCTAssertTrue(eight.waitForExistence(timeout: 3), "no 8-bar rate button")
-        eight.tap()
-        let shown = pop.staticTexts["Rate value"].firstMatch
-        XCTAssertTrue(shown.waitForExistence(timeout: 3) && shown.label == "8 bars", "the rate shows \(shown.label)")
-        pop.buttons["Slower"].firstMatch.tap()                          // the next rate up: 12 bars
-        XCTAssertEqual(shown.label, "12 bars")
-        pop.buttons["Faster"].firstMatch.tap()
-        XCTAssertEqual(shown.label, "8 bars")
-        app.tap()                                                   // close the popover
-        sleep(1)
-        let caption = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'LFO'")).firstMatch
-        XCTAssertTrue(caption.waitForExistence(timeout: 3), "no LFO caption")
-        XCTAssertTrue(caption.label.contains("LFO 8 bars"), "the music's rate is not 8 bars: \(caption.label)")
-    }
 
     /// The Compose page: generate, adopt at the bar line, develop, simplify, answer, hold, undo, keep, and a
     /// second voice with a phrase of its own; the music plays on throughout.
@@ -582,60 +489,6 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ostinato-drawn.png"))
     }
 
-    func testTouchSurface() {
-        app.terminate()
-        app.launchArguments = ["-freshEnsemble"]
-        app.launch()
-        tap("Compose", wait: 10)
-        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
-        tap("Play")
-        app.buttons["Touch"].firstMatch.tap()
-        let plane = app.otherElements["touch.plane"].firstMatch
-        XCTAssertTrue(plane.waitForExistence(timeout: 5))
-        // a shape by button: tried, another way, back
-        app.buttons["touch.shape.Rising"].firstMatch.tap()
-        let trying = app.staticTexts["touch.trying"].firstMatch
-        XCTAssertTrue(trying.waitForExistence(timeout: 5))
-        XCTAssertTrue(trying.label.contains("rising contour"), trying.label)
-        app.buttons["touch.Another way"].firstMatch.tap()
-        app.buttons["touch.Back"].firstMatch.tap()
-        XCTAssertFalse(trying.waitForExistence(timeout: 1))
-        let status = app.staticTexts["touch.status"].firstMatch
-        XCTAssertTrue(status.label.contains("Back to before"), status.label)
-        // a contour traced by hand, kept
-        let a = plane.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.9))
-        let b = plane.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1))
-        a.press(forDuration: 0.05, thenDragTo: b)
-        XCTAssertTrue(trying.waitForExistence(timeout: 5))
-        XCTAssertTrue(trying.label.contains("rising contour"), trying.label)
-        app.buttons["touch.Keep"].firstMatch.tap()
-        XCTAssertTrue(status.label.contains("Kept"), status.label)
-        // a rhythm tapped
-        app.buttons["touch.mode.Rhythm"].firstMatch.tap()
-        for x in [0.04, 0.2, 0.33] { plane.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap() }
-        XCTAssertTrue(trying.waitForExistence(timeout: 5))
-        XCTAssertTrue(trying.label.contains("taps"), trying.label)
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-touch.png"))
-        app.buttons["touch.Back"].firstMatch.tap()
-        // a span chosen
-        app.buttons["touch.mode.Span"].firstMatch.tap()
-        plane.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5)).press(forDuration: 0.05, thenDragTo: plane.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)))
-        XCTAssertTrue(app.staticTexts["touch.span"].firstMatch.waitForExistence(timeout: 3))
-        // phasing by hand
-        add("Phase")
-        let strip = app.otherElements["phase.strip"].firstMatch
-        XCTAssertTrue(strip.waitForExistence(timeout: 10))
-        strip.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.75)).press(forDuration: 0.05, thenDragTo: strip.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.75)))
-        let state = app.staticTexts["phase.state"].firstMatch
-        expectation(for: NSPredicate(format: "label BEGINSWITH 'gliding to'"), evaluatedWith: state)
-        waitForExpectations(timeout: 5)
-        let offset = app.staticTexts["phase.offset"].firstMatch
-        expectation(for: NSPredicate(format: "label CONTAINS 'ahead'"), evaluatedWith: offset)
-        waitForExpectations(timeout: 20)
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-touch-phase.png"))
-        app.buttons["Controls"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["lane0.Generate"].firstMatch.waitForExistence(timeout: 5))
-    }
 
     /// The Score surface: a contour drawn on the score itself, a note moved by buttons, the phase ring turned,
     /// a process stage touched, the precise settings one tap away.
@@ -766,16 +619,17 @@ final class NumerusUITests: XCTestCase {
     func testInkShell() {
         for dark in [false, true] {
             app.terminate()
-            app.launchArguments = ["-freshEnsemble", "-shell", "ink"] + (dark ? ["-appearance", "dark"] : [])
+            app.launchArguments = ["-freshEnsemble"] + (dark ? ["-appearance", "dark"] : [])
             app.launch()
             tap("Compose", wait: 10)
             let score = app.buttons["Score"].firstMatch
             XCTAssertTrue(score.waitForExistence(timeout: 10))
-            app.buttons["Touch"].firstMatch.tap()
-            XCTAssertTrue(app.buttons["Touch"].firstMatch.isSelected, "surface tabs: Touch not shown as chosen")
+            app.buttons["Controls"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["Controls"].firstMatch.isSelected, "surface tabs: Controls not shown as chosen")
             score.tap()
             XCTAssertTrue(score.isSelected)
-            XCTAssertFalse(app.buttons["Touch"].firstMatch.isSelected)
+            XCTAssertFalse(app.buttons["Controls"].firstMatch.isSelected)
+            XCTAssertFalse(app.buttons["Touch"].firstMatch.exists, "the Touch surface is gone")
             XCTAssertTrue(app.otherElements["score.field"].firstMatch.waitForExistence(timeout: 5) || app.descendants(matching: .any)["score.field"].firstMatch.exists)
             let play = app.buttons["Play"].firstMatch
             XCTAssertGreaterThanOrEqual(play.frame.width, 44); XCTAssertGreaterThanOrEqual(play.frame.height, 44)

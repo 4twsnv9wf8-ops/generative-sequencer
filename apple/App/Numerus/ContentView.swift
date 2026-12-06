@@ -6,11 +6,10 @@ import CoreMIDI
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.palette) private var outer
-    @AppStorage("shell") private var shell = Shell.classic.rawValue
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
-    /// The ink shell is a prototype for the Compose page only; Performance and Scenes keep their palette.
-    private var ink: Bool { shell == Shell.ink.rawValue && app.page == .compose }
+    /// The Compose page is drawn in ink (docs/UNIFIED.md); Performance and Scenes keep their palette for now.
+    private var ink: Bool { app.page == .compose }
     private var c: Palette { ink ? Palette.ink(Appearance(rawValue: appearance) ?? .light) : outer }
 
     var body: some View {
@@ -52,7 +51,6 @@ private struct TopBar: View {
     @Environment(\.palette) private var c
     @Environment(\.inkShell) private var ink
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
-    @AppStorage("shell") private var shell = Shell.classic.rawValue
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
@@ -79,9 +77,6 @@ private struct TopBar: View {
                 Menu {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
-                    }
-                    Picker("Compose shell", selection: $shell) {
-                        ForEach(Shell.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                 } label: {
                     Text("Settings").font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 10).frame(minHeight: 44)

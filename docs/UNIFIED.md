@@ -1,8 +1,9 @@
 # One instrument, one language: the ink shell
 
-A prototype of the Compose page as one composed object rather than a graphic score inside an application shell.
-Settings → Compose shell → Ink (prototype). Classic is unchanged; Performance and Scenes are not affected.
-Launch argument for tests and screenshots: `-shell ink`.
+The Compose page as one composed object rather than a graphic score inside an application shell. It is the only
+Compose page (the classic boxed shell was removed; see the tag `checkpoint-before-pruning`). Performance and
+Scenes keep the Paper/Studio palette until they are restyled. Settings → Appearance chooses near-white ink or
+inverted ink for Compose.
 
 ## Rules
 

@@ -9,7 +9,6 @@ struct VoiceSheet: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var app: AppModel
     @State private var removing = false
-    struct EditRef: Identifiable { let id: String; let definition: String }
     @Environment(\.palette) private var c
     @Environment(\.dismiss) private var dismiss
     let index: Int
@@ -68,15 +67,6 @@ struct VoiceSheet: View {
                             }
                         }
                         .padding(.top, 8)
-                    }
-                    if let id = info?.id {
-                        Button("Edit the definition…") {
-                            guard case .success(let scene) = seq.sceneWithLive(name: seq.sceneName),
-                                  let d = Sequencer.voiceDefinition(scene, id) else { return }
-                            dismiss()                                // the editor needs the page's width
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { app.editVoice = EditRef(id: id, definition: d) }
-                        }
-                        .buttonStyle(OutlineButtonStyle()).padding(.top, 28)
                     }
                     if seq.voices.count > 1, let id = info?.id {
                         Button("Remove the voice…") { removing = true }

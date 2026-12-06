@@ -49,57 +49,6 @@ enum SelfTest {
         await wait(0.8)
         check(seq.sceneName == "Selftest A", "reopened by name (\(seq.sceneName))")
 
-        // 4. a form of two sections
-        var form = FormModel()
-        form.sections = [FormSection(name: "One", bars: 4), FormSection(name: "Two", bars: 8)]
-        form.sections[1].mute = [seq.voices.last!.id]
-        let formJSON = form.json
-        let at = seq.state.positionBeats
-        check(app.edit(goTo: 1) { Sequencer.scene($0, setting: "form", to: formJSON) }, "form applied")
-        await until { seq.sections.count == 2 }
-        check(seq.sections.count == 2 && seq.sections[1].bars == 8, "two sections (\(seq.sections.map(\.bars)))")
-        await until { seq.state.formSection == 1 }
-        check(seq.state.playing && seq.state.positionBeats > at + 1, "the edit came in without a restart (\(at) → \(seq.state.positionBeats))")
-        check(seq.state.formSection == 1, "in section Two (\(seq.state.formSection))")
-        app.undoEdit()
-        await until { seq.sections.isEmpty }
-        check(seq.sections.isEmpty && app.undoStack.isEmpty, "undone: no form again")
-        check(app.edit(goTo: 1) { Sequencer.scene($0, setting: "form", to: formJSON) }, "form applied again")
-
-        // 5. add a voice from the catalog (a Turing machine from another scene)
-        let catalog = VoiceCatalog.load(app.presets)
-        check(catalog.count > 50, "catalog of \(catalog.count) voices")
-        let before = seq.voices.count
-        if let tm = catalog.first(where: { $0.engine == "turing" && $0.follows.isEmpty }) {
-            check(app.edit { Sequencer.scene($0, addingVoice: tm.voiceID, from: tm.sceneJSON) }, "add \(tm.name) from \(tm.sceneTitle)")
-            await until { seq.voices.count == before + 1 }
-            check(seq.voices.count == before + 1, "one more voice (\(seq.voices.count))")
-            await wait(0.1)
-            check(seq.state.voices.count == seq.voices.count, "the voice list is the engine's (\(seq.voices.count), \(seq.state.voices.count))")
-        } else { check(false, "a Turing voice in the catalog") }
-
-        // 6. edit its definition: a new name, then a new engine
-        if let added = seq.voices.last, case .success(let scene) = seq.sceneWithLive(name: seq.sceneName),
-           let defText = Sequencer.voiceDefinition(scene, added.id), var def = Def.parse(defText) {
-            def["name"] = "Renamed"
-            let t1 = Def.text(def)
-            check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t1) }, "definition applied")
-            await until { seq.voices.last?.name == "Renamed" }
-            check(seq.voices.last?.name == "Renamed", "renamed (\(seq.voices.last?.name ?? "-"))")
-            let t2 = Def.text(Def.switching(def, to: "euclidean", source: nil))
-            check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t2) }, "engine changed")
-            let i = seq.voices.count - 1
-            await until { i < seq.state.voices.count && seq.state.voices[i].engine == "euclidean" }
-            check(i < seq.state.voices.count && seq.state.voices[i].engine == "euclidean", "now euclidean (\(i < seq.state.voices.count ? seq.state.voices[i].engine : "-"))")
-            let t3 = Def.text(Def.switching(def, to: "canon", source: seq.voices[0].id))
-            check(app.edit { Sequencer.scene($0, replacingVoice: added.id, with: t3) }, "a canon following \(seq.voices[0].name)")
-            // 7. and remove it
-            let n = seq.voices.count
-            check(app.edit { Sequencer.scene($0, removingVoice: added.id) }, "removed")
-            await until { seq.voices.count == n - 1 }
-            check(seq.voices.count == n - 1, "one fewer voice (\(seq.voices.count))")
-        } else { check(false, "the added voice's definition") }
-
         // 8. a voice's page setting survives stop and play
         seq.setVoice(0, .density, 0.5)
         seq.setVoice(0, .octave, 1)
@@ -140,24 +89,6 @@ enum SelfTest {
             check(d.starts(with: Array("MThd".utf8)) && tracks >= 2, "a MIDI file of \(d.count) bytes, \(tracks) tracks")
             try? FileManager.default.removeItem(at: f.url)
         } else { check(false, "the recording kept as a file") }
-
-        // 10. a new scene from one voice, in E♭ minor at 72
-        if let line = catalog.first(where: { $0.engine == "tintinnabuli" && !$0.follows.isEmpty }) {
-            let minor = Sequencer.scales.first { $0.name.lowercased().contains("natural minor") }?.index ?? 0
-            switch Sequencer.newScene(name: "Selftest B", bpm: 72, tonic: 3, scale: minor, beatsPerBar: 3, voice: line.voiceID, from: line.sceneJSON) {
-            case .failure(let e): check(false, "new scene: \(e.message)")
-            case .success(let json):
-                check(app.create(json, name: "Selftest B"), "new scene created and opened")
-                seq.play()
-                await wait(0.8)
-                check(seq.sceneName == "Selftest B" && seq.voices.count >= 2, "\(seq.sceneName): \(seq.voices.map(\.name))")
-                check(seq.state.tonic % 12 == 3, "in E♭ (tonic \(seq.state.tonic))")
-            }
-        } else { check(false, "a tintinnabuli voice in the catalog") }
-
-        // 11. a rhythm with longer steps reads and writes back as written
-        let rt = RhythmText.steps("x*3.x-*2 3")
-        check(rt.count == 5 && rt[0].len == 3 && rt[3].len == 2 && RhythmText.text(rt) == "x*3.x-*2 3", "rhythm steps with lengths (\(RhythmText.text(rt)))")
 
         seq.stop()
 

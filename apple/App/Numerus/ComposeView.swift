@@ -1176,18 +1176,7 @@ struct ComposeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if ink { inkPage } else {
-                transport
-                if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
-                surfaceSwitch.padding(.top, 22)
-                if surface == "touch" { TouchSurface().padding(.top, 14) }
-                else if surface == "score" { ScoreSurface().padding(.top, 18) }
-                else if surface == "studies" { StudiesView().padding(.top, 18) }
-                else { LaneView(index: 0, title: "Melody").padding(.top, 14) }
-                EnsembleStrip().padding(.top, 30)
-                if let id = model.selected, id != 0, model.player(id) != nil { PlayerPanel(id: id).padding(.top, 18) }
-                library.padding(.top, 30)
-                }
+                inkPage
             }
             .padding(.horizontal, ink ? 48 : 36)
             .padding(.top, 22)
@@ -1205,63 +1194,7 @@ struct ComposeView: View {
         .onChange(of: seq.voices.map(\.id)) { _, _ in model.sync(seq) }
     }
 
-    private var transport: some View {
-        let s = seq.state
-        return HStack(alignment: .center, spacing: 24) {
-            Button { s.playing ? seq.stop() : seq.play() } label: {
-                ZStack {
-                    Rectangle().fill(s.playing ? c.ink : Color.clear)
-                    Rectangle().strokeBorder(c.ink, lineWidth: 1.5)
-                    Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 20)).foregroundStyle(s.playing ? c.ground : c.ink)
-                }
-                .frame(width: 56, height: 56)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(s.playing ? "Stop" : "Play")
-            VStack(alignment: .leading, spacing: 2) {
-                Text("tempo").font(Typeface.text(12)).foregroundStyle(c.quiet)
-                HStack(spacing: 6) {
-                    Button { seq.setTempo(max(30, s.bpm - 4)) } label: { Image(systemName: "minus").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Slower")
-                    Text("\(Int(s.bpm.rounded()))").font(Typeface.number(28)).foregroundStyle(c.ink).frame(minWidth: 52)
-                    Button { seq.setTempo(min(240, s.bpm + 4)) } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Faster")
-                }
-                .buttonStyle(.plain).foregroundStyle(c.quiet)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("bar · beat").font(Typeface.text(12)).foregroundStyle(c.quiet)
-                Text(String(format: "%d·%d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.number(28)).foregroundStyle(c.ink).frame(minWidth: 80, alignment: .leading)
-            }
-            KeyMenu()
-            Spacer()
-            let rec = s.recording
-            Button { model.record(seq) } label: {
-                VStack(spacing: 3) {
-                    Image(systemName: rec == .off ? "record.circle" : "stop.circle").font(.system(size: 16))
-                    Text(rec == .off ? "Record" : rec == .waiting ? "From the bar" : rec == .full ? "Full" : "Recording").font(Typeface.text(12))
-                }
-                .foregroundStyle(rec == .off ? c.ink : c.accent).frame(width: 96, height: 56)
-                .overlay(Rectangle().strokeBorder(rec == .off ? c.rule : c.accent, lineWidth: 1))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(rec == .off ? "Record" : "Stop recording")
-            Button { exported = model.exportScore(seq) } label: {
-                VStack(spacing: 3) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 16))
-                    Text("Export").font(Typeface.text(12))
-                }
-                .foregroundStyle(c.ink).frame(width: 96, height: 56)
-                .modifier(Boxed())
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Export score")
-        }
-    }
-
-    // --- the ink shell (docs/UNIFIED.md) -------------------------------------------------------------------------------
+    // --- the page (docs/UNIFIED.md) ------------------------------------------------------------------------------------
     // One composed page: a score header, the surfaces named in words, the music as the largest thing on the page,
     // then a quiet index of the players and the chosen one's own form. Rules, not boxes; vermilion only for
     // intervention.
@@ -1272,8 +1205,7 @@ struct ComposeView: View {
         Rectangle().fill(c.rule).frame(height: 1).padding(.top, 16)
         surfaceTabs.padding(.top, 6)
         Group {
-            if surface == "touch" { TouchSurface() }
-            else if surface == "controls" { LaneView(index: 0, title: "Melody") }
+            if surface == "controls" { LaneView(index: 0, title: "Melody") }
             else if surface == "studies" { StudiesView() }
             else { ScoreSurface() }
         }
@@ -1338,8 +1270,8 @@ struct ComposeView: View {
         let bars = model.lanes.first?.phrase?.bars ?? 0
         let n = model.players.count
         return HStack(alignment: .center, spacing: 22) {
-            ForEach([("score", "Score"), ("touch", "Touch"), ("controls", "Controls"), ("studies", "Studies")], id: \.0) { key, name in
-                let on = surface == key || (key == "score" && !["touch", "controls", "studies"].contains(surface))
+            ForEach([("score", "Score"), ("controls", "Controls"), ("studies", "Studies")], id: \.0) { key, name in
+                let on = surface == key || (key == "score" && !["controls", "studies"].contains(surface))
                 Button { surface = key } label: {
                     Text(name).font(Typeface.text(16, on ? .semibold : .regular)).foregroundStyle(on ? c.ink : c.quiet)
                         .frame(minHeight: 44)
@@ -1352,26 +1284,6 @@ struct ComposeView: View {
             }
             Spacer()
             Text("\(bars) bar\(bars == 1 ? "" : "s")  /  \(n) player\(n == 1 ? "" : "s")").font(Typeface.text(13)).foregroundStyle(c.quiet)
-        }
-    }
-
-    /// Controls, or the touch surface: an experiment in playing the phrase by hand (docs/TOUCH.md).
-    private var surfaceSwitch: some View {
-        HStack(spacing: 10) {
-            Text("Surface").font(Typeface.text(12)).foregroundStyle(c.quiet)
-            HStack(spacing: 4) {
-                Chip(text: "Controls", on: surface == "controls", height: 44) { surface = "controls" }
-                Chip(text: "Touch", on: surface == "touch", height: 44) { surface = "touch" }
-                Chip(text: "Score", on: surface == "score", height: 44) { surface = "score" }
-                Chip(text: "Studies", on: surface == "studies", height: 44) { surface = "studies" }
-            }
-            .fixedSize()
-            Text(surface == "touch" ? "An experiment: draw on the phrase, hear it at the next bar line, keep it or go back."
-                 : surface == "score" ? "A living score: the phrase as marks you can touch. Details holds every setting."
-                 : surface == "studies" ? "Ink studies: the same music drawn three ways, to compare."
-                 : "Touch and Score: play the phrase by hand instead (experiments).")
-                .font(Typeface.text(13)).foregroundStyle(c.quiet)
-            Spacer()
         }
     }
 
@@ -1428,61 +1340,6 @@ struct ComposeView: View {
     }
 
     static func noteName(_ pc: Int) -> String { ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((pc % 12) + 12) % 12] }
-}
-
-/// The ensemble: a tile for each player (tap to open it), and "+" to add one or begin from a line-up.
-private struct EnsembleStrip: View {
-    @EnvironmentObject var seq: Sequencer
-    @EnvironmentObject var model: ComposeModel
-    @Environment(\.palette) private var c
-    @State private var adding = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Ensemble").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
-            HStack(spacing: 8) {
-                ForEach(model.players) { p in tile(p) }
-                if model.players.count < ComposeModel.maxPlayers {
-                    Button { adding = true } label: {
-                        Image(systemName: "plus").font(.system(size: 18)).foregroundStyle(c.ink)
-                            .frame(width: 56, height: 56)
-                            .modifier(Boxed())
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add a player")
-                    .popover(isPresented: $adding) { AddPanel(close: { adding = false }).environmentObject(seq).environmentObject(model).padding(20).frame(width: 520) }
-                }
-                Spacer(minLength: 0)
-            }
-        }
-    }
-
-    private func tile(_ p: Player) -> some View {
-        let on = model.selected == p.id || (p.id == 0 && model.selected == nil)
-        let sounding = model.voices(p, seq).contains { seq.state.voices.indices.contains($0) && !seq.state.voices[$0].notes.isEmpty }
-        let waiting = model.isEntering(p.id)
-        return Button { model.selected = p.id == 0 ? nil : (model.selected == p.id ? nil : p.id) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Circle().fill(sounding ? c.accent : c.rule).frame(width: 8, height: 8)
-                    Text(p.name).font(Typeface.text(14, .medium)).foregroundStyle(c.ink).lineLimit(1)
-                }
-                Text(waiting ? "coming in" : "ch \(p.channel)" + (model.solo == p.id ? " · solo" : p.muted ? " · muted" : ""))
-                    .font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .frame(minWidth: 104, minHeight: 56, alignment: .leading)
-            .background(on ? c.surface : Color.clear)
-            .overlay(Rectangle().strokeBorder(on ? c.ink : c.rule, lineWidth: on ? 1.5 : 1))
-            .opacity(model.audible(p) ? 1 : 0.45)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(p.name)
-        .accessibilityIdentifier("player.\(p.name)")
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
 }
 
 /// The ink shell's ensemble: an index, not tiles. Each player by name and channel, a mark for what it is doing
@@ -1695,8 +1552,7 @@ private struct PlayerPanel: View {
         case .phase:
             if let v = model.voices(p, seq).first {
                 VStack(alignment: .leading, spacing: 14) {
-                    if surface == "touch" { PhaseStrip(voice: v, phrase: model.plays(p.source)) }
-                    if surface == "score" || ink { PhaseRing(voice: v, phrase: model.plays(p.source)) }
+                    PhaseRing(voice: v, phrase: model.plays(p.source))
                     if ink {
                         Button { focused = true } label: {
                             Text("Open the phase space  →").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
@@ -2690,283 +2546,8 @@ private struct VocabularyPanel: View {
 
 // MARK: - The touch surface (docs/TOUCH.md) ------------------------------------------------------------------------
 
-/// The phrase played by hand: drawn on, heard at the next bar line, kept or taken back. An experiment beside the
-/// controls, which stay one tap away; every gesture has a button that does the same.
-private struct TouchSurface: View {
-    @EnvironmentObject var seq: Sequencer
-    @EnvironmentObject var model: ComposeModel
-    @Environment(\.palette) private var c
-    @State private var cache = StaffCache()
-    @State private var laneIndex = 0
-    @State private var mode = Mode.contour
-    @State private var span: Range<Int>?                  // ticks: where gestures act (nil: where they are drawn)
-    @State private var stroke: [CGPoint] = []
-    @State private var lastStroke: [CGPoint] = []
-    @State private var taps: [CGPoint] = []
-    @State private var tapToken = 0
-
-    enum Mode: String, CaseIterable {
-        case contour = "Contour", rhythm = "Rhythm", span = "Span"
-        var hint: String {
-            switch self {
-            case .contour: return "Trace a line over the notes: they follow its shape, their rhythm kept."
-            case .rhythm: return "Tap where notes should fall, higher for louder: the same pitches take your rhythm."
-            case .span: return "Drag across to choose the part to work on; tap to let go of it."
-            }
-        }
-    }
-
-    var body: some View {
-        let i = model.lanes.indices.contains(laneIndex) ? laneIndex : 0
-        let lane = model.lanes[i]
-        let s = seq.state
-        let pending = s.voices.indices.contains(lane.voice) && s.voices[lane.voice].varPending
-        let trying = model.trial?.lane == i
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                if model.lanes.count > 1 {
-                    HStack(spacing: 4) {
-                        ForEach(model.lanes.indices, id: \.self) { k in
-                            Chip(text: model.laneTitle(k), on: k == i, height: 44) { laneIndex = k; span = nil; taps = []; lastStroke = [] }
-                                .accessibilityIdentifier("touch.lane.\(k)")
-                        }
-                    }
-                    .fixedSize()
-                } else {
-                    Text("Melody").font(Typeface.title(26)).foregroundStyle(c.ink)
-                }
-                Spacer()
-                Text(lane.status).font(Typeface.text(14)).foregroundStyle(pending ? c.accent : c.quiet)
-                    .accessibilityIdentifier("touch.status")
-            }
-            TimelineView(.animation(paused: !s.playing)) { _ in
-                StaffView(staff: cache.staff(lane.shown, s, lane.voice), playhead: lanePlayhead(seq, lane, at: ProcessInfo.processInfo.systemUptime), changed: lane.changed)
-            }
-            .frame(height: 120)
-            .overlay(Rectangle().strokeBorder(pending ? c.accent : c.rule, lineWidth: 1))
-            HStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    ForEach(Mode.allCases, id: \.self) { m in
-                        Chip(text: m.rawValue, on: mode == m, height: 44) { mode = m; taps = [] }
-                            .accessibilityIdentifier("touch.mode.\(m.rawValue)")
-                    }
-                }
-                .fixedSize()
-                Text(mode.hint).font(Typeface.text(13)).foregroundStyle(c.quiet).lineLimit(2)
-                Spacer()
-                if let sp = span, let p = lane.phrase {
-                    Text(Self.describe(sp, p)).font(Typeface.text(13)).foregroundStyle(c.ink)
-                        .accessibilityIdentifier("touch.span")
-                    Chip(text: "Whole phrase", on: false, height: 44) { span = nil }
-                }
-            }
-            TimelineView(.animation(paused: !s.playing)) { _ in
-                plane(lane, playhead: lanePlayhead(seq, lane, at: ProcessInfo.processInfo.systemUptime))
-            }
-            .frame(height: 210)
-            .overlay(Rectangle().strokeBorder(pending ? c.accent : c.rule, lineWidth: 1))
-            if trying { trialBar } else { alternatives(i) }
-        }
-    }
-
-    // --- the plane: the phrase across time, pitch upward; what the finger does drawn on it
-    private func plane(_ lane: ComposeModel.Lane, playhead: Double?) -> some View {
-        GeometryReader { geo in
-            let size = geo.size
-            Canvas { g, size in
-                guard let p = lane.shown, p.length > 0 else { return }
-                let w = size.width / CGFloat(p.length)
-                if let sp = span {
-                    g.fill(Path(CGRect(x: CGFloat(sp.lowerBound) * w, y: 0, width: CGFloat(sp.count) * w, height: size.height)), with: .color(c.accent.opacity(0.08)))
-                }
-                for k in stride(from: 0, through: p.length, by: Phrase.tpq / 4) {
-                    let x = CGFloat(k) * w
-                    let bar = p.bar > 0 && k % p.bar == 0, beat = k % Phrase.tpq == 0
-                    if bar || beat { g.fill(Path(CGRect(x: x, y: 0, width: bar ? 1 : 0.5, height: size.height)), with: .color(bar ? c.rule : c.faint)) }
-                }
-                let (lo, rows) = Self.rows(p)
-                let h = size.height / CGFloat(rows)
-                for (k, n) in p.notes.enumerated() {
-                    let r = CGRect(x: CGFloat(n.at) * w + 1, y: size.height - CGFloat(n.degree - lo + 1) * h, width: max(3, CGFloat(n.len) * w - 2), height: max(4, h * 0.8))
-                    let new = lane.changed.contains(k)
-                    g.fill(Path(r), with: .color((new ? c.accent : c.ink).opacity(0.35 + 0.65 * Double(n.vel) / 127)))
-                }
-                for (points, alpha) in [(lastStroke, 0.25), (stroke, 0.9)] where points.count > 1 {
-                    var path = Path()
-                    path.addLines(points)
-                    g.stroke(path, with: .color(c.accent.opacity(alpha)), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                }
-                for t in taps {
-                    let x = (t.x / (CGFloat(Phrase.tpq / 4) * w)).rounded() * CGFloat(Phrase.tpq / 4) * w
-                    g.fill(Path(ellipseIn: CGRect(x: x - 9, y: t.y - 9, width: 18, height: 18)), with: .color(c.accent))
-                    g.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(c.accent.opacity(0.4)))
-                }
-                if let ph = playhead { g.fill(Path(CGRect(x: CGFloat(ph) * size.width, y: 0, width: 2, height: size.height)), with: .color(c.accent)) }
-            }
-            .background(c.surface.opacity(0.5))
-            .contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 0)
-                .onChanged { g in changed(g, size, lane) }
-                .onEnded { g in ended(g, size, lane) })
-            .accessibilityElement()
-            .accessibilityLabel("Phrase surface, \(mode.rawValue.lowercased())")
-            .accessibilityValue(lane.shown.map { "\($0.notes.count) notes" } ?? "empty")
-            .accessibilityIdentifier("touch.plane")
-        }
-    }
-
-    private func tick(_ x: CGFloat, _ width: CGFloat, _ p: Phrase, round rule: FloatingPointRoundingRule = .toNearestOrAwayFromZero, grid: Int = Phrase.tpq / 4) -> Int {
-        let t = Double(max(0, min(width, x)) / max(1, width)) * Double(p.length)
-        return min(p.length, max(0, Int((t / Double(grid)).rounded(rule)) * grid))
-    }
-
-    private func changed(_ g: DragGesture.Value, _ size: CGSize, _ lane: ComposeModel.Lane) {
-        guard let p = lane.phrase else { return }
-        switch mode {
-        case .contour: stroke.append(g.location)
-        case .span:
-            guard abs(g.translation.width) > 8 else { return }
-            let a = tick(min(g.startLocation.x, g.location.x), size.width, p, round: .down, grid: Phrase.tpq)
-            let b = tick(max(g.startLocation.x, g.location.x), size.width, p, round: .up, grid: Phrase.tpq)
-            span = a..<max(b, a + Phrase.tpq)
-        case .rhythm: break
-        }
-    }
-
-    private func ended(_ g: DragGesture.Value, _ size: CGSize, _ lane: ComposeModel.Lane) {
-        guard let p = lane.phrase else { stroke = []; return }
-        let moved = hypot(g.translation.width, g.translation.height)
-        switch mode {
-        case .span:
-            if moved <= 8 { span = nil }
-        case .rhythm:
-            guard moved <= 12 else { return }                              // a tap, not a stroke
-            taps.append(g.location)
-            tapToken += 1
-            let token = tapToken
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {     // a pause after the last tap: the rhythm is played
-                if token == tapToken { commitTaps(size, p) }
-            }
-        case .contour:
-            let pts = stroke
-            stroke = []
-            guard pts.count >= 3, let x0 = pts.map(\.x).min(), let x1 = pts.map(\.x).max(), x1 - x0 >= 24 else { return }
-            lastStroke = pts
-            let range = span ?? tick(x0, size.width, p, round: .down)..<max(tick(x1, size.width, p, round: .up), tick(x0, size.width, p, round: .down) + Phrase.tpq / 4)
-            let curve: [Float] = (0..<16).map { k in
-                let x = x0 + (x1 - x0) * CGFloat(k) / 15
-                let near = pts.sorted { abs($0.x - x) < abs($1.x - x) }.prefix(3)
-                let y = near.map(\.y).reduce(0, +) / CGFloat(max(1, near.count))
-                return Float(max(0, min(1, 1 - y / size.height)))
-            }
-            let name = Self.shapeName(curve)
-            model.tryOut(laneIndex, "\(name) contour", seq) { $0.contour(from: range.lowerBound, to: range.upperBound, curve: curve, seed: $1) }
-        }
-    }
-
-    private func commitTaps(_ size: CGSize, _ p: Phrase) {
-        let marks = taps
-        taps = []
-        guard !marks.isEmpty else { return }
-        let ticks = marks.map { min(p.length - Phrase.tpq / 4, tick($0.x, size.width, p)) }
-        let vels = marks.map { Int(48 + 74 * max(0, min(1, 1 - $0.y / size.height))) }
-        let bar = max(Phrase.tpq, p.bar)
-        let range = span ?? ((ticks.min()! / bar) * bar)..<min(p.length, ((ticks.max()! / bar) + 1) * bar)
-        let hits = zip(ticks, vels).filter { range.contains($0.0) }.map { (at: $0.0, vel: $0.1) }
-        guard !hits.isEmpty else { return }
-        let n = Set(hits.map(\.at)).count
-        model.tryOut(laneIndex, "a rhythm of \(n) tap\(n == 1 ? "" : "s")", seq) { $0.rhythm(from: range.lowerBound, to: range.upperBound, taps: hits, seed: $1) }
-    }
-
-    // --- what is being tried: another way, keep it, or back
-    private var trialBar: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Trying").font(Typeface.text(12)).foregroundStyle(c.quiet)
-                Text(model.trial?.what ?? "").font(Typeface.text(16, .medium)).foregroundStyle(c.accent)
-                    .accessibilityIdentifier("touch.trying")
-            }
-            .frame(minWidth: 220, alignment: .leading)
-            big("Another way", "shuffle") { model.tryAgain(seq) }
-            big("Keep", "checkmark") { model.keepTrial(); lastStroke = [] }
-            big("Back", "arrow.uturn.backward") { model.backFromTrial(seq); lastStroke = [] }
-        }
-    }
-
-    // --- the same, by buttons; and the controls that make material
-    private func alternatives(_ i: Int) -> some View {
-        let p = model.lanes[i].phrase
-        let range = span ?? 0..<(p?.length ?? 0)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Text("Shapes").font(Typeface.text(12)).foregroundStyle(c.quiet).frame(width: 60, alignment: .leading)
-                ForEach(Self.shapes, id: \.0) { s in
-                    Chip(text: s.0, on: false, height: 44) {
-                        model.tryOut(i, "\(s.0.lowercased()) contour", seq) { $0.contour(from: range.lowerBound, to: range.upperBound, curve: s.1, seed: $1) }
-                    }
-                    .accessibilityIdentifier("touch.shape.\(s.0)")
-                }
-                Rectangle().fill(c.rule).frame(width: 1, height: 30).padding(.horizontal, 6)
-                Text("Rhythms").font(Typeface.text(12)).foregroundStyle(c.quiet)
-                ForEach(["Even", "Long–short", "Off the beat"], id: \.self) { name in
-                    Chip(text: name, on: false, height: 44) {
-                        guard let p else { return }
-                        let hits = Self.rhythm(name, range, p)
-                        model.tryOut(i, "\(name.lowercased()) rhythm", seq) { $0.rhythm(from: range.lowerBound, to: range.upperBound, taps: hits, seed: $1) }
-                    }
-                    .accessibilityIdentifier("touch.rhythm.\(name)")
-                }
-            }
-            HStack(spacing: 8) {
-                big("Generate", "sparkles") { model.generate(i, seq) }
-                big("More like this", "arrow.triangle.2.circlepath") { model.more(i, seq) }
-                big("Develop", "arrow.up.right") { model.develop(i, seq) }
-                big("Undo", "arrow.uturn.backward") { model.undo(i, seq) }
-            }
-        }
-    }
-
-    private func big(_ name: String, _ icon: String, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 16))
-                Text(name).font(Typeface.text(13)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(c.ink)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .modifier(Boxed())
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityIdentifier("touch.\(name)")
-    }
-
-    static let shapes: [(String, [Float])] = [("Rising", [0.1, 0.9]), ("Falling", [0.9, 0.1]), ("Arch", [0.15, 0.9, 0.15]), ("Valley", [0.85, 0.1, 0.85])]
-
-    static func rhythm(_ name: String, _ range: Range<Int>, _ p: Phrase) -> [(at: Int, vel: Int)] {
-        let s16 = Phrase.tpq / 4
-        var at: [Int] = []
-        switch name {
-        case "Even":
-            let n = max(2, p.notes.filter { range.contains($0.at) }.count)
-            at = (0..<n).map { range.lowerBound + (range.count * $0 / n) / s16 * s16 }
-        case "Long–short":
-            var t = range.lowerBound
-            while t < range.upperBound { at.append(t); if t + 3 * s16 < range.upperBound { at.append(t + 3 * s16) }; t += 4 * s16 }
-        default:
-            var t = range.lowerBound + 2 * s16
-            while t < range.upperBound { at.append(t); t += Phrase.tpq }
-        }
-        return at.map { (at: $0, vel: $0 % Phrase.tpq == 0 ? 100 : 72) }
-    }
-
-    static func rows(_ p: Phrase) -> (lo: Int, rows: Int) {
-        let lo = (p.notes.map(\.degree).min() ?? 0) - 4, hi = (p.notes.map(\.degree).max() ?? 0) + 4
-        let rows = max(14, hi - lo + 1)
-        return (lo - (rows - (hi - lo + 1)) / 2, rows)
-    }
-
+/// How a drawn shape and a chosen span are named back to the musician.
+enum PhraseGesture {
     static func shapeName(_ c: [Float]) -> String {
         guard let first = c.first, let last = c.last else { return "a" }
         let mid = c[c.count / 2], top = c.max() ?? 0, bottom = c.min() ?? 0
@@ -2982,78 +2563,6 @@ private struct TouchSurface: View {
         return a == b ? "Beat \(a)" : "Beats \(a)–\(b)"
     }
 }
-
-/// Phasing by hand: the copy dragged to how far ahead or behind it should be. It glides there at the drift's pace
-/// and stays, for as long as wanted; the exact place is read out, and the buttons below do the same in steps.
-private struct PhaseStrip: View {
-    let voice: Int
-    let phrase: Phrase?
-    @EnvironmentObject var seq: Sequencer
-    @Environment(\.palette) private var c
-    @State private var from: Double?
-    @State private var target: Double?
-
-    var body: some View {
-        let v = seq.state.voices.indices.contains(voice) ? seq.state.voices[voice] : EngineState.VoiceState()
-        let steps = max(1, (phrase?.length ?? Phrase.tpq * 4) / (Phrase.tpq / 4))
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(target.map { "To " + PhasePanel.offset($0).lowercased() }
-                     ?? (v.phaseState == 3 && abs(v.phaseGoal) > 0.01 ? "Gliding to " + PhasePanel.offset(v.phaseGoal).lowercased() : "Drag the copy to where it should be"))
-                    .font(Typeface.text(15, target == nil ? .regular : .medium)).foregroundStyle(target == nil ? c.quiet : c.accent)
-                    .accessibilityIdentifier("phase.drag")
-                Spacer()
-                Text(v.phaseMode == 2 ? "whole steps" : "quarter steps").font(Typeface.text(12)).foregroundStyle(c.quiet)
-            }
-            GeometryReader { geo in
-                let stepW = geo.size.width / CGFloat(steps)
-                Canvas { g, size in
-                    let rowH = size.height / 2
-                    for k in 0...steps {
-                        let x = CGFloat(k) * stepW
-                        let beat = k % 4 == 0
-                        g.fill(Path(CGRect(x: x, y: 0, width: beat ? 1 : 0.5, height: size.height)), with: .color(beat ? c.rule : c.faint))
-                    }
-                    g.fill(Path(CGRect(x: 0, y: rowH, width: size.width, height: 0.5)), with: .color(c.rule))
-                    guard let p = phrase, p.length > 0 else { return }
-                    func marks(_ shift: Double, _ y: CGFloat, _ colour: Color, outline: Bool) {
-                        for n in p.notes {
-                            var s = Double(n.at) / Double(Phrase.tpq / 4) + shift
-                            s = s.truncatingRemainder(dividingBy: Double(steps)); if s < 0 { s += Double(steps) }
-                            let r = CGRect(x: CGFloat(s) * stepW, y: y + 8, width: max(4, stepW * 0.8), height: rowH - 16)
-                            if outline { g.stroke(Path(r), with: .color(colour), lineWidth: 1.5) } else { g.fill(Path(r), with: .color(colour)) }
-                        }
-                    }
-                    marks(0, 0, c.ink.opacity(0.55), outline: false)                 // the phrase
-                    marks(v.phaseOffset, rowH, c.ink, outline: false)                // the copy, where it is
-                    if let t = target { marks(t, rowH, c.accent, outline: true) }    // where it is going
-                    else if v.phaseState == 3 { marks(v.phaseGoal, rowH, c.accent.opacity(0.6), outline: true) }
-                }
-                .background(c.surface.opacity(0.5))
-                .contentShape(Rectangle())
-                .highPriorityGesture(DragGesture(minimumDistance: 6)
-                    .onChanged { g in
-                        if from == nil { from = v.phaseState == 3 ? v.phaseGoal : v.phaseOffset }
-                        let raw = (from ?? 0) + Double(g.translation.width / stepW)
-                        let snapped = v.phaseMode == 2 ? raw.rounded() : (raw * 4).rounded() / 4
-                        target = max(-64, min(64, snapped))
-                    }
-                    .onEnded { _ in
-                        if let t = target { seq.phase(voice, .target, Int((t * 1000).rounded())) }
-                        target = nil; from = nil
-                    })
-                .accessibilityElement()
-                .accessibilityLabel("Phase: the phrase above, its copy below")
-                .accessibilityValue(PhasePanel.offset(v.phaseOffset))
-                .accessibilityIdentifier("phase.strip")
-            }
-            .frame(height: 96)
-            .modifier(Boxed())
-        }
-    }
-}
-
-// MARK: - The living score (docs/SCORE.md) ----------------------------------------------------------------------------
 
 /// Where a voice is in its cycle (0 … 1), gliding between the engine's reads.
 @MainActor private func voicePlayhead(_ seq: Sequencer, _ voice: Int, at uptime: TimeInterval) -> Double? {
@@ -3477,7 +2986,7 @@ private struct ScoreSurface: View {
                 let y = near.map(\.y).reduce(0, +) / CGFloat(max(1, near.count))
                 return Float(max(0, min(1, 1 - (y - f.top) / max(1, inner))))
             }
-            let name = TouchSurface.shapeName(curve)
+            let name = PhraseGesture.shapeName(curve)
             model.tryOut(i, "\(name) contour", seq) { $0.contour(from: range.lowerBound, to: range.upperBound, curve: curve, seed: $1) }
         }
     }
@@ -3522,7 +3031,7 @@ private struct ScoreSurface: View {
             Text(mode.hint).font(Typeface.text(13)).foregroundStyle(c.quiet).lineLimit(1)
             Spacer()
             if let sp = span, let p = lane.phrase {
-                Text(TouchSurface.describe(sp, p)).font(Typeface.text(13)).foregroundStyle(c.accent)
+                Text(PhraseGesture.describe(sp, p)).font(Typeface.text(13)).foregroundStyle(c.accent)
                 Chip(text: "Whole phrase", on: false, height: 44) { span = nil }
             }
             Chip(text: "Other voices", on: others, height: 44) { others.toggle() }

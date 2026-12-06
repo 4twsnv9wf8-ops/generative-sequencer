@@ -13,14 +13,10 @@
 		A10000000000000000000004 /* presets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* presets */; };
 		A10000000000000000000015 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* Assets.xcassets */; };
 		A10000000000000000000005 /* GenSeqKit in Frameworks */ = {isa = PBXBuildFile; productRef = A80000000000000000000001 /* GenSeqKit */; };
-		A10000000000000000000018 /* FormEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000018 /* FormEditor.swift */; };
-		A10000000000000000000019 /* VoiceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* VoiceCatalog.swift */; };
-		A10000000000000000000020 /* VoiceEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000020 /* VoiceEditor.swift */; };
 		A10000000000000000000021 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000021 /* SelfTest.swift */; };
 		A10000000000000000000017 /* VoiceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* VoiceSheet.swift */; };
 		A10000000000000000000016 /* HarmonyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* HarmonyView.swift */; };
 		A10000000000000000000011 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* Theme.swift */; };
-		A10000000000000000000012 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* Controls.swift */; };
 		A10000000000000000000013 /* PerformanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* PerformanceView.swift */; };
 		A10000000000000000000014 /* ScenesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* ScenesView.swift */; };
 		A10000000000000000000050 /* ComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000050 /* ComposeView.swift */; };
@@ -48,15 +44,11 @@
 		A20000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000005 /* presets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = presets; path = ../../presets; sourceTree = "<group>"; };
 		A20000000000000000000006 /* Numerus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Numerus.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A20000000000000000000018 /* FormEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormEditor.swift; sourceTree = "<group>"; };
-		A20000000000000000000019 /* VoiceCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCatalog.swift; sourceTree = "<group>"; };
-		A20000000000000000000020 /* VoiceEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceEditor.swift; sourceTree = "<group>"; };
 		A20000000000000000000021 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
 		A20000000000000000000017 /* VoiceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSheet.swift; sourceTree = "<group>"; };
 		A20000000000000000000016 /* HarmonyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarmonyView.swift; sourceTree = "<group>"; };
 		A20000000000000000000015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000011 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
-		A20000000000000000000012 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		A20000000000000000000013 /* PerformanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceView.swift; sourceTree = "<group>"; };
 		A20000000000000000000014 /* ScenesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenesView.swift; sourceTree = "<group>"; };
 		A20000000000000000000050 /* ComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeView.swift; sourceTree = "<group>"; };
@@ -153,7 +145,6 @@
 				A20000000000000000000003 /* ContentView.swift */,
 				A20000000000000000000002 /* PresetLibrary.swift */,
 				A20000000000000000000011 /* Theme.swift */,
-				A20000000000000000000012 /* Controls.swift */,
 				A20000000000000000000013 /* PerformanceView.swift */,
 				A20000000000000000000014 /* ScenesView.swift */,
 				A20000000000000000000050 /* ComposeView.swift */,
@@ -163,9 +154,6 @@
 				A20000000000000000000053 /* Bravura-OFL.txt */,
 				A20000000000000000000016 /* HarmonyView.swift */,
 				A20000000000000000000017 /* VoiceSheet.swift */,
-				A20000000000000000000018 /* FormEditor.swift */,
-				A20000000000000000000019 /* VoiceCatalog.swift */,
-				A20000000000000000000020 /* VoiceEditor.swift */,
 				A20000000000000000000021 /* SelfTest.swift */,
 				A20000000000000000000043 /* PluginPreview.swift */,
 				A20000000000000000000015 /* Assets.xcassets */,
@@ -334,7 +322,6 @@
 				A10000000000000000000002 /* PresetLibrary.swift in Sources */,
 				A10000000000000000000003 /* ContentView.swift in Sources */,
 				A10000000000000000000011 /* Theme.swift in Sources */,
-				A10000000000000000000012 /* Controls.swift in Sources */,
 				A10000000000000000000013 /* PerformanceView.swift in Sources */,
 				A10000000000000000000014 /* ScenesView.swift in Sources */,
 				A10000000000000000000050 /* ComposeView.swift in Sources */,
@@ -342,9 +329,6 @@
 				A10000000000000000000054 /* Ensemble.swift in Sources */,
 				A10000000000000000000016 /* HarmonyView.swift in Sources */,
 				A10000000000000000000017 /* VoiceSheet.swift in Sources */,
-				A10000000000000000000018 /* FormEditor.swift in Sources */,
-				A10000000000000000000019 /* VoiceCatalog.swift in Sources */,
-				A10000000000000000000020 /* VoiceEditor.swift in Sources */,
 				A10000000000000000000021 /* SelfTest.swift in Sources */,
 				A10000000000000000000043 /* PluginPreview.swift in Sources */,
 			);
