@@ -26,7 +26,7 @@ using VoiceUuid = uint64_t;
 
 enum class EngineType : uint8_t { Steps, Turing, Euclidean, Drone, TintMelody, Tintinnabuli,
                                   Isorhythm, Pendulum, Additive, Canon, Chords, Counterpoint, Echo, Live, Motif,
-                                  Markov, Cellular };
+                                  Markov, Cellular, Coincide };
 const char* toString(EngineType t);
 bool parseEngineType(std::string_view s, EngineType& out);
 
@@ -298,6 +298,18 @@ struct HumanizeConfig {
 // MIDI echo (Phase 4): real repeated notes of another voice, each repeat quieter, optionally
 // transposed within the scale and played with a probability. Echoes are marked as such, and
 // other transformers ignore them.
+// Coincidence (docs/INTERFERENCE.md): a note where two voices' onsets meet. It has no rhythm of its own; its
+// rhythm is the points where its two sources coincide.
+struct CoincideConfig {
+    enum class Pitch : uint8_t { Root, Higher, Lower };
+    std::array<std::string, 2> sourceIds;
+    std::array<int, 2> sourceIndex{-1, -1};
+    MusicalTime tolerance = 0;       // onsets this close (logical time) count as one meeting
+    Pitch pitch = Pitch::Root;       // the chord's root, or the higher or lower of the two notes that met
+    MusicalTime length = 0;          // 0: the voice's step × gate
+    int velocityPermille = 1000;     // of the louder of the two
+};
+
 struct EchoConfig {
     std::string sourceId; int sourceIndex = -1;
     MusicalTime time = 0;            // between repeats (written as a note value, or in ms)
@@ -424,6 +436,7 @@ struct VoiceConfig {
     ChordsConfig chords;
     CounterpointConfig cp;
     EchoConfig echo;
+    CoincideConfig coincide;
     LiveConfig live;
     DelayAwareConfig aware;
     HumanizeConfig human;
@@ -444,7 +457,7 @@ struct VoiceConfig {
 // A voice that only derives notes from other voices' events (no rhythm of its own).
 inline bool isTransformer(const VoiceConfig& c) {
     return c.engine == EngineType::Tintinnabuli || c.engine == EngineType::Echo || c.engine == EngineType::Live ||
-           (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Events) ||
+           c.engine == EngineType::Coincide || (c.engine == EngineType::Canon && c.canon.mode == CanonConfig::Mode::Events) ||
            (c.engine == EngineType::Counterpoint && c.cp.rhythm == CounterpointConfig::Rhythm::Against);
 }
 
@@ -564,6 +577,13 @@ struct Voice {
     FixedVector<VoiceEventLite, 256> canonPending; // sorted by onset
     RingBuffer<int16_t, 64> canonHistory;          // recent source pitches (event offset)
     uint32_t canonCount = 0;
+
+    // Coincidence: each source's latest onset (logical time), its pitches, loudness and performed time, and
+    // whether it has already met the other
+    std::array<MusicalTime, 2> coAt{kNever, kNever}, coPerf{0, 0};
+    std::array<int16_t, 2> coHi{0, 0}, coLo{0, 0};
+    std::array<uint8_t, 2> coVel{0, 0}, coLineage{0, 0};
+    std::array<bool, 2> coUsed{true, true};
 
     // Chords / chord drones
     FixedVector<int, kMaxVoicing> chordPrev;       // the current voicing, bottom to top

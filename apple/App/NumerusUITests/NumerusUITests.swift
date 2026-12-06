@@ -345,6 +345,60 @@ final class NumerusUITests: XCTestCase {
         XCTAssertFalse(state.waitForExistence(timeout: 2))
         stillPlaying()
     }
+    /// Interference: two ostinatos and a coincidence player that sounds where they meet; a cycle moved by a
+    /// sixteenth and by dragging; then a phasing copy against the melody.
+    func testInterference() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        app.buttons["Add a player"].firstMatch.tap()
+        app.buttons["add.Interference"].firstMatch.tap()
+        let co = app.buttons["player.Coincidence"].firstMatch
+        XCTAssertTrue(co.waitForExistence(timeout: 5))
+        co.tap()
+        let field = app.otherElements["interference.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no interference field")
+        let summary = app.staticTexts["interference.summary"].firstMatch
+        XCTAssertTrue(summary.label.contains("every 3 bars"), "16 and 12 sixteenths line up every 3 bars: \(summary.label)")
+        // it is heard: the coincidence player sounds where the two ostinatos meet
+        var heard = false, seen: [String] = []
+        let until = Date().addingTimeInterval(25)
+        while !heard && Date() < until {
+            let v = (co.value as? String) ?? "?"
+            seen.append(v)
+            heard = v == "sounding"
+        }
+        XCTAssertTrue(heard, "the coincidence player never sounded: \(Set(seen)) over \(seen.count) reads")
+        app.swipeUp(); app.swipeUp()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-interference.png"))
+        let before = summary.label
+        var moved = false
+        for _ in 0..<6 where !moved {
+            app.buttons["interference.later"].firstMatch.tap()
+            moved = summary.label != before
+        }
+        XCTAssertTrue(moved, "moving a cycle moves the meetings: \(before)")
+        // dragged: the B row, two sixteenths' worth to the left
+        let y = 116.0 / 214.0
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+            .press(forDuration: 0.05, thenDragTo: field.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: y)))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-interference-moved.png"))
+        stillPlaying()
+        // a phasing copy against the melody, and a coincidence of the two
+        app.buttons["Add a player"].firstMatch.tap()
+        app.buttons["add.Phase pair"].firstMatch.tap()
+        add("Coincidence")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.label.hasPrefix("They meet"), summary.label)
+        XCTAssertTrue(app.buttons["interference.later"].firstMatch.exists, "the phasing copy can be moved")
+        app.swipeUp(); app.swipeUp()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-interference-phase.png"))
+        stillPlaying()
+    }
+
     /// A player added from "+".
     private func add(_ name: String) {
         let plus = app.buttons["Add a player"].firstMatch

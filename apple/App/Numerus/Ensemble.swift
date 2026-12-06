@@ -5,9 +5,9 @@ import GenSeqKit
 /// source, MIDI channel and register. The ensemble is written as a scene; a change is handed to the engine at the
 /// next bar line, and players that did not change play straight on.
 enum Technique: Int, CaseIterable, Codable {
-    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato
+    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide
 
-    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato"][rawValue] }
+    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence"][rawValue] }
     var about: String {
         ["The phrase you make, adopt and develop.",
          "Pärt’s tintinnabuli: each note answered by the nearest tone of the triad, below or above it.",
@@ -17,14 +17,15 @@ enum Technique: Int, CaseIterable, Codable {
          "Its source in chords: three parts below it. The melody stays as it is.",
          "Its source again, under a process of its own: Glass’s growing cells, Reich’s building up.",
          "A phrase of its own: a bass line or a line against the melody.",
-         "Frahm: a few notes, a rhythm, accents and octaves, each a cycle of its own length; a pedal; room for the delay’s echoes. It develops slowly, one change at a time."][rawValue]
+         "Frahm: a few notes, a rhythm, accents and octaves, each a cycle of its own length; a pedal; room for the delay’s echoes. It develops slowly, one change at a time.",
+         "Two players’ rhythms as cycles: it sounds only where they meet. Move a cycle and the meetings move."][rawValue]
     }
     /// Players that play a phrase the app hands them (the others are made by the engine from their source).
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
     /// Players whose material is their source's phrase, so the source must hold one.
     var needsPhraseSource: Bool { self == .phase || self == .process || self == .harmony }
     /// Added from "+" (the melody is always there).
-    static let addable: [Technique] = [.ostinato, .tvoice, .counter, .canon, .phase, .harmony, .process, .second]
+    static let addable: [Technique] = [.ostinato, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide]
 }
 
 struct Player: Identifiable, Equatable, Codable {
@@ -63,6 +64,13 @@ struct Player: Identifiable, Equatable, Codable {
     var pedalHeld = false                // a held pedal below, on its own voice
     var ostChords: Bool?                 // follows the Harmonize chords (nil: yes)
     var followsChords: Bool { ostChords ?? true }
+    // Coincidence: its second source (the first is `source`), what it plays, and how near is a meeting
+    var source2: Int?
+    var coPitch: Int?                    // 0 the chord's root, below; 1 the higher note that met; 2 the lower
+    var coNear: Bool?                    // within a thirty-second (else exactly together)
+    var meetPitch: Int { coPitch ?? 0 }
+    var near: Bool { coNear ?? false }
+    static let meetPitches = ["Root, below", "Higher note", "Lower note"]
 
     /// The ostinato as it plays now: at its stage of development, with the delay counted in.
     var ostinatoNow: Ostinato {
@@ -78,7 +86,7 @@ struct Player: Identifiable, Equatable, Codable {
     private enum CodingKeys: String, CodingKey {
         case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
-             delayRepeats, delayMIDI, pedalHeld, ostChords
+             delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear
     }
 
     /// The ids of its voices in the scene; the first is the one others follow.
@@ -128,6 +136,10 @@ enum EnsembleScene {
     static func against(_ players: [Player]) -> [Int: [String]] {
         var after: [Int: Set<Int>] = [:]                                      // player → the players it sounds after
         for p in players where [.tvoice, .counter, .canon].contains(p.technique) { after[p.id, default: []].insert(p.source) }
+        for p in players where p.technique == .coincide {
+            after[p.id, default: []].insert(p.source)
+            if let b = p.source2 { after[p.id, default: []].insert(b) }
+        }
         func reaches(_ a: Int, _ b: Int) -> Bool {
             var seen: Set<Int> = [], todo = [a]
             while let x = todo.popLast() {
@@ -186,6 +198,15 @@ enum EnsembleScene {
             }
             return v
         case .second: return [steps("p\(p.id)", p.name, ch, "A3", ["A1", "A5"], degree: -7)]
+        case .coincide:
+            // written only when it has two different players to listen to
+            guard let b = p.source2, b != p.source, all.contains(where: { $0.id == p.source }),
+                  let bv = all.first(where: { $0.id == b })?.voiceIds.first else { return [] }
+            let root = p.meetPitch == 0
+            var co: [String: Any] = ["sources": [src, bv], "pitch": ["root", "higher", "lower"][p.meetPitch], "length": "1/8"]
+            if p.near { co["tolerance"] = "1/32" }
+            return [["id": "p\(p.id)", "name": p.name, "engine": "coincide", "port": 0, "channel": ch, "step": "1/16",
+                     "register": root ? "A2" : "A4", "range": root ? ["E1", "E3"] : ["A2", "A6"], "coincide": co]]
         case .harmony:
             return [steps("p\(p.id)u", p.name + ": upper", ch, "A4", ["C3", "A5"], degree: -2),
                     steps("p\(p.id)m", p.name + ": middle", ch, "A4", ["G2", "E5"], degree: -5),
@@ -206,6 +227,10 @@ struct LineUp: Identifiable {
                          (.ostinato, { $0.ost.vocab = [0, 4]; $0.ost.pulses = 5; $0.ost.accents = [1, 0, 0]; $0.octave = -1; $0.pedalHeld = true })]),
         LineUp(id: "Through a delay", about: "An ostinato thinned to leave room for a dotted-eighth delay’s echoes (your delay), and a T-voice.",
                players: [(.ostinato, { $0.ost.pulses = 9; $0.delayTime = 3; $0.delayRepeats = 2 }), (.tvoice, { $0.tint = 1 })]),
+        LineUp(id: "Interference", about: "Two ostinatos, sixteen and twelve sixteenths long, and a bass where their notes meet. Drag a cycle to move the meetings.",
+               players: [(.ostinato, { $0.ost.steps = 16; $0.ost.pulses = 5 }),
+                         (.ostinato, { $0.ost.steps = 12; $0.octave = 1 }),
+                         (.coincide, { _ in })]),
         LineUp(id: "Phase pair", about: "The melody against itself, drifting (Reich).", players: [(.phase, { _ in })]),
         LineUp(id: "Canon trio", about: "Two canons: two beats later an octave below, a bar later an octave above.",
                players: [(.canon, { $0.canonBeats = 2; $0.canonOctave = -1 }), (.canon, { $0.canonBeats = 4; $0.canonOctave = 1 })]),

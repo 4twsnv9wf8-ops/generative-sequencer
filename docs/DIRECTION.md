@@ -1,6 +1,7 @@
 # Numerus: from generator to instrument
 
-Status: **in progress**. First round of removals done (app surfaces only; see §3.7). The engine, scene format and
+Status: **in progress**. First round of removals done (app surfaces only; see §3.7). First playable drawing
+(the coincidence player and its interference field) built for evaluation: docs/INTERFERENCE.md. The engine, scene format and
 plug-in are unchanged. Checkpoints: `checkpoint-before-collaborative` (before the new direction) and
 `checkpoint-before-pruning` (before the first removals).
 

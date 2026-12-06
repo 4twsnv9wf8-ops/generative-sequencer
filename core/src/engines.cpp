@@ -24,11 +24,12 @@ const char* toString(EngineType t) {
         case EngineType::Echo: return "echo";
         case EngineType::Live: return "live";
         case EngineType::Motif: return "motif";
+        case EngineType::Coincide: return "coincide";
     }
     return "steps";
 }
 bool parseEngineType(std::string_view s, EngineType& out) {
-    for (int i = 0; i <= static_cast<int>(EngineType::Cellular); ++i) {
+    for (int i = 0; i <= static_cast<int>(EngineType::Coincide); ++i) {
         auto t = static_cast<EngineType>(i);
         if (s == toString(t)) { out = t; return true; }
     }
@@ -729,7 +730,7 @@ void generatePattern(Voice& v, MusicalTime barLen) {
             cellularStart(v, p);
             generateVelocityWalk(p, c, cellWidth(c.cell), v.rGen);
             break;
-        case EngineType::Tintinnabuli: case EngineType::Echo: case EngineType::Live:
+        case EngineType::Tintinnabuli: case EngineType::Echo: case EngineType::Live: case EngineType::Coincide:
             break;   // a transformer: no own pattern beyond defaults
     }
     applyExplicit(p, c.explicitLayers);

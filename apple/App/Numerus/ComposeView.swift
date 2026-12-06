@@ -221,6 +221,10 @@ final class ComposeModel: ObservableObject {
         configure(&p)
         if p.source < 0 { p.source = players.last?.id ?? 0 }                    // the line-up's previous player
         if !sources(for: p).contains(where: { $0.id == p.source }) { p.source = 0 }
+        if t == .coincide && p.source2 == nil {                                  // the two players added last
+            let last = players.filter { $0.technique != .coincide }.map(\.id).suffix(2)
+            if last.count == 2 { p.source = last[last.startIndex]; p.source2 = last[last.endIndex - 1] }   // B the later, which moves
+        }
         if t == .second || t == .process {
             var lane = Lane(player: p.id, voice: -1, kind: t == .second ? .bass : .motif)
             if t == .process {
@@ -274,6 +278,7 @@ final class ComposeModel: ObservableObject {
             players[k].source = gone.source
             if players[k].technique.needsPhraseSource { entering[players[k].id] = 0 }
         }
+        for k in players.indices where players[k].source2 == id { players[k].source2 = gone.source }
     }
     /// A setting written in the scene: the player is written again, at the next bar line.
     func set(_ id: Int, _ seq: Sequencer, _ change: (inout Player) -> Void) {
@@ -820,6 +825,59 @@ final class ComposeModel: ObservableObject {
         let o = p.ostinatoNow
         let bar = max(1, seq.state.beatsPerBar) * Phrase.tpq
         return o.phrase(steps: min(max(o.period, 1), 32), bar: bar, scaleSize: max(1, Sequencer.scaleSteps(seq.state.scale).count))
+    }
+
+    // --- Interference (docs/INTERFERENCE.md) -----------------------------------------------------------------
+    /// A player's rhythm as a cycle: where its notes begin (in sixteenths from where its pattern begins) and the
+    /// cycle's length. Nil where the rhythm is made as it plays (a counter-line, the harmony, a coincidence).
+    func rhythm(_ id: Int, _ seq: Sequencer) -> (onsets: [Double], length: Int)? {
+        guard let p = player(id) else { return nil }
+        let six = Double(Phrase.tpq / 4)
+        func of(_ ph: Phrase?) -> (onsets: [Double], length: Int)? {
+            guard let ph, !ph.notes.isEmpty else { return nil }
+            let len = max(1, Int((Double(ph.length) / six).rounded()))
+            return (Array(Set(ph.notes.map { Double($0.at) / six })).sorted(), len)
+        }
+        func shifted(_ r: (onsets: [Double], length: Int)?, _ d: Double) -> (onsets: [Double], length: Int)? {
+            guard let r else { return nil }
+            let l = Double(r.length)
+            return (r.onsets.map { x in let m = (x + d).truncatingRemainder(dividingBy: l); return m < 0 ? m + l : m }.sorted(), r.length)
+        }
+        switch p.technique {
+        case .melody, .second, .process: return of(plays(id))
+        case .phase:
+            // a copy ahead by k steps plays, at each moment, what its source plays k steps later
+            guard let v = voices(p, seq).first, seq.state.voices.indices.contains(v) else { return of(plays(id)) }
+            return shifted(of(plays(id)), -seq.state.voices[v].phaseOffset)
+        case .ostinato:
+            let on = p.ostinatoNow.onsets
+            let at = on.indices.filter { on[$0] }.map(Double.init)
+            return at.isEmpty ? nil : (at, on.count)
+        case .tvoice: return rhythm(p.source, seq)
+        case .canon: return shifted(rhythm(p.source, seq), Double(p.canonBeats * 4))
+        default: return nil
+        }
+    }
+    /// Whether a player's cycle can be moved against the others: a phasing copy (its offset), an ostinato (its
+    /// rhythm turned).
+    func canShift(_ id: Int) -> Bool { [.phase, .ostinato].contains(player(id)?.technique) }
+    /// A player's cycle moved later by n sixteenths (earlier when negative): a phasing copy glides or steps there,
+    /// an ostinato's rhythm is turned and lands where its rhythm comes round.
+    func shift(_ id: Int, by n: Int, _ seq: Sequencer) {
+        guard n != 0, let p = player(id) else { return }
+        switch p.technique {
+        case .phase:
+            guard let v = voices(p, seq).first, seq.state.voices.indices.contains(v) else { return }
+            let s = seq.state.voices[v]
+            let from = s.phaseState == 3 ? s.phaseGoal : s.phaseOffset
+            seq.phase(v, .target, Int(((from - Double(n)) * 1000).rounded()))
+        case .ostinato:
+            setOst(id, seq) { q in
+                let steps = max(2, min(32, q.ost.steps))
+                q.ost.rotation = ((q.ost.rotation + n) % steps + steps) % steps
+            }
+        default: break
+        }
     }
 
     // --- Harmonize ------------------------------------------------------------------------------------------
@@ -1491,7 +1549,7 @@ private struct PlayerPanel: View {
                 }
                 HStack(alignment: .top, spacing: 24) {
                     let srcs = model.sources(for: p)
-                    if p.technique != .second && p.technique != .ostinato && !srcs.isEmpty {
+                    if p.technique != .second && p.technique != .ostinato && p.technique != .coincide && !srcs.isEmpty {
                         group("Follows") {
                             ForEach(srcs) { s in Chip(text: s.name, on: p.source == s.id) { model.set(id, seq) { $0.source = s.id } } }
                         }
@@ -1581,6 +1639,8 @@ private struct PlayerPanel: View {
             if let l = p.lane { LaneView(index: l, title: "Its phrase") }
         case .ostinato:
             OstinatoPanel(id: id)
+        case .coincide:
+            CoincidencePanel(id: id)
         case .melody:
             EmptyView()
         }
@@ -3889,4 +3949,232 @@ struct Boxed: ViewModifier {
     @Environment(\.palette) private var c
     @Environment(\.inkShell) private var ink
     func body(content: Content) -> some View { content.overlay(Rectangle().strokeBorder(ink ? Color.clear : c.rule, lineWidth: 1)) }
+}
+
+// MARK: Interference (docs/INTERFERENCE.md)
+
+/// A coincidence player, open: the two players it listens to, what it plays where they meet, and their rhythms
+/// drawn as cycles, with the points where they coincide. A cycle that can move (a phasing copy, an ostinato) is
+/// dragged sideways, or moved a sixteenth at a time; the meetings move with it.
+private struct CoincidencePanel: View {
+    let id: Int
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        if let p = model.player(id) {
+            let others = model.players.filter { $0.id != id && $0.technique != .coincide }
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top, spacing: 24) {
+                    group("Listens to") {
+                        ForEach(others) { s in
+                            Chip(text: s.name, on: p.source == s.id) {
+                                model.set(id, seq) { q in if q.source2 == s.id { q.source2 = q.source }; q.source = s.id }
+                            }
+                        }
+                    }
+                    group("and") {
+                        ForEach(others) { s in
+                            Chip(text: s.name, on: p.source2 == s.id) {
+                                model.set(id, seq) { q in if q.source == s.id { q.source = q.source2 ?? 0 }; q.source2 = s.id }
+                            }
+                        }
+                    }
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    group("Where they meet it plays") {
+                        ForEach(Player.meetPitches.indices, id: \.self) { k in
+                            Chip(text: Player.meetPitches[k], on: p.meetPitch == k) { model.set(id, seq) { $0.coPitch = k } }
+                        }
+                    }
+                    group("They meet") {
+                        Chip(text: "Together", on: !p.near) { model.set(id, seq) { $0.coNear = false } }
+                        Chip(text: "Within a 32nd", on: p.near) { model.set(id, seq) { $0.coNear = true } }
+                    }
+                }
+                if let b = p.source2, b != p.source, model.player(b) != nil {
+                    InterferenceField(id: id)
+                } else {
+                    Text(others.count < 2 ? "Add a second player to listen to: a phasing copy or an ostinato can be moved against the melody."
+                                          : "Choose two different players.")
+                        .font(Typeface.text(14)).foregroundStyle(c.quiet)
+                        .accessibilityIdentifier("interference.summary")
+                }
+            }
+        }
+    }
+
+    private func group<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            HStack(spacing: 6) { content() }.fixedSize()
+        }
+    }
+}
+
+/// Two cycles and where they meet: A and B as rows of onsets over the span in which they line up again (at most
+/// four bars), bar lines faint, each meeting a vertical line through both rows and a mark on the third row, which
+/// is what the coincidence player sounds. Every mark is an onset that is heard.
+struct InterferenceField: View {
+    let id: Int
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var dragRow: Int?             // 0 A, 1 B, −1 a drag that moves nothing
+    @State private var dragDX: CGFloat = 0
+
+    struct Row { let id: Int; let name: String; let cycle: (onsets: [Double], length: Int)?; let movable: Bool }
+    struct Layout {
+        let span: Int                            // sixteenths drawn
+        let period: Int?                         // sixteenths until both cycles line up again
+        let a: [Double], b: [Double]             // onsets within the span
+        let meetings: [Double]
+    }
+
+    static func lcm(_ a: Int, _ b: Int) -> Int {
+        func gcd(_ x: Int, _ y: Int) -> Int { y == 0 ? x : gcd(y, x % y) }
+        return a / max(1, gcd(a, b)) * b
+    }
+    /// The onsets of each cycle over the span, each moved later by its shift; the meetings within the tolerance.
+    static func layout(_ ra: (onsets: [Double], length: Int)?, _ rb: (onsets: [Double], length: Int)?,
+                       shift: (Int, Int), near: Bool) -> Layout {
+        let la = ra?.length, lb = rb?.length
+        let period = la.flatMap { a in lb.map { lcm(a, $0) } }
+        let span = min(64, period ?? max(la ?? 16, lb ?? 16, 16))
+        func spread(_ r: (onsets: [Double], length: Int)?, _ s: Int) -> [Double] {
+            guard let r, r.length > 0 else { return [] }
+            let l = Double(r.length)
+            var out: [Double] = []
+            for k in 0..<Int((Double(span) / l).rounded(.up)) {
+                for x in r.onsets {
+                    var m = (x + Double(s)).truncatingRemainder(dividingBy: l)
+                    if m < 0 { m += l }
+                    let t = m + Double(k) * l
+                    if t < Double(span) - 1e-9 { out.append(t) }
+                }
+            }
+            return out.sorted()
+        }
+        let a = spread(ra, shift.0), b = spread(rb, shift.1)
+        let tol = near ? 0.5 : 0.01
+        var used = Set<Int>(), meet: [Double] = []
+        for x in a {
+            if let j = b.indices.first(where: { !used.contains($0) && abs(b[$0] - x) <= tol }) {
+                used.insert(j)
+                meet.append(max(x, b[j]))
+            }
+        }
+        return Layout(span: span, period: period, a: a, b: b, meetings: meet)
+    }
+    static func span(_ s: Int) -> String {
+        if s % 16 == 0 { let b = s / 16; return b == 1 ? "every bar" : "every \(b) bars" }
+        return "every \(s) sixteenths"
+    }
+    static func summary(_ l: Layout, near: Bool) -> String {
+        guard let period = l.period else { return "One of them makes its rhythm as it plays: their meetings are heard, not drawn." }
+        let n = l.meetings.count
+        if n == 0 { return near ? "They never come within a thirty-second of each other here." : "They never meet here." }
+        let times = n == 1 ? "once" : n == 2 ? "twice" : "\(n) times"
+        return period > l.span ? "They meet \(times) in the first four bars, and line up again \(span(period))."
+                               : "They meet \(times), \(span(period))."
+    }
+
+    var body: some View {
+        if let p = model.player(id), let b = p.source2 {
+            let rows = [Row(id: p.source, name: model.player(p.source)?.name ?? "Melody", cycle: model.rhythm(p.source, seq), movable: model.canShift(p.source)),
+                        Row(id: b, name: model.player(b)?.name ?? "", cycle: model.rhythm(b, seq), movable: model.canShift(b))]
+            GeometryReader { geo in
+                let w = geo.size.width
+                let probe = Self.layout(rows[0].cycle, rows[1].cycle, shift: (0, 0), near: p.near)
+                let unit = w / CGFloat(max(1, probe.span))
+                let n = dragRow.map { $0 >= 0 ? Int((dragDX / unit).rounded()) : 0 } ?? 0
+                let l = Self.layout(rows[0].cycle, rows[1].cycle, shift: (dragRow == 0 ? n : 0, dragRow == 1 ? n : 0), near: p.near)
+                let ys: [CGFloat] = [44, 116, 188]
+                Canvas { g, size in draw(g, size, l, rows, ys, p, n) }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 6)
+                        .onChanged { v in
+                            if dragRow == nil {
+                                let r = abs(v.startLocation.y - ys[0]) < abs(v.startLocation.y - ys[1]) ? 0 : 1
+                                dragRow = rows[r].movable && abs(v.translation.width) >= abs(v.translation.height) ? r : -1
+                            }
+                            if (dragRow ?? -1) >= 0 { dragDX = v.translation.width }
+                        }
+                        .onEnded { _ in
+                            if let r = dragRow, r >= 0, n != 0 { model.shift(rows[r].id, by: n, seq) }
+                            dragRow = nil; dragDX = 0
+                        })
+                    .accessibilityElement()
+                    .accessibilityLabel("Interference: \(rows[0].name) and \(rows[1].name) as cycles, and where they meet")
+                    .accessibilityValue(Self.summary(l, near: p.near))
+                    .accessibilityIdentifier("interference.field")
+            }
+            .frame(height: 214)
+            let l = Self.layout(rows[0].cycle, rows[1].cycle, shift: (0, 0), near: p.near)
+            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                Text(Self.summary(l, near: p.near)).font(Typeface.text(15)).foregroundStyle(c.ink)
+                    .accessibilityIdentifier("interference.summary")
+                Spacer()
+                if let r = rows.last(where: \.movable) {
+                    Text("Move \(r.name)").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    move("Earlier", "interference.earlier") { model.shift(r.id, by: -1, seq) }
+                    move("Later", "interference.later") { model.shift(r.id, by: 1, seq) }
+                }
+            }
+        }
+    }
+
+    private func move(_ name: String, _ ident: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(name).font(Typeface.text(15, .medium)).foregroundStyle(c.ink).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(ident)
+    }
+
+    private func draw(_ g: GraphicsContext, _ size: CGSize, _ l: Layout, _ rows: [Row], _ ys: [CGFloat], _ p: Player, _ n: Int) {
+        let left: CGFloat = 8, right = size.width - 8
+        func x(_ t: Double) -> CGFloat { left + CGFloat(t / Double(max(1, l.span))) * (right - left) }
+        // bar lines, faint
+        for s in stride(from: 0, through: l.span, by: 16) {
+            var bar = Path(); bar.move(to: CGPoint(x: x(Double(s)), y: ys[0] - 12)); bar.addLine(to: CGPoint(x: x(Double(s)), y: ys[2] + 8))
+            g.stroke(bar, with: .color(c.rule), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+        }
+        // the rows
+        for (k, y) in ys.enumerated() {
+            var line = Path(); line.move(to: CGPoint(x: left, y: y)); line.addLine(to: CGPoint(x: right, y: y))
+            g.stroke(line, with: .color(c.rule), lineWidth: 1)
+            let caption: Text
+            if k < 2 {
+                let r = rows[k]
+                var t = Text("\(k == 0 ? "A" : "B") / \(r.name.uppercased())").foregroundColor(c.quiet)
+                if let cy = r.cycle { t = t + Text("  ·  \(Set(cy.onsets.map { Int($0.rounded()) }).count) NOTES IN \(cy.length) SIXTEENTHS").foregroundColor(c.quiet) }
+                else { t = t + Text("  ·  MADE AS IT PLAYS").foregroundColor(c.quiet) }
+                if r.movable { t = t + Text(dragRow == k && n != 0 ? String(format: "  ·  %+d", n) : "  ·  DRAG").foregroundColor(dragRow == k && n != 0 ? c.accent : c.quiet) }
+                caption = t
+            } else {
+                caption = Text("\(p.name.uppercased()) / POINTS OF COINCIDENCE").foregroundColor(c.accent)
+            }
+            g.draw(caption.font(Typeface.text(11)).tracking(1.4), at: CGPoint(x: left, y: y - 26), anchor: .leading)
+        }
+        // the meetings: a line through every row, a ring on B, a mark on the third row
+        for m in l.meetings {                                 // broken where the captions are
+            var v = Path()
+            for (a, b) in [(ys[0] - 12, ys[1] - 36), (ys[1] - 16, ys[2] - 36), (ys[2] - 16, ys[2] + 12)] {
+                v.move(to: CGPoint(x: x(m), y: a)); v.addLine(to: CGPoint(x: x(m), y: b))
+            }
+            g.stroke(v, with: .color(c.accent), lineWidth: 1.2)
+        }
+        func dot(_ t: Double, _ y: CGFloat, _ r: CGFloat, _ col: Color) {
+            g.fill(Path(ellipseIn: CGRect(x: x(t) - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(col))
+        }
+        for t in l.a { dot(t, ys[0], 6, c.ink) }
+        for t in l.b { dot(t, ys[1], 6, c.ink) }
+        for m in l.meetings {
+            let r: CGFloat = 11
+            g.stroke(Path(ellipseIn: CGRect(x: x(m) - r, y: ys[1] - r, width: 2 * r, height: 2 * r)), with: .color(c.accent), lineWidth: 1.2)
+            dot(m, ys[2], 4.5, c.ink)
+        }
+    }
 }

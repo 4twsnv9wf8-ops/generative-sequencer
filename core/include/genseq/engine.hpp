@@ -478,6 +478,7 @@ private:
     void takeEmitDue(Voice& v, MusicalTime t);
     void deriveCanonPattern(Voice& v);                     // canon, Pattern mode
     void canonInput(Voice& v);                             // canon, Events mode: read source events
+    void coincideInput(Voice& v, MusicalTime t);           // coincidence: a note where its two sources meet
     void canonEmit(Voice& v, const VoiceEventLite& e);
     void canonEmitDue(Voice& v, MusicalTime t);
     void phasingInit(Voice& v);

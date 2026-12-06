@@ -320,6 +320,28 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         if (t != "performed" && t != "logical") return c.fail("echo.timing must be performed|logical");
         e.followPerformed = t == "performed";
     } else if (v.engine == EngineType::Echo) return c.fail("engine 'echo' requires an \"echo\" block");
+    if (auto* co = j.get("coincide")) {                      // a note where two voices' onsets meet
+        if (!co->isObject()) return c.fail("coincide must be an object");
+        auto& k = v.coincide;
+        const Json* ss = co->get("sources");
+        if (!ss || !ss->isArray() || ss->items().size() != 2) return c.fail("coincide.sources: two voice ids");
+        std::size_t n = 0;
+        for (const auto& x : ss->items()) {
+            if (!x.isString() || x.asString().empty()) return c.fail("coincide.sources: two voice ids");
+            k.sourceIds[n++] = x.asString();
+        }
+        if (auto* t = co->get("tolerance")) {
+            if (t->isNumber() && t->asDouble() == 0) k.tolerance = 0;
+            else if (!t->isString() || !parseDuration(t->asString(), k.tolerance)) return c.fail("coincide.tolerance: 0 or a note value");
+        }
+        const std::string p = gets(*co, "pitch", "root");
+        if (p == "root") k.pitch = CoincideConfig::Pitch::Root;
+        else if (p == "higher") k.pitch = CoincideConfig::Pitch::Higher;
+        else if (p == "lower") k.pitch = CoincideConfig::Pitch::Lower;
+        else return c.fail("coincide.pitch must be root|higher|lower");
+        if (auto* l = co->get("length")) { if (!l->isString() || !parseDuration(l->asString(), k.length)) return c.fail("coincide.length: a note value"); }
+        k.velocityPermille = clampv(permille(getd(*co, "velocity", 1.0)), 0, 1000);
+    } else if (v.engine == EngineType::Coincide) return c.fail("engine 'coincide' requires a \"coincide\" block");
     if (auto* lv = j.get("live")) {                          // notes from a MIDI input (Phase 5b)
         if (!lv->isObject()) return c.fail("live must be an object");
         LiveConfig& l = v.live;

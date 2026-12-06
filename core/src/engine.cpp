@@ -541,6 +541,18 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
             if (!cc.chordTonesGiven && !scene_.harmony.active()) cc.rules.chordTonePermille = 1000;
             continue;
         }
+        if (c.engine == EngineType::Coincide) {
+            for (int k = 0; k < 2; ++k) {
+                const std::string& id = c.coincide.sourceIds[static_cast<std::size_t>(k)];
+                const int s = find(id);
+                if (s < 0) return fail("coincide voice " + c.id + ": unknown source '" + id + "'");
+                if (s == i) return fail("coincide voice " + c.id + " cannot follow itself");
+                c.coincide.sourceIndex[static_cast<std::size_t>(k)] = s;
+                edge(s, i);                  // both sources sound first at each instant
+            }
+            if (c.coincide.sourceIndex[0] == c.coincide.sourceIndex[1]) return fail("coincide voice " + c.id + " needs two different sources");
+            continue;
+        }
         if (c.engine == EngineType::Echo) {
             const int s = find(c.echo.sourceId);
             if (s < 0) return fail("echo voice " + c.id + ": unknown source '" + c.echo.sourceId + "'");
@@ -1570,6 +1582,7 @@ void Engine::render(MusicalTime t1, OutBuffer& out) {
             if (v.cfg.engine == EngineType::Live) continue;      // its notes came with the input
             if (v.cfg.engine == EngineType::Tintinnabuli) { runTransformer(v); continue; }
             if (v.cfg.engine == EngineType::Echo) { canonEmitDue(v, tn); continue; }
+            if (v.cfg.engine == EngineType::Coincide) { coincideInput(v, tn); continue; }
             if (v.cfg.engine == EngineType::Counterpoint) {
                 counterpointInput(v);
                 if (v.cfg.cp.rhythm == CounterpointConfig::Rhythm::Own && v.nextMasterTime() == tn) stepVoice(v, tn);
@@ -1609,7 +1622,7 @@ void Engine::drain(MusicalTime t1, OutBuffer& out) {
 
 MusicalTime Engine::voiceNext(const Voice& v) const {
     if (v.cfg.engine == EngineType::Echo) return v.canonPending.empty() ? kNever : v.canonPending[0].on;
-    if (v.cfg.engine == EngineType::Tintinnabuli || v.cfg.engine == EngineType::Live) return kNever;
+    if (v.cfg.engine == EngineType::Tintinnabuli || v.cfg.engine == EngineType::Live || v.cfg.engine == EngineType::Coincide) return kNever;
     if (v.cfg.engine == EngineType::Counterpoint && v.cfg.cp.rhythm == CounterpointConfig::Rhythm::Against) return kNever;
     if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events)
         return v.canonPending.empty() ? kNever : v.canonPending[0].on;
@@ -1635,6 +1648,60 @@ void Engine::canonEmitDue(Voice& v, MusicalTime t) {
     FixedVector<VoiceEventLite, 256> rest;
     for (std::size_t i = n; i < v.canonPending.size(); ++i) rest.push_back(v.canonPending[i]);
     v.canonPending = rest;
+}
+
+// --- Coincidence (docs/INTERFERENCE.md) ------------------------------------------
+// Each source's onsets at this instant are noted (a chord counts as one onset: its highest and lowest notes and
+// its loudest velocity). Where an onset of one meets an onset of the other that has not met anything yet, within
+// the tolerance, one note sounds: at the later of the two, the chord's root or the higher or lower note that met.
+// Rests, echoes and releases are not onsets. A muted source still counts: its rhythm is heard through this voice.
+void Engine::coincideInput(Voice& v, MusicalTime t) {
+    const CoincideConfig& cc = v.cfg.coincide;
+    std::array<bool, 2> fresh{false, false};
+    for (std::size_t i = 0, n = bus_.size(); i < n; ++i) {
+        const VoiceEvent e = bus_[i];
+        if (e.lineage >= kMaxLineage || e.pitch < 0 || (e.flags & (kEvRest | kEvEcho | kEvRelease))) continue;
+        for (std::size_t k = 0; k < 2; ++k) {
+            if (e.voice != cc.sourceIndex[k]) continue;
+            if (fresh[k] && v.coAt[k] == e.time) {               // another note of the same onset
+                v.coHi[k] = std::max(v.coHi[k], e.pitch);
+                v.coLo[k] = std::min(v.coLo[k], e.pitch);
+                v.coVel[k] = std::max(v.coVel[k], e.velocity);
+                v.coPerf[k] = std::max(v.coPerf[k], e.perfTime);
+                continue;
+            }
+            fresh[k] = true;
+            v.coAt[k] = e.time; v.coPerf[k] = e.perfTime;
+            v.coHi[k] = v.coLo[k] = e.pitch;
+            v.coVel[k] = e.velocity; v.coLineage[k] = e.lineage;
+            v.coUsed[k] = false;
+        }
+    }
+    if (!fresh[0] && !fresh[1]) return;
+    if (v.coAt[0] == kNever || v.coAt[1] == kNever || v.coUsed[0] || v.coUsed[1]) return;
+    const MusicalTime gap = v.coAt[0] > v.coAt[1] ? v.coAt[0] - v.coAt[1] : v.coAt[1] - v.coAt[0];
+    if (gap > cc.tolerance) return;
+    v.coUsed[0] = v.coUsed[1] = true;
+    modulate(v, t);
+    const int lo = v.cfg.constraints.low, hi = v.cfg.constraints.high;
+    int p = 0;
+    switch (cc.pitch) {
+        case CoincideConfig::Pitch::Root: {
+            const int pc = chordRootPitchClass(v.ctx);
+            p = v.cfg.registerBase + floorMod(pc - v.cfg.registerBase + 6, 12) - 6;
+            break;
+        }
+        case CoincideConfig::Pitch::Higher: p = std::max(v.coHi[0], v.coHi[1]); break;
+        case CoincideConfig::Pitch::Lower: p = std::min(v.coLo[0], v.coLo[1]); break;
+    }
+    if (hi - lo >= 11) { while (p > hi) p -= 12; while (p < lo) p += 12; }
+    if (p < 0 || p > 127) return;
+    const int vel = clampv(static_cast<int>(std::max(v.coVel[0], v.coVel[1])) * cc.velocityPermille / 1000, 1, 127);
+    const MusicalTime len = cc.length > 0 ? cc.length : std::max<MusicalTime>(kTick, v.cfg.stepLen * v.cfg.gatePermille / 1000);
+    const MusicalTime on = std::max({t, v.coPerf[0], v.coPerf[1]});
+    const VoiceEventLite ev{t, on, on + len, static_cast<int16_t>(p), static_cast<uint8_t>(vel),
+                            static_cast<uint8_t>(std::max(v.coLineage[0], v.coLineage[1]) + 1)};
+    canonEmit(v, ev);
 }
 
 // --- MIDI echo and the occupancy map (Phase 4) ----------------------------------
@@ -2138,6 +2205,7 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
             // written identically: it keeps playing; only its references move to the new order
             auto remap = [&](int& x) { if (x >= 0 && x < kMaxVoices) x = newOf[static_cast<std::size_t>(x)]; };
             remap(v.cfg.tint.sourceIndex); remap(v.cfg.canon.sourceIndex); remap(v.cfg.echo.sourceIndex);
+            remap(v.cfg.coincide.sourceIndex[0]); remap(v.cfg.coincide.sourceIndex[1]);
             remap(v.cfg.iso.colorFromIndex); remap(v.cfg.iso.taleaFromIndex);
             for (auto& x : v.cfg.cp.sourceIndex) if (x >= 0) x = newOf[static_cast<std::size_t>(x)];
             continue;
