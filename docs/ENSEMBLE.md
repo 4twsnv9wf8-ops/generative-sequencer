@@ -1,0 +1,174 @@
+# Ensemble — architecture review and next stages
+
+Status: proposal. Nothing here is built yet.
+
+## 1. What the code already supports
+
+The limit of one accompaniment at a time comes from the Compose page, not from the engine.
+
+| Need | Already in the engine / host | Missing |
+|---|---|---|
+| Many voices | 32 engine voices; evaluated in topological order of their sources | — |
+| Relationships | Canon (source voice, Pattern/Events), Counterpoint (up to 4 sources), Tintinnabuli (source), Echo (MIDI repeats of a source), Isorhythm `colorFrom`/`taleaFrom` (borrow another voice's pitch or rhythm layer) | A source other than the Compose melody is never offered |
+| Live per-voice settings | mute, MIDI channel, octave, density, velocity, length, swing (`gs_host_voice_set`); phrase hand-off at bar or cycle | engine type and source fixed per scene |
+| Changing the line-up while playing | `gs_host_change_json`: an edited scene takes over at the next bar line; voices written the same play straight on | Compose never builds a scene; it mutes voices of a fixed 11-voice scene |
+| Independent cycles | Isorhythm: color (pitch), talea (rhythm, or Euclidean), accents, each with rotation and its own length | octave cycle, pedal, development over time |
+| Delay as structure | `DelayConfig` models an external delay (time, feedback, level, audibility threshold, which voices are sent); `DelayAware` thins notes / avoids pitches where echoes will sound; `Echo` writes the repeats as MIDI | not exposed in Compose; not tied to an ostinato's rhythm |
+| Performance capture | `gs_host_record` / `gs_host_record_smf`: every message sent, from the next bar line, one named track per voice, tempo and meter | not exposed in Compose; no MusicXML of a recording |
+| Key change | `setKey(tonic, scale, quantize)`: moves material into the new key | only transposition; the motion is a fixed 8-bar clock |
+
+Consequence: the ensemble can be built mostly in the app layer, by compiling an ensemble description into a scene and handing it over at a bar line. The engine needs one new generator (the ostinato) and small additions; it doesn't need a redesign.
+
+## 2. Ensemble model
+
+**The melody.** The shared phrase you write, generate, adopt and process, as now.
+
+**Players.** Up to 8, the melody included. Each player has:
+
+- **technique:**
+  - Phase: the melody, drifting.
+  - Canon: delay, interval.
+  - Counter: species and the voice it is against.
+  - Tint: T-voice.
+  - Harmony: upper / middle / bass, as one player of 1–3 parts.
+  - Process: its own copy of the melody, growing or building.
+  - Ostinato (§3).
+  - Second melody: its own phrase.
+  - Take: a recorded loop.
+- **source:** the melody by default, or any other player. Examples:
+  - a canon of the phasing player;
+  - a T-voice over the counter line;
+  - counterpoint against two players.
+- **channel:** assigned 1, 2, 3… in order of adding, and changeable.
+- **register:** chosen to avoid the players already present, and changeable.
+- **rhythm:** follows the source, or has its own (process, ostinato, second melody).
+- **level and mute.**
+
+A player compiles to one or more engine voices; Harmony with 3 parts uses 3. Eight players fit well within 32 voices. Each change rebuilds the scene and hands it over at the next bar line, so the players that didn't change play on undisturbed. Sources cannot form loops; the scene check already refuses cycles.
+
+Direction applies to the selected player, or to all when none is selected:
+- start, stop, hold, advance, back, faster, slower, return, reverse;
+- for a process or phase, the existing controls.
+
+## 3. Interface: an ensemble strip, one player open at a time
+
+- **The strip.** One row of up to 8 small tiles replaces the Accompaniment picker. Each tile shows:
+  - the player's name and technique;
+  - its channel;
+  - a light that blinks when it plays;
+  - mute and solo when tapped and held.
+- **"+".** Opens the same short list of techniques the picker offers now. A player starts with sensible defaults: free channel, free register, the melody as source. A sound plays at once.
+- **Selecting a tile.** Opens that player's panel below the strip. The panels are the existing ones (Phase, Harmony, Process, Key), each holding one player's controls.
+- **Lanes.** The lanes (roll/staff) show the melody plus the selected player. A toggle shows all players.
+- **Starting points.** A few line-ups to begin from, each opening as 2–4 players:
+  - Phase pair;
+  - Canon trio;
+  - Tintinnabuli;
+  - Ostinato and bass;
+  - Harmonized melody.
+
+The page gains one row and stays as it is for one player. The current choices remain available as players: nothing is removed.
+
+## 4. Ostinato player (Frahm-inspired)
+
+This is a new engine type built on the Isorhythm machinery. Each layer is its own cycle with its own length, and coprime lengths give long periods. The panel says when the pattern repeats ("repeats every 15 bars").
+
+| Layer | Content |
+|---|---|
+| Pitch vocabulary | 2–6 notes: chord tones, scale degrees, or picked by hand; a cycle through them |
+| Rhythm | onsets on a 16th grid of length R: Euclidean with rotation, or drawn by hand |
+| Syncopation | 0–100%: moves onsets off strong beats, keeping their number |
+| Accents | an independent cycle of length A: velocity and length |
+| Octave | an independent cycle of displacements (0, +12, −12), length O |
+| Pedal | none / under (a held or repeated low note) / alternating (every k-th note returns to it) / above |
+| Development | a slow walk: every N cycles one change |
+
+Development changes one thing at a time:
+- add or remove an onset;
+- rotate a layer;
+- substitute a pitch;
+- widen or narrow the vocabulary;
+- change the octave pattern.
+
+It is directable like the processes: hold, advance, back, return to the original, reverse.
+
+**Bass-line use.** Low register. The pitch vocabulary is root, fifth and octave of the current harmony, so the player follows key and chord changes. The pedal is optional.
+
+**Delay as part of the rhythm.** The delay time is set as a note value (dotted 8th, 8th triplet, …), together with feedback and how many repeats are audible. The rhythm is composed with the echoes counted in:
+- onsets are thinned where echoes already fill the grid;
+- pitches avoid clashing with echoes still sounding;
+- the panel's roll shows the predicted echoes faintly.
+
+Where the repeats come from is a separate switch with three settings:
+- **External:** your hardware delay, so only the dry notes are sent.
+- **MIDI:** the echoes are written as notes, for synths without a delay.
+- **Off.**
+
+The composition is the same under all three settings, so moving between hardware and MIDI echoes doesn't change the music.
+
+## 5. Harmonic motion
+
+The fixed 8-bar clock is replaced by four settings:
+
+- **Rate:**
+  - every 2, 4, 8, 16 or 32 bars;
+  - at the melody's cycle;
+  - or irregular within a range.
+- **Distance:**
+  - near: relative key, or another mode on the same tonic;
+  - middle: fifth, fourth;
+  - far: thirds, chromatic mediants, tritone.
+- **Home pull:** 0–100%. The chance of heading home grows with time away; at 100% every excursion returns.
+- **Ambiguity:**
+  - Low: arrivals are confirmed (tonic on a strong beat, clear bass).
+  - High: the motion moves by pivots and pedal points, avoids landing on the tonic, and thins thirds in the harmony.
+
+Each move is one of two kinds:
+
+- **Transpose.** The material moves into the new key, as now.
+- **Reinterpret.** The melody's pitches stay as they are. Only the context changes: key and mode, the harmony parts, bass, ostinato and T-voice. Candidates are keys and modes that contain all of the melody's pitches, or nearly all.
+  - Example: C-major material reheard over A aeolian, F lydian or D dorian.
+  - Example: a chromatic reharmonization by common tone.
+
+A balance setting chooses how often each kind happens. Both kinds can also be triggered by hand from the Key panel ("Move key" / "Rehear"). Harmonize already builds harmony under fixed pitches, so Reinterpret reuses it with a new key and mode.
+
+## 6. Personal vocabulary (later)
+
+Adopted and saved phrases are the corpus. From them the app extracts:
+- interval and contour profile;
+- rhythm cells and cell lengths;
+- register and range;
+- cadence types;
+- the share of repeated cells.
+
+A source setting chooses Standard, Mine, or a blend by amount. Generation, building and development are biased by the profile; they aren't restricted to it. The profile can be inspected and reset. It becomes useful after about 10 adopted phrases.
+
+## 7. Realized performance export
+
+**MIDI.** Record from the next bar, stop, then export. The engine's recorder already produces one track per voice. These are renamed by player and keep each player's channel, so the file holds exactly what was sent: phasing drift, canon entries, counterpoint, T-voice, echoes written as MIDI.
+
+**MusicXML of a recording.** Each track is notated on the 1/64 grid with the existing notation code. Phasing that drifts off the grid is rounded to the nearest 1/64 and marked in the score, because exact notation of continuous drift is not readable. For exact timing, use the MIDI.
+
+## 8. Stages
+
+Each stage can be used on its own. The stages run in order, A to D.
+
+**A — Ensemble (next).**
+- The ensemble model compiled into a scene; changes at the bar line.
+- The strip with "+", one player's panel open, solo and mute.
+- Up to 8 players from the existing techniques plus Second melody. Sources are chosen among players. Channel and register are per player.
+- Starting line-ups. Today's scenes open as a melody plus one player.
+- Record and export of the realized performance as MIDI. The MusicXML of a recording is in A if time allows, otherwise in B.
+- Tests: compile and round trip, bar-line change without dropped notes, source loops refused. UI test for adding, selecting and muting players.
+
+**B — Ostinato player.** The engine (layers, pedal, octave cycle, syncopation, development, delay modes), its panel and tests. It is added to the "+" list and to two line-ups.
+
+**C — Harmonic motion.** Rate, distance, home pull and ambiguity; transpose vs reinterpret; "Move key" / "Rehear".
+
+**D — Personal vocabulary.**
+
+## 9. Decisions for you
+
+1. Is the order A → B → C right? If the ostinato matters more than combining techniques, B can come first. As a lone player it would replace the current accompaniment, like the others do.
+2. Is one shared melody plus one "Second melody" player enough independent material, or should any number of players own their own phrases?
+3. Channels: assign 1, 2, 3… in order of adding, or follow a fixed map you give (for example bass always on channel 2)?
