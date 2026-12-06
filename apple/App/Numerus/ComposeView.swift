@@ -1456,9 +1456,10 @@ private struct LaneView: View {
                 }
 
             } }
-            Group {
-                if notation == "roll" { Roll(phrase: lane.shown, playhead: playhead(lane), waiting: pending) }
-                else { StaffView(staff: cache.staff(lane.shown, seq.state, lane.voice), playhead: playhead(lane), changed: lane.changed) }
+            TimelineView(.animation(paused: !seq.state.playing)) { _ in              // the playhead drawn every frame
+                let ph = playhead(lane, at: ProcessInfo.processInfo.systemUptime)
+                if notation == "roll" { Roll(phrase: lane.shown, playhead: ph, waiting: pending) }
+                else { StaffView(staff: cache.staff(lane.shown, seq.state, lane.voice), playhead: ph, changed: lane.changed) }
             }
                 .frame(height: 150)
                 .overlay(Rectangle().strokeBorder(pending ? c.accent : c.rule, lineWidth: 1))
@@ -1478,10 +1479,17 @@ private struct LaneView: View {
         }
     }
 
-    private func playhead(_ lane: ComposeModel.Lane) -> Double? {
-        guard seq.state.playing, seq.state.voices.indices.contains(lane.voice) else { return nil }
-        let v = seq.state.voices[lane.voice]
+    /// Where the lane's voice is in its pattern (0 … 1), at a moment: from where the pattern last began in the
+    /// room and the time since, so it glides between the engine's reads rather than stepping with them.
+    private func playhead(_ lane: ComposeModel.Lane, at uptime: TimeInterval) -> Double? {
+        let s = seq.state
+        guard s.playing, s.voices.indices.contains(lane.voice) else { return nil }
+        let v = s.voices[lane.voice]
         guard v.cycleLen > 0, !v.varPending || lane.process.kind == .none else { return nil }
+        if v.cycleStart >= 0, v.cycleBeats > 0 {
+            let x = (s.position(at: uptime) - v.cycleStart).truncatingRemainder(dividingBy: v.cycleBeats)
+            return (x < 0 ? x + v.cycleBeats : x) / v.cycleBeats
+        }
         let frac = (seq.state.positionBeats * 4).truncatingRemainder(dividingBy: 1)   // through the sixteenth
         let at = (Double(v.cyclePos) - 1 + frac + Double(v.cycleLen)).truncatingRemainder(dividingBy: Double(v.cycleLen))
         return at / Double(v.cycleLen)

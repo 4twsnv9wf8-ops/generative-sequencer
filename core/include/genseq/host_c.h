@@ -64,6 +64,8 @@ typedef struct {
     uint32_t cycles;             /* times the voice's pattern has come round */
     int32_t cycle_pos, cycle_len;   /* where in its pattern it is, and the pattern's length, in rhythm steps */
     int16_t register_base;       /* the MIDI note its tonic is placed nearest */
+    double cycle_start;          /* beats: where its pattern last began, at or before now (−1: not known) */
+    double cycle_beats;          /* the pattern's written length in beats */
 } gs_voice_state;
 
 /* A note starting or ending, as it sounds: for drawing what the voices play. */

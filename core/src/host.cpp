@@ -748,6 +748,15 @@ void EngineHost::publish(uint64_t nowNs) {
         o.cycles = static_cast<uint32_t>(v.cycles);
         o.register_base = static_cast<int16_t>(v.cfg.registerBase);
         o.cycle_pos = v.rpos; o.cycle_len = v.mem.current().rhythm.length;
+        {   // rendering runs ahead of now: a cycle that has begun in the engine may not have begun in the room yet
+            const MusicalTime cs = v.cycleStart >= 0 && v.cycleStart <= t ? v.cycleStart
+                                 : (v.cycleStartBefore >= 0 && v.cycleStartBefore <= t ? v.cycleStartBefore : -1);
+            o.cycle_start = cs < 0 ? -1.0 : static_cast<double>(cs) / static_cast<double>(genseq::kQuarter);
+            const auto& rh = v.mem.current().rhythm;                 // a step may last several step lengths
+            int64_t steps = 0;
+            for (int k = 0; k < rh.length; ++k) steps += std::max<int>(1, rh.at(k).duration);
+            o.cycle_beats = static_cast<double>(steps * v.cfg.stepLen) / static_cast<double>(genseq::kQuarter);
+        }
         o.phase_state = static_cast<uint8_t>(v.phaseReturn ? 3 : (v.phaseNext == genseq::kNever && v.phaseStage == 0) ? 0 : (v.phaseAuto ? 2 : 1));
         o.phase_mode = static_cast<uint8_t>(v.cfg.phasing.mode);
         o.phase_direction = static_cast<int8_t>(v.cfg.phasing.direction >= 0 ? 1 : -1);

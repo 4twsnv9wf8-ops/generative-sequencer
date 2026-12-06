@@ -74,3 +74,45 @@ TEST_CASE("ensemble: an edited scene keeps what the unchanged players were doing
     CHECK(s.voices[2].channel == 4);                              // the new canon plays
     gs_host_destroy(h);
 }
+
+TEST_CASE("ensemble: where a pattern began is reported as heard, so a playhead moves on smoothly") {
+    // Rendering runs ahead of now. The snapshot gives the start of the cycle heard now (not the one already being
+    // rendered), and the cycle's length in beats: read every 8 ms, the place in the cycle only goes forward, and
+    // comes round once a cycle.
+    gs_host* h = gs_host_create();
+    char err[256];
+    REQUIRE(gs_host_load_json(h, kBase, err, 256) == 1);
+    gs_host_set_lookahead_ms(h, 40);
+    uint64_t ns = 1'000'000;
+    for (; ns < 50'000'000; ns += 2'000'000) gs_host_process(h, ns, nullptr, nullptr);
+    gs_phrase a{};
+    a.length = 4 * GS_PHRASE_TPQ; a.bar = 4 * GS_PHRASE_TPQ;
+    for (int i = 0; i < 4; ++i) a.notes[a.count++] = {static_cast<int16_t>(i), 0, 90, 800, i * GS_PHRASE_TPQ, GS_PHRASE_TPQ / 2};
+    REQUIRE(gs_host_voice_set_phrase(h, 0, &a, 2) == 1);
+    gs_host_play(h);
+    double last = -1;
+    int wraps = 0, back = 0, reads = 0;
+    double beats = 0;
+    for (int k = 0; k < 2000; ++k) {                              // 16 s at 80 bpm: about five cycles of a bar
+        for (int j = 0; j < 4; ++j) { gs_host_process(h, ns, nullptr, nullptr); ns += 2'000'000; }
+        gs_snapshot s{};
+        gs_host_snapshot(h, &s);
+        const auto& v = s.voices[0];
+        if (!s.playing || v.cycle_start < 0 || v.cycle_beats <= 0) continue;
+        beats = v.cycle_beats;
+        const double at = std::fmod(s.position_beats - v.cycle_start, v.cycle_beats) / v.cycle_beats;
+        CHECK(s.position_beats >= v.cycle_start);
+        ++reads;
+        if (last >= 0) {
+            if (at < last - 0.5) ++wraps;
+            else if (at < last - 1e-9) ++back;
+        }
+        last = at;
+    }
+    CHECK(reads > 1500);
+    CHECK(std::abs(beats - 4.0) < 1e-9);
+    CHECK_EQ(back, 0);
+    CHECK(wraps >= 4);
+    CHECK(wraps <= 6);
+    gs_host_destroy(h);
+}

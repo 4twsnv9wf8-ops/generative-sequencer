@@ -90,8 +90,14 @@ public struct EngineState: Sendable {
     public var harmonyTension: Double?
     public var harmonyRate = 1.0
     public var tensionBudget: Double?
-    /// Now, in quarter notes from the start.
+    /// Now, in quarter notes from the start; and when that was read (seconds, system uptime).
     public var positionBeats = 0.0
+    public var sampledAt = ProcessInfo.processInfo.systemUptime
+    /// Where the music is at a moment after it was read: for drawing every frame between reads.
+    public func position(at uptime: TimeInterval) -> Double {
+        guard playing else { return positionBeats }
+        return positionBeats + min(max(0, uptime - sampledAt), 0.25) * bpm / 60
+    }
     public var sceneTonic = 0, sceneScale = 0
     public var harmonyHold = false
     public var harmonyMoves = false
@@ -149,6 +155,8 @@ public struct EngineState: Sendable {
         public var phaseTransition = 0.0, phaseHold = 0.0
         /// Times its pattern has come round; where in it the voice is, and its length, in rhythm steps.
         public var cycles = 0, cyclePos = 0, cycleLen = 0
+        /// In beats: where its pattern last began (at or before now; −1 not known), and the pattern's length.
+        public var cycleStart = -1.0, cycleBeats = 0.0
         /// The MIDI note its tonic is placed nearest.
         public var registerBase = 60
         public init(step: Int64 = 0, notes: [UInt8] = [], muted: Bool = false, channel: Int = 1) {
@@ -205,6 +213,7 @@ public struct EngineState: Sendable {
             o.phaseTransition = v.phase_transition; o.phaseHold = v.phase_hold
             o.cycles = Int(v.cycles); o.cyclePos = Int(v.cycle_pos); o.cycleLen = Int(v.cycle_len)
             o.registerBase = Int(v.register_base)
+            o.cycleStart = v.cycle_start; o.cycleBeats = v.cycle_beats
             return o
         }
         lateEvents = Int(s.late_events)
@@ -222,6 +231,7 @@ public struct EngineState: Sendable {
         harmonyRate = Double(s.harmony_rate) / 1000
         tensionBudget = s.tension_budget < 0 ? nil : Double(s.tension_budget) / 1000
         positionBeats = s.position_beats
+        sampledAt = ProcessInfo.processInfo.systemUptime
         sceneTonic = Int(s.scene_tonic); sceneScale = Int(s.scene_scale)
         harmonyHold = s.harmony_hold != 0
         harmonyMoves = s.harmony_moves != 0

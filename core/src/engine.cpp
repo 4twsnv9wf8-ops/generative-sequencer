@@ -944,6 +944,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
     const bool isoFrom = c.engine == EngineType::Isorhythm;
     const Pattern& rp = isoFrom && c.iso.taleaFromIndex >= 0 ? (*voices_)[static_cast<std::size_t>(c.iso.taleaFromIndex)].mem.current() : p;
     const Pattern& pp = isoFrom && c.iso.colorFromIndex >= 0 ? (*voices_)[static_cast<std::size_t>(c.iso.colorFromIndex)].mem.current() : p;
+    if (v.rpos % rp.rhythm.length == 0 && v.cycleStart != t) { v.cycleStartBefore = v.cycleStart; v.cycleStart = t; }
     const RhythmStep rs = rp.rhythm.at(v.rpos % rp.rhythm.length);
     bool hold = (c.engine == EngineType::Drone || c.engine == EngineType::Chords) && rs.duration == 0;
     const bool parts = c.engine == EngineType::Chords && c.chords.nParts > 0;

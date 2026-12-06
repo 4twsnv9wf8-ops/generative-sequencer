@@ -293,8 +293,11 @@ private struct VoiceRolls: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(v.name): open the voice")
-                    Roll(spans: v.index < seq.history.count ? seq.history[v.index] : [], now: seq.state.positionBeats,
-                         beatsPerBar: seq.state.beatsPerBar, muted: st.muted, mark: st.varAt.flatMap { $0 >= 0 ? $0 : nil })
+                    TimelineView(.animation(paused: !seq.state.playing)) { _ in            // scrolls every frame
+                        Roll(spans: v.index < seq.history.count ? seq.history[v.index] : [],
+                             now: seq.state.position(at: ProcessInfo.processInfo.systemUptime),
+                             beatsPerBar: seq.state.beatsPerBar, muted: st.muted, mark: st.varAt.flatMap { $0 >= 0 ? $0 : nil })
+                    }
                         .frame(height: 44)
                     if st.varies {
                         Button { seq.vary(v.index) } label: {

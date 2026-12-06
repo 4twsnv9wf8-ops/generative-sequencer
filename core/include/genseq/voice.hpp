@@ -483,6 +483,7 @@ struct Voice {
     int64_t stepIndex = 0;                 // rhythm steps taken
     MusicalTime nextVoiceTime = 0;         // voice-time of next rhythm step
     MusicalTime lastStepMaster = -1;
+    MusicalTime cycleStart = -1, cycleStartBefore = -1;   // when its pattern last began (master time), and the time before
     int64_t cycles = 0;
     int mutationsThisCycle = 0;
     int pendingMutations = 0;              // requested by graph / commands
