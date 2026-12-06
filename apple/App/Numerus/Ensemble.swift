@@ -42,6 +42,8 @@ struct Player: Identifiable, Equatable, Codable {
     var canonOctave = -1
     var tint = 0                         // 0 below, 1 above, 2 alternating
     var counterAbove = false
+    var counterAll: Bool?                // written against everyone playing (nil: yes), else its source alone
+    var againstAll: Bool { counterAll ?? true }
     var strictness = 1                   // 0 strict, 1 moderate, 2 free
     // Harmonize
     var harmony = ComposeModel.HarmonySettings()
@@ -73,7 +75,7 @@ struct Player: Identifiable, Equatable, Codable {
     /// Kept between launches: everything but the harmony's reading, which is made again from the melody.
     private enum CodingKeys: String, CodingKey {
         case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
-             counterAbove, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
+             counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
              delayRepeats, delayMIDI, pedalHeld
     }
 
@@ -100,7 +102,8 @@ enum EnsembleScene {
 
     static func json(_ players: [Player]) -> String {
         var voices = fixed
-        for p in players where p.technique != .melody { voices += self.voices(p, players) }
+        let others = against(players)
+        for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? []) }
         var scene: [String: Any] = ["schemaVersion": 1, "name": "Compose", "seed": "0x5eed0100", "tempo": 80,
                                     "tonic": "A", "scale": "aeolian", "voices": voices]
         // an external delay the ostinatos are played through: the engine predicts its echoes
@@ -117,7 +120,36 @@ enum EnsembleScene {
          "pattern": ["pitch": [degree], "rhythm": "x..............."]]
     }
 
-    private static func voices(_ p: Player, _ all: [Player]) -> [[String: Any]] {
+    /// The lines each counter-line is written against besides its source: up to three other players, a second
+    /// melody, the harmony (its bass below, its top above) and an ostinato first; never one that already sounds
+    /// after it, which would make the scene go round in a circle.
+    static func against(_ players: [Player]) -> [Int: [String]] {
+        var after: [Int: Set<Int>] = [:]                                      // player → the players it sounds after
+        for p in players where [.tvoice, .counter, .canon].contains(p.technique) { after[p.id, default: []].insert(p.source) }
+        func reaches(_ a: Int, _ b: Int) -> Bool {
+            var seen: Set<Int> = [], todo = [a]
+            while let x = todo.popLast() {
+                if x == b { return true }
+                if seen.insert(x).inserted { todo += after[x] ?? [] }
+            }
+            return false
+        }
+        let rank: [Technique: Int] = [.second: 0, .harmony: 1, .ostinato: 2, .melody: 3, .counter: 4, .tvoice: 5, .canon: 6,
+                                      .process: 7, .phase: 8]
+        let order = players.sorted { (rank[$0.technique] ?? 9, $0.id) < (rank[$1.technique] ?? 9, $1.id) }
+        var out: [Int: [String]] = [:]
+        for p in players where p.technique == .counter && p.againstAll {
+            var ids: [String] = []
+            for q in order where q.id != p.id && q.id != p.source && ids.count < 3 && !reaches(q.id, p.id) {
+                ids.append(q.technique == .harmony ? (p.counterAbove ? "p\(q.id)u" : "p\(q.id)b") : q.voiceIds[0])
+                after[p.id, default: []].insert(q.id)
+            }
+            out[p.id] = ids
+        }
+        return out
+    }
+
+    private static func voices(_ p: Player, _ all: [Player], _ others: [String] = []) -> [[String: Any]] {
         let src = all.first { $0.id == p.source }?.voiceIds.first ?? "phrase"
         let ch = p.writtenChannel
         switch p.technique {
@@ -130,7 +162,7 @@ enum EnsembleScene {
         case .counter:
             return [["id": "p\(p.id)", "name": p.name, "engine": "counterpoint", "port": 0, "channel": ch, "step": "1/4",
                      "register": p.counterAbove ? "A4" : "A3", "range": p.counterAbove ? ["E4", "A5"] : ["C3", "E4"], "velocity": [62, 62],
-                     "counterpoint": ["source": src, "position": p.counterAbove ? "above" : "below",
+                     "counterpoint": ["source": src, "sources": others, "position": p.counterAbove ? "above" : "below",
                                       "strictness": ["strict", "moderate", "free"][p.strictness], "velocity": 0.85]]]
         case .canon:
             return [["id": "p\(p.id)", "name": p.name, "engine": "canon", "port": 0, "channel": ch, "range": ["A1", "A6"],

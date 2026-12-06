@@ -504,12 +504,15 @@ The prototype is judged by the brief's own measures:
 - **The key moving** (docs/ENSEMBLE.md stage C): Move key carries the music into another key; Rehear keeps the
   melody's pitches and puts another key under them (C major material heard over A aeolian, F lydian, D dorian), the
   harmony, bass, ostinato and T-voice changing with it. Left to move by itself: how often (bars, the melody's cycle,
-  irregular), how far (near, middle, far), how strongly drawn home, clear or veiled arrivals, and how often a move
-  rehears rather than carries.
-- **Your vocabulary** (docs/ENSEMBLE.md stage D): phrases kept in the library teach it a way of writing — motion,
-  rhythm, register, endings, repetition, touch. New material leans Standard, Blend or Mine: Generate, More like this
-  and Develop choose among more candidates the one nearest it. What it has learned can be read, and learning can start
+  irregular), how far (near, middle, far), how strongly drawn home, clear or veiled arrivals, how often a move
+  rehears rather than carries, and whether the Harmonize bass holds a pedal through each arrival.
+- **Your vocabulary** (docs/ENSEMBLE.md stage D): phrases kept in the library, and at half the weight melodies let
+  play twice round, teach it a way of writing — motion, rhythm, register, endings, repetition, touch. New material
+  leans Standard, Blend or Mine: Generate, More like this and Develop choose among more candidates the one nearest it;
+  an ostinato's development and a build-up's order lean the same way. What it has learned can be read, and learning can start
   again.
+- **Counter-line against everyone**: written against its source and up to three other players at once (or its
+  source alone).
 - **Kept between launches**: the ensemble, its phrases and settings, the key's motion and the tempo come back as
   they were left. **Export** adds a score (MusicXML) of the last recording, a part a voice.
 - **Take from keyboard**: while playing, the last 1, 2 or 4 bars played on a keyboard become the phrase, quantized to

@@ -6,6 +6,9 @@ import GenSeqCore
 public struct Phrase: Equatable, Codable, Sendable {
     public struct Note: Equatable, Codable, Sendable {
         public var degree: Int, alter: Int, at: Int, len: Int, vel: Int, gate: Int
+        public init(degree: Int, alter: Int = 0, at: Int, len: Int, vel: Int = 80, gate: Int = 900) {
+            self.degree = degree; self.alter = alter; self.at = at; self.len = len; self.vel = vel; self.gate = gate
+        }
     }
     public enum Kind: Int, CaseIterable, Codable, Sendable {
         case motif = 0, ostinato, bass

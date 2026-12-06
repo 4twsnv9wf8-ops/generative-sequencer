@@ -552,6 +552,33 @@ TEST_CASE("counterpoint: below the source, its own rhythm, and against two voice
     CHECK(ok * 100 >= all * 95);
 }
 
+TEST_CASE("counterpoint: against everyone playing, as the ensemble writes it (a source and other lines)") {
+    // The ensemble's counter-line follows the melody and, with "Everyone", is also written against a second line
+    // ("sources"; an empty list is its source alone). Against the second line it clashes less.
+    auto clashes = [](const char* others, int& all) {
+        const std::string s = std::string(R"({ "tonic": "A", "scale": "aeolian", "tempo": 90, "voices": [
+            { "id": "phrase", "engine": "turing", "step": "1/2", "register": "A4", "range": ["E4", "A5"], "turing": { "length": 12, "knob": 0.2 } },
+            { "id": "p2", "engine": "turing", "step": "1/2", "register": "A3", "range": ["C3", "A4"], "channel": 2, "turing": { "length": 7, "knob": 0.4 } },
+            { "id": "p3", "engine": "counterpoint", "step": "1/4", "register": "A3", "range": ["C3", "E4"], "channel": 3,
+              "counterpoint": { "source": "phrase", "sources": )") + others + R"(, "position": "below", "strictness": "moderate" } } ] })";
+        std::map<MusicalTime, std::array<int, 3>> at;
+        for (auto& n : allOnsets(s, 32 * kBar)) at.try_emplace(n.on, std::array<int, 3>{-1, -1, -1}).first->second[static_cast<std::size_t>(n.voice)] = n.pitch;
+        int bad = 0; all = 0;
+        for (auto& [t, c] : at) {
+            if (c[1] < 0 || c[2] < 0) continue;
+            ++all;
+            bad += cpDissonant(std::max(c[1], c[2]), std::min(c[1], c[2]), true);
+        }
+        return bad;
+    };
+    int n1 = 0, n2 = 0;
+    const int alone = clashes("[]", n1), everyone = clashes(R"(["p2"])", n2);
+    REQUIRE(n1 >= 40);
+    REQUIRE(n2 >= 40);
+    CHECK(everyone * n1 * 2 <= alone * n2);                 // at most half as many clashes with the second line
+    CHECK(everyone * 100 <= n2 * 15);
+}
+
 TEST_CASE("counterpoint: follows a harmony's chord tones; save and resume; scene errors") {
     const std::string h = R"({ "tonic": "C", "scale": "major", "tempo": 100, "harmony": { "progression": ["I", "vi", "IV", "V"], "rhythm": "1 bars" }, "voices": [
         { "id": "cf", "engine": "turing", "step": "1/4", "register": "C3", "range": ["C3", "C4"], "turing": { "length": 8, "knob": 0.3 } },

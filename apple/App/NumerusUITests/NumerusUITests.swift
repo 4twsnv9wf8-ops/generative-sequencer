@@ -337,9 +337,11 @@ final class NumerusUITests: XCTestCase {
 
         let note = app.staticTexts["key.note"].firstMatch
         app.buttons["key"].firstMatch.tap()
+        app.buttons["key.pedal.1"].firstMatch.tap()                        // a shared note held below the arrival
         tap("Brighter")
-        expectation(for: NSPredicate(format: "label CONTAINS 'Brighter'"), evaluatedWith: note)
+        expectation(for: NSPredicate(format: "label CONTAINS 'Brighter' AND label CONTAINS 'held below'"), evaluatedWith: note)
         waitForExpectations(timeout: 5)
+        app.buttons["key.pedal.0"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Dorian'")).firstMatch.waitForExistence(timeout: 6), "the key did not become A Dorian")
         tap("Relative")
         tap("Up a fifth")
@@ -602,7 +604,16 @@ final class NumerusUITests: XCTestCase {
         tap("Start learning again")
         expectation(for: NSPredicate(format: "label BEGINSWITH 'Nothing kept yet'"), evaluatedWith: summary)
         waitForExpectations(timeout: 5)
-        app.tap()                                                          // close the panel
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()   // close the panel
+        tap("Play")                                                        // a melody let play twice round counts too
+        app.buttons["vocabulary.learned"].firstMatch.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS '1 you let play'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 75)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()   // close the panel
+        tap("Mine")
+        add("Ostinato")                                                    // its changes lean too
+        tap("Another way")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'leaning to yours'")).firstMatch.waitForExistence(timeout: 5))
         tap("Standard")
         lane0("Generate")
         expectation(for: NSPredicate(format: "label BEGINSWITH 'New' AND NOT (label CONTAINS 'leaning')"), evaluatedWith: status)
@@ -674,6 +685,13 @@ final class NumerusUITests: XCTestCase {
         says("Kept in the library")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'to the melody'")).firstMatch.waitForExistence(timeout: 3))
         add("Counter-line")
+        let everyone = app.buttons["Everyone"].firstMatch                  // written against everyone playing
+        XCTAssertTrue(everyone.waitForExistence(timeout: 5), "no Against choice")
+        XCTAssertTrue(everyone.isSelected)
+        app.buttons["Its source"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Its source"].firstMatch.isSelected)
+        everyone.tap()
+        stillPlaying()
         add("Canon")
         add("Phase")
         let ahead = app.buttons["phase.Step ahead"].firstMatch

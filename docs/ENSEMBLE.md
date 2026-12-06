@@ -178,8 +178,8 @@ Each stage can be used on its own. The stages run in order, A to D.
 - Engine: an edit (`gs_host_change_json`) keeps an unchanged voice's live performance values, and the live key when
   the key and harmony are written as before; a voice that comes in late starts its phasing in unison. Tested in
   `tests/unit/test_ensemble.cpp`; the UI in `testEnsemble`.
-- Not yet: counterpoint against several players. (A score of a recording and keeping the ensemble between
-  launches came later: §9e.)
+- Counterpoint against several players, a score of a recording and keeping the ensemble between launches came
+  later: §9e.
 
 Decisions taken: the order of stages is left to design (A, then B); one melody plus a second melody is enough
 independent material; channels are given 1, 2, 3 … in order of adding.
@@ -223,7 +223,7 @@ independent material; channels are given 1, 2, 3 … in order of adding.
 - Arrivals. Clear: Harmonize readings begin and end on the tonic chord (its usual reading). Veiled: moves favour
   pivots; new phrases do not end on the tonic; Harmonize readings avoid the tonic chord at either end and put the
   second above each root in place of its third (`harmonize(…, veiled)`, C style + 16), and switching re-reads the
-  harmony players at the next bar line. Not yet: pedal points held through an arrival.
+  harmony players at the next bar line. A pedal through an arrival came later (§9e).
 
 ## 9d. Stage D as built
 
@@ -239,7 +239,7 @@ independent material; channels are given 1, 2, 3 … in order of adding.
   anything out; the lane says "leaning to yours". "What it has learned" says the profile in words (motion, rhythm,
   register, endings, repetition); "Start learning again" leaves out phrases kept before then (the library stays).
   UI test `testVocabulary`.
-- Not yet: phrases adopted but not kept do not count; the ostinato and processes do not lean.
+- Melodies let play, and the ostinato's and build-up's leaning, came later (§9e).
 
 ## 9e. After the stages
 
@@ -253,6 +253,29 @@ independent material; channels are given 1, 2, 3 … in order of adding.
   lane's history, processes, the key's motion settings and the tempo are written within two seconds of a change and
   read when the app starts ("As you left it"). Harmony readings are made again from the melody. UI test
   `testEnsembleKept`; the other UI tests start fresh (`-freshEnsemble`).
+- **Counterpoint against everyone playing.** A counter-line has "Against: Its source / Everyone" (Everyone by
+  default). With Everyone the scene gives it, besides its source, up to three other lines as `counterpoint.sources`:
+  a second melody, the Harmonize bass (its top voice when the line is above), an ostinato, then the melody and the
+  rest. A line that already sounds after the counter-line (a canon of it, a T-voice over it, a counter-line built on
+  it) is never one of them, so the scene cannot go round in a circle (`EnsembleScene.against`). Rules, consonance and
+  spacing then hold against all of them; motion rules stay with the source. In the test, a counter-line below a
+  melody clashed with a second line at 19 of 64 shared onsets against its source alone, 1 of 64 against both
+  (`test_phase3.cpp`). UI: `testCompose`.
+- **A pedal through an arrival.** In the key panel, "Through an arrival, the Harmonize bass holds": Nothing, A shared
+  note (the old tonic if the new key has it, else the new tonic if the old key had it, else the new fifth or any note
+  both keys hold), or The new fifth. At a key move (by hand, by itself, home or reheard) the Harmonize bass holds that
+  note, low, from the arrival (struck again every two bars), and the chords' bass comes back where the melody next
+  comes round, two bars on at least (sixteen at most). The upper voices go on in the new key over it. The key note
+  says which note is held. Needs a Harmonize player; without one nothing is held. UI: `testHarmonizeAndKey`.
+- **Melodies let play count toward your vocabulary.** A melody adopted and left playing twice round (eight bars at
+  least) without being replaced joins the vocabulary at half the weight of a kept phrase (kept phrases are counted
+  twice). The last 48 are remembered on the device; "Start learning again" leaves them out too. Only the melody's
+  lane counts (a second melody sits in another register). "What it has learned" says how many of each.
+- **The ostinato and the build-up lean.** With Blend or Mine, an ostinato's development seed (when added, and
+  Another way) and a build-up's order (when chosen, when it comes in, and Another order) are chosen from 4 or 12 seeds:
+  the one whose stages (the first eight of the ostinato's, up to eight of the build-up's) lie nearest on average to
+  the vocabulary of phrases of that kind, or to the whole vocabulary when fewer than four are of that kind. Grow cells
+  has no seed and does not lean. UI: `testVocabulary`.
 
 ## 10. Decisions for you (answered)
 
