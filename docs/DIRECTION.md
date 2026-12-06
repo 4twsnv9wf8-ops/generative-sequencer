@@ -512,6 +512,18 @@ The prototype is judged by the brief's own measures:
   - New material (Generate, Develop, a phrase from the library …) goes through the process at its current stage:
     the process carries on with what was asked for. Keep keeps the stage as it sounds.
   - The phasing copy follows the first voice's stages.
+- **Staff** (each voice; Roll is the other view): the phrase on a staff in Bravura (SMuFL, SIL Open Font License),
+  read only. Clef by register, key signature from the key and mode, time signature (a length off the bar shows its
+  own meter: 3/8, 5/16 …), values split at the beat and the middle of the bar with ties, beams within the beat,
+  accidentals against the key held through the measure, rests. The notes the last change brought are drawn in the
+  accent colour. Where the music is shows as a line.
+  - Notation is a reading, not the storage (core `notation.hpp`). The phrase keeps exact ticks; notation reads to
+    the nearest sixty-fourth and spells the values. Tuplets or finer values change only that reading. Parts are a
+    list, so a score of several voices is the same code with more parts.
+  - **Export score** writes the voices that have phrases (the first, and the second when it has its own) as MusicXML
+    4.0 and as a standard MIDI file, and opens the share sheet (Files, AirDrop, a notation app). Each phrase
+    repeats to the length of the longest. Accompaniments made by the engine as it plays (T-voice, Counter-line,
+    Canon) are not in the score yet.
 
 ## 6. Open questions for you
 

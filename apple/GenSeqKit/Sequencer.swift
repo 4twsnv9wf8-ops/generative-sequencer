@@ -149,6 +149,8 @@ public struct EngineState: Sendable {
         public var phaseTransition = 0.0, phaseHold = 0.0
         /// Times its pattern has come round; where in it the voice is, and its length, in rhythm steps.
         public var cycles = 0, cyclePos = 0, cycleLen = 0
+        /// The MIDI note its tonic is placed nearest.
+        public var registerBase = 60
         public init(step: Int64 = 0, notes: [UInt8] = [], muted: Bool = false, channel: Int = 1) {
             self.step = step; self.notes = notes; self.muted = muted; self.channel = channel
         }
@@ -202,6 +204,7 @@ public struct EngineState: Sendable {
             o.phaseMode = Int(v.phase_mode); o.phaseDirection = Int(v.phase_direction)
             o.phaseTransition = v.phase_transition; o.phaseHold = v.phase_hold
             o.cycles = Int(v.cycles); o.cyclePos = Int(v.cycle_pos); o.cycleLen = Int(v.cycle_len)
+            o.registerBase = Int(v.register_base)
             return o
         }
         lateEvents = Int(s.late_events)

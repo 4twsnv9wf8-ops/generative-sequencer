@@ -1,5 +1,7 @@
 #include "genseq/host.hpp"
 #include "genseq/phrase.hpp"
+#include "genseq/notation.hpp"
+#include <vector>
 #include <cmath>
 #include <chrono>
 #include <cstring>
@@ -740,6 +742,7 @@ void EngineHost::publish(uint64_t nowNs) {
         o.var_at = !v.var.pending ? -1.0 : (v.var.pendingCycle ? -2.0 : static_cast<double>(v.var.pendingAt) / static_cast<double>(genseq::kQuarter));
         o.phase_offset = eng_->phaseOffsetSteps(v);
         o.cycles = static_cast<uint32_t>(v.cycles);
+        o.register_base = static_cast<int16_t>(v.cfg.registerBase);
         o.cycle_pos = v.rpos; o.cycle_len = v.mem.current().rhythm.length;
         o.phase_state = static_cast<uint8_t>(v.phaseReturn ? 3 : (v.phaseNext == genseq::kNever && v.phaseStage == 0) ? 0 : (v.phaseAuto ? 2 : 1));
         o.phase_mode = static_cast<uint8_t>(v.cfg.phasing.mode);
@@ -968,6 +971,65 @@ void gs_phrase_answer(const gs_phrase* in, gs_phrase* out) {
     fromC(in, a);
     genseq::phraseAnswer(a, b);
     toC(b, out);
+}
+int gs_notate(const gs_phrase* p, int tonic, int scale, int register_base, gs_nevent* events, int cap,
+              gs_nmeasure* measures, int mcap, gs_ninfo* info) {
+    if (!p) return -1;
+    genseq::Phrase a; fromC(p, a);
+    genseq::NStaff st;
+    genseq::notate(a, {tonic, scale}, register_base, st);
+    if (info) { info->clef = st.clef; info->fifths = st.fifths; info->measures = static_cast<int32_t>(st.measures.size()); }
+    if (static_cast<int>(st.events.size()) > cap || static_cast<int>(st.measures.size()) > mcap) return -1;
+    for (std::size_t i = 0; i < st.measures.size() && measures; ++i) {
+        const auto& m = st.measures[i];
+        measures[i] = {m.start, m.length, m.num, m.den, static_cast<uint8_t>(m.showTime ? 1 : 0)};
+    }
+    for (std::size_t i = 0; i < st.events.size() && events; ++i) {
+        const auto& e = st.events[i];
+        gs_nevent& o = events[i];
+        o.at = e.at; o.dur = e.dur; o.rest = e.rest; o.whole_rest = e.wholeRest;
+        o.type = static_cast<uint8_t>(e.type); o.dots = e.dots; o.tie_start = e.tieStart; o.tie_end = e.tieEnd;
+        o.letter = e.letter; o.octave = e.octave; o.alter = e.alter; o.accidental = e.accidental;
+        o.midi = e.midi; o.beam = e.beam; o.source = e.source; o.measure = e.measure; o.vel = e.vel;
+    }
+    return static_cast<int>(st.events.size());
+}
+namespace {
+void partsOf(const gs_phrase* const* phrases, const int* regs, const char* const* names, const int* channels, int n,
+             std::vector<genseq::Phrase>& store, std::vector<genseq::NotePart>& parts) {
+    store.resize(static_cast<std::size_t>(std::max(0, n)));
+    for (int i = 0; i < n; ++i) {
+        const auto ui = static_cast<std::size_t>(i);
+        fromC(phrases[i], store[ui]);
+    }
+    for (int i = 0; i < n; ++i) {
+        const auto ui = static_cast<std::size_t>(i);
+        genseq::NotePart p;
+        p.phrase = &store[ui];
+        p.registerBase = regs ? regs[i] : 60;
+        p.name = names && names[i] ? names[i] : "Voice";
+        p.channel = channels ? channels[i] : i + 1;
+        parts.push_back(p);
+    }
+}
+} // namespace
+int gs_score_musicxml(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, int n,
+                      int tonic, int scale, double bpm, char* out, int cap) {
+    if (!phrases || n <= 0) return 0;
+    std::vector<genseq::Phrase> store; std::vector<genseq::NotePart> parts;
+    partsOf(phrases, register_bases, names, nullptr, n, store, parts);
+    const std::string x = genseq::scoreMusicXML(parts, {tonic, scale}, bpm);
+    if (out && cap > static_cast<int>(x.size())) { std::memcpy(out, x.data(), x.size()); out[x.size()] = 0; }
+    return static_cast<int>(x.size());
+}
+int gs_score_midi(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, const int* channels,
+                  int n, int tonic, int scale, double bpm, uint8_t* out, int cap) {
+    if (!phrases || n <= 0) return 0;
+    std::vector<genseq::Phrase> store; std::vector<genseq::NotePart> parts;
+    partsOf(phrases, register_bases, names, channels, n, store, parts);
+    const std::vector<uint8_t> f = genseq::scoreMidiFile(parts, {tonic, scale}, bpm);
+    if (out && cap >= static_cast<int>(f.size())) std::memcpy(out, f.data(), f.size());
+    return static_cast<int>(f.size());
 }
 void gs_phrase_cells_range(const gs_phrase* in, int* lo, int* hi) {
     if (!in) return;

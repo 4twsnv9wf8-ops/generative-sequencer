@@ -78,6 +78,7 @@ final class ComposeModel: ObservableObject {
         var history: [Phrase] = []
         var status = ""
         var process = Process()
+        var changed: Set<Int> = []         // notes of what is shown that the last change brought
         /// What the voice plays: the phrase, or the stage of its process.
         var shown: Phrase? { process.kind == .none ? phrase : (process.stage ?? phrase) }
     }
@@ -86,6 +87,20 @@ final class ComposeModel: ObservableObject {
         var id = UUID()
         var phrase: Phrase
         var name: String
+    }
+
+    /// The notes of `new` that were not in `old` (by place and pitch); none when nearly everything is new.
+    static func changes(from old: Phrase?, to new: Phrase?) -> Set<Int> {
+        guard let old, let new else { return [] }
+        struct K: Hashable { let at: Int, degree: Int, alter: Int }
+        let before = Set(old.notes.map { K(at: $0.at, degree: $0.degree, alter: $0.alter) })
+        let fresh = Set(new.notes.indices.filter { !before.contains(K(at: new.notes[$0].at, degree: new.notes[$0].degree, alter: new.notes[$0].alter)) })
+        return fresh.count * 10 > new.notes.count * 6 ? [] : fresh
+    }
+    private func showing(_ i: Int, _ change: () -> Void) {
+        let before = lanes[i].shown
+        change()
+        lanes[i].changed = Self.changes(from: before, to: lanes[i].shown)
     }
 
     @Published var lanes = [Lane(voice: V.phrase, kind: .motif), Lane(voice: V.second, kind: .bass)]
@@ -118,6 +133,9 @@ final class ComposeModel: ObservableObject {
 
     // --- making and adopting material -------------------------------------------------------------------
     private func adopt(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool = true) {
+        showing(i) { adoptNow(i, p, what, seq, remember: remember) }
+    }
+    private func adoptNow(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool) {
         if remember, let old = lanes[i].phrase { lanes[i].history.append(old); if lanes[i].history.count > 64 { lanes[i].history.removeFirst() } }
         lanes[i].phrase = p
         var play = p
@@ -190,6 +208,9 @@ final class ComposeModel: ObservableObject {
     }
     /// The stage at the process's level goes to the voice, where its pattern next comes round.
     private func stage(_ i: Int, _ seq: Sequencer) {
+        showing(i) { stageNow(i, seq) }
+    }
+    private func stageNow(_ i: Int, _ seq: Sequencer) {
         guard let p = lanes[i].phrase else { return }
         let s = lanes[i].process.apply(p)
         lanes[i].process.stage = s
@@ -270,6 +291,29 @@ final class ComposeModel: ObservableObject {
         if accompaniment != .phase { seq.phase(V.phase, .hold); seq.phase(V.phase, .returnToUnison) }   // back in line when left
     }
 
+    // --- the score ----------------------------------------------------------------------------------------
+    /// What the voices with phrases play, written as MusicXML and as a MIDI file, ready to share.
+    func exportScore(_ seq: Sequencer) -> [URL] {
+        let s = seq.state
+        var parts: [Score.Part] = []
+        let names = ["First voice", "Second voice"]
+        for (i, l) in lanes.enumerated() {
+            guard let p = l.shown, i == 0 || accompaniment == .phrase, s.voices.indices.contains(l.voice) else { continue }
+            parts.append(Score.Part(phrase: p, registerBase: s.voices[l.voice].registerBase, name: names[i], channel: s.voices[l.voice].channel))
+        }
+        guard !parts.isEmpty else { return [] }
+        let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateTimeSeparator(.space))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("score", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let xml = dir.appendingPathComponent("Numerus \(stamp).musicxml"), mid = dir.appendingPathComponent("Numerus \(stamp).mid")
+        do {
+            try Score.musicXML(parts, tonic: s.tonic, scale: s.scale, bpm: s.bpm).write(to: xml, atomically: true, encoding: .utf8)
+            try Score.midiFile(parts, tonic: s.tonic, scale: s.scale, bpm: s.bpm).write(to: mid)
+        } catch { return [] }
+        return [xml, mid]
+    }
+
     // --- the library --------------------------------------------------------------------------------------
     func keep(_ i: Int) {
         guard var p = lanes[i].shown else { return }
@@ -290,6 +334,7 @@ final class ComposeModel: ObservableObject {
 }
 
 struct ComposeView: View {
+    @State private var exported: [URL] = []
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var model: ComposeModel
@@ -312,6 +357,9 @@ struct ComposeView: View {
         }
         .scrollIndicators(.hidden)
         .onAppear { model.prepare(app) }
+        .sheet(isPresented: Binding(get: { !exported.isEmpty }, set: { if !$0 { exported = [] } })) {
+            ShareSheet(items: exported).ignoresSafeArea()
+        }
         .onChange(of: seq.state.voices.map(\.cycles)) { _, _ in model.tick(seq) }
         .onChange(of: seq.state.voices.map(\.varPending)) { _, _ in model.tick(seq) }
     }
@@ -349,6 +397,17 @@ struct ComposeView: View {
                 Text("\(Self.noteName(s.tonic)) \(Sequencer.scaleName(s.scale))").font(Typeface.text(20)).foregroundStyle(c.ink)
             }
             Spacer()
+            Button { exported = model.exportScore(seq) } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 16))
+                    Text("Export score").font(Typeface.text(12))
+                }
+                .foregroundStyle(c.ink).frame(width: 96, height: 56)
+                .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Export score")
             Text("Nothing changes unless you ask. Changes land at the next bar line.")
                 .font(Typeface.text(13)).foregroundStyle(c.quiet).multilineTextAlignment(.trailing).frame(maxWidth: 260, alignment: .trailing)
         }
@@ -408,6 +467,8 @@ struct ComposeView: View {
 private struct LaneView: View {
     let index: Int
     let title: String
+    @AppStorage("composeNotation") private var notation = "staff"
+    @State private var cache = StaffCache()
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
@@ -426,6 +487,12 @@ private struct LaneView: View {
                 Spacer()
                 Text(lane.status).font(Typeface.text(14)).foregroundStyle(pending ? c.accent : c.quiet)
                     .accessibilityIdentifier("lane\(index).status")
+                HStack(spacing: 4) {
+                    Chip(text: "Staff", on: notation != "roll") { notation = "staff" }
+                    Chip(text: "Roll", on: notation == "roll") { notation = "roll" }
+                }
+                .fixedSize()
+                .padding(.leading, 10)
             }
             HStack(spacing: 18) {
                 group("Material") {
@@ -443,8 +510,12 @@ private struct LaneView: View {
                         Chip(text: "\(b) bar\(b == 1 ? "" : "s")", on: lane.bars == b) { model.lanes[index].bars = b }
                     }
                 }
+
             }
-            Roll(phrase: lane.shown, playhead: playhead(lane), waiting: pending)
+            Group {
+                if notation == "roll" { Roll(phrase: lane.shown, playhead: playhead(lane), waiting: pending) }
+                else { StaffView(staff: cache.staff(lane.shown, seq.state, lane.voice), playhead: playhead(lane), changed: lane.changed) }
+            }
                 .frame(height: 150)
                 .overlay(Rectangle().strokeBorder(pending ? c.accent : c.rule, lineWidth: 1))
             HStack(spacing: 8) {
@@ -727,4 +798,26 @@ private struct ProcessRow: View {
         .accessibilityLabel(name)
         .accessibilityIdentifier("lane\(index).process.\(name)")
     }
+}
+
+/// The last staff written for a lane, kept while the phrase, key and register stay the same.
+@MainActor
+private final class StaffCache {
+    private var key: (Phrase, Int, Int, Int)?
+    private var value: Staff?
+    func staff(_ p: Phrase?, _ s: EngineState, _ v: Int) -> Staff? {
+        guard let p else { return nil }
+        let reg = s.voices.indices.contains(v) ? s.voices[v].registerBase : 60
+        if let k = key, k.0 == p, k.1 == s.tonic, k.2 == s.scale, k.3 == reg { return value }
+        key = (p, s.tonic, s.scale, reg)
+        value = Staff(p, tonic: s.tonic, scale: s.scale, registerBase: reg)
+        return value
+    }
+}
+
+/// The system share sheet: save to Files, AirDrop, or open in a notation app.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [URL]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

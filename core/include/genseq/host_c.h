@@ -63,6 +63,7 @@ typedef struct {
     double phase_transition, phase_hold;   /* beats */
     uint32_t cycles;             /* times the voice's pattern has come round */
     int32_t cycle_pos, cycle_len;   /* where in its pattern it is, and the pattern's length, in rhythm steps */
+    int16_t register_base;       /* the MIDI note its tonic is placed nearest */
 } gs_voice_state;
 
 /* A note starting or ending, as it sounds: for drawing what the voices play. */
@@ -249,6 +250,29 @@ int gs_phrase_develop(const gs_phrase* in, uint32_t seed, gs_phrase* out);      
 const char* gs_phrase_develop_name(int step);
 int gs_phrase_simplify(const gs_phrase* in, gs_phrase* out);                        /* 0: it cannot be simpler */
 void gs_phrase_answer(const gs_phrase* in, gs_phrase* out);
+/* Notation (notation.hpp): the phrase written once in the key (tonic pitch class, scale index) as a voice with this
+   register base plays it. Fills up to `cap` events and `mcap` measures; returns the events (−1: too many). */
+typedef struct {
+    int32_t at, dur;                 /* ticks */
+    uint8_t rest, whole_rest;
+    uint8_t type;                    /* 0 whole, 1 half, 2 quarter, 3 eighth, 4 16th, 5 32nd, 6 64th */
+    uint8_t dots, tie_start, tie_end;
+    int8_t letter, octave, alter;    /* letter 0 C … 6 B; C4 is middle C */
+    int8_t accidental;               /* shown: −2 … 2 (0 a natural); 99 none */
+    int16_t midi, beam, source;      /* beam: events sharing an id share a beam (−1 none); source: the phrase note */
+    uint16_t measure;
+    uint8_t vel;
+} gs_nevent;
+typedef struct { int32_t start, length; uint8_t num, den, show_time; } gs_nmeasure;
+typedef struct { uint8_t clef; int8_t fifths; int32_t measures; } gs_ninfo;   /* clef 0 treble, 1 bass */
+int gs_notate(const gs_phrase* p, int tonic, int scale, int register_base, gs_nevent* events, int cap,
+              gs_nmeasure* measures, int mcap, gs_ninfo* info);
+/* Several phrases written together, each repeated to the longest. Return the full size in bytes (written when it
+   fits `cap`; the text is NUL-terminated within cap). */
+int gs_score_musicxml(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, int n,
+                      int tonic, int scale, double bpm, char* out, int cap);
+int gs_score_midi(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, const int* channels,
+                  int n, int tonic, int scale, double bpm, uint8_t* out, int cap);
 /* Glass's cells: level 0 as written, > 0 cells repeated, < 0 cells shortened (see phrase.hpp). */
 void gs_phrase_cells_range(const gs_phrase* in, int* lo, int* hi);
 int gs_phrase_cells(const gs_phrase* in, int level, gs_phrase* out);                /* 0: level out of range */

@@ -312,6 +312,35 @@ final class NumerusUITests: XCTestCase {
 
     /// The Compose page: generate, adopt at the bar line, develop, simplify, answer, hold, undo, keep, and a
     /// second voice with a phrase of its own; the music plays on throughout.
+    func testNotation() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        let staff = app.otherElements["staff"].firstMatch
+        XCTAssertTrue(staff.waitForExistence(timeout: 10), "no staff")
+        XCTAssertTrue(staff.label.contains("measure"))
+        tap("Play")
+        sleep(2)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-staff.png"))
+        tap("Roll")
+        XCTAssertFalse(app.otherElements["staff"].firstMatch.waitForExistence(timeout: 1))
+        tap("Staff")
+        XCTAssertTrue(app.otherElements["staff"].firstMatch.waitForExistence(timeout: 3))
+        let develop = app.buttons["lane0.Develop"].firstMatch
+        develop.tap()
+        sleep(4)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-staff2.png"))
+        tap("Its own phrase")
+        app.buttons["lane0.process.Grow cells"].firstMatch.tap()
+        app.buttons["lane0.process.Stage on"].firstMatch.tap()
+        sleep(5)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-staff3.png"))
+        tap("Export score")
+        sleep(3)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-share.png"))
+    }
+
     func testProcess() {
         app.terminate()
         app.launchArguments = []
