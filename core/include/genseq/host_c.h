@@ -293,6 +293,51 @@ void gs_phrase_build(const gs_phrase* in, int count, uint32_t seed, gs_phrase* o
 /* The voice plays the phrase from its start at `when` (as vary: 0 step, 1 beat, 2 bar, 3 its cycle, 4 phrase;
  * at once while stopped), undoable with vary_memory. Interface thread; waits for the real-time thread. */
 int gs_host_voice_set_phrase(gs_host* h, int voice, const gs_phrase* phrase, int when);
+/* The ostinato (docs/ENSEMBLE.md §4): a few notes, a rhythm, accents and octaves, each a cycle of its own length;
+ * a pedal every k-th note; syncopation; room for an external delay's echoes. */
+typedef struct {
+    int8_t vocab[8]; int32_t vocab_count;          /* scale degrees */
+    uint8_t order[16]; int32_t order_count;        /* the pitch cycle: indices into vocab (0: in order) */
+    int32_t steps, pulses, rotation, syncopation;  /* the rhythm: E(pulses, steps) on sixteenths; syncopation per mille */
+    uint8_t accents[16]; int32_t accent_count;     /* per note, 1 accent */
+    int8_t octaves[8]; int32_t octave_count;       /* per note of the line */
+    int32_t pedal, pedal_every;                    /* degree; every k-th note (0 none) */
+    int32_t delay_steps, delay_repeats;            /* an external delay: echoes every n sixteenths, how many heard */
+    int32_t vel_low, vel_high, gate;
+} gs_ostinato;
+/* The ostinato to a voice, landing as a phrase does (when: 2 the bar, 3 the voice's cycle). */
+int gs_host_voice_set_ostinato(gs_host* h, int voice, const gs_ostinato* o, int when);
+int64_t gs_ostinato_period(const gs_ostinato* o);                 /* sixteenths until everything lines up again */
+int gs_ostinato_onsets(const gs_ostinato* o, uint8_t* on);        /* one rhythm cycle (steps entries); the notes */
+void gs_ostinato_phrase(const gs_ostinato* o, int steps, int bar_ticks, int scale_size, gs_phrase* out);
+/* After `stage` changes drawn from `seed`; `what` names the last ("" none). */
+void gs_ostinato_develop(const gs_ostinato* in, uint32_t seed, int stage, gs_ostinato* out, char* what, int len);
+
+/* Harmonic motion (docs/ENSEMBLE.md §5). A key is a tonic and its pitch classes above it (bit n: n semitones).
+ * kind: 0 stay, 1 transpose, 2 reinterpret, 3 home. level: 0 the same, 1 near, 2 middle, 3 far. */
+typedef struct { int32_t kind, tonic, level; uint16_t pcs; char what[48]; } gs_key_move;
+/* A move. op: 0 the next by the settings (home pull, then rehear, then a transposition), 1 a transposition,
+ * 2 a reinterpretation. distance 0 near, 1 middle, 2 far; pull, ambiguity and rehear 0–100; away: moves since
+ * home; melody_pcs: the pitch classes a reinterpretation keeps (0: none). Returns 1 if there is a move. */
+int gs_key_move_op(int op, int home_tonic, uint16_t home_pcs, int tonic, uint16_t pcs, int away, uint16_t melody_pcs,
+                   int distance, int pull, int ambiguity, int rehear, uint64_t seed, gs_key_move* out);
+/* The pitch classes (bit n: pitch class n) a phrase sounds in a key. */
+uint16_t gs_phrase_pitch_classes(const gs_phrase* p, int tonic, uint16_t pcs);
+/* Personal vocabulary (docs/ENSEMBLE.md §6): the profile of kept phrases, and a phrase's distance from it. */
+typedef struct {
+    int32_t phrases;
+    float intervals[15];            /* steps −7…+7 degrees, shares */
+    float contour[3];               /* down, same, up */
+    float lengths[6];               /* 1, 2, 3, 4, 6, 8+ sixteenths */
+    float endings[7];               /* the last note's degree in the octave */
+    float end_long, centre, range, density, repeats, silence, velocity, gate;
+    float onsets[4];                /* on the beat, a sixteenth in, an eighth, three in */
+} gs_profile;
+void gs_profile_build(const gs_phrase* phrases, int n, gs_profile* out);
+float gs_profile_distance(const gs_profile* p, const gs_phrase* x);   /* 0 alike; 0 for an empty profile */
+/* The same pitches written in another key, for a voice at register_base. */
+void gs_phrase_reinterpret(gs_phrase* p, int register_base, int from_tonic, uint16_t from_pcs, int to_tonic, uint16_t to_pcs);
+
 /* What the voice plays now, as a phrase (its pattern read on a sixteenth grid). 0 if it has no notes. */
 int gs_host_voice_get_phrase(gs_host* h, int voice, gs_phrase* out);
 

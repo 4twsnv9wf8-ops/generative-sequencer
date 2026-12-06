@@ -493,6 +493,23 @@ The prototype is judged by the brief's own measures:
     round, so it starts in line with it; a Second melody comes in at the next bar line. The tile says "coming in"
     until then.
   - Removing a player hands whoever followed it to what it followed.
+- **Ostinato** (a player; docs/ENSEMBLE.md stage B): a figure built from layers that each keep their own cycle —
+  notes (root and fifth, triad, seventh, suspended, five notes; up, up and down, leaping), a Euclidean rhythm
+  (notes in so many sixteenths, turned, syncopated), accents every 3/4/5/7 notes, octave displacements, a pedal (every
+  2nd/3rd/4th note, or held below). The panel says when the whole comes round. A delay time (⅛, dotted ⅛, ¼, dotted ¼)
+  is composed into the rhythm: notes an echo would cover are left out. Echoes come from your own delay (only the dry
+  notes are sent) or are written as MIDI; the music is the same either way. *Develop* makes one change at a time, each
+  stage playing a set number of cycles; Stay, Stage back, Stage on, Turn round, As written and Another way direct it.
+  Line-ups "Ostinato and bass" and "Through a delay" start from it.
+- **The key moving** (docs/ENSEMBLE.md stage C): Move key carries the music into another key; Rehear keeps the
+  melody's pitches and puts another key under them (C major material heard over A aeolian, F lydian, D dorian), the
+  harmony, bass, ostinato and T-voice changing with it. Left to move by itself: how often (bars, the melody's cycle,
+  irregular), how far (near, middle, far), how strongly drawn home, clear or veiled arrivals, and how often a move
+  rehears rather than carries.
+- **Your vocabulary** (docs/ENSEMBLE.md stage D): phrases kept in the library teach it a way of writing — motion,
+  rhythm, register, endings, repetition, touch. New material leans Standard, Blend or Mine: Generate, More like this
+  and Develop choose among more candidates the one nearest it. What it has learned can be read, and learning can start
+  again.
 - **Take from keyboard**: while playing, the last 1, 2 or 4 bars played on a keyboard become the phrase, quantized to
   sixteenths.
 - **Keep** stores the phrase in a library on the device. From there it goes back to either voice.

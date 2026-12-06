@@ -2,6 +2,9 @@
 #include "genseq/phrase.hpp"
 #include "genseq/notation.hpp"
 #include "genseq/harmonize.hpp"
+#include "genseq/ostinato.hpp"
+#include "genseq/keymotion.hpp"
+#include "genseq/vocabulary.hpp"
 #include <vector>
 #include <cmath>
 #include <chrono>
@@ -1085,6 +1088,124 @@ int gs_host_voice_set_phrase(gs_host* h, int v, const gs_phrase* phrase, int whe
     auto pat = std::make_unique<genseq::Pattern>();
     genseq::phraseToPattern(a, *pat);
     return h->h.setVoicePhrase(v, *pat, when) ? 1 : 0;
+}
+namespace {
+void ostFromC(const gs_ostinato* o, genseq::OstinatoSpec& s) {
+    s = genseq::OstinatoSpec{};
+    for (int i = 0; i < std::clamp<int>(o->vocab_count, 0, 8); ++i) s.vocab.push_back(o->vocab[i]);
+    for (int i = 0; i < std::clamp<int>(o->order_count, 0, 16); ++i) s.order.push_back(o->order[i]);
+    s.steps = o->steps; s.pulses = o->pulses; s.rotation = o->rotation; s.syncopation = o->syncopation;
+    for (int i = 0; i < std::clamp<int>(o->accent_count, 0, 16); ++i) s.accents.push_back(o->accents[i]);
+    for (int i = 0; i < std::clamp<int>(o->octave_count, 0, 8); ++i) s.octaves.push_back(o->octaves[i]);
+    s.pedal = o->pedal; s.pedalEvery = o->pedal_every;
+    s.delaySteps = o->delay_steps; s.delayRepeats = o->delay_repeats;
+    s.velLow = o->vel_low; s.velHigh = o->vel_high; s.gate = o->gate;
+}
+void ostToC(const genseq::OstinatoSpec& s, gs_ostinato* o) {
+    *o = gs_ostinato{};
+    o->vocab_count = static_cast<int32_t>(s.vocab.size()); for (std::size_t i = 0; i < s.vocab.size(); ++i) o->vocab[i] = s.vocab[i];
+    o->order_count = static_cast<int32_t>(s.order.size()); for (std::size_t i = 0; i < s.order.size(); ++i) o->order[i] = s.order[i];
+    o->steps = s.steps; o->pulses = s.pulses; o->rotation = s.rotation; o->syncopation = s.syncopation;
+    o->accent_count = static_cast<int32_t>(s.accents.size()); for (std::size_t i = 0; i < s.accents.size(); ++i) o->accents[i] = s.accents[i];
+    o->octave_count = static_cast<int32_t>(s.octaves.size()); for (std::size_t i = 0; i < s.octaves.size(); ++i) o->octaves[i] = s.octaves[i];
+    o->pedal = s.pedal; o->pedal_every = s.pedalEvery;
+    o->delay_steps = s.delaySteps; o->delay_repeats = s.delayRepeats;
+    o->vel_low = s.velLow; o->vel_high = s.velHigh; o->gate = s.gate;
+}
+} // namespace
+int gs_host_voice_set_ostinato(gs_host* h, int v, const gs_ostinato* o, int when) {
+    if (!h || !o) return 0;
+    genseq::OstinatoSpec s; ostFromC(o, s);
+    auto pat = std::make_unique<genseq::Pattern>();
+    genseq::ostinatoPattern(s, *pat);
+    return h->h.setVoicePhrase(v, *pat, when) ? 1 : 0;
+}
+int64_t gs_ostinato_period(const gs_ostinato* o) {
+    if (!o) return 0;
+    genseq::OstinatoSpec s; ostFromC(o, s);
+    return genseq::ostinatoPeriod(s);
+}
+int gs_ostinato_onsets(const gs_ostinato* o, uint8_t* on) {
+    if (!o || !on) return 0;
+    genseq::OstinatoSpec s; ostFromC(o, s);
+    return genseq::ostinatoOnsets(s, on);
+}
+void gs_ostinato_phrase(const gs_ostinato* o, int steps, int bar_ticks, int scale_size, gs_phrase* out) {
+    if (!o || !out) return;
+    genseq::OstinatoSpec s; ostFromC(o, s);
+    genseq::Phrase p;
+    genseq::ostinatoPhrase(s, steps, bar_ticks, scale_size, p);
+    toC(p, out);
+}
+void gs_ostinato_develop(const gs_ostinato* in, uint32_t seed, int stage, gs_ostinato* out, char* what, int len) {
+    if (!in || !out) return;
+    genseq::OstinatoSpec s; ostFromC(in, s);
+    const char* w = nullptr;
+    ostToC(genseq::ostinatoDevelop(s, seed, stage, &w), out);
+    if (what && len > 0) { std::snprintf(what, static_cast<std::size_t>(len), "%s", w ? w : ""); }
+}
+int gs_key_move_op(int op, int home_tonic, uint16_t home_pcs, int tonic, uint16_t pcs, int away, uint16_t melody_pcs,
+                   int distance, int pull, int ambiguity, int rehear, uint64_t seed, gs_key_move* out) {
+    if (!out || distance < 0 || distance > 2) return 0;
+    genseq::KeyMotionSpec s;
+    s.distance = static_cast<genseq::KeyDistance>(distance);
+    s.homePull = pull; s.ambiguity = ambiguity; s.rehear = rehear;
+    const genseq::KeyPlace home{home_tonic, home_pcs}, now{tonic, pcs};
+    const genseq::KeyMove m = op == 1 ? genseq::transposeMove(now, s, seed)
+                            : op == 2 ? genseq::reinterpretMove(now, melody_pcs, s, seed)
+                                      : genseq::nextKeyMove(home, now, away, melody_pcs, s, seed);
+    *out = gs_key_move{};
+    out->kind = static_cast<int32_t>(m.kind);
+    out->tonic = m.to.tonic;
+    out->pcs = m.to.pcs;
+    out->level = m.level;
+    std::snprintf(out->what, sizeof out->what, "%s", m.what ? m.what : "");
+    return m.kind == genseq::KeyMoveKind::Stay ? 0 : 1;
+}
+uint16_t gs_phrase_pitch_classes(const gs_phrase* p, int tonic, uint16_t pcs) {
+    if (!p) return 0;
+    genseq::Phrase x; fromC(p, x);
+    return genseq::phrasePitchClasses(x, genseq::KeyPlace{tonic, pcs});
+}
+void gs_phrase_reinterpret(gs_phrase* p, int register_base, int from_tonic, uint16_t from_pcs, int to_tonic, uint16_t to_pcs) {
+    if (!p) return;
+    genseq::Phrase x; fromC(p, x);
+    genseq::reinterpretPhrase(x, register_base, genseq::KeyPlace{from_tonic, from_pcs}, genseq::KeyPlace{to_tonic, to_pcs});
+    toC(x, p);
+}
+namespace {
+void profFromC(const gs_profile* c, genseq::PhraseProfile& p) {
+    p.phrases = c->phrases;
+    std::copy(std::begin(c->intervals), std::end(c->intervals), p.intervals.begin());
+    std::copy(std::begin(c->contour), std::end(c->contour), p.contour.begin());
+    std::copy(std::begin(c->lengths), std::end(c->lengths), p.lengths.begin());
+    std::copy(std::begin(c->endings), std::end(c->endings), p.endings.begin());
+    p.endLong = c->end_long; p.centre = c->centre; p.range = c->range; p.density = c->density; p.repeats = c->repeats;
+    p.silence = c->silence; p.velocity = c->velocity; p.gate = c->gate;
+    std::copy(std::begin(c->onsets), std::end(c->onsets), p.onsets.begin());
+}
+}
+void gs_profile_build(const gs_phrase* phrases, int n, gs_profile* out) {
+    if (!out) return;
+    *out = gs_profile{};
+    if (!phrases || n <= 0) return;
+    std::vector<genseq::Phrase> ps(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) fromC(&phrases[i], ps[static_cast<std::size_t>(i)]);
+    const genseq::PhraseProfile p = genseq::phraseProfile(ps.data(), n);
+    out->phrases = p.phrases;
+    std::copy(p.intervals.begin(), p.intervals.end(), out->intervals);
+    std::copy(p.contour.begin(), p.contour.end(), out->contour);
+    std::copy(p.lengths.begin(), p.lengths.end(), out->lengths);
+    std::copy(p.endings.begin(), p.endings.end(), out->endings);
+    out->end_long = p.endLong; out->centre = p.centre; out->range = p.range; out->density = p.density; out->repeats = p.repeats;
+    out->silence = p.silence; out->velocity = p.velocity; out->gate = p.gate;
+    std::copy(p.onsets.begin(), p.onsets.end(), out->onsets);
+}
+float gs_profile_distance(const gs_profile* p, const gs_phrase* x) {
+    if (!p || !x) return 0;
+    genseq::Phrase ph; fromC(x, ph);
+    genseq::PhraseProfile pr; profFromC(p, pr);
+    return genseq::profileDistance(pr, ph);
 }
 int gs_host_voice_get_phrase(gs_host* h, int v, gs_phrase* out) {
     if (!h || !out) return 0;

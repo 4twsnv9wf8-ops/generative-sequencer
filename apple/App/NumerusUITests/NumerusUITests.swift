@@ -498,6 +498,110 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-export.png"))
     }
 
+    /// The ostinato: its cycles set by hand, a delay counted into its rhythm, its development directed.
+    func testOstinato() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Ostinato")
+        let status = app.staticTexts["ostinato.status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "label CONTAINS 'next bar'"), evaluatedWith: status)
+        waitForExpectations(timeout: 10)
+        let period = app.staticTexts["ostinato.period"].firstMatch
+        XCTAssertTrue(period.label.contains("15 bars"), "3 notes against accents every 5, 7 notes in 16: \(period.label)")
+        tap("Seventh")
+        tap("More notes")
+        XCTAssertEqual(app.staticTexts["ostinato.notes"].firstMatch.label, "8")
+        tap("Much")
+        tap("Up every 3rd")
+        tap("Every 2nd")
+        tap("⅛.")
+        tap("MIDI")
+        tap("Held below")
+        stillPlaying()
+        tap("Fewer stage repeats")
+        tap("Fewer stage repeats")
+        tap("Fewer stage repeats")                                          // one cycle a stage
+        app.buttons["ostinato.Develop"].firstMatch.tap()
+        // At one cycle a stage it can be past Stage 1 by the time the tap returns: any stage counts.
+        expectation(for: NSPredicate(format: "label MATCHES 'Stage [1-9].*'"), evaluatedWith: status)
+        waitForExpectations(timeout: 20)                                   // it moved on by itself
+        app.buttons["ostinato.Stay"].firstMatch.tap()
+        app.buttons["ostinato.Stage on"].firstMatch.tap()
+        app.buttons["ostinato.As written"].firstMatch.tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Stage 0'"), evaluatedWith: status)
+        waitForExpectations(timeout: 5)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ostinato.png"))
+        app.buttons["Add a player"].firstMatch.tap()
+        app.buttons["add.Ostinato and bass"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["player.Ostinato 2"].firstMatch.waitForExistence(timeout: 5))
+        sleep(6)
+        stillPlaying()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ostinato2.png"))
+    }
+
+    func testKeyMotion() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        let note = app.staticTexts["key.note"].firstMatch
+        app.buttons["key"].firstMatch.tap()
+        tap("Rehear")                                                      // the melody's notes stay; the key under them changes
+        expectation(for: NSPredicate(format: "label CONTAINS[c] 'reheard'"), evaluatedWith: note)
+        waitForExpectations(timeout: 20)
+        tap("Move key")
+        expectation(for: NSPredicate(format: "NOT (label CONTAINS[c] 'reheard')"), evaluatedWith: note)
+        waitForExpectations(timeout: 5)
+        app.buttons["key.distance.Middle"].firstMatch.tap()
+        app.buttons["key.pull.Always"].firstMatch.tap()
+        app.buttons["key.rate.2"].firstMatch.tap()
+        app.buttons["key.rehear.Either"].firstMatch.tap()
+        let moves = app.switches["key.moves"].firstMatch
+        XCTAssertTrue(moves.waitForExistence(timeout: 3))
+        moves.switches.firstMatch.exists ? moves.switches.firstMatch.tap() : moves.tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Moving by itself:'"), evaluatedWith: note)
+        waitForExpectations(timeout: 20)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-keymotion.png"))
+        stillPlaying()
+    }
+
+    func testVocabulary() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        let status = app.staticTexts["lane0.status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        lane0("Keep")
+        tap("Mine")
+        lane0("Generate")
+        expectation(for: NSPredicate(format: "label CONTAINS 'leaning to yours'"), evaluatedWith: status)
+        waitForExpectations(timeout: 5)
+        lane0("More like this")
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'More like this, leaning'"), evaluatedWith: status)
+        waitForExpectations(timeout: 5)
+        app.buttons["vocabulary.learned"].firstMatch.tap()
+        let summary = app.staticTexts["vocabulary.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.label.hasPrefix("From"), summary.label)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-vocabulary.png"))
+        tap("Start learning again")
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Nothing kept yet'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 5)
+        app.tap()                                                          // close the panel
+        tap("Standard")
+        lane0("Generate")
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'New' AND NOT (label CONTAINS 'leaning')"), evaluatedWith: status)
+        waitForExpectations(timeout: 5)
+    }
+
     private func lane0(_ name: String) {
         let b = app.buttons["lane0.\(name)"].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 5))

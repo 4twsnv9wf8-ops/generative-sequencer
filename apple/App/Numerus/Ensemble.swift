@@ -5,9 +5,9 @@ import GenSeqKit
 /// source, MIDI channel and register. The ensemble is written as a scene; a change is handed to the engine at the
 /// next bar line, and players that did not change play straight on.
 enum Technique: Int, CaseIterable, Codable {
-    case melody, tvoice, counter, canon, phase, harmony, process, second
+    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato
 
-    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody"][rawValue] }
+    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato"][rawValue] }
     var about: String {
         ["The phrase you make, adopt and develop.",
          "Pärt’s tintinnabuli: each note answered by the nearest tone of the triad, below or above it.",
@@ -16,14 +16,15 @@ enum Technique: Int, CaseIterable, Codable {
          "Reich’s phasing: its source against a copy that drifts out of line, step by step, and back.",
          "Its source in chords: three parts below it. The melody stays as it is.",
          "Its source again, under a process of its own: Glass’s growing cells, Reich’s building up.",
-         "A phrase of its own: a bass line or an ostinato."][rawValue]
+         "A phrase of its own: a bass line or a line against the melody.",
+         "Frahm: a few notes, a rhythm, accents and octaves, each a cycle of its own length; a pedal; room for the delay’s echoes. It develops slowly, one change at a time."][rawValue]
     }
     /// Players that play a phrase the app hands them (the others are made by the engine from their source).
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
     /// Players whose material is their source's phrase, so the source must hold one.
     var needsPhraseSource: Bool { self == .phase || self == .process || self == .harmony }
     /// Added from "+" (the melody is always there).
-    static let addable: [Technique] = [.tvoice, .counter, .canon, .phase, .harmony, .process, .second]
+    static let addable: [Technique] = [.ostinato, .tvoice, .counter, .canon, .phase, .harmony, .process, .second]
 }
 
 struct Player: Identifiable, Equatable {
@@ -45,6 +46,27 @@ struct Player: Identifiable, Equatable {
     // Harmonize
     var harmony = ComposeModel.HarmonySettings()
     var reading: Phrase.Harmony?
+    // Ostinato
+    var ost = Ostinato()
+    var ostSeed: UInt32 = 1
+    var ostStage = 0
+    var ostAuto = false
+    var ostDirection = 1
+    var ostRepeats = 4                   // rhythm cycles each stage plays
+    var ostStagedAt = 0
+    var ostStatus = ""
+    var delayTime = 0                    // sixteenths between echoes (0: no delay)
+    var delayRepeats = 2                 // echoes heard
+    var delayMIDI = false                // the echoes written as notes (else: your own delay makes them)
+    var pedalHeld = false                // a held pedal below, on its own voice
+
+    /// The ostinato as it plays now: at its stage of development, with the delay counted in.
+    var ostinatoNow: Ostinato {
+        var o = ostStage == 0 ? ost : ost.developed(seed: ostSeed, stage: ostStage).0
+        o.delaySteps = delayTime
+        o.delayRepeats = delayTime > 0 ? delayRepeats : 0
+        return o
+    }
 
     static let strictnesses = ["Strict", "Moderate", "Free"]
 
@@ -53,6 +75,7 @@ struct Player: Identifiable, Equatable {
         switch technique {
         case .melody: return ["phrase"]
         case .harmony: return ["p\(id)u", "p\(id)m", "p\(id)b"]
+        case .ostinato: return ["p\(id)"] + (delayMIDI && delayTime > 0 ? ["p\(id)e"] : []) + (pedalHeld ? ["p\(id)p"] : [])
         default: return ["p\(id)"]
         }
     }
@@ -71,8 +94,13 @@ enum EnsembleScene {
     static func json(_ players: [Player]) -> String {
         var voices = fixed
         for p in players where p.technique != .melody { voices += self.voices(p, players) }
-        let scene: [String: Any] = ["schemaVersion": 1, "name": "Compose", "seed": "0x5eed0100", "tempo": 80,
+        var scene: [String: Any] = ["schemaVersion": 1, "name": "Compose", "seed": "0x5eed0100", "tempo": 80,
                                     "tonic": "A", "scale": "aeolian", "voices": voices]
+        // an external delay the ostinatos are played through: the engine predicts its echoes
+        let sent = players.filter { $0.technique == .ostinato && $0.delayTime > 0 && !$0.delayMIDI }
+        if let d = sent.first {
+            scene["delay"] = ["time": "\(d.delayTime)/16", "feedback": 0.45, "level": 0.65, "voices": sent.map { "p\($0.id)" }]
+        }
         guard let d = try? JSONSerialization.data(withJSONObject: scene, options: [.sortedKeys]) else { return "{}" }
         return String(decoding: d, as: UTF8.self)
     }
@@ -105,6 +133,17 @@ enum EnsembleScene {
             v["phasing"] = ["mode": "continuous", "manual": true, "curve": "smooth", "transition": "4 bars", "hold": "4 bars", "after": "continue"]
             return [v]
         case .process: return [steps("p\(p.id)", p.name, ch, "A5", ["A3", "A7"])]
+        case .ostinato:
+            var v = [steps("p\(p.id)", p.name, ch, "A3", ["A0", "A6"])]
+            if p.delayMIDI && p.delayTime > 0 {
+                v.append(["id": "p\(p.id)e", "name": p.name + ": echoes", "engine": "echo", "port": 0, "channel": ch, "range": ["A0", "A6"],
+                          "echo": ["source": "p\(p.id)", "time": "\(p.delayTime)/16", "repeats": p.delayRepeats, "feedback": 0.6]])
+            }
+            if p.pedalHeld {
+                v.append(["id": "p\(p.id)p", "name": p.name + ": pedal", "engine": "drone", "port": 0, "channel": ch,
+                          "register": "A1", "range": ["E1", "D2"], "velocity": [58, 58], "drone": ["mode": "bass"]])
+            }
+            return v
         case .second: return [steps("p\(p.id)", p.name, ch, "A3", ["A1", "A5"], degree: -7)]
         case .harmony:
             return [steps("p\(p.id)u", p.name + ": upper", ch, "A4", ["C3", "A5"], degree: -2),
@@ -121,6 +160,11 @@ struct LineUp: Identifiable {
     let players: [(Technique, (inout Player) -> Void)]
 
     static let all: [LineUp] = [
+        LineUp(id: "Ostinato and bass", about: "Frahm: an ostinato, and below it a slower one on root and fifth with a held pedal.",
+               players: [(.ostinato, { _ in }),
+                         (.ostinato, { $0.ost.vocab = [0, 4]; $0.ost.pulses = 5; $0.ost.accents = [1, 0, 0]; $0.octave = -1; $0.pedalHeld = true })]),
+        LineUp(id: "Through a delay", about: "An ostinato thinned to leave room for a dotted-eighth delay’s echoes (your delay), and a T-voice.",
+               players: [(.ostinato, { $0.ost.pulses = 9; $0.delayTime = 3; $0.delayRepeats = 2 }), (.tvoice, { $0.tint = 1 })]),
         LineUp(id: "Phase pair", about: "The melody against itself, drifting (Reich).", players: [(.phase, { _ in })]),
         LineUp(id: "Canon trio", about: "Two canons: two beats later an octave below, a bar later an octave above.",
                players: [(.canon, { $0.canonBeats = 2; $0.canonOctave = -1 }), (.canon, { $0.canonBeats = 4; $0.canonOctave = 1 })]),

@@ -577,6 +577,12 @@ public final class Sequencer: ObservableObject {
         var c = p.c
         return gs_host_voice_set_phrase(host, Int32(v), &c, when) == 1
     }
+    /// The ostinato to a voice, landing as a phrase does (2 the bar, 3 the voice's cycle).
+    @discardableResult
+    public func setOstinato(_ v: Int, _ o: Ostinato, when: Int32 = 2) -> Bool {
+        var c = o.c
+        return gs_host_voice_set_ostinato(host, Int32(v), &c, when) == 1
+    }
     /// What the voice plays now, read as a phrase.
     public func phrase(_ v: Int) -> Phrase? {
         var out = gs_phrase()

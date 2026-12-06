@@ -1,6 +1,6 @@
 # Ensemble — architecture review and next stages
 
-Status: stage A is built (see "As built" below); stages B to D are proposals.
+Status: stages A to D are built (see "As built" below).
 
 ## 1. What the code already supports
 
@@ -132,7 +132,7 @@ Each move is one of two kinds:
 
 A balance setting chooses how often each kind happens. Both kinds can also be triggered by hand from the Key panel ("Move key" / "Rehear"). Harmonize already builds harmony under fixed pitches, so Reinterpret reuses it with a new key and mode.
 
-## 6. Personal vocabulary (later)
+## 6. Personal vocabulary
 
 Adopted and saved phrases are the corpus. From them the app extracts:
 - interval and contour profile;
@@ -153,7 +153,7 @@ A source setting chooses Standard, Mine, or a blend by amount. Generation, build
 
 Each stage can be used on its own. The stages run in order, A to D.
 
-**A — Ensemble (next).**
+**A — Ensemble (built).**
 - The ensemble model compiled into a scene; changes at the bar line.
 - The strip with "+", one player's panel open, solo and mute.
 - Up to 8 players from the existing techniques plus Second melody. Sources are chosen among players. Channel and register are per player.
@@ -161,11 +161,11 @@ Each stage can be used on its own. The stages run in order, A to D.
 - Record and export of the realized performance as MIDI. The MusicXML of a recording is in A if time allows, otherwise in B.
 - Tests: compile and round trip, bar-line change without dropped notes, source loops refused. UI test for adding, selecting and muting players.
 
-**B — Ostinato player.** The engine (layers, pedal, octave cycle, syncopation, development, delay modes), its panel and tests. It is added to the "+" list and to two line-ups.
+**B — Ostinato player (built).** The engine (layers, pedal, octave cycle, syncopation, development, delay modes), its panel and tests. It is added to the "+" list and to two line-ups.
 
-**C — Harmonic motion.** Rate, distance, home pull and ambiguity; transpose vs reinterpret; "Move key" / "Rehear".
+**C — Harmonic motion (built).** Rate, distance, home pull and ambiguity; transpose vs reinterpret; "Move key" / "Rehear".
 
-**D — Personal vocabulary.**
+**D — Personal vocabulary (built).**
 
 ## 9. Stage A as built
 
@@ -183,6 +183,61 @@ Each stage can be used on its own. The stages run in order, A to D.
 
 Decisions taken: the order of stages is left to design (A, then B); one melody plus a second melody is enough
 independent material; channels are given 1, 2, 3 … in order of adding.
+
+## 9b. Stage B as built
+
+- Engine: `core/include/genseq/ostinato.hpp`, `core/src/ostinato.cpp`. An `OstinatoSpec` (notes, order, rhythm as
+  Euclidean onsets with rotation, syncopation, accents, octaves, pedal, delay) is compiled into a layered `Pattern`:
+  rhythm per step, pitch / velocity / articulation per note, so each layer keeps its own cycle. `ostinatoPeriod` gives
+  when it comes round; `ostinatoDevelop(seed, stage)` makes one change per stage (nine kinds; a change that leaves the
+  pattern as it was is not counted). C API `gs_host_voice_set_ostinato` and friends; Swift `Ostinato`,
+  `Sequencer.setOstinato`. Tested in `tests/unit/test_ostinato.cpp`.
+- Delay: with a delay set, onsets that an earlier note's echo would land on are dropped (at least three are kept).
+  Echoes from "Your delay" send only the dry notes and write the scene's delay block; "MIDI" adds an echo voice.
+  The music is the same either way.
+- Pedal: every 2nd / 3rd / 4th note returns to the root an octave down, or a root held below as its own voice.
+- Panel (`OstinatoPanel`): the realized pattern, "Comes round every N bars", notes, order, rhythm, syncopation,
+  accents, octaves, pedal, delay; Develop / Stay, Stage back, Stage on, Turn round, As written, Another way, and how
+  many cycles each stage plays. Changes land at the next bar line.
+- Line-ups "Ostinato and bass" and "Through a delay". UI test `testOstinato`.
+- Not yet: a rhythm drawn by hand; pitches chosen to avoid echoes still sounding; echoes drawn in the roll; notes
+  following chord changes (they follow the key's degrees).
+
+## 9c. Stage C as built
+
+- Engine: `core/include/genseq/keymotion.hpp`, `core/src/keymotion.cpp`. A key is a tonic and its pitch classes.
+  `keyLevel` grades a move: near (another mode a note apart, the same notes on another tonic), middle (a fifth, two
+  notes changed), far (thirds, chromatic mediants, the tritone, the parallel mode). `transposeMove` draws a move up to
+  the distance set, mostly at it; ambiguity weights moves by the notes they keep, so veiled motion goes by pivots.
+  `nextKeyMove`: home first, with a chance `pull^(1/moves away)` (always at 100, never at 0); else a rehearing as
+  often as set; else a transposition. `reinterpretMove` picks a key holding every note of the melody (else all but
+  one); `reinterpretPhrase` writes the same pitches in the new key's degrees. Locrian is a destination only from
+  Locrian. C API `gs_key_move_op`, `gs_phrase_pitch_classes`, `gs_phrase_reinterpret`; Swift `KeyMotion`.
+  Tested in `tests/unit/test_keymotion.cpp`.
+- App (key panel): Move key and Rehear by hand; moving by itself every 2, 4, 8, 16 or 32 bars, with the melody's
+  cycle, or irregularly (3–12 bars); How far (Near, Middle, Far); Drawn home (Free, Some, Strongly, Always);
+  Arrivals (Clear, Veiled); Moves (Carried, Either, Reheard). A rehearing waits for the melody to come round, then
+  the melody and second melodies are written in the new key's degrees (sounding the same), the harmony players read
+  them again in the new scale, and the key changes with them at the bar line; the T-voice and ostinato follow the
+  key. UI test `testKeyMotion`.
+- Veiled arrivals: moves favour pivots, and new phrases do not end on the tonic. Not yet: thinning thirds in the
+  harmony, pedal points at arrivals, a confirmed cadence (tonic on a strong beat) for clear arrivals.
+
+## 9d. Stage D as built
+
+- Engine: `core/include/genseq/vocabulary.hpp`, `core/src/vocabulary.cpp`. `phraseProfile` reads kept phrases:
+  steps between notes (−7…+7 degrees), contour, note lengths, where notes start in the beat, notes a bar, silence,
+  register (centre and span), the last note's degree and length, bars repeating an earlier bar's rhythm, and how
+  they are played (velocity, gate). `profileDistance` measures a phrase against it. C API `gs_profile_build`,
+  `gs_profile_distance`; Swift `Vocabulary`. Tested in `tests/unit/test_vocabulary.cpp`: from ten kept phrases of
+  one character, the nearest of twelve candidates of any character is of that character 90–100% of the time
+  (25% by chance).
+- App: the corpus is the library (phrases kept with Keep). "New material leans" Standard / Blend / Mine: Generate,
+  More like this and Develop make 1, 4 or 12 candidates and keep the nearest, so the bias grows without ruling
+  anything out; the lane says "leaning to yours". "What it has learned" says the profile in words (motion, rhythm,
+  register, endings, repetition); "Start learning again" leaves out phrases kept before then (the library stays).
+  UI test `testVocabulary`.
+- Not yet: phrases adopted but not kept do not count; the ostinato and processes do not lean.
 
 ## 10. Decisions for you (answered)
 

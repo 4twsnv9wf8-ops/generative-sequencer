@@ -26,6 +26,9 @@ add_library(genseq
   core/src/phrase.cpp
   core/src/notation.cpp
   core/src/harmonize.cpp
+  core/src/ostinato.cpp
+  core/src/keymotion.cpp
+  core/src/vocabulary.cpp
   core/src/midi.cpp
   core/src/host.cpp
   core/src/live_scene.cpp

@@ -75,7 +75,33 @@ final class ComposeModel: ObservableObject {
         var id = UUID()
         var phrase: Phrase
         var name: String
+        var kept: Date? = nil
     }
+
+    // --- personal vocabulary (docs/ENSEMBLE.md §6) ----------------------------------------------------------------
+    /// Where new material leans: 0 the standard generator, 1 a blend, 2 toward the phrases kept in the library.
+    @Published var vocabulary = UserDefaults.standard.integer(forKey: "composeVocabulary") {
+        didSet { UserDefaults.standard.set(vocabulary, forKey: "composeVocabulary") }
+    }
+    /// Learning starts again from here: phrases kept before are left out of the profile.
+    @Published var vocabularySince = UserDefaults.standard.object(forKey: "composeVocabularySince") as? Date {
+        didSet { UserDefaults.standard.set(vocabularySince, forKey: "composeVocabularySince") }
+    }
+    static let vocabularyNames = ["Standard", "Blend", "Mine"]
+    var vocabularyPhrases: [Phrase] {
+        library.filter { k in vocabularySince.map { (k.kept ?? .distantPast) >= $0 } ?? true }.map(\.phrase)
+    }
+    var vocab: Vocabulary { Vocabulary(vocabularyPhrases) }
+    /// Several candidates, the one nearest the kept phrases: 1 (standard), 4 (blend) or 12 (mine). Biased, not bound.
+    private func leaning<T>(_ phrase: (T) -> Phrase, _ make: () -> T?) -> (T, Bool)? {
+        let n = [1, 4, 12][min(max(vocabulary, 0), 2)]
+        let v = vocab
+        guard n > 1, v.phrases > 0 else { return make().map { ($0, false) } }
+        let cs = (0..<n).compactMap { _ in make() }
+        guard let best = cs.min(by: { v.distance(phrase($0)) < v.distance(phrase($1)) }) else { return nil }
+        return (best, true)
+    }
+    func startVocabularyAgain() { vocabularySince = Date() }
 
     /// The notes of `new` that were not in `old` (by place and pitch); none when nearly everything is new.
     static func changes(from old: Phrase?, to new: Phrase?) -> Set<Int> {
@@ -160,7 +186,11 @@ final class ComposeModel: ObservableObject {
         }
         players.append(p)
         selected = p.id
-        if t.holdsPhrase || t == .harmony { entering[p.id] = 0 }
+        if t.holdsPhrase || t == .harmony || t == .ostinato { entering[p.id] = 0 }
+        if t == .ostinato {
+            p.ostSeed = .random(in: 1...UInt32.max)
+            if same > 0 { p.ost.vocab = [0, 4]; p.ost.pulses = 5 }                 // a second one, plainer, below
+        }
         if t == .second, let l = p.lane { generate(l, seq) }
         if rebuild { self.rebuild(seq) }
     }
@@ -244,6 +274,7 @@ final class ComposeModel: ObservableObject {
             if let p = lanes[i].shown, lanes[i].voice >= 0 { _ = seq.setPhrase(lanes[i].voice, p, when: 2) }
             propagate(lanes[i].player, seq, when: 2)
         }
+        for p in players where p.technique == .ostinato { if let v = voices(p, seq).first { seq.setOstinato(v, p.ostinatoNow, when: 2) } }
         applyLive(seq)
     }
     /// The scene playing changed: each lane's voice by its new index, and what was set live set again.
@@ -253,6 +284,12 @@ final class ComposeModel: ObservableObject {
             lanes[i].voice = voice(p.voiceIds[0], seq) ?? -1
         }
         applyLive(seq)
+        for (id, _) in entering {
+            guard let p = player(id), p.technique == .ostinato, let v = voices(p, seq).first else { continue }
+            entering[id] = nil
+            seq.setOstinato(v, p.ostinatoNow, when: 2)
+            if let i = pi(id) { players[i].ostStatus = "In at the next bar line" }
+        }
         for (id, _) in entering {
             guard let p = player(id), p.technique == .second, let l = p.lane, lanes[l].voice >= 0 else { continue }
             entering[id] = nil                                                // a phrase of its own: in at the next bar line
@@ -371,19 +408,21 @@ final class ComposeModel: ObservableObject {
 
     func generate(_ i: Int, _ seq: Sequencer) {
         let l = lanes[i]
-        var p = Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar))
+        guard let (made, leant) = leaning({ $0 }, { Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar)) }) else { return }
+        var p = made
         let n = max(1, Sequencer.scaleSteps(seq.state.scale).count)
-        if keyOpen, let last = p.notes.indices.last, ((p.notes[last].degree % n) + n) % n == 0 { p.notes[last].degree += 1 }   // no home to close on
-        adopt(i, p, "New \(l.kind.name.lowercased()), \(l.character.name.lowercased())", seq)
+        if keyOpen || keyMotion.ambiguity >= 50, let last = p.notes.indices.last, ((p.notes[last].degree % n) + n) % n == 0 { p.notes[last].degree += 1 }   // no home to close on
+        adopt(i, p, "New \(l.kind.name.lowercased()), \(l.character.name.lowercased())" + (leant ? ", leaning to yours" : ""), seq)
     }
     func more(_ i: Int, _ seq: Sequencer) {
         guard let p = lanes[i].phrase else { return generate(i, seq) }
         if p.shape == 0 { return generate(i, seq) }                          // a recorded phrase has no shape to say again
-        adopt(i, p.more(), "More like this", seq)
+        guard let (m, leant) = leaning({ $0 }, { p.more() }) else { return }
+        adopt(i, m, "More like this" + (leant ? ", leaning to yours" : ""), seq)
     }
     func develop(_ i: Int, _ seq: Sequencer) {
-        guard let p = lanes[i].phrase, let (d, name) = p.developed() else { return }
-        adopt(i, d, "Developed: \(name.lowercased())", seq)
+        guard let p = lanes[i].phrase, let ((d, name), leant) = leaning({ $0.0 }, { p.developed() }) else { return }
+        adopt(i, d, "Developed: \(name.lowercased())" + (leant ? ", leaning to yours" : ""), seq)
     }
     func simplify(_ i: Int, _ seq: Sequencer) {
         guard let p = lanes[i].phrase else { return }
@@ -478,6 +517,15 @@ final class ComposeModel: ObservableObject {
     /// of the one playing, so the change lands exactly where the pattern comes round.
     func tick(_ seq: Sequencer) {
         guard seq.state.playing else { return }
+        for p in players where p.technique == .ostinato && p.ostAuto && entering[p.id] == nil {
+            guard let v = voices(p, seq).first, seq.state.voices.indices.contains(v), let i = pi(p.id) else { continue }
+            let vs = seq.state.voices[v]
+            if vs.cycles < p.ostStagedAt { players[i].ostStagedAt = vs.cycles }
+            guard !vs.varPending, vs.cycles >= players[i].ostStagedAt + p.ostRepeats else { continue }
+            var s = p.ostStage + p.ostDirection
+            if s < 0 || s > Self.ostStages { players[i].ostDirection *= -1; s = p.ostStage + players[i].ostDirection }
+            ostStage(p.id, s, seq)
+        }
         for i in lanes.indices where lanes[i].process.kind != .none && lanes[i].process.auto {
             guard let p = lanes[i].phrase, entering[lanes[i].player] == nil else { continue }
             let v = lanes[i].voice
@@ -497,13 +545,58 @@ final class ComposeModel: ObservableObject {
         }
     }
 
+    // --- the ostinato ---------------------------------------------------------------------------------------
+    static let ostStages = 24
+    /// A setting of the ostinato: heard from the next bar line. Echoes from MIDI and the held pedal are voices of
+    /// their own, so those write the scene again.
+    func setOst(_ id: Int, _ seq: Sequencer, _ change: (inout Player) -> Void) {
+        guard let i = pi(id) else { return }
+        let before = players[i]
+        change(&players[i])
+        let p = players[i]
+        if p.voiceIds != before.voiceIds || (p.delayTime != before.delayTime && !p.delayMIDI) { rebuild(seq) }
+        if entering[id] == nil, let v = voices(p, seq).first { seq.setOstinato(v, p.ostinatoNow, when: 2) }
+        players[i].ostStagedAt = cycles(voices(p, seq).first ?? -1, seq)
+    }
+    /// The development at a stage, landing where the rhythm comes round.
+    private func ostStage(_ id: Int, _ stage: Int, _ seq: Sequencer) {
+        guard let i = pi(id) else { return }
+        let s = min(max(stage, 0), Self.ostStages)
+        players[i].ostStage = s
+        let what = s == 0 ? "as first written" : players[i].ost.developed(seed: players[i].ostSeed, stage: s).1
+        players[i].ostStatus = "Stage \(s): \(what)"
+        guard entering[id] == nil, let v = voices(players[i], seq).first else { return }
+        players[i].ostStagedAt = cycles(v, seq)
+        seq.setOstinato(v, players[i].ostinatoNow, when: 3)
+    }
+    func ostGo(_ id: Int, _ on: Bool) { if let i = pi(id) { players[i].ostAuto = on } }
+    func ostStep(_ id: Int, _ d: Int, _ seq: Sequencer) {
+        guard let p = player(id) else { return }
+        live(id, seq) { $0.ostAuto = false }
+        ostStage(id, p.ostStage + d, seq)
+    }
+    func ostReverse(_ id: Int) { if let i = pi(id) { players[i].ostDirection *= -1 } }
+    func ostReturn(_ id: Int, _ seq: Sequencer) { live(id, seq) { $0.ostAuto = false }; ostStage(id, 0, seq) }
+    /// Another way to develop: a new seed, from where it was first written.
+    func ostAnother(_ id: Int, _ seq: Sequencer) {
+        guard let i = pi(id) else { return }
+        players[i].ostSeed = .random(in: 1...UInt32.max)
+        ostStage(id, players[i].ostStage, seq)
+    }
+    /// What the ostinato plays, drawn: two bars, or one whole period if it is shorter.
+    func ostinatoPhrase(_ p: Player, _ seq: Sequencer) -> Phrase {
+        let o = p.ostinatoNow
+        let bar = max(1, seq.state.beatsPerBar) * Phrase.tpq
+        return o.phrase(steps: min(max(o.period, 1), 32), bar: bar, scaleSize: max(1, Sequencer.scaleSteps(seq.state.scale).count))
+    }
+
     // --- Harmonize ------------------------------------------------------------------------------------------
     /// A player's source read in chords, landing with it.
     func reharmonize(_ id: Int, _ seq: Sequencer, when: Int32) {
         guard let i = pi(id), players[i].technique == .harmony, let m = plays(players[i].source) else { return }
         let hs = players[i].harmony
         let slot = hs.halfBar ? max(Phrase.tpq, m.bar / 2) : m.bar
-        guard let h = m.harmonized(scale: seq.state.scale, style: hs.style, texture: hs.texture, slotLen: slot, seed: hs.seed) else { return }
+        guard let h = m.harmonized(scale: scaleAhead ?? seq.state.scale, style: hs.style, texture: hs.texture, slotLen: slot, seed: hs.seed) else { return }
         players[i].reading = h
         let vs = voices(players[i], seq)
         guard vs.count == 3, entering[id] == nil else { return }
@@ -552,6 +645,15 @@ final class ComposeModel: ObservableObject {
     @Published var keyOpen = false
     @Published var keyNote = ""
     private var keyBar = -1
+    /// How the key moves by itself (docs/ENSEMBLE.md §5): how often, how far, how strongly home, how veiled, and
+    /// how often a move rehears the melody in another key rather than carrying it there.
+    @Published var keyRate = 8                         // bars; 0 with the melody's cycle; −1 irregular
+    @Published var keyMotion = KeyMotion.Settings()
+    private var keyAway = 0                            // moves since home
+    private var keyNextBar = -1
+    private var keyPending: KeyMove?                   // a rehearing, waiting for the melody to come round
+    private var keyWaited = 0
+    private var scaleAhead: Int?                       // the scale a rehearing lands in, while its parts are written
 
     // --- the key -------------------------------------------------------------------------------------------
     static let modes = ["lydian", "ionian", "mixolydian", "dorian", "aeolian", "phrygian", "locrian"]   // bright to dark
@@ -571,6 +673,7 @@ final class ComposeModel: ObservableObject {
         guard let i = Self.scaleIndex(scale) else { return }
         keyOpen = false
         seq.setKey(tonic: ((tonic % 12) + 12) % 12, scale: i, .bar)
+        keyAway += 1
         keyNote = note
     }
     func keyBrighter(_ seq: Sequencer) {
@@ -593,6 +696,8 @@ final class ComposeModel: ObservableObject {
     }
     func keyHome(_ seq: Sequencer) {
         keyOpen = false
+        keyAway = 0
+        keyPending = nil
         seq.setKey(tonic: nil, scale: nil, .bar)
         keyNote = "Home"
     }
@@ -608,13 +713,27 @@ final class ComposeModel: ObservableObject {
         keyOpen = true
         keyNote = "Open: \(name)"
     }
-    /// The key moving by itself: every eight bars, to a near key (a mode brighter or darker, a fifth, the relative),
-    /// drawn back toward home the further it has gone.
+    /// The key moving by itself, at the rate set (aligned to bar groups, with the melody's cycle, or irregular): home
+    /// when it is drawn there, else a move as far as the distance allows; a rehearing waits for the melody to come round.
     func keyTick(_ seq: Sequencer) {
-        guard keyMoves, seq.state.playing else { return }
+        guard seq.state.playing else { return }
         let bar = seq.state.bar
-        guard bar > 0, bar % 8 == 7, bar != keyBar else { return }
+        guard bar != keyBar else { return }
         keyBar = bar
+        if let m = keyPending {
+            keyWaited += 1
+            if melodyComesRound(seq) || keyWaited > 8 { keyPending = nil; rehearNow(m, seq) }
+            return
+        }
+        guard keyMoves, bar > 0 else { return }
+        switch keyRate {
+        case 0: guard melodyComesRound(seq) else { return }
+        case ..<0:
+            if keyNextBar < 0 { keyNextBar = bar + Int.random(in: 3...12) }
+            guard bar >= keyNextBar else { return }
+            keyNextBar = bar + Int.random(in: 3...12)
+        default: guard (bar + 1) % keyRate == 0 else { return }
+        }
         let s = seq.state
         if keyOpen {                                                        // open: the collection drifts, no home to return to
             let step = [-2, -1, 1, 2].randomElement() ?? 2
@@ -622,16 +741,72 @@ final class ComposeModel: ObservableObject {
             keyNote = "Moving by itself: open, \(step > 0 ? "up" : "down") \(abs(step) == 1 ? "a half step" : "a whole step")"
             return
         }
-        let f = (((s.tonic - s.sceneTonic) * 7) % 12 + 12) % 12
-        let away = min(f, 12 - f)                                           // fifths from home
-        let atHome = s.tonic == s.sceneTonic && Sequencer.scaleSteps(s.scale) == Sequencer.scaleSteps(s.sceneScale)
-        if !atHome && Int.random(in: 0..<4) < away + 1 { keyHome(seq); keyNote = "Moving by itself: home"; return }
-        let m = Self.mode(s.scale) ?? "aeolian"
-        var moves: [() -> Void] = [{ self.keyFifth(seq, up: true) }, { self.keyFifth(seq, up: false) }, { self.keyRelative(seq) }]
-        if m != "lydian" && m != "ionian" { moves.append { self.keyBrighter(seq) } }
-        if m != "phrygian" && m != "locrian" { moves.append { self.keyDarker(seq) } }
-        moves.randomElement()?()
-        keyNote = "Moving by itself: " + keyNote.lowercased()
+        keyMove(.next, seq, by: "Moving by itself")
+    }
+    /// One move, by the settings (`.next`), or a transposition or a rehearing asked for by hand.
+    func keyMove(_ op: KeyMotion.Op, _ seq: Sequencer, by who: String = "") {
+        let s = seq.state
+        keyOpen = false
+        guard let m = KeyMotion.move(op, home: (s.sceneTonic, KeyMotion.pcs(s.sceneScale)), now: (s.tonic, KeyMotion.pcs(s.scale)),
+                                     away: keyAway, melody: melodyPitchClasses(seq), keyMotion, seed: .random(in: 1...UInt64.max)) else {
+            keyNote = op == .reinterpret ? "No other key holds the melody's notes" : "Nowhere to go"
+            return
+        }
+        let lead = who.isEmpty ? "" : who + ": "
+        switch m.kind {
+        case .stay: return
+        case .home:
+            keyHome(seq)
+            keyNote = lead.isEmpty ? "Home" : lead + "home"
+        case .transpose:
+            guard let i = Self.scale(for: m.pcs, near: s.scale) else { return }
+            seq.setKey(tonic: m.tonic, scale: i, .bar)
+            keyAway += 1
+            keyNote = lead + (lead.isEmpty ? m.what.prefix(1).uppercased() + m.what.dropFirst() : m.what)
+        case .reinterpret:
+            if melodyComesRound(seq) || !s.playing { rehearNow(m, seq, by: lead) }
+            else {
+                keyPending = m
+                keyWaited = 0
+                keyNote = lead + "rehearing where the melody comes round"
+            }
+        }
+    }
+    /// The melody's (and second melodies') pitch classes in the key that sounds now.
+    private func melodyPitchClasses(_ seq: Sequencer) -> UInt16 {
+        let s = seq.state
+        var m: UInt16 = 0
+        for l in lanes where l.player == 0 || player(l.player)?.technique == .second {
+            if let p = l.phrase { m |= p.pitchClasses(tonic: s.tonic, pcs: KeyMotion.pcs(s.scale)) }
+        }
+        return m
+    }
+    private func melodyComesRound(_ seq: Sequencer) -> Bool {
+        guard let v = lanes.first?.voice, v >= 0 else { return true }
+        return comesRound(v, seq)
+    }
+    /// Rehear: the melody's pitches stay; the key under them changes, and every part that reads the key follows.
+    /// Its phrases are written again in the new key's degrees, landing with the key at the next bar line.
+    private func rehearNow(_ m: KeyMove, _ seq: Sequencer, by lead: String = "") {
+        let s = seq.state
+        guard let scale = Self.scale(for: m.pcs, near: s.scale) else { return }
+        let from = (tonic: s.tonic, pcs: KeyMotion.pcs(s.scale))
+        scaleAhead = scale
+        for i in lanes.indices where lanes[i].player == 0 || player(lanes[i].player)?.technique == .second {
+            guard let p = lanes[i].phrase, lanes[i].voice >= 0, s.voices.indices.contains(lanes[i].voice) else { continue }
+            let q = p.reinterpreted(registerBase: s.voices[lanes[i].voice].registerBase, from: from, to: (m.tonic, m.pcs))
+            showing(i) { adoptNow(i, q, "Reheard in \(ComposeView.noteName(m.tonic)) \(Sequencer.scaleName(scale))", seq, remember: true) }
+        }
+        scaleAhead = nil
+        seq.setKey(tonic: m.tonic, scale: scale, .bar)
+        keyAway = m.tonic == s.sceneTonic && m.pcs == KeyMotion.pcs(s.sceneScale) ? 0 : keyAway + 1
+        keyNote = lead + (lead.isEmpty ? "Reheard: " : "reheard, ") + m.what
+    }
+    /// The scale index for pitch classes: a diatonic mode by name, else the scale playing, else any.
+    static func scale(for pcs: UInt16, near now: Int) -> Int? {
+        for m in modes { if let i = scaleIndex(m), KeyMotion.pcs(i) == pcs { return i } }
+        if KeyMotion.pcs(now) == pcs { return now }
+        return (0..<512).first { !Sequencer.scaleKey($0).isEmpty && KeyMotion.pcs($0) == pcs }
     }
 
     // --- the score and the performance --------------------------------------------------------------------
@@ -646,6 +821,10 @@ final class ComposeModel: ObservableObject {
                 for (ph, part, v) in [(h.upper, "upper", vs[0]), (h.middle, "middle", vs[1]), (h.bass, "bass", vs[2])] where s.voices.indices.contains(v) {
                     parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: "\(p.name) \(part)", channel: p.channel))
                 }
+            } else if p.technique == .ostinato, let v = vs.first, s.voices.indices.contains(v), audible(p) {
+                let o = p.ostinatoNow
+                let ph = o.phrase(steps: min(o.period, 128), bar: max(1, s.beatsPerBar) * Phrase.tpq, scaleSize: max(1, Sequencer.scaleSteps(s.scale).count))
+                parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))
             } else if let ph = plays(p.id), let v = vs.first, s.voices.indices.contains(v), audible(p) {
                 parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))
             }
@@ -678,7 +857,7 @@ final class ComposeModel: ObservableObject {
         guard var p = lanes[i].shown else { return }
         if lanes[i].process.kind != .none { p.shape = 0; p.surface = 0 }     // a stage has no shape of its own
         let n = library.filter { $0.phrase.kind == p.kind }.count + 1
-        library.insert(Kept(phrase: p, name: "\(p.kind.name) \(n)"), at: 0)
+        library.insert(Kept(phrase: p, name: "\(p.kind.name) \(n)", kept: Date()), at: 0)
         save()
         lanes[i].status = "Kept in the library"
     }
@@ -705,6 +884,7 @@ final class ComposeModel: ObservableObject {
 
 struct ComposeView: View {
     @State private var exported: [URL] = []
+    @State private var showVocabulary = false
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var model: ComposeModel
@@ -794,7 +974,23 @@ struct ComposeView: View {
 
     private var library: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Library").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+            HStack(spacing: 10) {
+                Text("Library").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                Spacer()
+                Text("New material leans").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                HStack(spacing: 4) {
+                    ForEach(Array(ComposeModel.vocabularyNames.enumerated()), id: \.offset) { k, n in
+                        Chip(text: n, on: model.vocabulary == k) { model.vocabulary = k }
+                    }
+                }
+                .fixedSize()
+                Button { showVocabulary = true } label: {
+                    Text("What it has learned").font(Typeface.text(13)).foregroundStyle(c.ink).underline()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("vocabulary.learned")
+                .popover(isPresented: $showVocabulary) { VocabularyPanel().environmentObject(model).padding(20).frame(width: 460) }
+            }
             if model.library.isEmpty {
                 Text("Phrases you keep wait here, to come back to.").font(Typeface.text(14)).foregroundStyle(c.quiet)
             } else {
@@ -947,7 +1143,7 @@ private struct PlayerPanel: View {
                 }
                 HStack(alignment: .top, spacing: 24) {
                     let srcs = model.sources(for: p)
-                    if p.technique != .second && !srcs.isEmpty {
+                    if p.technique != .second && p.technique != .ostinato && !srcs.isEmpty {
                         group("Follows") {
                             ForEach(srcs) { s in Chip(text: s.name, on: p.source == s.id) { model.set(id, seq) { $0.source = s.id } } }
                         }
@@ -1009,6 +1205,8 @@ private struct PlayerPanel: View {
             if let l = p.lane { LaneView(index: l, title: "What it plays", copy: true) }
         case .second:
             if let l = p.lane { LaneView(index: l, title: "Its phrase") }
+        case .ostinato:
+            OstinatoPanel(id: id)
         case .melody:
             EmptyView()
         }
@@ -1418,7 +1616,7 @@ private struct KeyMenu: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("key")
-        .popover(isPresented: $shown) { KeyPanel().environmentObject(seq).environmentObject(model).padding(20).frame(width: 440) }
+        .popover(isPresented: $shown) { KeyPanel().environmentObject(seq).environmentObject(model).padding(20).frame(width: 560) }
     }
 }
 
@@ -1446,13 +1644,58 @@ private struct KeyPanel: View {
                     button("Relative") { model.keyRelative(seq) }
                     button("Home: \(ComposeView.noteName(s.sceneTonic)) \(Sequencer.scaleName(s.sceneScale))") { model.keyHome(seq) }
                 }
+                HStack(spacing: 6) {
+                    button("Move key") { model.keyMove(.transpose, seq) }
+                    button("Rehear") { model.keyMove(.reinterpret, seq) }
+                }
+                Text("Move key carries the music into another key, as far as the distance below. Rehear keeps the melody's notes and finds another key that holds them; the harmony, bass, ostinato and T-voice change under it.")
+                    .font(Typeface.text(12)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
             }
-            Toggle("Let it move by itself, every eight bars", isOn: Binding(get: { model.keyMoves }, set: {
+            Toggle("Let it move by itself", isOn: Binding(get: { model.keyMoves }, set: {
                 model.keyMoves = $0
-                model.keyNote = $0 ? "Moving by itself every eight bars" : ""
+                model.keyNote = $0 ? "Moving by itself" : ""
             }))
             .font(Typeface.text(15)).tint(c.accent)
             .accessibilityIdentifier("key.moves")
+            section("Every") {
+                HStack(spacing: 6) {
+                    ForEach([2, 4, 8, 16, 32], id: \.self) { n in chip("\(n)", model.keyRate == n, "key.rate.\(n)") { model.keyRate = n } }
+                    chip("Melody", model.keyRate == 0, "key.rate.melody") { model.keyRate = 0 }
+                    chip("Irregular", model.keyRate < 0, "key.rate.irregular") { model.keyRate = -1 }
+                }
+            }
+            HStack(alignment: .top, spacing: 18) {
+                section("How far") {
+                    HStack(spacing: 6) {
+                        ForEach(Array(["Near", "Middle", "Far"].enumerated()), id: \.offset) { k, n in
+                            chip(n, model.keyMotion.distance == k, "key.distance.\(n)") { model.keyMotion.distance = k }
+                        }
+                    }
+                }
+                section("Drawn home") {
+                    HStack(spacing: 6) {
+                        ForEach([("Free", 0), ("Some", 40), ("Strongly", 75), ("Always", 100)], id: \.1) { n, v in
+                            chip(n, model.keyMotion.pull == v, "key.pull.\(n)") { model.keyMotion.pull = v }
+                        }
+                    }
+                }
+            }
+            HStack(alignment: .top, spacing: 18) {
+                section("Arrivals") {
+                    HStack(spacing: 6) {
+                        ForEach([("Clear", 0), ("Veiled", 100)], id: \.1) { n, v in
+                            chip(n, model.keyMotion.ambiguity == v, "key.ambiguity.\(n)") { model.keyMotion.ambiguity = v }
+                        }
+                    }
+                }
+                section("Moves") {
+                    HStack(spacing: 6) {
+                        ForEach([("Carried", 0), ("Either", 50), ("Reheard", 100)], id: \.1) { n, v in
+                            chip(n, model.keyMotion.rehear == v, "key.rehear.\(n)") { model.keyMotion.rehear = v }
+                        }
+                    }
+                }
+            }
             section("Open: no home note") {
                 HStack(spacing: 6) { ForEach(Self.open, id: \.0) { k in button(k.1) { model.keyOpen(seq, k.0, k.1) } } }
             }
@@ -1490,6 +1733,18 @@ private struct KeyPanel: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)
+    }
+    private func chip(_ name: String, _ on: Bool, _ id: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(name).font(Typeface.text(14)).foregroundStyle(on ? c.ground : c.ink).lineLimit(1)
+                .padding(.horizontal, 10).frame(minHeight: 36)
+                .background(on ? c.ink : Color.clear)
+                .overlay(Rectangle().strokeBorder(on ? c.ink : c.rule, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -1539,6 +1794,197 @@ private struct HarmonyPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
             HStack(spacing: 6) { content() }.fixedSize()
+        }
+    }
+}
+
+/// The ostinato, directed: its notes, rhythm, accents, octaves, pedal and delay; its development, stage by stage.
+private struct OstinatoPanel: View {
+    let id: Int
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    private static let vocabs: [(String, [Int])] = [("Root and fifth", [0, 4]), ("Triad", [0, 2, 4]), ("Seventh", [0, 2, 4, 6]),
+                                                    ("Suspended", [0, 3, 4]), ("Five notes", [0, 1, 2, 4, 5])]
+    private static let accents: [(String, [Int])] = [("None", []), ("3", [1, 0, 0]), ("4", [1, 0, 0, 0]), ("5", [1, 0, 0, 0, 0]), ("7", [1, 0, 0, 0, 0, 0, 0])]
+    private static let octaves: [(String, [Int])] = [("None", []), ("Up every 3rd", [0, 0, 1]), ("Down every 4th", [0, 0, 0, -1]), ("Rocking", [0, 1])]
+    private static let delays: [(String, Int)] = [("Off", 0), ("⅛", 2), ("⅛.", 3), ("¼", 4), ("¼.", 6)]
+    private static let repeats = [1, 2, 3, 4, 6, 8]
+
+    var body: some View {
+        if let p = model.player(id) {
+            let o = p.ost
+            VStack(alignment: .leading, spacing: 14) {
+                Roll(phrase: model.ostinatoPhrase(p, seq), playhead: nil).frame(height: 90)
+                    .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    let period = p.ostinatoNow.period
+                    let bars = Double(period) / Double(max(1, seq.state.beatsPerBar) * 4)
+                    Text("Comes round every \(bars == bars.rounded() ? "\(Int(bars))" : String(format: "%.1f", bars)) bar\(bars == 1 ? "" : "s")")
+                        .font(Typeface.text(14)).foregroundStyle(c.ink)
+                        .accessibilityIdentifier("ostinato.period")
+                    Spacer()
+                    Text(p.ostStatus).font(Typeface.text(14)).foregroundStyle(c.quiet)
+                        .accessibilityIdentifier("ostinato.status")
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    group("Notes") {
+                        ForEach(Self.vocabs, id: \.0) { v in
+                            Chip(text: v.0, on: o.vocab == v.1) { set { $0.ost.vocab = v.1; $0.ost.order = [] } }
+                        }
+                    }
+                    group("Order") {
+                        Chip(text: "Up", on: o.order.isEmpty) { set { $0.ost.order = [] } }
+                        Chip(text: "Up and down", on: !o.order.isEmpty && o.order == Self.upDown(o.vocab.count)) { set { $0.ost.order = Self.upDown($0.ost.vocab.count) } }
+                        Chip(text: "Leaping", on: !o.order.isEmpty && o.order == Self.leaping(o.vocab.count)) { set { $0.ost.order = Self.leaping($0.ost.vocab.count) } }
+                    }
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    group("Notes in the rhythm") {
+                        stepper("\(o.pulses)", "notes", o.pulses > 2, o.pulses < o.steps - 1) { d in set { $0.ost.pulses += d } }
+                    }
+                    group("Sixteenths in it") {
+                        stepper("\(o.steps)", "sixteenths", o.steps > 5, o.steps < 32) { d in set { $0.ost.steps += d; $0.ost.pulses = min($0.ost.pulses, $0.ost.steps - 1) } }
+                    }
+                    group(" ") { Chip(text: "Turn", on: false) { set { $0.ost.rotation = ($0.ost.rotation + 1) % max(1, $0.ost.steps) } } }
+                    group("Syncopation") {
+                        ForEach([("None", 0), ("Some", 350), ("Much", 700)], id: \.0) { s in
+                            Chip(text: s.0, on: o.syncopation == s.1) { set { $0.ost.syncopation = s.1 } }
+                        }
+                    }
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    group("An accent every") {
+                        ForEach(Self.accents, id: \.0) { a in Chip(text: a.0, on: o.accents == a.1) { set { $0.ost.accents = a.1 } } }
+                    }
+                    group("Octaves") {
+                        ForEach(Self.octaves, id: \.0) { a in Chip(text: a.0, on: o.octaves == a.1) { set { $0.ost.octaves = a.1 } } }
+                    }
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    group("Pedal") {
+                        ForEach([("None", 0), ("Every 2nd", 2), ("Every 3rd", 3), ("Every 4th", 4)], id: \.0) { k in
+                            Chip(text: k.0, on: o.pedalEvery == k.1) { set { $0.ost.pedalEvery = k.1 } }
+                        }
+                        Chip(text: "Held below", on: p.pedalHeld) { set { $0.pedalHeld.toggle() } }
+                    }
+                    group("Delay") {
+                        ForEach(Self.delays, id: \.0) { d in Chip(text: d.0, on: p.delayTime == d.1) { set { $0.delayTime = d.1 } } }
+                    }
+                    if p.delayTime > 0 {
+                        group("Echoes heard") {
+                            stepper("\(p.delayRepeats)", "echoes", p.delayRepeats > 1, p.delayRepeats < 4) { d in set { $0.delayRepeats += d } }
+                        }
+                        group("Echoes from") {
+                            Chip(text: "Your delay", on: !p.delayMIDI) { set { $0.delayMIDI = false } }
+                            Chip(text: "MIDI", on: p.delayMIDI) { set { $0.delayMIDI = true } }
+                        }
+                    }
+                }
+                HStack(spacing: 8) {
+                    if p.ostAuto { act("Stay", "pause.fill") { model.ostGo(id, false) } }
+                    else { act("Develop", "play.fill") { model.ostGo(id, true) } }
+                    act("Stage back", "minus") { model.ostStep(id, -1, seq) }
+                    act("Stage on", "plus") { model.ostStep(id, 1, seq) }
+                    act("Turn round", "arrow.left.arrow.right") { model.ostReverse(id) }
+                    act("As written", "arrow.uturn.backward") { model.ostReturn(id, seq) }
+                    act("Another way", "shuffle") { model.ostAnother(id, seq) }
+                    Rectangle().fill(c.rule).frame(width: 1, height: 36).padding(.horizontal, 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Each stage plays").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                        let i = Self.repeats.firstIndex(of: p.ostRepeats) ?? 3
+                        stepper("\(p.ostRepeats)×", "stage repeats", i > 0, i < Self.repeats.count - 1) { d in
+                            model.live(id, seq) { $0.ostRepeats = Self.repeats[min(max(i + d, 0), Self.repeats.count - 1)] }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func set(_ f: (inout Player) -> Void) { model.setOst(id, seq, f) }
+    static func upDown(_ n: Int) -> [Int] { n < 3 ? Array(0..<n) : Array(0..<n) + Array((1..<(n - 1)).reversed()) }
+    static func leaping(_ n: Int) -> [Int] {
+        var out: [Int] = [], lo = 0, hi = n - 1
+        while lo <= hi { out.append(lo); if lo != hi { out.append(hi) }; lo += 1; hi -= 1 }
+        return out
+    }
+
+    private func group<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            HStack(spacing: 6) { content() }.fixedSize()
+        }
+    }
+    private func stepper(_ value: String, _ what: String, _ down: Bool, _ up: Bool, _ f: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 4) {
+            Button { f(-1) } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
+                .accessibilityLabel("Fewer \(what)").disabled(!down)
+            Text(value).font(Typeface.number(20)).foregroundStyle(c.ink).frame(minWidth: 36)
+                .accessibilityIdentifier("ostinato.\(what)")
+            Button { f(1) } label: { Image(systemName: "plus").frame(width: 36, height: 36) }
+                .accessibilityLabel("More \(what)").disabled(!up)
+        }
+        .buttonStyle(.plain).foregroundStyle(c.quiet)
+    }
+    private func act(_ name: String, _ icon: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 14))
+                Text(name).font(Typeface.text(12)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(c.ink)
+            .frame(minWidth: 72, maxWidth: .infinity, minHeight: 48)
+            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityIdentifier("ostinato.\(name)")
+    }
+}
+
+/// What the vocabulary has learned from the kept phrases, in words; and starting again.
+private struct VocabularyPanel: View {
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        let v = model.vocab
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your vocabulary").font(Typeface.title(24)).foregroundStyle(c.ink)
+            Text("Learned from the phrases kept in the library. Blend and Mine make several candidates and keep the one nearest these; nothing is ruled out.")
+                .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+            if v.phrases == 0 {
+                Text("Nothing kept yet. Keep phrases you like; after about ten it knows your way of writing.")
+                    .font(Typeface.text(15)).foregroundStyle(c.ink).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("vocabulary.summary")
+            } else {
+                Text("From \(v.phrases) kept phrase\(v.phrases == 1 ? "" : "s")\(v.phrases < 10 ? " (it means more after about ten)" : "")")
+                    .font(Typeface.text(15, .medium)).foregroundStyle(c.ink)
+                    .accessibilityIdentifier("vocabulary.summary")
+                row("Motion", v.steps)
+                row("Rhythm", v.rhythm)
+                row("Register", v.register)
+                row("Endings", v.endings)
+                row("Repetition", v.repeats)
+            }
+            Button { model.startVocabularyAgain() } label: {
+                Text("Start learning again").font(Typeface.text(14)).foregroundStyle(c.ink)
+                    .padding(.horizontal, 10).frame(minHeight: 40)
+                    .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Text("Phrases kept from now on; the library itself stays as it is.")
+                .font(Typeface.text(12)).foregroundStyle(c.quiet)
+        }
+    }
+    private func row(_ name: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            Text(text).font(Typeface.text(14)).foregroundStyle(c.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
