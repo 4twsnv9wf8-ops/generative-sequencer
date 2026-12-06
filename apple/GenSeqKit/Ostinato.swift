@@ -3,7 +3,7 @@ import GenSeqCore
 
 /// The ostinato (docs/ENSEMBLE.md §4): a few notes, a rhythm, accents and octaves, each a cycle of its own length;
 /// a pedal every k-th note; syncopation; room left for an external delay's echoes. Pure values; the core does the work.
-public struct Ostinato: Equatable, Sendable {
+public struct Ostinato: Equatable, Codable, Sendable {
     public var vocab: [Int] = [0, 2, 4]            // scale degrees
     public var order: [Int] = []                   // the pitch cycle, as indices into vocab (empty: in order)
     public var steps = 16, pulses = 7, rotation = 0

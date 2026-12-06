@@ -54,5 +54,9 @@ struct NotePart { const Phrase* phrase = nullptr; int registerBase = 60; std::st
 // The parts written together. Each phrase repeats (as it does when it plays) to the length of the longest.
 std::string scoreMusicXML(const std::vector<NotePart>& parts, const NotationKey& key, double bpm);
 std::vector<uint8_t> scoreMidiFile(const std::vector<NotePart>& parts, const NotationKey& key, double bpm);
+// A recorded performance (a standard MIDI file, a track a voice) as a score: each voice one line, read to the
+// nearest thirty-second; where a voice sounds several notes at once, its highest. `parts` gets the number written.
+// Empty if the file holds no notes.
+std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationKey& key, int beatsPerBar, int* parts);
 
 } // namespace genseq

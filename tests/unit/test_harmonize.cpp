@@ -99,3 +99,34 @@ TEST_CASE("harmonize: styles and textures") {
     REQUIRE(harmonize(m, penta, 5, HarmonyStyle::Modal, HarmonyTexture::Held, 2 * Q, 1, h));
     CHECK(wellFormed(h.upper, m.length));
 }
+
+TEST_CASE("harmonize: veiled, nothing confirms the tonic at the ends and seconds stand for thirds") {
+    const Phrase m = melody({0, 2, 4, 2, 3, 5, 7, 5, 4, 6, 8, 6, 7, 4, 2, 0});
+    int tonicEnds = 0, thirds = 0, seconds = 0;
+    for (uint32_t seed = 0; seed < 20; ++seed) {
+        Harmonization h;
+        REQUIRE(harmonize(m, kIonian, 7, HarmonyStyle::Plain, HarmonyTexture::Held, 4 * Q, seed, h, true));
+        for (const Phrase* p : {&h.upper, &h.middle, &h.bass}) CHECK(wellFormed(*p, m.length));
+        tonicEnds += (h.root[0] == 0) + (h.root[static_cast<std::size_t>(h.slots - 1)] == 0);
+        for (int s = 0; s < h.slots; ++s) {
+            const int rt = h.root[static_cast<std::size_t>(s)];
+            for (const Phrase* p : {&h.upper, &h.middle}) {
+                const int d = ((degreeAt(*p, s * 4 * Q) - rt) % 7 + 7) % 7;
+                thirds += d == 2;
+                seconds += d == 1;
+            }
+        }
+    }
+    int plainEnds = 0;
+    for (uint32_t seed = 0; seed < 20; ++seed) {
+        Harmonization h;
+        REQUIRE(harmonize(m, kIonian, 7, HarmonyStyle::Plain, HarmonyTexture::Held, 4 * Q, seed, h));
+        plainEnds += (h.root[0] == 0) + (h.root[static_cast<std::size_t>(h.slots - 1)] == 0);
+    }
+    CHECK(tonicEnds * 2 <= plainEnds);                                    // a line that spells the tonic still may
+    CHECK_EQ(thirds, 0);
+    CHECK(seconds > 0);
+    Harmonization plain;
+    REQUIRE(harmonize(m, kIonian, 7, HarmonyStyle::Plain, HarmonyTexture::Held, 4 * Q, 0, plain));
+    CHECK_EQ(plain.root[3], 0);
+}

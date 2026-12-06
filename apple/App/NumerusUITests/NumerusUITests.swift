@@ -8,7 +8,7 @@ final class NumerusUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["--scene", "glass_canon.json"]
+        app.launchArguments = ["-freshEnsemble", "--scene", "glass_canon.json"]
         app.launch()
     }
 
@@ -180,7 +180,7 @@ final class NumerusUITests: XCTestCase {
         }
         func relaunch(_ scene: String) {
             app.terminate()
-            app.launchArguments = ["--scene", scene]
+            app.launchArguments = ["-freshEnsemble", "--scene", scene]
             app.launch()
             tap("Play")
             stillPlaying()
@@ -314,7 +314,7 @@ final class NumerusUITests: XCTestCase {
     /// second voice with a phrase of its own; the music plays on throughout.
     func testHarmonizeAndKey() {
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
         tap("Compose", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
@@ -361,7 +361,7 @@ final class NumerusUITests: XCTestCase {
 
     func testNotation() {
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
         tap("Compose", wait: 10)
         let staff = app.otherElements["staff"].firstMatch
@@ -390,7 +390,7 @@ final class NumerusUITests: XCTestCase {
 
     func testProcess() {
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
         tap("Compose", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
@@ -450,7 +450,7 @@ final class NumerusUITests: XCTestCase {
     /// The ensemble: players added, set live, removed; a line-up; the performance recorded and exported.
     func testEnsemble() {
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
         tap("Compose", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
@@ -501,7 +501,7 @@ final class NumerusUITests: XCTestCase {
     /// The ostinato: its cycles set by hand, a delay counted into its rhythm, its development directed.
     func testOstinato() {
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
         tap("Compose", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
@@ -546,7 +546,7 @@ final class NumerusUITests: XCTestCase {
 
     func testKeyMotion() {
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
         tap("Compose", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
@@ -569,12 +569,19 @@ final class NumerusUITests: XCTestCase {
         expectation(for: NSPredicate(format: "label BEGINSWITH 'Moving by itself:'"), evaluatedWith: note)
         waitForExpectations(timeout: 20)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-keymotion.png"))
+        let veiled = app.buttons["key.ambiguity.Veiled"].firstMatch
+        veiled.tap()
+        XCTAssertTrue(veiled.isSelected)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()   // close the panel: outside it
+        XCTAssertTrue(app.buttons["Add a player"].firstMatch.waitForExistence(timeout: 5))
+        add("Harmonize")                                                   // read veiled: no thirds
+        sleep(4)
         stillPlaying()
     }
 
     func testVocabulary() {
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
         tap("Compose", wait: 10)
         let status = app.staticTexts["lane0.status"].firstMatch
@@ -602,6 +609,30 @@ final class NumerusUITests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
+    func testEnsembleKept() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        add("Ostinato")
+        tap("Seventh")
+        XCTAssertTrue(app.buttons["player.Ostinato"].firstMatch.waitForExistence(timeout: 5))
+        sleep(3)                                                           // written a moment after the change
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        let tile = app.buttons["player.Ostinato"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "the ensemble was not kept")
+        let seventh = app.buttons["Seventh"].firstMatch
+        if !seventh.waitForExistence(timeout: 3) { tile.tap() }           // its panel may already be open
+        XCTAssertTrue(seventh.waitForExistence(timeout: 5))
+        XCTAssertTrue(seventh.isSelected, "the ostinato's notes were not kept")
+        tap("Play")
+        stillPlaying()
+    }
+
     private func lane0(_ name: String) {
         let b = app.buttons["lane0.\(name)"].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 5))
@@ -610,7 +641,7 @@ final class NumerusUITests: XCTestCase {
 
     func testCompose() {
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
         tap("Compose", wait: 10)
         let status = app.staticTexts["lane0.status"].firstMatch
@@ -685,7 +716,7 @@ final class NumerusUITests: XCTestCase {
             XCTAssertNoThrow(try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")))
         }
         app.terminate()
-        app.launchArguments = ["--show", "plugin"]
+        app.launchArguments = ["-freshEnsemble", "--show", "plugin"]
         app.launch()
         let scenes = app.buttons["Scenes"].firstMatch
         XCTAssertTrue(scenes.waitForExistence(timeout: 15), "no plug-in view")

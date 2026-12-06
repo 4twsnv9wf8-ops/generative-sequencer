@@ -1017,6 +1017,19 @@ void partsOf(const gs_phrase* const* phrases, const int* regs, const char* const
     }
 }
 } // namespace
+int gs_score_recording_musicxml(const unsigned char* smf, int length, int tonic, int scale, int beats_per_bar,
+                                char* out, int cap, int* parts) {
+    if (parts) *parts = 0;
+    if (!smf || length <= 0) return 0;
+    const std::string x = genseq::recordingMusicXML(smf, static_cast<std::size_t>(length), genseq::NotationKey{tonic, scale}, beats_per_bar, parts);
+    if (x.empty()) return 0;
+    if (out && cap > 0) {
+        const std::size_t k = std::min(x.size(), static_cast<std::size_t>(cap - 1));
+        std::memcpy(out, x.data(), k);
+        out[k] = 0;
+    }
+    return static_cast<int>(x.size());
+}
 int gs_score_musicxml(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, int n,
                       int tonic, int scale, double bpm, char* out, int cap) {
     if (!phrases || n <= 0) return 0;
@@ -1037,12 +1050,14 @@ int gs_score_midi(const gs_phrase* const* phrases, const int* register_bases, co
 }
 int gs_phrase_harmonize(const gs_phrase* melody, int scale, int style, int texture, int slot_len, uint32_t seed,
                         gs_phrase* upper, gs_phrase* middle, gs_phrase* bass, gs_harmony_info* info) {
-    if (!melody || style < 0 || style >= static_cast<int>(genseq::HarmonyStyle::Count) || texture < 0 || texture > 1) return 0;
+    if (!melody || style < 0 || (style & 15) >= static_cast<int>(genseq::HarmonyStyle::Count) || texture < 0 || texture > 1) return 0;
     const auto& lib = genseq::ScaleLibrary::builtin();
     const genseq::ScaleShape sh = genseq::ScaleShape::fromSet(lib.at(scale >= 0 && scale < lib.size() ? scale : 0).pcs);
     genseq::Phrase m; fromC(melody, m);
     genseq::Harmonization h;
-    if (!genseq::harmonize(m, sh.offs.data(), sh.n, static_cast<genseq::HarmonyStyle>(style), static_cast<genseq::HarmonyTexture>(texture), slot_len, seed, h)) return 0;
+    const bool veiled = (style & 16) != 0;
+    style &= 15;
+    if (!genseq::harmonize(m, sh.offs.data(), sh.n, static_cast<genseq::HarmonyStyle>(style), static_cast<genseq::HarmonyTexture>(texture), slot_len, seed, h, veiled)) return 0;
     if (upper) toC(h.upper, upper);
     if (middle) toC(h.middle, middle);
     if (bass) toC(h.bass, bass);

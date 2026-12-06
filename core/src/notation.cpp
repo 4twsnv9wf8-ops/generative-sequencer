@@ -1,5 +1,6 @@
 // genseq — phrases as notation (see notation.hpp).
 #include "genseq/notation.hpp"
+#include <cstring>
 
 #include <algorithm>
 #include <array>
@@ -292,10 +293,13 @@ void notate(const Phrase& p, const NotationKey& key, int registerBase, NStaff& o
     notateNotes(v, p.length, p.bar > 0 ? p.bar : kWhole, key, registerBase, out);
 }
 
-std::string scoreMusicXML(const std::vector<NotePart>& parts, const NotationKey& key, double bpm) {
+namespace {
+// A part as notes: written over `total` ticks in bars of `bar` ticks.
+struct Line { std::string name; int registerBase = 60; int bar = kWhole; std::vector<PhraseNote> notes; };
+
+std::string linesMusicXML(const std::vector<Line>& lines, int total, const NotationKey& key, double bpm) {
     static const char* kType[] = {"whole", "half", "quarter", "eighth", "16th", "32nd", "64th"};
     static const char* kAcc[] = {"flat-flat", "flat", "natural", "sharp", "double-sharp"};
-    const int total = totalOf(parts);
     const int div = kPhraseTPQ / U;
     std::string x;
     x += "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n"
@@ -303,14 +307,13 @@ std::string scoreMusicXML(const std::vector<NotePart>& parts, const NotationKey&
          "<score-partwise version=\"4.0\">\n"
          "  <identification><encoding><software>Numerus</software></encoding></identification>\n"
          "  <part-list>\n";
-    for (std::size_t i = 0; i < parts.size(); ++i)
-        add(x, "    <score-part id=\"P%zu\"><part-name>%s</part-name></score-part>\n", i + 1, escaped(parts[i].name).c_str());
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        add(x, "    <score-part id=\"P%zu\"><part-name>%s</part-name></score-part>\n", i + 1, escaped(lines[i].name).c_str());
     x += "  </part-list>\n";
-    for (std::size_t pi = 0; pi < parts.size(); ++pi) {
-        const NotePart& part = parts[pi];
-        if (!part.phrase) continue;
+    for (std::size_t pi = 0; pi < lines.size(); ++pi) {
+        const Line& part = lines[pi];
         NStaff st;
-        notateNotes(looped(*part.phrase, total), total, part.phrase->bar > 0 ? part.phrase->bar : kWhole, key, part.registerBase, st);
+        notateNotes(part.notes, total, part.bar, key, part.registerBase, st);
         add(x, "  <part id=\"P%zu\">\n", pi + 1);
         std::size_t e = 0;
         for (std::size_t mi = 0; mi < st.measures.size(); ++mi) {
@@ -369,6 +372,121 @@ std::string scoreMusicXML(const std::vector<NotePart>& parts, const NotationKey&
     }
     x += "</score-partwise>\n";
     return x;
+}
+}  // namespace
+
+std::string scoreMusicXML(const std::vector<NotePart>& parts, const NotationKey& key, double bpm) {
+    const int total = totalOf(parts);
+    std::vector<Line> lines;
+    for (const auto& part : parts) {
+        if (!part.phrase) continue;
+        lines.push_back({part.name, part.registerBase, part.phrase->bar > 0 ? part.phrase->bar : kWhole, looped(*part.phrase, total)});
+    }
+    return linesMusicXML(lines, total, key, bpm);
+}
+
+namespace {
+uint32_t readVlq(const uint8_t* d, std::size_t n, std::size_t& i) {
+    uint32_t v = 0;
+    for (int k = 0; k < 4 && i < n; ++k) { const uint8_t b = d[i++]; v = (v << 7) | (b & 0x7F); if (!(b & 0x80)) break; }
+    return v;
+}
+uint32_t be(const uint8_t* d, int bytes) { uint32_t v = 0; for (int k = 0; k < bytes; ++k) v = (v << 8) | d[k]; return v; }
+}  // namespace
+
+std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationKey& key, int beatsPerBar, int* partsOut) {
+    if (partsOut) *partsOut = 0;
+    if (!smf || n < 14 || std::memcmp(smf, "MThd", 4) != 0) return {};
+    const int ppq = static_cast<int>(be(smf + 12, 2));
+    if (ppq <= 0 || (ppq & 0x8000)) return {};
+    const double toTicks = static_cast<double>(kPhraseTPQ) / ppq;
+    const auto& lib = ScaleLibrary::builtin();
+    const ScaleShape sh = ScaleShape::fromSet(lib.at(key.scale >= 0 && key.scale < lib.size() ? key.scale : 0).pcs);
+    constexpr int kGrid = kPhraseTPQ / 8;                 // a thirty-second: readable, and near what was played
+    auto snap = [&](uint32_t t) { return static_cast<int>(std::lround(t * toTicks / kGrid)) * kGrid; };
+    int bar = std::clamp(beatsPerBar, 1, 16) * kPhraseTPQ;
+    double bpm = 0;
+    struct Heard { int at, end, midi, vel; };
+    std::vector<Line> lines;
+    int total = 0;
+    std::size_t i = 14;
+    while (i + 8 <= n) {                                   // each track
+        if (std::memcmp(smf + i, "MTrk", 4) != 0) break;
+        const std::size_t len = be(smf + i + 4, 4), b = i + 8, e = std::min(n, b + len);
+        i = e;
+        std::string name;
+        std::vector<Heard> heard;
+        std::array<int, 16 * 128> on; on.fill(-1);
+        std::array<int, 16 * 128> onVel{};
+        uint32_t t = 0;
+        uint8_t status = 0;
+        for (std::size_t k = b; k < e;) {
+            t += readVlq(smf, e, k);
+            if (k >= e) break;
+            uint8_t c = smf[k];
+            if (c == 0xFF) {
+                if (k + 2 > e) break;
+                const uint8_t type = smf[k + 1]; k += 2;
+                const uint32_t l = readVlq(smf, e, k);
+                if (k + l > e) break;
+                if (type == 0x03) name.assign(reinterpret_cast<const char*>(smf + k), l);
+                if (type == 0x51 && l == 3 && bpm == 0) bpm = 60e6 / std::max<uint32_t>(1, be(smf + k, 3));
+                if (type == 0x58 && l >= 1 && t == 0) bar = std::clamp<int>(smf[k], 1, 16) * kPhraseTPQ * 4 / (1 << std::clamp<int>(l >= 2 ? smf[k + 1] : 2, 0, 6));
+                k += l;
+                continue;
+            }
+            if (c == 0xF0 || c == 0xF7) { ++k; const uint32_t l = readVlq(smf, e, k); k += l; continue; }
+            if (c & 0x80) { status = c; ++k; }
+            const uint8_t kind = status & 0xF0;
+            const int nData = (kind == 0xC0 || kind == 0xD0) ? 1 : 2;
+            if (k + static_cast<std::size_t>(nData) > e) break;
+            const int d1 = smf[k], d2 = nData > 1 ? smf[k + 1] : 0;
+            k += static_cast<std::size_t>(nData);
+            const std::size_t key2 = static_cast<std::size_t>(status & 15) * 128 + static_cast<std::size_t>(d1 & 127);
+            if (kind == 0x90 && d2 > 0) { on[key2] = static_cast<int>(t); onVel[key2] = d2; }
+            else if ((kind == 0x80 || kind == 0x90) && on[key2] >= 0) {
+                heard.push_back({snap(static_cast<uint32_t>(on[key2])), snap(t), d1, onVel[key2]});
+                on[key2] = -1;
+            }
+        }
+        if (heard.empty()) continue;
+        // one line a voice: at the same moment the highest note; a note ends where the next begins
+        std::stable_sort(heard.begin(), heard.end(), [](const Heard& x, const Heard& y) { return x.at != y.at ? x.at < y.at : x.midi > y.midi; });
+        std::vector<Heard> line;
+        for (const auto& h : heard) if (line.empty() || line.back().at != h.at) line.push_back(h);
+        Line L;
+        L.name = name.empty() ? "Voice" : name;
+        L.bar = bar;
+        long sum = 0;
+        for (const auto& h : line) sum += h.midi;
+        const int rb = static_cast<int>(sum / static_cast<long>(line.size()));   // its register: where it mostly sounds
+        for (std::size_t k = 0; k < line.size(); ++k) {
+            Heard h = line[k];
+            if (k + 1 < line.size()) h.end = std::min(h.end, line[k + 1].at);
+            h.end = std::max(h.end, h.at + kGrid);
+            const int rel = h.midi - tonicMidi(rb, key.tonic);
+            const int oct = floorDivInt(rel, 12), pc = floorMod(rel, 12);
+            int deg = 0, alt = 0, best = 99;
+            for (int s2 = 0; s2 < sh.n; ++s2) {                 // the nearest degree: in the key, else raised
+                const int d = pc - sh.offs[static_cast<std::size_t>(s2)];
+                if (d >= 0 && d < best) { best = d; deg = s2; alt = d; }
+            }
+            PhraseNote x;
+            x.degree = static_cast<int16_t>(deg + oct * sh.n);
+            x.alter = static_cast<int8_t>(alt);
+            x.at = h.at; x.len = h.end - h.at;
+            x.vel = static_cast<uint8_t>(std::clamp(h.vel, 1, 127));
+            x.gate = 1000;
+            L.notes.push_back(x);
+            total = std::max(total, h.end);
+        }
+        L.registerBase = rb;
+        lines.push_back(std::move(L));
+    }
+    if (lines.empty()) return {};
+    total = (total + bar - 1) / bar * bar;
+    if (partsOut) *partsOut = static_cast<int>(lines.size());
+    return linesMusicXML(lines, total, key, bpm > 0 ? bpm : 120);
 }
 
 std::vector<uint8_t> scoreMidiFile(const std::vector<NotePart>& parts, const NotationKey& key, double bpm) {

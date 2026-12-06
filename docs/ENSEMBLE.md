@@ -14,7 +14,7 @@ The limit of one accompaniment at a time comes from the Compose page, not from t
 | Changing the line-up while playing | `gs_host_change_json`: an edited scene takes over at the next bar line; voices written the same play straight on | Compose never builds a scene; it mutes voices of a fixed 11-voice scene |
 | Independent cycles | Isorhythm: color (pitch), talea (rhythm, or Euclidean), accents, each with rotation and its own length | octave cycle, pedal, development over time |
 | Delay as structure | `DelayConfig` models an external delay (time, feedback, level, audibility threshold, which voices are sent); `DelayAware` thins notes / avoids pitches where echoes will sound; `Echo` writes the repeats as MIDI | not exposed in Compose; not tied to an ostinato's rhythm |
-| Performance capture | `gs_host_record` / `gs_host_record_smf`: every message sent, from the next bar line, one named track per voice, tempo and meter | not exposed in Compose; no MusicXML of a recording |
+| Performance capture | `gs_host_record` / `gs_host_record_smf`: every message sent, from the next bar line, one named track per voice, tempo and meter | Record and Export in Compose; a MusicXML score of the recording as well (§9e) |
 | Key change | `setKey(tonic, scale, quantize)`: moves material into the new key | only transposition; the motion is a fixed 8-bar clock |
 
 Consequence: the ensemble can be built mostly in the app layer, by compiling an ensemble description into a scene and handing it over at a bar line. The engine needs one new generator (the ostinato) and small additions; it doesn't need a redesign.
@@ -178,8 +178,8 @@ Each stage can be used on its own. The stages run in order, A to D.
 - Engine: an edit (`gs_host_change_json`) keeps an unchanged voice's live performance values, and the live key when
   the key and harmony are written as before; a voice that comes in late starts its phasing in unison. Tested in
   `tests/unit/test_ensemble.cpp`; the UI in `testEnsemble`.
-- Not yet: a score (MusicXML) of a recording; counterpoint against several players; persistence of the ensemble
-  between launches.
+- Not yet: counterpoint against several players. (A score of a recording and keeping the ensemble between
+  launches came later: §9e.)
 
 Decisions taken: the order of stages is left to design (A, then B); one melody plus a second melody is enough
 independent material; channels are given 1, 2, 3 … in order of adding.
@@ -220,8 +220,10 @@ independent material; channels are given 1, 2, 3 … in order of adding.
   the melody and second melodies are written in the new key's degrees (sounding the same), the harmony players read
   them again in the new scale, and the key changes with them at the bar line; the T-voice and ostinato follow the
   key. UI test `testKeyMotion`.
-- Veiled arrivals: moves favour pivots, and new phrases do not end on the tonic. Not yet: thinning thirds in the
-  harmony, pedal points at arrivals, a confirmed cadence (tonic on a strong beat) for clear arrivals.
+- Arrivals. Clear: Harmonize readings begin and end on the tonic chord (its usual reading). Veiled: moves favour
+  pivots; new phrases do not end on the tonic; Harmonize readings avoid the tonic chord at either end and put the
+  second above each root in place of its third (`harmonize(…, veiled)`, C style + 16), and switching re-reads the
+  harmony players at the next bar line. Not yet: pedal points held through an arrival.
 
 ## 9d. Stage D as built
 
@@ -238,6 +240,19 @@ independent material; channels are given 1, 2, 3 … in order of adding.
   register, endings, repetition); "Start learning again" leaves out phrases kept before then (the library stays).
   UI test `testVocabulary`.
 - Not yet: phrases adopted but not kept do not count; the ostinato and processes do not lean.
+
+## 9e. After the stages
+
+- **A score of a recording.** Export writes, beside the performance MIDI, `… performance.musicxml`: a part a voice,
+  in its own clef, with the meter and tempo heard. Each voice is written as one line read to the nearest
+  thirty-second; where a voice sounds several notes at once (a T-voice alternating, a chord), its highest is written,
+  and a note ends where the next begins. Spelling is in the scene's home key; notes outside it are raised. Phasing
+  that drifts is rounded, not marked. For exact timing and every note, the MIDI. `recordingMusicXML`
+  (notation.cpp), `gs_score_recording_musicxml`, `Score.musicXML(recording:)`; `tests/unit/test_recording_score.cpp`.
+- **The ensemble kept between launches.** The players and their settings, the phrases with the last 16 of each
+  lane's history, processes, the key's motion settings and the tempo are written within two seconds of a change and
+  read when the app starts ("As you left it"). Harmony readings are made again from the melody. UI test
+  `testEnsembleKept`; the other UI tests start fresh (`-freshEnsemble`).
 
 ## 10. Decisions for you (answered)
 

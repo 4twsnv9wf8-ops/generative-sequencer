@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import GenSeqKit
 
 /// The prototype instrument (docs/DIRECTION.md §5): material made with one touch or taken from the keyboard,
@@ -9,7 +10,7 @@ final class ComposeModel: ObservableObject {
     enum V { static let phrase = 0, keys = 1, take = 2 }
 
     /// A process run on a voice's phrase, stage by stage (docs/DIRECTION.md §5.1).
-    enum ProcessKind: Int, CaseIterable {
+    enum ProcessKind: Int, CaseIterable, Codable {
         case none, cells, build
         var name: String { ["As it is", "Grow cells", "Build up"][rawValue] }
         var about: String {
@@ -18,7 +19,7 @@ final class ComposeModel: ObservableObject {
              "Reich: the pattern built up in its own cycle, one note in place of a rest at a time, and taken away again."][rawValue]
         }
     }
-    struct Process {
+    struct Process: Codable {
         var kind = ProcessKind.none
         var level = 0
         var auto = false
@@ -28,6 +29,7 @@ final class ComposeModel: ObservableObject {
         var seed: UInt32 = 0               // Build up: the order the notes come in
         var stagedAt = 0                   // the voice's cycle count when the last stage was handed over
         var stage: Phrase?                 // what plays, when it is not the phrase as written
+        private enum CodingKeys: String, CodingKey { case kind, level, auto, direction, repeats, turnBack, seed, stage }
 
         func range(_ p: Phrase) -> ClosedRange<Int> {
             switch kind {
@@ -56,9 +58,9 @@ final class ComposeModel: ObservableObject {
         }
     }
 
-    struct Lane {
+    struct Lane: Codable {
         var player: Int                    // the player whose phrase this is
-        var voice: Int                     // its voice in the scene now (−1: not there yet)
+        var voice = -1                     // its voice in the scene now (−1: not there yet)
         var kind: Phrase.Kind
         var character = Phrase.Character.contemplative
         var bars = 2
@@ -69,6 +71,7 @@ final class ComposeModel: ObservableObject {
         var changed: Set<Int> = []         // notes of what is shown that the last change brought
         /// What the voice plays: the phrase, or the stage of its process.
         var shown: Phrase? { process.kind == .none ? phrase : (process.stage ?? phrase) }
+        private enum CodingKeys: String, CodingKey { case player, kind, character, bars, phrase, history, process }
     }
 
     struct Kept: Codable, Identifiable, Equatable {
@@ -102,6 +105,11 @@ final class ComposeModel: ObservableObject {
         return (best, true)
     }
     func startVocabularyAgain() { vocabularySince = Date() }
+    /// Clear or veiled arrivals: the key's moves, new phrases' endings, and the harmony players' readings.
+    func setAmbiguity(_ a: Int, _ seq: Sequencer) {
+        keyMotion.ambiguity = a
+        for p in players where p.technique == .harmony { reharmonize(p.id, seq, when: 2) }
+    }
 
     /// The notes of `new` that were not in `old` (by place and pitch); none when nearly everything is new.
     static func changes(from old: Phrase?, to new: Phrase?) -> Set<Int> {
@@ -121,7 +129,7 @@ final class ComposeModel: ObservableObject {
     @Published var library: [Kept] = []
 
     /// Harmonize: how a phrase is read in chords.
-    struct HarmonySettings: Equatable {
+    struct HarmonySettings: Equatable, Codable {
         var style = 0                    // 0 plain, 1 modal, 2 rich, 3 pedal
         var texture = 0                  // 0 held, 1 pulsed
         var halfBar = false              // a chord every half bar (else every bar)
@@ -360,13 +368,57 @@ final class ComposeModel: ObservableObject {
 
     private var ready = false
 
+    // --- kept between launches --------------------------------------------------------------------------------
+    /// The ensemble as it was left: its players and their settings, the phrases (with some of their history), the
+    /// key's motion and the tempo. Written within two seconds of a change; read when the app starts.
+    private struct Saved: Codable {
+        var players: [Player]
+        var lanes: [Lane]
+        var nextId: Int
+        var selected: Int?
+        var keyMoves: Bool
+        var keyRate: Int
+        var keyMotion: KeyMotion.Settings
+        var tempo: Double?
+    }
+    private static let savedKey = "composeEnsemble"
+    private weak var seqRef: Sequencer?
+    private var savedTempo: Double?
+    private var saving: AnyCancellable?
+
+    private func saveNow() {
+        var ls = lanes
+        for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
+        let s = Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
+                      keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo)
+        if let d = try? JSONEncoder().encode(s) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
+    }
+    private func load() {
+        guard let d = UserDefaults.standard.data(forKey: Self.savedKey), let s = try? JSONDecoder().decode(Saved.self, from: d),
+              s.players.first?.technique == .melody, !s.lanes.isEmpty, s.lanes[0].player == 0 else { return }
+        players = s.players
+        lanes = s.lanes
+        nextId = max(s.nextId, (s.players.map(\.id).max() ?? 0) + 1)
+        selected = s.selected
+        keyMoves = s.keyMoves
+        keyRate = s.keyRate
+        keyMotion = s.keyMotion
+        savedTempo = s.tempo
+        for i in lanes.indices where lanes[i].phrase != nil { lanes[i].status = "As you left it" }
+    }
+
     init() {
         if let d = UserDefaults.standard.data(forKey: "composeLibrary"), let k = try? JSONDecoder().decode([Kept].self, from: d) { library = k }
+        if !ProcessInfo.processInfo.arguments.contains("-freshEnsemble") { load() }
+        saving = objectWillChange
+            .throttle(for: .seconds(2), scheduler: RunLoop.main, latest: true)
+            .sink { [weak self] _ in self?.saveNow() }
     }
 
     /// The Compose ensemble playing, with a phrase in the melody.
     func prepare(_ app: AppModel) {
         guard let seq = app.sequencer else { return }
+        seqRef = seq
         if !(app.current?.id.hasSuffix("compose.json") ?? false) {
             guard let p = app.presets.first(where: { $0.id.hasSuffix("compose.json") }) else { return }
             app.open(p, show: false)
@@ -377,6 +429,7 @@ final class ComposeModel: ObservableObject {
             let was = seq.state.playing
             _ = seq.load(json: EnsembleScene.json(players))
             restore(seq)
+            if let t = savedTempo { seq.setTempo(t); savedTempo = nil }
             if was { seq.play() }
             if lanes[0].phrase == nil {
                 generate(0, seq)
@@ -596,7 +649,8 @@ final class ComposeModel: ObservableObject {
         guard let i = pi(id), players[i].technique == .harmony, let m = plays(players[i].source) else { return }
         let hs = players[i].harmony
         let slot = hs.halfBar ? max(Phrase.tpq, m.bar / 2) : m.bar
-        guard let h = m.harmonized(scale: scaleAhead ?? seq.state.scale, style: hs.style, texture: hs.texture, slotLen: slot, seed: hs.seed) else { return }
+        guard let h = m.harmonized(scale: scaleAhead ?? seq.state.scale, style: hs.style, texture: hs.texture, slotLen: slot, seed: hs.seed,
+                                   veiled: keyMotion.ambiguity >= 50) else { return }
         players[i].reading = h
         let vs = voices(players[i], seq)
         guard vs.count == 3, entering[id] == nil else { return }
@@ -842,6 +896,9 @@ final class ComposeModel: ObservableObject {
         if let rec = seq.recordingMIDI() {
             let f = dir.appendingPathComponent("Numerus \(stamp) performance.mid")
             if (try? rec.write(to: f)) != nil { out.append(f) }
+            let x = dir.appendingPathComponent("Numerus \(stamp) performance.musicxml")
+            if let score = Score.musicXML(recording: rec, tonic: s.sceneTonic, scale: s.sceneScale, beatsPerBar: max(1, s.beatsPerBar)),
+               (try? score.write(to: x, atomically: true, encoding: .utf8)) != nil { out.append(x) }
         }
         return out
     }
@@ -1684,7 +1741,7 @@ private struct KeyPanel: View {
                 section("Arrivals") {
                     HStack(spacing: 6) {
                         ForEach([("Clear", 0), ("Veiled", 100)], id: \.1) { n, v in
-                            chip(n, model.keyMotion.ambiguity == v, "key.ambiguity.\(n)") { model.keyMotion.ambiguity = v }
+                            chip(n, model.keyMotion.ambiguity == v, "key.ambiguity.\(n)") { model.setAmbiguity(v, seq) }
                         }
                     }
                 }

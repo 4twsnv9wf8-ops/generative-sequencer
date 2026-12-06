@@ -33,7 +33,9 @@ struct Harmonization {
 };
 
 // `offs`: the scale's semitones above the tonic, `n` of them (n ≥ 5). False if the melody is empty.
+// `veiled` (docs/ENSEMBLE.md §5, ambiguity): no pull to the tonic chord at either end, and the chords' thirds give
+// way to the second above the root, so arrivals are open rather than confirmed.
 bool harmonize(const Phrase& melody, const int8_t* offs, int n, HarmonyStyle style, HarmonyTexture texture, int slotLen,
-               uint32_t seed, Harmonization& out);
+               uint32_t seed, Harmonization& out, bool veiled = false);
 
 } // namespace genseq

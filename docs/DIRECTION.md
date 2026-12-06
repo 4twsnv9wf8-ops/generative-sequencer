@@ -510,6 +510,8 @@ The prototype is judged by the brief's own measures:
   rhythm, register, endings, repetition, touch. New material leans Standard, Blend or Mine: Generate, More like this
   and Develop choose among more candidates the one nearest it. What it has learned can be read, and learning can start
   again.
+- **Kept between launches**: the ensemble, its phrases and settings, the key's motion and the tempo come back as
+  they were left. **Export** adds a score (MusicXML) of the last recording, a part a voice.
 - **Take from keyboard**: while playing, the last 1, 2 or 4 bars played on a keyboard become the phrase, quantized to
   sixteenths.
 - **Keep** stores the phrase in a library on the device. From there it goes back to either voice.

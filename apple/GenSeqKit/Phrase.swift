@@ -87,9 +87,10 @@ public struct Phrase: Equatable, Codable, Sendable {
         }
     }
     /// style 0 plain, 1 modal, 2 rich, 3 pedal; texture 0 held, 1 pulsed; seed 0 the plainest reading.
-    public func harmonized(scale: Int, style: Int, texture: Int, slotLen: Int, seed: UInt32) -> Harmony? {
+    /// veiled: no tonic confirmed at either end, and seconds in place of the chords' thirds.
+    public func harmonized(scale: Int, style: Int, texture: Int, slotLen: Int, seed: UInt32, veiled: Bool = false) -> Harmony? {
         var m = c, u = gs_phrase(), mi = gs_phrase(), b = gs_phrase(), info = gs_harmony_info()
-        guard gs_phrase_harmonize(&m, Int32(scale), Int32(style), Int32(texture), Int32(slotLen), seed, &u, &mi, &b, &info) == 1 else { return nil }
+        guard gs_phrase_harmonize(&m, Int32(scale), Int32(style | (veiled ? 16 : 0)), Int32(texture), Int32(slotLen), seed, &u, &mi, &b, &info) == 1 else { return nil }
         let n = Int(info.slots)
         let roots = withUnsafeBytes(of: info.root) { Array($0.bindMemory(to: Int8.self).prefix(n)) }
         let qs = withUnsafeBytes(of: info.quality) { Array($0.bindMemory(to: UInt8.self).prefix(n)) }

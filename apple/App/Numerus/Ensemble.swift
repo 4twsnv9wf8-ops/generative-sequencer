@@ -27,7 +27,7 @@ enum Technique: Int, CaseIterable, Codable {
     static let addable: [Technique] = [.ostinato, .tvoice, .counter, .canon, .phase, .harmony, .process, .second]
 }
 
-struct Player: Identifiable, Equatable {
+struct Player: Identifiable, Equatable, Codable {
     let id: Int                          // stable; 0 the melody
     var technique: Technique
     var name: String
@@ -69,6 +69,13 @@ struct Player: Identifiable, Equatable {
     }
 
     static let strictnesses = ["Strict", "Moderate", "Free"]
+
+    /// Kept between launches: everything but the harmony's reading, which is made again from the melody.
+    private enum CodingKeys: String, CodingKey {
+        case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
+             counterAbove, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
+             delayRepeats, delayMIDI, pedalHeld
+    }
 
     /// The ids of its voices in the scene; the first is the one others follow.
     var voiceIds: [String] {

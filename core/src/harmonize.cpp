@@ -73,7 +73,7 @@ void addNote(Phrase& p, int degree, int at, int len, int vel, int gate, bool mer
 } // namespace
 
 bool harmonize(const Phrase& melody, const int8_t* offs, int n, HarmonyStyle style, HarmonyTexture texture, int slotLen,
-               uint32_t seed, Harmonization& out) {
+               uint32_t seed, Harmonization& out, bool veiled) {
     out = Harmonization{};
     if (melody.notes.empty() || melody.length <= 0 || n < 5 || n > 12 || !offs) return false;
     const int L = melody.length;
@@ -107,6 +107,10 @@ bool harmonize(const Phrase& melody, const int8_t* offs, int n, HarmonyStyle sty
             const uint8_t q = qualityOf(offs, n, r);
             if (q >= 2) f -= style == HarmonyStyle::Rich ? 0.4f : 1.1f;
             if (seed) f += (static_cast<float>(rng.below(1000)) / 1000.0f - 0.5f) * 1.8f;
+            if (veiled) {                                                  // no arrival confirmed at either end
+                if ((s == 0 || s == S - 1) && r == 0) f -= 3.5f;
+                continue;
+            }
             if (s == 0 && r == 0) f += 2.0f;
             if (s == S - 1 && r == 0) f += 3.0f;
             if (s == S - 1 && r == 4 && style == HarmonyStyle::Plain) f += 0.8f;
@@ -150,7 +154,7 @@ bool harmonize(const Phrase& melody, const int8_t* offs, int n, HarmonyStyle sty
         lastLow = lo;
         if (first) { prevA = lo - 2; prevT = lo - 5; }
         const int bassDeg = style == HarmonyStyle::Pedal ? -2 * n : nearestIn(rt, n, -2 * n - 3, -n - 1, prevB);
-        int t1 = rt + 2, t2 = out.seventh[us] ? rt + 6 : rt + 4;
+        int t1 = veiled ? rt + 1 : rt + 2, t2 = out.seventh[us] ? rt + 6 : rt + 4;   // veiled: the second for the third
         if (style == HarmonyStyle::Pedal && rt != 0) {                     // over the pedal, the chord's other tones
             if (fm(t1, n) == 0) t1 = rt;
             if (fm(t2, n) == 0) t2 = rt;

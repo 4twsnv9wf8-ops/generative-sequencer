@@ -271,10 +271,15 @@ int gs_notate(const gs_phrase* p, int tonic, int scale, int register_base, gs_ne
    fits `cap`; the text is NUL-terminated within cap). */
 int gs_score_musicxml(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, int n,
                       int tonic, int scale, double bpm, char* out, int cap);
+/* A recorded performance (a MIDI file as gs_host_record_smf gives it) as a MusicXML score: a part a voice, each one
+   line read to the nearest thirty-second (its highest note where it sounds several). Size and writing as
+   gs_score_musicxml; 0 if there are no notes. `parts` gets the number of parts. */
+int gs_score_recording_musicxml(const unsigned char* smf, int length, int tonic, int scale, int beats_per_bar,
+                                char* out, int cap, int* parts);
 int gs_score_midi(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, const int* channels,
                   int n, int tonic, int scale, double bpm, uint8_t* out, int cap);
 /* Harmonize (harmonize.hpp): a reading of the melody in the scale (an index), in a style (0 plain, 1 modal, 2 rich,
-   3 pedal) and texture (0 held, 1 pulsed), a chord every slot_len ticks; seed 0 the plainest, others other readings.
+   3 pedal; + 16 veiled: no tonic confirmed at the ends, seconds for thirds) and texture (0 held, 1 pulsed), a chord every slot_len ticks; seed 0 the plainest, others other readings.
    The chords come back as three phrases below the melody. 0 if the melody is empty. */
 typedef struct {
     int32_t slots, slot_len;

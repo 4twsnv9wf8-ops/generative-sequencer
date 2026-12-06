@@ -85,6 +85,17 @@ public enum Score {
         }
     }
 
+    /// A recorded performance (a MIDI file from the recorder) as a score: a part a voice. nil if it holds no notes.
+    public static func musicXML(recording smf: Data, tonic: Int, scale: Int, beatsPerBar: Int) -> String? {
+        let bytes = [UInt8](smf)
+        var parts: Int32 = 0
+        let size = Int(gs_score_recording_musicxml(bytes, Int32(bytes.count), Int32(tonic), Int32(scale), Int32(beatsPerBar), nil, 0, &parts))
+        guard size > 0 else { return nil }
+        var buf = [CChar](repeating: 0, count: size + 1)
+        gs_score_recording_musicxml(bytes, Int32(bytes.count), Int32(tonic), Int32(scale), Int32(beatsPerBar), &buf, Int32(buf.count), &parts)
+        return String(cString: buf)
+    }
+
     public static func midiFile(_ parts: [Part], tonic: Int, scale: Int, bpm: Double) -> Data {
         guard !parts.isEmpty else { return Data() }
         return withParts(parts) { p, r, n, c in
