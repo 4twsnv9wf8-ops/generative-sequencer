@@ -55,3 +55,21 @@ rhythm tapped; span chosen; the copy dragged and gliding; back to Controls).
 
 No other techniques on the surface yet, no ensemble relationship view, no conducting gestures. To be decided after
 playing it on the iPad with an instrument: which of the three is worth keeping, what to simplify, what to drop.
+
+## Longer-term design objectives (kept for after the evaluation)
+
+The aim is not only to make musical editing easier on a touchscreen but to make the touchscreen itself an expressive
+musical instrument. Directions to explore, none of them started:
+
+- **Touch the music itself.** Manipulate the musical representation (the staff, the roll, the ensemble) directly,
+  rather than always going through a separate control or drawing area.
+- **Continuous performance gestures** as well as discrete phrase transformations: gestures that shape the music
+  while they last, not only ones that produce a new phrase to try.
+- **Several players at once.** Simultaneous multitouch, a hand on each of two or more players.
+- **Momentary, latched and remembered gestures.** A gesture that acts only while held; one that stays where it was
+  left; one that is stored and can be recalled.
+- **Musical interpretation of a contour, not a literal one.** A rising gesture can describe a phrase that ascends
+  overall without every note being higher than the last. (The current contour gesture is too literal here: a rise of
+  half a step or more on the curve forces the next note higher.)
+- **Harmonic Gravity, contextual chromaticism and Resolution** taken into account when a gesture is interpreted.
+- **Conventional controls kept** wherever they are more precise or more convenient than a gesture.
