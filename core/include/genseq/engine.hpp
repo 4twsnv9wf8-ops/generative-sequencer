@@ -151,6 +151,7 @@ struct SceneConfig {
     std::vector<VoiceConfig> voices;
     std::vector<ConnectionConfig> connections;
     HarmonyConfig harmony;                                   // the harmonic timeline (Phase 3)
+    uint64_t keyHash = 0;                                    // what was written of the key and harmony (an edit keeps them live when unchanged)
     int8_t chordFollow = 1;                                  // default for voices (ChordFollow): the chord root
     ModulationConfig mod;                                    // sources, routes and macros (Phase 4)
     DelayConfig delay;                                       // the delay unit after the sequencer (Phase 4)

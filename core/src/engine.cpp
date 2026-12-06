@@ -1958,6 +1958,7 @@ bool txIndependent(const VoiceConfig& c) {
 }
 void txShift(Voice& v, MusicalTime t) {                     // a voice built to start at 0 starts at t
     v.clock.anchorMaster += t;
+    v.phaseRef.anchorMaster += t;                            // in line with where it comes in
     if (v.phaseNext != kNever) v.phaseNext += t;
     v.phaseT0 += t;
     for (auto& e : v.canonPending) { e.time += t; e.on += t; e.off += t; }
@@ -2029,7 +2030,8 @@ void Engine::txBegin(MusicalTime t) {
         if (i < 0) { v.txFade = -1; continue; }
         const Voice& tg = incoming_[static_cast<std::size_t>(i)];
         v.txA = v.mb;
-        v.txB = tg.mb;
+        const bool kept = tx_.formSection < 0 && tg.cfg.sourceHash == v.cfg.sourceHash && n.scene_.bpm == scene_.bpm;
+        v.txB = kept ? v.mb : tg.mb;                // an edit: what was set live on an unchanged voice stays
         v.txLerp = true;
     }
     txPhase_.store(2, std::memory_order_relaxed);
@@ -2120,10 +2122,13 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
     ccTurn_ = 0;
     binds_ = n.binds_;
     occOn_ = occOn_ || n.occOn_;
-    hstate_ = n.hstate_;
-    if (hstate_.next != kNever) hstate_.next += t;
-    hstate_.chordStart += t;
-    hrng_ = n.hrng_;
+    const bool keyKept = tx_.formSection < 0 && n.scene_.keyHash == scene_.keyHash;   // (scenes swapped above)
+    if (!keyKept) {
+        hstate_ = n.hstate_;
+        if (hstate_.next != kNever) hstate_.next += t;
+        hstate_.chordStart += t;
+        hrng_ = n.hrng_;
+    }
     if (sideEffects) applyHarmony(harmonyContext(scene_.harmony, hstate_), t);
 }
 

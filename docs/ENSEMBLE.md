@@ -1,6 +1,6 @@
 # Ensemble — architecture review and next stages
 
-Status: proposal. Nothing here is built yet.
+Status: stage A is built (see "As built" below); stages B to D are proposals.
 
 ## 1. What the code already supports
 
@@ -167,7 +167,24 @@ Each stage can be used on its own. The stages run in order, A to D.
 
 **D — Personal vocabulary.**
 
-## 9. Decisions for you
+## 9. Stage A as built
+
+- `apple/App/Numerus/Ensemble.swift`: `Technique`, `Player`, `EnsembleScene.json` (the scene: melody, keyboard,
+  take, then each player's voices as `p<id>`; harmony as `p<id>u/m/b`), `LineUp`.
+- `ComposeModel` (ComposeView.swift): players, add / remove / line-up, `set` (written settings: the scene is written
+  again) and `live` (channel, octave, mute, solo: at once), `sync` after each scene change (voice indices by id, live
+  values applied again), `barTick` (players coming in where their source comes round), `propagate` (followers of a
+  phrase take it, landing with it).
+- Engine: an edit (`gs_host_change_json`) keeps an unchanged voice's live performance values, and the live key when
+  the key and harmony are written as before; a voice that comes in late starts its phasing in unison. Tested in
+  `tests/unit/test_ensemble.cpp`; the UI in `testEnsemble`.
+- Not yet: a score (MusicXML) of a recording; counterpoint against several players; persistence of the ensemble
+  between launches.
+
+Decisions taken: the order of stages is left to design (A, then B); one melody plus a second melody is enough
+independent material; channels are given 1, 2, 3 … in order of adding.
+
+## 10. Decisions for you (answered)
 
 1. Is the order A → B → C right? If the ostinato matters more than combining techniques, B can come first. As a lone player it would replace the current accompaniment, like the others do.
 2. Is one shared melody plus one "Second melody" player enough independent material, or should any number of players own their own phrases?

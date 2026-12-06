@@ -480,8 +480,19 @@ The prototype is judged by the brief's own measures:
 - A phrase reaches a voice through the variation path (`VaryMemOp::Phrase`). The host hands the pattern to the
   real-time thread, and the phrase lands at the next bar line, or at once while stopped. Undo and Stop/Play carry it,
   as for a variation. Hold drops a change still waiting.
-- The second voice is one of: T-voice, Counter-line (below), Canon (an octave down, two beats later), its own phrase,
-  or none. Harmonize (chords) is left out: with no harmony moving, it would only hold the tonic triad.
+- **Ensemble** (docs/ENSEMBLE.md, stage A): the melody and up to seven players, shown as a row of tiles under the
+  melody. "+" adds a player (T-voice, Counter-line, Canon, Phase, Harmonize, Process, Second melody) or begins from a
+  line-up (Phase pair, Canon trio, Tintinnabuli, Glass, Chorale, Counterpoint); tapping a tile opens that player's
+  panel. Each player has a technique, a source (the melody or an earlier player), its own MIDI channel (the first
+  free one, in order of adding), an octave, mute and solo. The tile's light shows when it sounds.
+  - The ensemble is written as a scene (`Ensemble.swift`) and handed to the engine at the next bar line. A voice
+    written as before plays straight on, keeping its phrase, its phasing, its cycle count and everything set live
+    (channel, octave, mute, the key); a player's settings that are written in the scene (a canon's delay, a T-voice's
+    side, counterpoint's rules, a source) write that player again.
+  - A player that plays its source's phrase (Phase, Process, Harmonize) comes in where its source's pattern comes
+    round, so it starts in line with it; a Second melody comes in at the next bar line. The tile says "coming in"
+    until then.
+  - Removing a player hands whoever followed it to what it followed.
 - **Take from keyboard**: while playing, the last 1, 2 or 4 bars played on a keyboard become the phrase, quantized to
   sixteenths.
 - **Keep** stores the phrase in a library on the device. From there it goes back to either voice.
@@ -490,12 +501,12 @@ The prototype is judged by the brief's own measures:
   tied to that grid, so notation and finer rhythm can come later without changing the representation.
 - **Hear what you play** (MIDI menu): a keyboard is heard on this iPad, sent to MIDI out, or not at all. Sent to MIDI
   out, it never goes back to the device it came from, so a synth with its own keys does not double.
-- **Phase** (second voice): a copy of the first voice's phrase drifts against it. *Gliding* moves the copy smoothly
+- **Phase** (a player): a copy of its source's phrase drifts against it. *Gliding* moves the copy smoothly
   over a set time (Reich's *Piano Phase*); *By steps* jumps a whole sixteenth at a time. Go lets it drift by itself
   (each step drifts over its time, then stays in place for its hold); Hold stops it where it is; Step ahead and Step
   behind move one step; Return glides (or jumps) back to unison; Reverse changes direction. Drift and hold times run
   from ½ to 16 bars. The offset is shown in steps. A new phrase lands in both voices at the same bar and keeps the
-  offset.
+  offset. Several phasing players can drift against the same melody, each directed on its own.
 - **Process** (each voice): a process runs on the phrase stage by stage, and each stage lands exactly where the
   voice's pattern comes round (the voice's cycle, not the bar line, since a stage can change the length).
   - *Grow cells* (Glass): the phrase falls into cells of two to four notes, each beginning on a beat where it can.
@@ -511,7 +522,8 @@ The prototype is judged by the brief's own measures:
     Stop. Choosing a process starts it from its smallest stage, growing.
   - New material (Generate, Develop, a phrase from the library …) goes through the process at its current stage:
     the process carries on with what was asked for. Keep keeps the stage as it sounds.
-  - The phasing copy follows the first voice's stages.
+  - Players that take their source's phrase follow its stages. A *Process* player is a copy of its source under a
+    process of its own, so the same melody can be heard as written, in growing cells, and building up at once.
 - **Staff** (each voice; Roll is the other view): the phrase on a staff in Bravura (SMuFL, SIL Open Font License),
   read only. Clef by register, key signature from the key and mode, time signature (a length off the bar shows its
   own meter: 3/8, 5/16 …), values split at the beat and the middle of the bar with ties, beams within the beat,
@@ -520,11 +532,13 @@ The prototype is judged by the brief's own measures:
   - Notation is a reading, not the storage (core `notation.hpp`). The phrase keeps exact ticks; notation reads to
     the nearest sixty-fourth and spells the values. Tuplets or finer values change only that reading. Parts are a
     list, so a score of several voices is the same code with more parts.
-  - **Export score** writes the voices that have phrases (the first, and the second when it has its own) as MusicXML
-    4.0 and as a standard MIDI file, and opens the share sheet (Files, AirDrop, a notation app). Each phrase
-    repeats to the length of the longest. Accompaniments made by the engine as it plays (T-voice, Counter-line,
-    Canon) are not in the score yet.
-- **Harmonize** (second voice): the first voice's phrase read in chords, played as three phrases below it (upper,
+  - **Export** writes the players that play phrases (melody, second melody, phase and process copies, the three
+    harmony parts) as MusicXML 4.0 and as a standard MIDI file, and opens the share sheet (Files, AirDrop, a
+    notation app). Each phrase repeats to the length of the longest.
+  - **Record** captures the realized performance from the next bar line: every note every player sent, the engine's
+    own (T-voice, counter-line, canon) and phasing drift included, one named track per voice on its channel, with
+    tempo and meter. Export then adds it as "… performance.mid". A score of the recording is not written yet.
+- **Harmonize** (a player): its source's phrase read in chords, played as three phrases below it (upper,
   middle, bass on channel 3), so the chords notate and export like any phrase (core `harmonize.hpp`). The melody is
   never changed. A reading chooses a chord for every slot (a bar, or half a bar) for the whole phrase at once: the
   chord that holds the melody's long and strong notes, moving to the next as the style prefers.

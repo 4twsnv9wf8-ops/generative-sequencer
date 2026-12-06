@@ -5,22 +5,8 @@ import GenSeqKit
 /// adopted, repeated exactly, accompanied, and developed only when asked. Everything lands at the next bar line.
 @MainActor
 final class ComposeModel: ObservableObject {
-    /// The Compose scene's voices (presets/compose.json).
-    enum V { static let phrase = 0, tint = 1, counter = 2, canon = 3, second = 4, keys = 5, take = 6, phase = 7, upper = 8, middle = 9, low = 10 }
-
-    enum Accompaniment: Int, CaseIterable, Codable {
-        case tvoice, counter, canon, phase, harmony, phrase, none
-        var name: String { ["T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Its own phrase", "None"][rawValue] }
-        var about: String {
-            ["Pärt’s tintinnabuli: each note answered by the nearest tone of the triad below it.",
-             "A second line below, moving against the phrase by the rules of counterpoint.",
-             "The phrase itself, an octave lower and two beats later.",
-             "Reich’s phasing: the phrase against a copy of itself that drifts out of line, step by step, and back.",
-             "The phrase in chords: three parts below it. The melody stays as it is; Another reading finds other chords.",
-             "A phrase of its own: a bass line or an ostinato under the first.",
-             "The phrase alone."][rawValue]
-        }
-    }
+    /// The scene's fixed voices (EnsembleScene): the melody, the keyboard and the take come first.
+    enum V { static let phrase = 0, keys = 1, take = 2 }
 
     /// A process run on a voice's phrase, stage by stage (docs/DIRECTION.md §5.1).
     enum ProcessKind: Int, CaseIterable {
@@ -71,7 +57,8 @@ final class ComposeModel: ObservableObject {
     }
 
     struct Lane {
-        var voice: Int
+        var player: Int                    // the player whose phrase this is
+        var voice: Int                     // its voice in the scene now (−1: not there yet)
         var kind: Phrase.Kind
         var character = Phrase.Character.contemplative
         var bars = 2
@@ -104,11 +91,10 @@ final class ComposeModel: ObservableObject {
         lanes[i].changed = Self.changes(from: before, to: lanes[i].shown)
     }
 
-    @Published var lanes = [Lane(voice: V.phrase, kind: .motif), Lane(voice: V.second, kind: .bass)]
-    @Published var accompaniment = Accompaniment.tvoice
+    @Published var lanes = [Lane(player: 0, voice: V.phrase, kind: .motif)]
     @Published var library: [Kept] = []
 
-    /// Harmonize: how the first voice's phrase is read in chords.
+    /// Harmonize: how a phrase is read in chords.
     struct HarmonySettings: Equatable {
         var style = 0                    // 0 plain, 1 modal, 2 rich, 3 pedal
         var texture = 0                  // 0 held, 1 pulsed
@@ -116,21 +102,232 @@ final class ComposeModel: ObservableObject {
         var seed: UInt32 = 0             // 0 the plainest reading
         static let styles = ["Plain", "Modal", "Rich", "Pedal"]
     }
-    @Published var harmony = HarmonySettings()
-    @Published var reading: Phrase.Harmony?
 
-    /// The key: set by hand, moving by itself, or open (no home).
-    @Published var keyMoves = false
-    @Published var keyOpen = false
-    @Published var keyNote = ""
-    private var keyBar = -1
+    // --- the ensemble -----------------------------------------------------------------------------------------
+    static let maxPlayers = 8
+    @Published var players: [Player] = [
+        Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0),
+        Player(id: 1, technique: .tvoice, name: "T-voice", channel: 2, writtenChannel: 2),
+    ]
+    @Published var selected: Int? = 1                 // the player whose panel is open
+    @Published var solo: Int?
+    private var nextId = 2
+    /// Players that have joined and wait for their source's pattern to come round before they take their phrase.
+    private var entering: [Int: Int] = [:]            // player → bars waited
+
+    func player(_ id: Int) -> Player? { players.first { $0.id == id } }
+    private func pi(_ id: Int) -> Int? { players.firstIndex { $0.id == id } }
+    private func voice(_ id: String, _ seq: Sequencer) -> Int? { seq.voices.first { $0.id == id }?.index }
+    func voices(_ p: Player, _ seq: Sequencer) -> [Int] { p.voiceIds.compactMap { voice($0, seq) } }
+    func laneOf(player id: Int) -> Int? { player(id)?.lane }
+    func isEntering(_ id: Int) -> Bool { entering[id] != nil }
+
+    /// What a player plays as a phrase: its own (or its process's stage), or for a phasing copy its source's.
+    func plays(_ id: Int) -> Phrase? {
+        guard let p = player(id) else { return nil }
+        switch p.technique {
+        case .melody, .second, .process: return p.lane.flatMap { lanes.indices.contains($0) ? lanes[$0].shown : nil }
+        case .phase: return plays(p.source)
+        default: return nil
+        }
+    }
+    /// The players a new one may follow: those before it, and for one that takes a phrase, those that play one.
+    func sources(for p: Player) -> [Player] {
+        let before = players.prefix { $0.id != p.id }
+        return before.filter { !p.technique.needsPhraseSource || $0.technique.holdsPhrase }
+    }
+
+    func add(_ t: Technique, _ seq: Sequencer, rebuild: Bool = true, _ configure: (inout Player) -> Void = { _ in }) {
+        guard players.count < Self.maxPlayers else { return }
+        let used = Set(players.map(\.channel))
+        let ch = (1...15).first { !used.contains($0) } ?? 15
+        let same = players.filter { $0.technique == t }.count
+        var p = Player(id: nextId, technique: t, name: same == 0 ? t.name : "\(t.name) \(same + 1)", channel: ch, writtenChannel: ch)
+        nextId += 1
+        if same > 0 && t != .canon { p.octave = [0, 1, -1, 2, -2][same % 5] }   // not on top of the one already there
+        if t == .tvoice && same == 1 { p.octave = 0; p.tint = 1 }
+        configure(&p)
+        if p.source < 0 { p.source = players.last?.id ?? 0 }                    // the line-up's previous player
+        if !sources(for: p).contains(where: { $0.id == p.source }) { p.source = 0 }
+        if t == .second || t == .process {
+            var lane = Lane(player: p.id, voice: -1, kind: t == .second ? .bass : .motif)
+            if t == .process {
+                lane.process.kind = .cells
+                lane.process.auto = true
+            }
+            lanes.append(lane)
+            p.lane = lanes.count - 1
+        }
+        players.append(p)
+        selected = p.id
+        if t.holdsPhrase || t == .harmony { entering[p.id] = 0 }
+        if t == .second, let l = p.lane { generate(l, seq) }
+        if rebuild { self.rebuild(seq) }
+    }
+    /// A line-up in place of the players that join the melody.
+    func lineUp(_ u: LineUp, _ seq: Sequencer) {
+        for p in players where p.id != 0 { removeNow(p.id) }
+        for (t, f) in u.players {
+            add(t, seq, rebuild: false, f)
+            if t == .process, let l = players.last?.lane, players.filter({ $0.technique == .process }).count == 2 {
+                lanes[l].process.kind = .build
+                lanes[l].process.seed = .random(in: 1...UInt32.max)
+            }
+        }
+        selected = players.dropFirst().first?.id
+        rebuild(seq)
+    }
+    func remove(_ id: Int, _ seq: Sequencer) {
+        guard id != 0 else { return }
+        removeNow(id)
+        rebuild(seq)
+    }
+    private func removeNow(_ id: Int) {
+        guard let i = pi(id) else { return }
+        let gone = players[i]
+        players.remove(at: i)
+        entering[id] = nil
+        if solo == id { solo = nil }
+        if selected == id { selected = nil }
+        if let l = gone.lane {
+            lanes.remove(at: l)
+            for k in players.indices { if let x = players[k].lane, x > l { players[k].lane = x - 1 } }
+        }
+        for k in players.indices where players[k].source == id {               // who followed it follows what it followed
+            players[k].source = gone.source
+            if players[k].technique.needsPhraseSource { entering[players[k].id] = 0 }
+        }
+    }
+    /// A setting written in the scene: the player is written again, at the next bar line.
+    func set(_ id: Int, _ seq: Sequencer, _ change: (inout Player) -> Void) {
+        guard let i = pi(id) else { return }
+        let before = players[i]
+        change(&players[i])
+        if players[i].source != before.source && players[i].technique.needsPhraseSource { entering[id] = 0 }
+        rebuild(seq)
+    }
+    /// Live: its channel, octave, mute and solo, at once.
+    func live(_ id: Int, _ seq: Sequencer, _ change: (inout Player) -> Void) {
+        guard let i = pi(id) else { return }
+        change(&players[i])
+        applyLive(seq)
+    }
+    func toggleSolo(_ id: Int, _ seq: Sequencer) {
+        solo = solo == id ? nil : id
+        applyLive(seq)
+    }
+    func audible(_ p: Player) -> Bool { !p.muted && (solo == nil || solo == p.id) }
+
+    private func applyLive(_ seq: Sequencer) {
+        let s = seq.state.voices
+        for p in players {
+            for v in voices(p, seq) where s.indices.contains(v) {
+                if s[v].channel != p.channel { seq.setVoice(v, .channel, Double(p.channel)) }
+                if s[v].octave != p.octave { seq.setVoice(v, .octave, Double(p.octave)) }
+                if s[v].muted == audible(p) { seq.setMuted(voice: v, !audible(p)) }
+            }
+        }
+    }
+
+    /// The ensemble written as a scene and handed over: at the next bar line while playing, at once when stopped.
+    private func rebuild(_ seq: Sequencer) {
+        let json = EnsembleScene.json(players)
+        guard json != seq.sceneJSON else { applyLive(seq); return }
+        if seq.state.playing { _ = seq.replace(json: json) }
+        else { _ = seq.load(json: json); restore(seq) }
+    }
+    /// After a load: every voice is given what it plays again, and what was set live.
+    private func restore(_ seq: Sequencer) {
+        sync(seq)
+        entering.removeAll()
+        for i in lanes.indices where lanes[i].player == 0 || player(lanes[i].player)?.technique == .second {
+            if let p = lanes[i].shown, lanes[i].voice >= 0 { _ = seq.setPhrase(lanes[i].voice, p, when: 2) }
+            propagate(lanes[i].player, seq, when: 2)
+        }
+        applyLive(seq)
+    }
+    /// The scene playing changed: each lane's voice by its new index, and what was set live set again.
+    func sync(_ seq: Sequencer) {
+        for i in lanes.indices {
+            guard let p = player(lanes[i].player) else { continue }
+            lanes[i].voice = voice(p.voiceIds[0], seq) ?? -1
+        }
+        applyLive(seq)
+        for (id, _) in entering {
+            guard let p = player(id), p.technique == .second, let l = p.lane, lanes[l].voice >= 0 else { continue }
+            entering[id] = nil                                                // a phrase of its own: in at the next bar line
+            if let ph = lanes[l].shown { _ = seq.setPhrase(lanes[l].voice, ph, when: 2) }
+            lanes[l].status = "In at the next bar line"
+        }
+    }
+    /// At each bar line: players waiting to come in take their phrase where their source's pattern comes round.
+    func barTick(_ seq: Sequencer) {
+        keyTick(seq)
+        guard seq.state.playing else { return }
+        for (id, waited) in entering {
+            guard let p = player(id), let v = voices(p, seq).first, v >= 0 else { continue }
+            guard let src = player(p.source), let sv = voices(src, seq).first else { continue }
+            let aligned = comesRound(sv, seq)
+            if !aligned && waited < 8 { entering[id] = waited + 1; continue }
+            entering[id] = nil
+            if !aligned, let l = src.lane, let ph = lanes[l].shown { _ = seq.setPhrase(sv, ph, when: 2) }   // together from the top
+            enter(p, seq)
+        }
+    }
+    /// The voice's pattern comes round at the next bar line.
+    private func comesRound(_ v: Int, _ seq: Sequencer) -> Bool {
+        guard seq.state.voices.indices.contains(v) else { return false }
+        let vs = seq.state.voices[v]
+        let perBar = max(1, seq.state.beatsPerBar) * 4
+        guard vs.cycleLen > 0, vs.cycleLen % perBar == 0 else { return false }
+        let at = ((vs.cyclePos - 1) % vs.cycleLen + vs.cycleLen) % vs.cycleLen
+        let left = vs.cycleLen - at
+        return left == perBar || left == perBar - 1
+    }
+    private func enter(_ p: Player, _ seq: Sequencer) {
+        switch p.technique {
+        case .phase:
+            if let v = voices(p, seq).first, let ph = plays(p.source) { _ = seq.setPhrase(v, ph, when: 2) }
+        case .process:
+            guard let l = p.lane, let ph = plays(p.source) else { return }
+            lanes[l].phrase = ph
+            let r = lanes[l].process.range(ph)
+            lanes[l].process.level = r.lowerBound
+            lanes[l].process.seed = lanes[l].process.seed == 0 ? .random(in: 1...UInt32.max) : lanes[l].process.seed
+            showing(l) { stageNow(l, seq, when: 2) }
+            lanes[l].status = "\(lanes[l].process.kind.name) · in at the next bar line"
+            return
+        case .harmony: reharmonize(p.id, seq, when: 2)
+        default: break
+        }
+        propagate(p.id, seq, when: 2)
+    }
+    /// What a player plays changed: those that take their phrase from it follow, landing with it.
+    private func propagate(_ id: Int, _ seq: Sequencer, when: Int32) {
+        for f in players where f.source == id && entering[f.id] == nil {
+            switch f.technique {
+            case .phase:
+                if let v = voices(f, seq).first, let ph = plays(id) { _ = seq.setPhrase(v, ph, when: when) }
+                propagate(f.id, seq, when: when)
+            case .process:
+                guard let l = f.lane, let ph = plays(id) else { continue }
+                lanes[l].phrase = ph
+                let r = lanes[l].process.range(ph)
+                lanes[l].process.level = min(max(lanes[l].process.level, r.lowerBound), r.upperBound)
+                showing(l) { stageNow(l, seq, when: when) }
+            case .harmony: reharmonize(f.id, seq, when: when)
+            default: break
+            }
+        }
+    }
+
     private var ready = false
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "composeLibrary"), let k = try? JSONDecoder().decode([Kept].self, from: d) { library = k }
     }
 
-    /// The Compose scene playing, with a phrase in the first voice.
+    /// The Compose ensemble playing, with a phrase in the melody.
     func prepare(_ app: AppModel) {
         guard let seq = app.sequencer else { return }
         if !(app.current?.id.hasSuffix("compose.json") ?? false) {
@@ -140,8 +337,10 @@ final class ComposeModel: ObservableObject {
         }
         if !ready {                                                         // the scene (re)loaded: what was here plays again
             ready = true
-            applyAccompaniment(seq)
-            for i in lanes.indices { if let p = lanes[i].phrase { adopt(i, p, "As you left it", seq, remember: false) } }
+            let was = seq.state.playing
+            _ = seq.load(json: EnsembleScene.json(players))
+            restore(seq)
+            if was { seq.play() }
             if lanes[0].phrase == nil {
                 generate(0, seq)
                 lanes[0].status = "A first phrase. Play, then shape it."
@@ -164,9 +363,9 @@ final class ComposeModel: ObservableObject {
             lanes[i].process.stage = play
             lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
         }
+        if entering[lanes[i].player] != nil || lanes[i].voice < 0 { lanes[i].status = "\(what) · comes in at a bar line"; return }
         let ok = seq.setPhrase(lanes[i].voice, play, when: 2)
-        if i == 0 { _ = seq.setPhrase(V.phase, play, when: 2) }              // the phasing copy follows the first voice
-        if i == 0 { reharmonize(seq, when: 2) }
+        propagate(lanes[i].player, seq, when: 2)
         lanes[i].status = ok ? (seq.state.playing ? "\(what) · at the next bar line" : what) : "Not taken: try again"
     }
 
@@ -199,7 +398,7 @@ final class ComposeModel: ObservableObject {
     func hold(_ i: Int, _ seq: Sequencer) {
         let v = lanes[i].voice
         let waiting = seq.state.voices.indices.contains(v) && seq.state.voices[v].varPending
-        seq.cancelPending(v)
+        if v >= 0 { seq.cancelPending(v) }
         lanes[i].process.auto = false
         if waiting, let back = lanes[i].history.popLast() { lanes[i].phrase = back }
         lanes[i].status = "Holding: it plays on as it is"
@@ -219,7 +418,7 @@ final class ComposeModel: ObservableObject {
             return
         }
         p.kind = lanes[i].kind; p.character = lanes[i].character; p.shape = 0; p.surface = 0
-        if i == 1 { p.notes = p.notes.map { var n = $0; n.degree -= 7; return n } }   // the second voice sits an octave lower
+        if player(lanes[i].player)?.technique == .second { p.notes = p.notes.map { var n = $0; n.degree -= 7; return n } }   // it sits an octave lower
         adopt(i, p, "Taken from the keyboard", seq)
     }
 
@@ -229,15 +428,16 @@ final class ComposeModel: ObservableObject {
     }
     /// The stage at the process's level goes to the voice, where its pattern next comes round.
     private func stage(_ i: Int, _ seq: Sequencer) {
-        showing(i) { stageNow(i, seq) }
+        showing(i) { stageNow(i, seq, when: 3) }
     }
-    private func stageNow(_ i: Int, _ seq: Sequencer) {
+    private func stageNow(_ i: Int, _ seq: Sequencer, when: Int32) {
         guard let p = lanes[i].phrase else { return }
         let s = lanes[i].process.apply(p)
         lanes[i].process.stage = s
         lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
-        _ = seq.setPhrase(lanes[i].voice, s, when: 3)
-        if i == 0 { _ = seq.setPhrase(V.phase, s, when: 3); reharmonize(seq, when: 3) }
+        guard lanes[i].voice >= 0, entering[lanes[i].player] == nil else { return }
+        _ = seq.setPhrase(lanes[i].voice, s, when: when)
+        propagate(lanes[i].player, seq, when: when)
     }
     func setProcess(_ i: Int, _ k: ProcessKind, _ seq: Sequencer) {
         guard let p = lanes[i].phrase else { return }
@@ -279,7 +479,7 @@ final class ComposeModel: ObservableObject {
     func tick(_ seq: Sequencer) {
         guard seq.state.playing else { return }
         for i in lanes.indices where lanes[i].process.kind != .none && lanes[i].process.auto {
-            guard let p = lanes[i].phrase else { continue }
+            guard let p = lanes[i].phrase, entering[lanes[i].player] == nil else { continue }
             let v = lanes[i].voice
             guard seq.state.voices.indices.contains(v) else { continue }
             let vs = seq.state.voices[v]
@@ -297,45 +497,38 @@ final class ComposeModel: ObservableObject {
         }
     }
 
-    // --- the second voice -------------------------------------------------------------------------------
-    func setAccompaniment(_ a: Accompaniment, _ seq: Sequencer) {
-        accompaniment = a
-        applyAccompaniment(seq)
-        if a == .phrase && lanes[1].phrase == nil { generate(1, seq) }
-        if a == .harmony, let m = lanes[0].shown {                          // the melody begins again with its chords
-            _ = seq.setPhrase(V.phrase, m, when: 2)
-            _ = seq.setPhrase(V.phase, m, when: 2)
-            reharmonize(seq, when: 2)
-        }
-    }
-
     // --- Harmonize ------------------------------------------------------------------------------------------
-    /// The first voice's phrase read in chords, landing with it.
-    func reharmonize(_ seq: Sequencer, when: Int32) {
-        guard accompaniment == .harmony, let m = lanes[0].shown else { return }
-        let slot = harmony.halfBar ? max(Phrase.tpq, m.bar / 2) : m.bar
-        guard let h = m.harmonized(scale: seq.state.scale, style: harmony.style, texture: harmony.texture, slotLen: slot, seed: harmony.seed) else { return }
-        reading = h
-        _ = seq.setPhrase(V.upper, h.upper, when: when)
-        _ = seq.setPhrase(V.middle, h.middle, when: when)
-        _ = seq.setPhrase(V.low, h.bass, when: when)
+    /// A player's source read in chords, landing with it.
+    func reharmonize(_ id: Int, _ seq: Sequencer, when: Int32) {
+        guard let i = pi(id), players[i].technique == .harmony, let m = plays(players[i].source) else { return }
+        let hs = players[i].harmony
+        let slot = hs.halfBar ? max(Phrase.tpq, m.bar / 2) : m.bar
+        guard let h = m.harmonized(scale: seq.state.scale, style: hs.style, texture: hs.texture, slotLen: slot, seed: hs.seed) else { return }
+        players[i].reading = h
+        let vs = voices(players[i], seq)
+        guard vs.count == 3, entering[id] == nil else { return }
+        _ = seq.setPhrase(vs[0], h.upper, when: when)
+        _ = seq.setPhrase(vs[1], h.middle, when: when)
+        _ = seq.setPhrase(vs[2], h.bass, when: when)
     }
-    func setHarmony(_ seq: Sequencer, _ change: (inout HarmonySettings) -> Void) {
-        change(&harmony)
-        reharmonize(seq, when: 2)
+    func setHarmony(_ id: Int, _ seq: Sequencer, _ change: (inout HarmonySettings) -> Void) {
+        guard let i = pi(id) else { return }
+        change(&players[i].harmony)
+        reharmonize(id, seq, when: 2)
     }
     /// Another reading of the same melody: other chords that still hold it.
-    func anotherReading(_ seq: Sequencer) {
-        let before = reading.map { $0.chords.map(\.root) }
+    func anotherReading(_ id: Int, _ seq: Sequencer) {
+        guard let i = pi(id) else { return }
+        let before = players[i].reading.map { $0.chords.map(\.root) }
         for _ in 0..<12 {
-            harmony.seed = .random(in: 1...UInt32.max)
-            reharmonize(seq, when: 2)
-            if reading.map({ $0.chords.map(\.root) }) != before { break }
+            players[i].harmony.seed = .random(in: 1...UInt32.max)
+            reharmonize(id, seq, when: 2)
+            if players[i].reading.map({ $0.chords.map(\.root) }) != before { break }
         }
     }
     /// The chords as Roman numerals in the key that sounds now.
-    func chordNames(_ seq: Sequencer) -> String {
-        guard let r = reading else { return "" }
+    func chordNames(_ id: Int, _ seq: Sequencer) -> String {
+        guard let r = player(id)?.reading else { return "" }
         let steps = Sequencer.scaleSteps(seq.state.scale)
         let n = steps.count
         let numerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
@@ -353,6 +546,12 @@ final class ComposeModel: ObservableObject {
         for c in out where merged.last != c { merged.append(c) }
         return merged.joined(separator: " – ")
     }
+
+    /// The key: set by hand, moving by itself, or open (no home).
+    @Published var keyMoves = false
+    @Published var keyOpen = false
+    @Published var keyNote = ""
+    private var keyBar = -1
 
     // --- the key -------------------------------------------------------------------------------------------
     static let modes = ["lydian", "ionian", "mixolydian", "dorian", "aeolian", "phrygian", "locrian"]   // bright to dark
@@ -435,42 +634,43 @@ final class ComposeModel: ObservableObject {
         keyNote = "Moving by itself: " + keyNote.lowercased()
     }
 
-    private func applyAccompaniment(_ seq: Sequencer) {
-        seq.setMuted(voice: V.tint, accompaniment != .tvoice)
-        seq.setMuted(voice: V.counter, accompaniment != .counter)
-        seq.setMuted(voice: V.canon, accompaniment != .canon)
-        seq.setMuted(voice: V.second, accompaniment != .phrase)
-        seq.setMuted(voice: V.phase, accompaniment != .phase)
-        for v in [V.upper, V.middle, V.low] { seq.setMuted(voice: v, accompaniment != .harmony) }
-        if accompaniment != .phase { seq.phase(V.phase, .hold); seq.phase(V.phase, .returnToUnison) }   // back in line when left
-    }
-
-    // --- the score ----------------------------------------------------------------------------------------
-    /// What the voices with phrases play, written as MusicXML and as a MIDI file, ready to share.
+    // --- the score and the performance --------------------------------------------------------------------
+    /// What the players with phrases play, written as MusicXML and as a MIDI file; and the last recording of
+    /// what was actually played (every note of every player, live processes included), ready to share.
     func exportScore(_ seq: Sequencer) -> [URL] {
         let s = seq.state
         var parts: [Score.Part] = []
-        let names = ["First voice", "Second voice"]
-        for (i, l) in lanes.enumerated() {
-            guard let p = l.shown, i == 0 || accompaniment == .phrase, s.voices.indices.contains(l.voice) else { continue }
-            parts.append(Score.Part(phrase: p, registerBase: s.voices[l.voice].registerBase, name: names[i], channel: s.voices[l.voice].channel))
-        }
-        if accompaniment == .harmony, let h = reading, s.voices.indices.contains(V.low) {
-            for (p, name, v) in [(h.upper, "Harmony upper", V.upper), (h.middle, "Harmony middle", V.middle), (h.bass, "Harmony bass", V.low)] {
-                parts.append(Score.Part(phrase: p, registerBase: s.voices[v].registerBase, name: name, channel: s.voices[v].channel))
+        for p in players {
+            let vs = voices(p, seq)
+            if p.technique == .harmony, let h = p.reading, vs.count == 3 {
+                for (ph, part, v) in [(h.upper, "upper", vs[0]), (h.middle, "middle", vs[1]), (h.bass, "bass", vs[2])] where s.voices.indices.contains(v) {
+                    parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: "\(p.name) \(part)", channel: p.channel))
+                }
+            } else if let ph = plays(p.id), let v = vs.first, s.voices.indices.contains(v), audible(p) {
+                parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))
             }
         }
-        guard !parts.isEmpty else { return [] }
         let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateTimeSeparator(.space))
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("score", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let xml = dir.appendingPathComponent("Numerus \(stamp).musicxml"), mid = dir.appendingPathComponent("Numerus \(stamp).mid")
-        do {
-            try Score.musicXML(parts, tonic: s.tonic, scale: s.scale, bpm: s.bpm).write(to: xml, atomically: true, encoding: .utf8)
-            try Score.midiFile(parts, tonic: s.tonic, scale: s.scale, bpm: s.bpm).write(to: mid)
-        } catch { return [] }
-        return [xml, mid]
+        var out: [URL] = []
+        if !parts.isEmpty {
+            let xml = dir.appendingPathComponent("Numerus \(stamp).musicxml"), mid = dir.appendingPathComponent("Numerus \(stamp).mid")
+            if (try? Score.musicXML(parts, tonic: s.tonic, scale: s.scale, bpm: s.bpm).write(to: xml, atomically: true, encoding: .utf8)) != nil { out.append(xml) }
+            if (try? Score.midiFile(parts, tonic: s.tonic, scale: s.scale, bpm: s.bpm).write(to: mid)) != nil { out.append(mid) }
+        }
+        if let rec = seq.recordingMIDI() {
+            let f = dir.appendingPathComponent("Numerus \(stamp) performance.mid")
+            if (try? rec.write(to: f)) != nil { out.append(f) }
+        }
+        return out
+    }
+    /// Recording what the ensemble plays: from the next bar line until stopped.
+    func record(_ seq: Sequencer) {
+        let on = seq.state.recording == .off
+        seq.record(on)
+        if on && !seq.state.playing { seq.play() }
     }
 
     // --- the library --------------------------------------------------------------------------------------
@@ -482,10 +682,21 @@ final class ComposeModel: ObservableObject {
         save()
         lanes[i].status = "Kept in the library"
     }
-    func use(_ k: Kept, in i: Int, _ seq: Sequencer) {
-        if i == 1 && accompaniment != .phrase { setAccompaniment(.phrase, seq) }
+    /// A kept phrase to the melody, or to the second melody (added if there is none).
+    func use(_ k: Kept, second: Bool, _ seq: Sequencer) {
         var p = k.phrase
-        if i == 1 && p.kind == .motif { p.notes = p.notes.map { var n = $0; n.degree -= 7; return n } }
+        var i = 0
+        if second {
+            if let l = players.first(where: { $0.technique == .second })?.lane { i = l }
+            else {
+                guard players.count < Self.maxPlayers else { return }
+                add(.second, seq)
+                guard let l = players.last?.lane else { return }
+                i = l
+            }
+            if p.kind == .motif { p.notes = p.notes.map { var n = $0; n.degree -= 7; return n } }
+            selected = lanes[i].player
+        }
         adopt(i, p, "From the library: \(k.name)", seq)
     }
     func remove(_ k: Kept) { library.removeAll { $0.id == k.id }; save() }
@@ -504,11 +715,9 @@ struct ComposeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 transport
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
-                LaneView(index: 0, title: "First voice").padding(.top, 26)
-                accompaniment.padding(.top, 30)
-                if model.accompaniment == .phase { PhasePanel().padding(.top, 18) }
-                if model.accompaniment == .harmony { HarmonyPanel().padding(.top, 18) }
-                if model.accompaniment == .phrase { LaneView(index: 1, title: "Second voice").padding(.top, 18) }
+                LaneView(index: 0, title: "Melody").padding(.top, 26)
+                EnsembleStrip().padding(.top, 30)
+                if let id = model.selected, id != 0, model.player(id) != nil { PlayerPanel(id: id).padding(.top, 18) }
                 library.padding(.top, 30)
             }
             .padding(.horizontal, 36)
@@ -521,8 +730,10 @@ struct ComposeView: View {
             ShareSheet(items: exported).ignoresSafeArea()
         }
         .onChange(of: seq.state.voices.map(\.cycles)) { _, _ in model.tick(seq) }
-        .onChange(of: seq.state.bar) { _, _ in model.keyTick(seq) }
+        .onChange(of: seq.state.bar) { _, _ in model.barTick(seq) }
         .onChange(of: seq.state.voices.map(\.varPending)) { _, _ in model.tick(seq) }
+        .onChange(of: seq.state.sceneGeneration) { _, _ in model.sync(seq) }
+        .onChange(of: seq.voices.map(\.id)) { _, _ in model.sync(seq) }
     }
 
     private var transport: some View {
@@ -555,10 +766,22 @@ struct ComposeView: View {
             }
             KeyMenu()
             Spacer()
+            let rec = s.recording
+            Button { model.record(seq) } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: rec == .off ? "record.circle" : "stop.circle").font(.system(size: 16))
+                    Text(rec == .off ? "Record" : rec == .waiting ? "From the bar" : rec == .full ? "Full" : "Recording").font(Typeface.text(12))
+                }
+                .foregroundStyle(rec == .off ? c.ink : c.accent).frame(width: 96, height: 56)
+                .overlay(Rectangle().strokeBorder(rec == .off ? c.rule : c.accent, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(rec == .off ? "Record" : "Stop recording")
             Button { exported = model.exportScore(seq) } label: {
                 VStack(spacing: 3) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 16))
-                    Text("Export score").font(Typeface.text(12))
+                    Text("Export").font(Typeface.text(12))
                 }
                 .foregroundStyle(c.ink).frame(width: 96, height: 56)
                 .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
@@ -566,20 +789,6 @@ struct ComposeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Export score")
-            Text("Nothing changes unless you ask. Changes land at the next bar line.")
-                .font(Typeface.text(13)).foregroundStyle(c.quiet).multilineTextAlignment(.trailing).frame(maxWidth: 260, alignment: .trailing)
-        }
-    }
-
-    private var accompaniment: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Second voice").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
-            HStack(spacing: 8) {
-                ForEach(ComposeModel.Accompaniment.allCases, id: \.self) { a in
-                    Chip(text: a.name, on: model.accompaniment == a) { model.setAccompaniment(a, seq) }
-                }
-            }
-            Text(model.accompaniment.about).font(Typeface.text(14)).foregroundStyle(c.quiet)
         }
     }
 
@@ -602,8 +811,8 @@ struct ComposeView: View {
                                 Roll(phrase: k.phrase, playhead: nil).frame(height: 44)
                                 Text("\(k.phrase.character.name) · \(k.phrase.bars) bar\(k.phrase.bars == 1 ? "" : "s")").font(Typeface.text(12)).foregroundStyle(c.quiet)
                                 HStack(spacing: 6) {
-                                    Button("First voice") { model.use(k, in: 0, seq) }.accessibilityLabel("\(k.name) to the first voice")
-                                    Button("Second") { model.use(k, in: 1, seq) }.accessibilityLabel("\(k.name) to the second voice")
+                                    Button("Melody") { model.use(k, second: false, seq) }.accessibilityLabel("\(k.name) to the melody")
+                                    Button("Second") { model.use(k, second: true, seq) }.accessibilityLabel("\(k.name) to the second melody")
                                 }
                                 .buttonStyle(OutlineButtonStyle())
                             }
@@ -621,10 +830,214 @@ struct ComposeView: View {
     static func noteName(_ pc: Int) -> String { ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((pc % 12) + 12) % 12] }
 }
 
+/// The ensemble: a tile for each player (tap to open it), and "+" to add one or begin from a line-up.
+private struct EnsembleStrip: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var adding = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Ensemble").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+            HStack(spacing: 8) {
+                ForEach(model.players) { p in tile(p) }
+                if model.players.count < ComposeModel.maxPlayers {
+                    Button { adding = true } label: {
+                        Image(systemName: "plus").font(.system(size: 18)).foregroundStyle(c.ink)
+                            .frame(width: 56, height: 56)
+                            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add a player")
+                    .popover(isPresented: $adding) { AddPanel(close: { adding = false }).environmentObject(seq).environmentObject(model).padding(20).frame(width: 520) }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func tile(_ p: Player) -> some View {
+        let on = model.selected == p.id || (p.id == 0 && model.selected == nil)
+        let sounding = model.voices(p, seq).contains { seq.state.voices.indices.contains($0) && !seq.state.voices[$0].notes.isEmpty }
+        let waiting = model.isEntering(p.id)
+        return Button { model.selected = p.id == 0 ? nil : (model.selected == p.id ? nil : p.id) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle().fill(sounding ? c.accent : c.rule).frame(width: 8, height: 8)
+                    Text(p.name).font(Typeface.text(14, .medium)).foregroundStyle(c.ink).lineLimit(1)
+                }
+                Text(waiting ? "coming in" : "ch \(p.channel)" + (model.solo == p.id ? " · solo" : p.muted ? " · muted" : ""))
+                    .font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 104, minHeight: 56, alignment: .leading)
+            .background(on ? c.surface : Color.clear)
+            .overlay(Rectangle().strokeBorder(on ? c.ink : c.rule, lineWidth: on ? 1.5 : 1))
+            .opacity(model.audible(p) ? 1 : 0.45)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(p.name)
+        .accessibilityIdentifier("player.\(p.name)")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// "+": a player to add, or a line-up to begin from.
+private struct AddPanel: View {
+    let close: () -> Void
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add a player").font(Typeface.title(22)).foregroundStyle(c.ink)
+            ForEach(Technique.addable, id: \.self) { t in
+                row(t.name, t.about) { model.add(t, seq); close() }
+            }
+            Text("Or begin from a line-up (the melody stays)").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
+            ForEach(LineUp.all) { u in
+                row(u.id, u.about) { model.lineUp(u, seq); close() }
+            }
+        }
+    }
+
+    private func row(_ name: String, _ about: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(name).font(Typeface.text(15, .medium)).foregroundStyle(c.ink).frame(width: 120, alignment: .leading)
+                Text(about).font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityIdentifier("add.\(name)")
+    }
+}
+
+/// One player, open: what it follows, its channel and octave, mute and solo, and its technique's own controls.
+private struct PlayerPanel: View {
+    let id: Int
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    private static let delays = [1, 2, 3, 4, 6, 8]
+    private static let intervals = [-2, -1, 0, 1, 2]
+
+    var body: some View {
+        if let p = model.player(id) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(p.name).font(Typeface.title(26)).foregroundStyle(c.ink)
+                    Text(p.technique.about).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(2)
+                    Spacer()
+                    Button { model.remove(id, seq) } label: {
+                        Label("Remove", systemImage: "xmark").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                            .padding(.horizontal, 10).frame(minHeight: 36)
+                            .overlay(Rectangle().strokeBorder(c.rule, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(p.name)")
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    let srcs = model.sources(for: p)
+                    if p.technique != .second && !srcs.isEmpty {
+                        group("Follows") {
+                            ForEach(srcs) { s in Chip(text: s.name, on: p.source == s.id) { model.set(id, seq) { $0.source = s.id } } }
+                        }
+                    }
+                    group("Channel") {
+                        stepper("\(p.channel)", "channel", p.channel > 1, p.channel < 16) { d in model.live(id, seq) { $0.channel += d } }
+                    }
+                    group("Octave") {
+                        stepper(p.octave == 0 ? "0" : String(format: "%+d", p.octave), "octave", p.octave > -3, p.octave < 3) { d in model.live(id, seq) { $0.octave += d } }
+                    }
+                    group(" ") {
+                        Chip(text: "Mute", on: p.muted) { model.live(id, seq) { $0.muted.toggle() } }
+                        Chip(text: "Solo", on: model.solo == id) { model.toggleSolo(id, seq) }
+                    }
+                }
+                technique(p)
+            }
+        }
+    }
+
+    @ViewBuilder private func technique(_ p: Player) -> some View {
+        switch p.technique {
+        case .tvoice:
+            group("Its tones") {
+                ForEach(0..<3, id: \.self) { k in
+                    Chip(text: ["Below", "Above", "Alternating"][k], on: p.tint == k) { model.set(id, seq) { $0.tint = k } }
+                }
+            }
+        case .counter:
+            HStack(alignment: .top, spacing: 24) {
+                group("Position") {
+                    Chip(text: "Below", on: !p.counterAbove) { model.set(id, seq) { $0.counterAbove = false } }
+                    Chip(text: "Above", on: p.counterAbove) { model.set(id, seq) { $0.counterAbove = true } }
+                }
+                group("Rules") {
+                    ForEach(Player.strictnesses.indices, id: \.self) { k in
+                        Chip(text: Player.strictnesses[k], on: p.strictness == k) { model.set(id, seq) { $0.strictness = k } }
+                    }
+                }
+            }
+        case .canon:
+            HStack(alignment: .top, spacing: 24) {
+                group("Later by") {
+                    ForEach(Self.delays, id: \.self) { b in
+                        Chip(text: b % 4 == 0 ? "\(b / 4) bar\(b == 4 ? "" : "s")" : "\(b) beat\(b == 1 ? "" : "s")", on: p.canonBeats == b) { model.set(id, seq) { $0.canonBeats = b } }
+                    }
+                }
+                group("Octave from its source") {
+                    ForEach(Self.intervals, id: \.self) { o in
+                        Chip(text: o == 0 ? "Same" : "\(abs(o)) \(o < 0 ? "below" : "above")", on: p.canonOctave == o) { model.set(id, seq) { $0.canonOctave = o } }
+                    }
+                }
+            }
+        case .phase:
+            if let v = model.voices(p, seq).first { PhasePanel(voice: v) }
+        case .harmony:
+            HarmonyPanel(id: id)
+        case .process:
+            if let l = p.lane { LaneView(index: l, title: "What it plays", copy: true) }
+        case .second:
+            if let l = p.lane { LaneView(index: l, title: "Its phrase") }
+        case .melody:
+            EmptyView()
+        }
+    }
+
+    private func group<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            HStack(spacing: 6) { content() }.fixedSize()
+        }
+    }
+    private func stepper(_ value: String, _ what: String, _ down: Bool, _ up: Bool, _ f: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 4) {
+            Button { f(-1) } label: { Image(systemName: "minus").frame(width: 40, height: 40) }
+                .accessibilityLabel("Lower \(what)").disabled(!down)
+            Text(value).font(Typeface.number(20)).foregroundStyle(c.ink).frame(minWidth: 36)
+                .accessibilityIdentifier("player.\(what)")
+            Button { f(1) } label: { Image(systemName: "plus").frame(width: 40, height: 40) }
+                .accessibilityLabel("Higher \(what)").disabled(!up)
+        }
+        .buttonStyle(.plain).foregroundStyle(c.quiet)
+    }
+}
+
 /// One voice's material: what it is made of, the phrase as it plays, and what can be asked of it.
 private struct LaneView: View {
     let index: Int
     let title: String
+    var copy = false
     @AppStorage("composeNotation") private var notation = "staff"
     @State private var cache = StaffCache()
     @EnvironmentObject var seq: Sequencer
@@ -637,7 +1050,7 @@ private struct LaneView: View {
         let pending = s.voices.indices.contains(lane.voice) && s.voices[lane.voice].varPending
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text(title).font(Typeface.title(26)).foregroundStyle(c.ink)
+                Text(title).font(copy ? Typeface.text(14, .medium) : Typeface.title(index == 0 ? 26 : 20)).foregroundStyle(copy ? c.quiet : c.ink)
                 if let p = lane.phrase {
                     Text("\(p.kind.name) · \(p.character.name.lowercased()) · \(p.bars) bar\(p.bars == 1 ? "" : "s") · \(p.notes.count) notes")
                         .font(Typeface.text(14)).foregroundStyle(c.quiet)
@@ -652,7 +1065,7 @@ private struct LaneView: View {
                 .fixedSize()
                 .padding(.leading, 10)
             }
-            HStack(spacing: 18) {
+            if !copy { HStack(spacing: 18) {
                 group("Material") {
                     ForEach(Phrase.Kind.allCases, id: \.self) { k in
                         Chip(text: k.name, on: lane.kind == k) { model.lanes[index].kind = k }
@@ -669,14 +1082,14 @@ private struct LaneView: View {
                     }
                 }
 
-            }
+            } }
             Group {
                 if notation == "roll" { Roll(phrase: lane.shown, playhead: playhead(lane), waiting: pending) }
                 else { StaffView(staff: cache.staff(lane.shown, seq.state, lane.voice), playhead: playhead(lane), changed: lane.changed) }
             }
                 .frame(height: 150)
                 .overlay(Rectangle().strokeBorder(pending ? c.accent : c.rule, lineWidth: 1))
-            HStack(spacing: 8) {
+            if !copy { HStack(spacing: 8) {
                 act("Generate", "sparkles") { model.generate(index, seq) }
                 act("More like this", "arrow.triangle.2.circlepath") { model.more(index, seq) }
                 act("Take from keyboard", "pianokeys") { Task { await model.take(index, seq) } }
@@ -687,7 +1100,7 @@ private struct LaneView: View {
                 act("Hold", "pause") { model.hold(index, seq) }
                 act("Undo", "arrow.uturn.backward") { model.undo(index, seq) }
                 act("Keep", "tray.and.arrow.down") { model.keep(index) }
-            }
+            } }
             ProcessRow(index: index)
         }
     }
@@ -781,13 +1194,14 @@ private struct Roll: View {
 /// Phasing directed by hand: the copy drifts ahead or behind the phrase, by gliding (continuous, Reich’s
 /// Piano Phase) or by whole steps (discrete), on its own or one step at a time, and returns to unison.
 private struct PhasePanel: View {
+    let voice: Int
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     private static let drifts: [Double] = [0.5, 1, 2, 4, 8, 16]      // bars
     private static let holds: [Double] = [0, 0.5, 1, 2, 4, 8]        // bars
 
     var body: some View {
-        let v = seq.state.voices.indices.contains(ComposeModel.V.phase) ? seq.state.voices[ComposeModel.V.phase] : EngineState.VoiceState()
+        let v = seq.state.voices.indices.contains(voice) ? seq.state.voices[voice] : EngineState.VoiceState()
         let bpb = Double(max(1, seq.state.beatsPerBar))
         let discrete = v.phaseMode == 2
         VStack(alignment: .leading, spacing: 14) {
@@ -798,23 +1212,23 @@ private struct PhasePanel: View {
                     .accessibilityIdentifier("phase.state")
             }
             HStack(spacing: 6) {
-                if v.phaseState == 2 { act("Hold", "pause.fill") { seq.phase(ComposeModel.V.phase, .hold) } }
-                else { act("Go", "play.fill") { seq.phase(ComposeModel.V.phase, .go) } }
-                act("Step ahead", "chevron.right") { seq.phase(ComposeModel.V.phase, .forward) }
-                act("Step behind", "chevron.left") { seq.phase(ComposeModel.V.phase, .back) }
-                act("Return", "arrow.uturn.backward") { seq.phase(ComposeModel.V.phase, .returnToUnison) }
-                act("Reverse", "arrow.left.arrow.right") { seq.phase(ComposeModel.V.phase, .reverse) }
+                if v.phaseState == 2 { act("Hold", "pause.fill") { seq.phase(voice, .hold) } }
+                else { act("Go", "play.fill") { seq.phase(voice, .go) } }
+                act("Step ahead", "chevron.right") { seq.phase(voice, .forward) }
+                act("Step behind", "chevron.left") { seq.phase(voice, .back) }
+                act("Return", "arrow.uturn.backward") { seq.phase(voice, .returnToUnison) }
+                act("Reverse", "arrow.left.arrow.right") { seq.phase(voice, .reverse) }
             }
             HStack(alignment: .top, spacing: 28) {
                 group("Drift") {
-                    Chip(text: "Gliding", on: !discrete) { seq.phase(ComposeModel.V.phase, .mode, 0) }
-                    Chip(text: "By steps", on: discrete) { seq.phase(ComposeModel.V.phase, .mode, 1) }
+                    Chip(text: "Gliding", on: !discrete) { seq.phase(voice, .mode, 0) }
+                    Chip(text: "By steps", on: discrete) { seq.phase(voice, .mode, 1) }
                 }
                 group(discrete ? "Each step takes" : "Each step drifts over") {
-                    stepper(v.phaseTransition / bpb, Self.drifts, "drift") { seq.phase(ComposeModel.V.phase, .transition, Int($0 * bpb * 96)) }
+                    stepper(v.phaseTransition / bpb, Self.drifts, "drift") { seq.phase(voice, .transition, Int($0 * bpb * 96)) }
                 }
                 group("Then stays in place for") {
-                    stepper(v.phaseHold / bpb, Self.holds, "hold") { seq.phase(ComposeModel.V.phase, .holdTime, Int($0 * bpb * 96)) }
+                    stepper(v.phaseHold / bpb, Self.holds, "hold") { seq.phase(voice, .holdTime, Int($0 * bpb * 96)) }
                 }
             }
         }
@@ -1081,31 +1495,32 @@ private struct KeyPanel: View {
 
 /// Harmonize: the style of the reading, its texture and pace, another reading, and the chords as numerals.
 private struct HarmonyPanel: View {
+    let id: Int
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
 
     var body: some View {
-        let h = model.harmony
+        let h = model.player(id)?.harmony ?? ComposeModel.HarmonySettings()
         VStack(alignment: .leading, spacing: 12) {
-            Text(model.chordNames(seq)).font(Typeface.text(22)).foregroundStyle(c.ink)
+            Text(model.chordNames(id, seq)).font(Typeface.text(22)).foregroundStyle(c.ink)
                 .accessibilityIdentifier("harmony.chords")
             HStack(alignment: .top, spacing: 24) {
                 group("Style") {
                     ForEach(ComposeModel.HarmonySettings.styles.indices, id: \.self) { i in
-                        Chip(text: ComposeModel.HarmonySettings.styles[i], on: h.style == i) { model.setHarmony(seq) { $0.style = i } }
+                        Chip(text: ComposeModel.HarmonySettings.styles[i], on: h.style == i) { model.setHarmony(id, seq) { $0.style = i } }
                     }
                 }
                 group("Texture") {
-                    Chip(text: "Held", on: h.texture == 0) { model.setHarmony(seq) { $0.texture = 0 } }
-                    Chip(text: "Pulsed", on: h.texture == 1) { model.setHarmony(seq) { $0.texture = 1 } }
+                    Chip(text: "Held", on: h.texture == 0) { model.setHarmony(id, seq) { $0.texture = 0 } }
+                    Chip(text: "Pulsed", on: h.texture == 1) { model.setHarmony(id, seq) { $0.texture = 1 } }
                 }
                 group("A chord every") {
-                    Chip(text: "Bar", on: !h.halfBar) { model.setHarmony(seq) { $0.halfBar = false } }
-                    Chip(text: "Half bar", on: h.halfBar) { model.setHarmony(seq) { $0.halfBar = true } }
+                    Chip(text: "Bar", on: !h.halfBar) { model.setHarmony(id, seq) { $0.halfBar = false } }
+                    Chip(text: "Half bar", on: h.halfBar) { model.setHarmony(id, seq) { $0.halfBar = true } }
                 }
                 Spacer()
-                Button { model.anotherReading(seq) } label: {
+                Button { model.anotherReading(id, seq) } label: {
                     VStack(spacing: 3) {
                         Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16))
                         Text("Another reading").font(Typeface.text(12))

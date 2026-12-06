@@ -1305,6 +1305,12 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     sc.beatsPerBar = clampv(geti(j, "beatsPerBar", 4), 1, 32);
     if (auto* t = j.get("tonic")) { if (!t->isString() || !parsePitchClass(t->asString(), sc.tonic)) { if (err) *err = "bad tonic"; return false; } }
     sc.scale = gets(j, "scale", "major");
+    {
+        std::string k = std::to_string(sc.tonic) + "/" + sc.scale + "/";
+        if (auto* hm = j.get("harmony")) k += hm->dump();
+        if (auto* cf = j.get("chordFollow")) k += cf->dump();
+        sc.keyHash = fnv1a64(k);
+    }
     if (auto* cf = j.get("chordFollow")) {
         int f;
         if (!parseFollow(*cf, f, false)) { if (err) *err = "scene chordFollow must be root|tones|key|fixed"; return false; }

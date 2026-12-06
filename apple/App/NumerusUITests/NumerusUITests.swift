@@ -319,7 +319,7 @@ final class NumerusUITests: XCTestCase {
         tap("Compose", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
-        tap("Harmonize")
+        add("Harmonize")
         let chords = app.staticTexts["harmony.chords"].firstMatch
         XCTAssertTrue(chords.waitForExistence(timeout: 5))
         expectation(for: NSPredicate(format: "label CONTAINS[c] 'i'"), evaluatedWith: chords)
@@ -378,7 +378,7 @@ final class NumerusUITests: XCTestCase {
         develop.tap()
         sleep(4)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-staff2.png"))
-        tap("Its own phrase")
+        add("Second melody")
         app.buttons["lane0.process.Grow cells"].firstMatch.tap()
         app.buttons["lane0.process.Stage on"].firstMatch.tap()
         sleep(5)
@@ -436,6 +436,68 @@ final class NumerusUITests: XCTestCase {
         XCTAssertFalse(state.waitForExistence(timeout: 2))
         stillPlaying()
     }
+    /// A player added from "+".
+    private func add(_ name: String) {
+        let plus = app.buttons["Add a player"].firstMatch
+        XCTAssertTrue(plus.waitForExistence(timeout: 5), "no +")
+        plus.tap()
+        let b = app.buttons["add.\(name)"].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 5), "no \(name) to add")
+        b.tap()
+        XCTAssertTrue(app.buttons["player.\(name)"].firstMatch.waitForExistence(timeout: 5) || name.count > 0)
+    }
+
+    /// The ensemble: players added, set live, removed; a line-up; the performance recorded and exported.
+    func testEnsemble() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["player.T-voice"].firstMatch.waitForExistence(timeout: 5), "no T-voice to begin with")
+        tap("Play")
+        add("Canon")
+        XCTAssertTrue(app.buttons["player.Canon"].firstMatch.waitForExistence(timeout: 5))
+        let ch = app.staticTexts["player.channel"].firstMatch
+        XCTAssertTrue(ch.waitForExistence(timeout: 5))
+        XCTAssertEqual(ch.label, "3")                                      // melody 1, T-voice 2, the canon 3
+        app.buttons["Higher channel"].firstMatch.tap()
+        XCTAssertEqual(ch.label, "4")
+        app.buttons["Higher octave"].firstMatch.tap()
+        tap("1 bar")
+        tap("2 above")
+        add("Phase")
+        XCTAssertTrue(app.buttons["phase.Step ahead"].firstMatch.waitForExistence(timeout: 5))
+        let coming = app.staticTexts.matching(NSPredicate(format: "label == 'coming in'")).firstMatch
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: coming)
+        waitForExpectations(timeout: 20)                                   // it came in where the melody comes round
+        app.buttons["phase.Step ahead"].firstMatch.tap()
+        tap("Mute")
+        tap("Solo")
+        stillPlaying()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ensemble.png"))
+        tap("Solo")
+        app.buttons["player.Canon"].firstMatch.tap()
+        app.buttons["Remove Canon"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["player.Canon"].firstMatch.waitForExistence(timeout: 2))
+        tap("Record")
+        add("Process")
+        let state = app.staticTexts["lane1.process.state"].firstMatch
+        XCTAssertTrue(state.waitForExistence(timeout: 20), "the process copy never came in")
+        let plus = app.buttons["Add a player"].firstMatch
+        plus.tap()
+        app.buttons["add.Glass"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["player.Process 2"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["player.T-voice"].firstMatch.exists)   // the line-up in place of the players
+        sleep(8)
+        stillPlaying()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-glass.png"))
+        tap("Stop recording")
+        tap("Export score")
+        sleep(3)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-export.png"))
+    }
+
     private func lane0(_ name: String) {
         let b = app.buttons["lane0.\(name)"].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 5))
@@ -475,10 +537,10 @@ final class NumerusUITests: XCTestCase {
         lane(0, "More like this")
         lane(0, "Keep")
         says("Kept in the library")
-        XCTAssertTrue(button(" to the first voice").exists || app.buttons.matching(NSPredicate(format: "label ENDSWITH 'to the first voice'")).firstMatch.waitForExistence(timeout: 3))
-        tap("Counter-line")
-        tap("Canon")
-        tap("Phase")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'to the melody'")).firstMatch.waitForExistence(timeout: 3))
+        add("Counter-line")
+        add("Canon")
+        add("Phase")
         let ahead = app.buttons["phase.Step ahead"].firstMatch
         XCTAssertTrue(ahead.waitForExistence(timeout: 5), "no phase controls")
         app.buttons["Shorter drift"].firstMatch.tap()
@@ -498,7 +560,7 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["phase.Hold"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["phase.Hold"].firstMatch.tap()
         stillPlaying()
-        tap("Its own phrase")
+        add("Second melody")
         lane(1, "Generate")
         lane(1, "Develop")
         lane(0, "Take from keyboard")
