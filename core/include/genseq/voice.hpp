@@ -610,7 +610,8 @@ struct Voice {
     VoiceClock phaseRef;                           // the clock as it would run unphased: the offset is measured against it
     int32_t phaseSkips = 0;                        // whole steps skipped (+) or played again (−) by discrete phasing
     bool phaseAuto = false;                        // transitions follow one another by themselves
-    bool phaseReturn = false;                      // a glide back into alignment is under way
+    bool phaseReturn = false;                      // a glide back into alignment (or to a chosen offset) is under way
+    double phaseGoal = 0;                          // where that glide goes, in steps ahead
     int heldPitch = -1;                    // UntilNext / Drone single held note bookkeeping
     uint32_t heldToken = 0;
 

@@ -60,6 +60,17 @@ bool phraseSimplify(const Phrase& in, Phrase& out);
 // half becomes the answer to its first). The answer closes on the tonic.
 void phraseAnswer(const Phrase& in, Phrase& out);
 
+// --- gestures on the phrase (docs/TOUCH.md) ------------------------------------------------------------
+// A contour traced over the span [from, to): `curve` holds n heights (0 low … 1 high) spread evenly across it. The
+// notes in the span keep their times and take pitches that follow the curve: where it rises by half a scale
+// step or more between two notes, the second is higher; where it falls, lower. `seed` makes other choices where the curve
+// allows them. False if no note is in the span or nothing changed.
+bool phraseContour(const Phrase& in, int from, int to, const float* curve, int n, uint32_t seed, Phrase& out);
+// A rhythm tapped over the span: a note at each of the n onsets (ticks, within [from, to)) with its velocity. The
+// span's pitches, in their order, are spread over the new notes (passing between them where there are more notes
+// than pitches; `seed` chooses which way). Notes outside the span stay. False if nothing changed.
+bool phraseRhythm(const Phrase& in, int from, int to, const int32_t* at, const uint8_t* vel, int n, uint32_t seed, Phrase& out);
+
 // --- processes (docs/DIRECTION.md §5.1) ---------------------------------------------------------------
 // Glass's additive and subtractive cells. The phrase falls into cells (two to four notes, each beginning on a beat
 // where it can). Level 0 is the phrase as written. Above 0 the cells are repeated, one more time each level, cell by

@@ -157,6 +157,7 @@ public struct EngineState: Sendable {
         public var cycles = 0, cyclePos = 0, cycleLen = 0
         /// In beats: where its pattern last began (at or before now; −1 not known), and the pattern's length.
         public var cycleStart = -1.0, cycleBeats = 0.0
+        public var phaseGoal = 0.0                 // phaseState 3: where the glide goes, in steps ahead
         /// The MIDI note its tonic is placed nearest.
         public var registerBase = 60
         public init(step: Int64 = 0, notes: [UInt8] = [], muted: Bool = false, channel: Int = 1) {
@@ -213,7 +214,7 @@ public struct EngineState: Sendable {
             o.phaseTransition = v.phase_transition; o.phaseHold = v.phase_hold
             o.cycles = Int(v.cycles); o.cyclePos = Int(v.cycle_pos); o.cycleLen = Int(v.cycle_len)
             o.registerBase = Int(v.register_base)
-            o.cycleStart = v.cycle_start; o.cycleBeats = v.cycle_beats
+            o.cycleStart = v.cycle_start; o.cycleBeats = v.cycle_beats; o.phaseGoal = v.phase_goal
             return o
         }
         lateEvents = Int(s.late_events)
@@ -576,7 +577,8 @@ public final class Sequencer: ObservableObject {
     /// A request still waiting (a variation or a phrase) is dropped.
     /// Phase ops: 0 go, 1 hold, 2 step ahead, 3 step behind, 4 return, 5 mode (1 discrete),
     /// 6 drift time, 7 hold time (both in 1/96 quarter), 8 reverse.
-    public enum PhaseOp: Int32 { case go = 0, hold, forward, back, returnToUnison, mode, transition, holdTime, reverse }
+    /// target: glide to an offset (value in thousandths of a step ahead), then stay there.
+    public enum PhaseOp: Int32 { case go = 0, hold, forward, back, returnToUnison, mode, transition, holdTime, reverse, target }
     public func phase(_ v: Int, _ op: PhaseOp, _ value: Int = 0) {
         gs_host_voice_phase(host, Int32(v), op.rawValue, Int32(value))
     }

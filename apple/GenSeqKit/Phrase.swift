@@ -49,6 +49,24 @@ public struct Phrase: Equatable, Codable, Sendable {
         var i = c, out = gs_phrase()
         return gs_phrase_simplify(&i, &out) == 1 ? Phrase(out) : nil
     }
+    /// A contour traced over the span [from, to) in ticks (heights 0 … 1 spread evenly across it): the notes there
+    /// keep their times and follow the curve. Nil if nothing would change.
+    public func contour(from: Int, to: Int, curve: [Float], seed: UInt32) -> Phrase? {
+        guard !curve.isEmpty else { return nil }
+        var i = c, out = gs_phrase()
+        let ok = curve.withUnsafeBufferPointer { gs_phrase_contour(&i, Int32(from), Int32(to), $0.baseAddress, Int32($0.count), seed, &out) }
+        return ok == 1 ? Phrase(out) : nil
+    }
+    /// A rhythm tapped over the span: a note at each tap (ticks, velocity), the span's pitches spread over them.
+    public func rhythm(from: Int, to: Int, taps: [(at: Int, vel: Int)], seed: UInt32) -> Phrase? {
+        guard !taps.isEmpty else { return nil }
+        var i = c, out = gs_phrase()
+        let at = taps.map { Int32($0.at) }, vel = taps.map { UInt8(clamping: $0.vel) }
+        let ok = at.withUnsafeBufferPointer { a in vel.withUnsafeBufferPointer { v in
+            gs_phrase_rhythm(&i, Int32(from), Int32(to), a.baseAddress, v.baseAddress, Int32(a.count), seed, &out) } }
+        return ok == 1 ? Phrase(out) : nil
+    }
+
     public func answered() -> Phrase {
         var i = c, out = gs_phrase()
         gs_phrase_answer(&i, &out)

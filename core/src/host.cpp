@@ -751,6 +751,7 @@ void EngineHost::publish(uint64_t nowNs) {
         o.var_serial = v.var.serial;
         o.var_at = !v.var.pending ? -1.0 : (v.var.pendingCycle ? -2.0 : static_cast<double>(v.var.pendingAt) / static_cast<double>(genseq::kQuarter));
         o.phase_offset = eng_->phaseOffsetSteps(v);
+        o.phase_goal = v.phaseGoal;
         o.cycles = static_cast<uint32_t>(v.cycles);
         o.register_base = static_cast<int16_t>(v.cfg.registerBase);
         o.cycle_pos = v.rpos; o.cycle_len = v.mem.current().rhythm.length;
@@ -990,6 +991,22 @@ void gs_phrase_answer(const gs_phrase* in, gs_phrase* out) {
     fromC(in, a);
     genseq::phraseAnswer(a, b);
     toC(b, out);
+}
+int gs_phrase_contour(const gs_phrase* in, int from, int to, const float* curve, int n, uint32_t seed, gs_phrase* out) {
+    if (!in || !out) return 0;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    const bool ok = genseq::phraseContour(a, from, to, curve, n, seed, b);
+    toC(b, out);
+    return ok ? 1 : 0;
+}
+int gs_phrase_rhythm(const gs_phrase* in, int from, int to, const int32_t* at, const uint8_t* vel, int n, uint32_t seed, gs_phrase* out) {
+    if (!in || !out) return 0;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    const bool ok = genseq::phraseRhythm(a, from, to, at, vel, n, seed, b);
+    toC(b, out);
+    return ok ? 1 : 0;
 }
 int gs_notate(const gs_phrase* p, int tonic, int scale, int register_base, gs_nevent* events, int cap,
               gs_nmeasure* measures, int mcap, gs_ninfo* info) {
@@ -1269,7 +1286,7 @@ int gs_host_voice_get_phrase(gs_host* h, int v, gs_phrase* out) {
 }
 
 int gs_host_voice_phase(gs_host* h, int v, int op, int value) {
-    if (op < 0 || op > static_cast<int>(genseq::PhaseOp::Reverse)) return 0;
+    if (op < 0 || op > static_cast<int>(genseq::PhaseOp::Target)) return 0;
     return voiceCmd(h, genseq::CommandType::PhaseControl, v, op, value);
 }
 int gs_host_voice_record(gs_host* h, int v, int source, int bars) { return voiceCmd(h, genseq::CommandType::RecordPattern, v, source, std::clamp(bars, 1, 64)); }

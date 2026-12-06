@@ -66,6 +66,7 @@ typedef struct {
     int16_t register_base;       /* the MIDI note its tonic is placed nearest */
     double cycle_start;          /* beats: where its pattern last began, at or before now (−1: not known) */
     double cycle_beats;          /* the pattern's written length in beats */
+    double phase_goal;           /* phase_state 3: where the glide goes, in steps ahead (0: unison) */
 } gs_voice_state;
 
 /* A note starting or ending, as it sounds: for drawing what the voices play. */
@@ -252,6 +253,10 @@ int gs_phrase_develop(const gs_phrase* in, uint32_t seed, gs_phrase* out);      
 const char* gs_phrase_develop_name(int step);
 int gs_phrase_simplify(const gs_phrase* in, gs_phrase* out);                        /* 0: it cannot be simpler */
 void gs_phrase_answer(const gs_phrase* in, gs_phrase* out);
+/* Gestures on the phrase (phrase.hpp): a traced contour; a tapped rhythm. Over the span [from, to) in ticks. 0 if
+   nothing changed (out is then the phrase as it was). */
+int gs_phrase_contour(const gs_phrase* in, int from, int to, const float* curve, int n, uint32_t seed, gs_phrase* out);
+int gs_phrase_rhythm(const gs_phrase* in, int from, int to, const int32_t* at, const uint8_t* vel, int n, uint32_t seed, gs_phrase* out);
 /* Notation (notation.hpp): the phrase written once in the key (tonic pitch class, scale index) as a voice with this
    register base plays it. Fills up to `cap` events and `mcap` measures; returns the events (−1: too many). */
 typedef struct {

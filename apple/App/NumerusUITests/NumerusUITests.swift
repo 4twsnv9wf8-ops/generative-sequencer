@@ -582,6 +582,61 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-ostinato-drawn.png"))
     }
 
+    func testTouchSurface() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        app.buttons["Touch"].firstMatch.tap()
+        let plane = app.otherElements["touch.plane"].firstMatch
+        XCTAssertTrue(plane.waitForExistence(timeout: 5))
+        // a shape by button: tried, another way, back
+        app.buttons["touch.shape.Rising"].firstMatch.tap()
+        let trying = app.staticTexts["touch.trying"].firstMatch
+        XCTAssertTrue(trying.waitForExistence(timeout: 5))
+        XCTAssertTrue(trying.label.contains("rising contour"), trying.label)
+        app.buttons["touch.Another way"].firstMatch.tap()
+        app.buttons["touch.Back"].firstMatch.tap()
+        XCTAssertFalse(trying.waitForExistence(timeout: 1))
+        let status = app.staticTexts["touch.status"].firstMatch
+        XCTAssertTrue(status.label.contains("Back to before"), status.label)
+        // a contour traced by hand, kept
+        let a = plane.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.9))
+        let b = plane.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1))
+        a.press(forDuration: 0.05, thenDragTo: b)
+        XCTAssertTrue(trying.waitForExistence(timeout: 5))
+        XCTAssertTrue(trying.label.contains("rising contour"), trying.label)
+        app.buttons["touch.Keep"].firstMatch.tap()
+        XCTAssertTrue(status.label.contains("Kept"), status.label)
+        // a rhythm tapped
+        app.buttons["touch.mode.Rhythm"].firstMatch.tap()
+        for x in [0.04, 0.2, 0.33] { plane.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap() }
+        XCTAssertTrue(trying.waitForExistence(timeout: 5))
+        XCTAssertTrue(trying.label.contains("taps"), trying.label)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-touch.png"))
+        app.buttons["touch.Back"].firstMatch.tap()
+        // a span chosen
+        app.buttons["touch.mode.Span"].firstMatch.tap()
+        plane.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5)).press(forDuration: 0.05, thenDragTo: plane.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)))
+        XCTAssertTrue(app.staticTexts["touch.span"].firstMatch.waitForExistence(timeout: 3))
+        // phasing by hand
+        add("Phase")
+        let strip = app.otherElements["phase.strip"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        strip.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.75)).press(forDuration: 0.05, thenDragTo: strip.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.75)))
+        let state = app.staticTexts["phase.state"].firstMatch
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'gliding to'"), evaluatedWith: state)
+        waitForExpectations(timeout: 5)
+        let offset = app.staticTexts["phase.offset"].firstMatch
+        expectation(for: NSPredicate(format: "label CONTAINS 'ahead'"), evaluatedWith: offset)
+        waitForExpectations(timeout: 20)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-touch-phase.png"))
+        app.buttons["Controls"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["lane0.Generate"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testKeyMotion() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]

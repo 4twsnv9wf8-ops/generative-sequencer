@@ -1878,15 +1878,21 @@ void Engine::phaseControl(Voice& v, PhaseOp op, int32_t value, MusicalTime t) {
             v.phaseDir = static_cast<int8_t>(op == PhaseOp::Forward ? 1 : -1);
             v.phaseNext = t;
             break;
-        case PhaseOp::Return: {
+        case PhaseOp::Return: case PhaseOp::Target: {
             v.phaseAuto = false;
             settle();
+            const bool discrete = pc.mode == PhasingConfig::Mode::Discrete;
+            // where it goes, in voice time ahead of the reference (by whole steps when it moves by steps)
+            MusicalTime goal = op == PhaseOp::Target ? static_cast<MusicalTime>(static_cast<i128>(clampv(value, -64000, 64000)) * step / 1000) : 0;
+            if (discrete) goal = static_cast<MusicalTime>(std::llround(static_cast<double>(goal) / static_cast<double>(step))) * step;
+            v.phaseGoal = op == PhaseOp::Target ? static_cast<double>(goal) / static_cast<double>(step) : 0.0;
             const MusicalTime drift = v.clock.voiceTime(t) - v.phaseRef.voiceTime(t);
-            if (pc.mode == PhasingConfig::Mode::Discrete || drift == 0) {   // whole steps: at once
-                for (; v.phaseSkips > 0; --v.phaseSkips) rewindStep(v);
-                for (; v.phaseSkips < 0; ++v.phaseSkips) skipStepSilently(v);
+            const int want = static_cast<int>(goal / step);
+            if (discrete || drift == goal - want * step) {               // whole steps: at once
+                for (; v.phaseSkips > want; --v.phaseSkips) rewindStep(v);
+                for (; v.phaseSkips < want; ++v.phaseSkips) skipStepSilently(v);
             }
-            const MusicalTime off = v.clock.voiceTime(t) - v.phaseRef.voiceTime(t) + v.phaseSkips * step;
+            const MusicalTime off = v.clock.voiceTime(t) - v.phaseRef.voiceTime(t) + v.phaseSkips * step - goal;
             if (off == 0) break;
             // a glide at the drift's own pace: as long as a transition takes for each step to undo
             const MusicalTime per = std::max<MusicalTime>(kQuarter, pc.transition);
@@ -2837,7 +2843,7 @@ void Engine::apply(const Command& c, OutBuffer& out) {
             break;
         }
         case CommandType::PhaseControl:
-            phaseControl(v, static_cast<PhaseOp>(clampv(c.a, 0, static_cast<int32_t>(PhaseOp::Reverse))), c.b, now_);
+            phaseControl(v, static_cast<PhaseOp>(clampv(c.a, 0, static_cast<int32_t>(PhaseOp::Target))), c.b, now_);
             break;
         case CommandType::Take: {
             if (c.a == 0) { v.takePlaying = false; break; }

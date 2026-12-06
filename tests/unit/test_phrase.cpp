@@ -248,3 +248,59 @@ TEST_CASE("compose scene: a generated phrase, each way of accompanying it, and a
     gs_host_stop(h); run(0.1);
     gs_host_destroy(h);
 }
+
+TEST_CASE("phrase gestures: a traced contour is followed; the rhythm and what lies outside the span stay") {
+    Phrase p;
+    p.length = p.bar = 4 * kPhraseTPQ;
+    for (int i = 0; i < 8; ++i) { PhraseNote x; x.degree = static_cast<int16_t>(i % 2 ? 2 : 0); x.at = i * kPhraseTPQ / 2; x.len = kPhraseTPQ / 2; p.notes.push_back(x); }
+    const float rising[2] = {0.0f, 1.0f}, arch[3] = {0.0f, 1.0f, 0.0f};
+    for (uint32_t seed : {0u, 1u, 7u, 99u}) {
+        Phrase out;
+        REQUIRE(phraseContour(p, 0, p.length, rising, 2, seed, out));
+        REQUIRE(out.notes.size() == p.notes.size());
+        for (std::size_t i = 0; i < out.notes.size(); ++i) {
+            CHECK_EQ(out.notes[i].at, p.notes[i].at);                   // the rhythm stays
+            CHECK_EQ(out.notes[i].len, p.notes[i].len);
+            if (i) CHECK(out.notes[i].degree > out.notes[i - 1].degree);   // eight notes over a rise of an octave: each higher
+        }
+        REQUIRE(phraseContour(p, 0, p.length, arch, 3, seed, out));
+        int top = 0;
+        for (std::size_t i = 1; i < out.notes.size(); ++i) if (out.notes[i].degree > out.notes[static_cast<std::size_t>(top)].degree) top = static_cast<int>(i);
+        CHECK(top >= 2); CHECK(top <= 5);                                // the highest in the middle
+        CHECK(out.notes.back().degree < out.notes[static_cast<std::size_t>(top)].degree);
+        CHECK(out.notes[0].degree < out.notes[static_cast<std::size_t>(top)].degree);
+    }
+    Phrase half;                                                        // over the second half only
+    REQUIRE(phraseContour(p, 2 * kPhraseTPQ, 4 * kPhraseTPQ, rising, 2, 3, half));
+    for (int i = 0; i < 4; ++i) CHECK(half.notes[static_cast<std::size_t>(i)] == p.notes[static_cast<std::size_t>(i)]);
+    Phrase none;
+    CHECK(!phraseContour(p, 4 * kPhraseTPQ, 5 * kPhraseTPQ, rising, 2, 3, none));   // no note there
+}
+
+TEST_CASE("phrase gestures: a tapped rhythm puts a note at each tap, the span's pitches spread over them") {
+    Phrase p;
+    p.length = p.bar = 4 * kPhraseTPQ;
+    for (int i = 0; i < 4; ++i) { PhraseNote x; x.degree = static_cast<int16_t>(i * 2); x.at = i * kPhraseTPQ; x.len = kPhraseTPQ; p.notes.push_back(x); }
+    // the second half (degrees 4, 6) tapped as five sixteenths
+    const int32_t at[5] = {2 * kPhraseTPQ, 2 * kPhraseTPQ + kPhrase16, 2 * kPhraseTPQ + 3 * kPhrase16, 3 * kPhraseTPQ, 3 * kPhraseTPQ + 2 * kPhrase16};
+    const uint8_t vel[5] = {110, 60, 70, 100, 50};
+    Phrase out;
+    REQUIRE(phraseRhythm(p, 2 * kPhraseTPQ, 4 * kPhraseTPQ, at, vel, 5, 0, out));
+    REQUIRE(out.notes.size() == 7u);
+    CHECK(out.notes[0] == p.notes[0]); CHECK(out.notes[1] == p.notes[1]);
+    for (int i = 0; i < 5; ++i) {
+        const auto& x = out.notes[static_cast<std::size_t>(2 + i)];
+        CHECK_EQ(x.at, at[i]);
+        CHECK_EQ(x.vel, vel[i]);
+        CHECK(x.degree >= 4); CHECK(x.degree <= 6);                     // between the span's own pitches
+    }
+    CHECK_EQ(out.notes[2].degree, 4);                                   // from its first pitch to its last
+    CHECK_EQ(out.notes[6].degree, 6);
+    CHECK_EQ(out.notes[6].at + out.notes[6].len, p.length);
+    // fewer taps than notes: one note, the span's first pitch
+    const int32_t one[1] = {0};
+    REQUIRE(phraseRhythm(p, 0, 2 * kPhraseTPQ, one, vel, 1, 0, out));
+    CHECK_EQ(out.notes.size(), 3u);
+    CHECK_EQ(out.notes[0].degree, 0);
+    CHECK_EQ(out.notes[0].len, 2 * kPhraseTPQ);
+}

@@ -118,3 +118,43 @@ TEST_CASE("phase, directed live: a step by a glide or at once, hold, go, reverse
     gs_host_stop(h); run(0.1);
     gs_host_destroy(h);
 }
+
+TEST_CASE("phase, drawn to a place: it glides to the offset asked for, stays there, and comes back the same way") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    REQUIRE(gs_host_load_file(h, GENSEQ_SOURCE_DIR "/presets/compose.json", err, 256) == 1);
+    std::vector<Ev> got;
+    uint64_t ns = 1'000'000;
+    auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, evs, &got); };
+    auto snap = [&] { gs_snapshot s{}; gs_host_snapshot(h, &s); return s.voices[kPhase]; };
+    const double bar = 3.0;
+    run(0.05);
+    gs_phrase p = quarters(0);
+    REQUIRE(gs_host_voice_set_phrase(h, 0, &p, 2) == 1);
+    REQUIRE(gs_host_voice_set_phrase(h, kPhase, &p, 2) == 1);
+    gs_host_play(h);
+    run(bar);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 6, 2 * 96) == 1);         // a step drifts over half a bar
+    REQUIRE(gs_host_voice_phase(h, kPhase, 9, 2250) == 1);           // to 2¼ steps ahead
+    run(0.1);
+    CHECK_EQ(int(snap().phase_state), 3);
+    CHECK(std::abs(snap().phase_goal - 2.25) < 1e-9);
+    const double mid = snap().phase_offset;
+    CHECK(mid > 0.0); CHECK(mid < 2.25);                             // on its way, not there at once
+    run(3 * bar);
+    CHECK(std::abs(snap().phase_offset - 2.25) < 1e-6);
+    CHECK_EQ(int(snap().phase_state), 0);
+    run(4 * bar);                                                    // and stays, as long as wanted
+    CHECK(std::abs(snap().phase_offset - 2.25) < 1e-6);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 9, -1000) == 1);          // a step behind, through unison
+    run(6 * bar);
+    CHECK(std::abs(snap().phase_offset + 1.0) < 1e-6);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 5, 1) == 1);              // by steps: whole steps, at once
+    REQUIRE(gs_host_voice_phase(h, kPhase, 9, 2600) == 1);           // what gliding left, it glides back
+    run(6 * bar);
+    CHECK(std::abs(snap().phase_offset - 3.0) < 1e-6);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 4, 0) == 1);              // and back: whole steps at once
+    run(0.1);
+    CHECK(std::abs(snap().phase_offset) < 1e-6);
+    gs_host_destroy(h);
+}

@@ -275,7 +275,7 @@ inline Command cmdVary(int voice, const VarySpec& s, VaryWhen w) { return {Comma
 // Forward / Back: one transition ahead or behind, then it holds; Return: back into alignment (a glide when
 // continuous, at once when discrete); Mode: b = 0 continuous, 1 discrete; Transition / HoldTime: b in 1/96 of a
 // quarter; Reverse: the other direction.
-enum class PhaseOp : int32_t { Go = 0, Hold, Forward, Back, Return, Mode, Transition, HoldTime, Reverse };
+enum class PhaseOp : int32_t { Go = 0, Hold, Forward, Back, Return, Mode, Transition, HoldTime, Reverse, Target };   // Target: value in 1/1000 step
 
 inline Command cmdVaryMemory(int voice, VaryMemOp op, int b = 0, VaryWhen w = VaryWhen::Step) {
     return {CommandType::VaryMemory, static_cast<int8_t>(voice), static_cast<int32_t>(op), b, static_cast<int32_t>(w)};

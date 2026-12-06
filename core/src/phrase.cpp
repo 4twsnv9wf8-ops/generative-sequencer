@@ -501,6 +501,91 @@ void phraseToPattern(const Phrase& ph, Pattern& p) {
     if (p.pitch.length == 0) { p.pitch.length = 1; }
 }
 
+bool phraseContour(const Phrase& in, int from, int to, const float* curve, int n, uint32_t seed, Phrase& out) {
+    out = in;
+    if (!curve || n < 1 || to <= from) return false;
+    int lo = 1 << 30, hi = -(1 << 30), sum = 0, m = 0;
+    for (const auto& x : in.notes) {
+        lo = std::min<int>(lo, x.degree); hi = std::max<int>(hi, x.degree);
+        if (x.at >= from && x.at < to) { sum += x.degree; ++m; }
+    }
+    if (m == 0) return false;
+    auto height = [&](int t) {                                           // the curve where the note begins
+        const float u = std::clamp(static_cast<float>(t - from) / static_cast<float>(to - from), 0.0f, 1.0f) * static_cast<float>(n - 1);
+        const int i = std::min(static_cast<int>(u), n - 1), j = std::min(i + 1, n - 1);
+        const float f = u - static_cast<float>(i);
+        return std::clamp(curve[i] + (curve[j] - curve[i]) * f, 0.0f, 1.0f);
+    };
+    const int width = std::max(7, hi - lo + 2);                            // at least an octave to move in
+    const float base = static_cast<float>(sum) / static_cast<float>(m) - static_cast<float>(width) / 2.0f;
+    uint32_t r = seed * 2654435761U + 0x9e3779b9U;
+    int prev = 0; float prevH = 0; bool first = true;
+    for (auto& x : out.notes) {
+        if (x.at < from || x.at >= to) continue;
+        const float h = height(x.at);
+        int d = static_cast<int>(std::lround(base + h * static_cast<float>(width)));
+        r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+        if (seed && r % 3 == 0) d += (r >> 8) & 1 ? 1 : -1;                  // a choice the curve allows
+        if (!first) {
+            const float rise = (h - prevH) * static_cast<float>(width);
+            if (rise >= 0.5f && d <= prev) d = prev + 1;                     // the curve rises: so does the line
+            else if (rise <= -0.5f && d >= prev) d = prev - 1;
+            else if (std::abs(rise) < 0.5f && std::abs(d - prev) > 1) d = prev + (d > prev ? 1 : -1);   // level: a step at most
+        }
+        x.degree = static_cast<int16_t>(d);
+        x.alter = 0;
+        prev = d; prevH = h; first = false;
+    }
+    return !(out == in);
+}
+
+bool phraseRhythm(const Phrase& in, int from, int to, const int32_t* at, const uint8_t* vel, int n, uint32_t seed, Phrase& out) {
+    out = in;
+    if (!at || n < 1 || to <= from) return false;
+    FixedVector<PhraseNote, kPhraseNotes> src;
+    int before = 0; bool any = false;
+    for (const auto& x : in.notes) {
+        if (x.at >= from && x.at < to) src.push_back(x);
+        else if (x.at < from) { before = x.degree; any = true; }
+    }
+    if (src.empty()) { PhraseNote x; x.degree = static_cast<int16_t>(any ? before : (in.notes.empty() ? 0 : in.notes[0].degree)); src.push_back(x); }
+    int32_t on[kPhraseNotes]; uint8_t vv[kPhraseNotes]; int k = 0;
+    for (int i = 0; i < n && k < kPhraseNotes; ++i) {
+        if (at[i] < from || at[i] >= to) continue;
+        bool dup = false;
+        for (int j = 0; j < k; ++j) if (on[j] == at[i]) { dup = true; vv[j] = std::max(vv[j], vel ? vel[i] : uint8_t{80}); }
+        if (!dup) { on[k] = at[i]; vv[k] = vel ? vel[i] : 80; ++k; }
+    }
+    if (k == 0) return false;
+    for (int i = 1; i < k; ++i)                                           // in time order
+        for (int j = i; j > 0 && on[j - 1] > on[j]; --j) { std::swap(on[j - 1], on[j]); std::swap(vv[j - 1], vv[j]); }
+    Phrase p = in;
+    p.notes.clear();
+    for (const auto& x : in.notes) if (x.at < from || x.at >= to) p.notes.push_back(x);
+    const int ms = static_cast<int>(src.size());
+    for (int i = 0; i < k && p.notes.size() < static_cast<std::size_t>(kPhraseNotes); ++i) {
+        const float pos = k == 1 ? 0.0f : static_cast<float>(i) * static_cast<float>(ms - 1) / static_cast<float>(k - 1);
+        const int a = static_cast<int>(pos), b = std::min(a + 1, ms - 1);
+        const float f = pos - static_cast<float>(a);
+        const PhraseNote& s = src[static_cast<std::size_t>(f < 0.5f ? a : b)];
+        PhraseNote x = s;
+        if (f > 0.01f && f < 0.99f && src[static_cast<std::size_t>(a)].degree != src[static_cast<std::size_t>(b)].degree) {   // between two pitches: passing
+            const float d = static_cast<float>(src[static_cast<std::size_t>(a)].degree) +
+                            f * static_cast<float>(src[static_cast<std::size_t>(b)].degree - src[static_cast<std::size_t>(a)].degree);
+            x.degree = static_cast<int16_t>((seed >> (i % 16)) & 1 ? std::ceil(d) : std::floor(d));
+            x.alter = 0;
+        }
+        x.at = on[i];
+        x.len = (i + 1 < k ? on[i + 1] : to) - on[i];
+        x.vel = vv[i];
+        p.notes.push_back(x);
+    }
+    for (auto& x : p.notes) if (x.at < from && x.at + x.len > on[0]) x.len = std::max(1, on[0] - x.at);   // what came before ends where they begin
+    tidy(p);
+    out = p;
+    return !(out == in);
+}
+
 namespace {
 struct Cells { FixedVector<int, kPhraseNotes> first; int n = 0; };   // the first note of each cell
 void cellsOf(const Phrase& in, Cells& c) {
