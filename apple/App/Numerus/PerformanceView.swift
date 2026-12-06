@@ -1,35 +1,45 @@
 import SwiftUI
 import GenSeqKit
 
-/// The performance page: the piece, its harmony, and what each voice is playing, to listen to and conduct.
+/// The performance page: the stage for the piece made on Compose. It is played here, conducted and recorded,
+/// not edited: tempo, harmony, mute and solo, Record. A scene asked for at launch (`--scene`, for tests and
+/// development) is still shown as before, with its voices and their sheets.
 struct PerformanceView: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @EnvironmentObject var app: AppModel
+    @EnvironmentObject var compose: ComposeModel
+
+    static let launchedScene = ProcessInfo.processInfo.arguments.contains("--scene")
+    /// The Compose piece is what plays (the usual case), rather than a scene asked for at launch.
+    private var stage: Bool { app.current?.id.hasSuffix("compose.json") ?? true }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Header()
+                Header(stage: stage)
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18)
                 HarmonyStrip().padding(.top, 18)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 22)
-                VoiceRolls().padding(.top, 14)
+                if stage { PlayerRolls().padding(.top, 14) } else { VoiceRolls().padding(.top, 14) }
             }
             .padding(.horizontal, 48)
             .padding(.top, 22)
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
+        .onAppear { if !Self.launchedScene { compose.prepare(app) } }
     }
 }
 
 // MARK: Header
 
 private struct Header: View {
+    let stage: Bool
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var app: AppModel
+    @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var c
 
     static let pcNames = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
@@ -99,6 +109,22 @@ private struct Header: View {
                 .accessibilityValue(rec == .waiting ? "from the next bar line" : rec == .off ? "" : "\(s.recorded) messages")
             }
             Rectangle().fill(c.rule).frame(height: 1)
+            if stage {
+                HStack(alignment: .firstTextBaseline, spacing: 22) {
+                    Text(compose.piece ?? "Untitled piece").font(Typeface.title(34)).foregroundStyle(compose.piece == nil ? c.quiet : c.ink)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .accessibilityIdentifier("stage.piece")
+                    Button { app.page = .compose } label: {
+                        Text("Edit on Compose").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Button { app.page = .scenes } label: {
+                        Text("Another piece…").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                }
+            } else {
             HStack(alignment: .firstTextBaseline, spacing: 22) {
                 Text(preset?.title ?? seq.sceneName).font(Typeface.title(34)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.6)
                 Button { saveName = preset.map { $0.mine ? $0.title : "\($0.title), mine" } ?? seq.sceneName; saving = true } label: {
@@ -113,6 +139,7 @@ private struct Header: View {
                     .accessibilityLabel("Undo the last change to the scene")
                 }
                 Spacer()
+            }
             }
         }
         .sheet(item: $recordedFile) { f in RecordingSheet(file: f).themed(c) }
@@ -175,6 +202,62 @@ struct TempoReadout: View {
             .accessibilityLabel("Tempo")
             .accessibilityValue("\(Int(shown)) BPM")
             .accessibilityAdjustableAction { d in seq.setTempo(min(300, max(20, bpm + (d == .increment ? 1 : -1)))) }
+    }
+}
+
+// MARK: Players
+
+/// The piece's players as they play: each one's notes scrolling past, with solo and mute.
+private struct PlayerRolls: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var compose: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Players").font(Typeface.text(17, .medium)).foregroundStyle(c.ink)
+                Spacer()
+            }
+            .frame(minHeight: 44)
+            ForEach(compose.players) { p in
+                let vs = compose.voices(p, seq)
+                let audible = compose.audible(p)
+                let solo = compose.solo == p.id
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(p.name).font(Typeface.text(16)).foregroundStyle(audible ? c.ink : c.quiet).lineLimit(1)
+                        Text(p.technique.name.lowercased() + String(format: " · ch %02d", p.channel))
+                            .font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1)
+                    }
+                    .frame(width: 150, height: 44, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("stage.\(p.name)")
+                    TimelineView(.animation(paused: !seq.state.playing)) { _ in
+                        Roll(spans: vs.flatMap { $0 < seq.history.count ? seq.history[$0] : [] },
+                             now: seq.state.position(at: ProcessInfo.processInfo.systemUptime),
+                             beatsPerBar: seq.state.beatsPerBar, muted: !audible)
+                    }
+                    .frame(height: 44)
+                    Button { compose.toggleSolo(p.id, seq) } label: {
+                        Text("Solo").font(Typeface.text(15, solo ? .semibold : .regular))
+                            .frame(width: 60, height: 44)
+                            .modifier(InkChoice(on: solo))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(solo ? "End the solo" : "Solo \(p.name)")
+                    Button { compose.live(p.id, seq) { $0.muted.toggle() } } label: {
+                        Text(p.muted ? "Muted" : "Mute").font(Typeface.text(15, p.muted ? .semibold : .regular))
+                            .frame(width: 72, height: 44)
+                            .modifier(InkChoice(on: p.muted))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(p.muted ? "Unmute \(p.name)" : "Mute \(p.name)")
+                }
+                .padding(.vertical, 6)
+                .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
+            }
+        }
     }
 }
 

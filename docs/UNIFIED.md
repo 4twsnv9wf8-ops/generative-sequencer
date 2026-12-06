@@ -54,6 +54,22 @@ title bars:
 
 The Paper and Studio palettes are no longer reached. Light and dark choose the ink palette, light or inverted.
 
+## Pieces
+
+What you make on Compose can be kept under a name. **Save…**, beside Export, keeps the players, their phrases
+and settings, the key and its motion, and the tempo. The piece's name then shows beside the bar and player count.
+Scenes lists **Your pieces** first: tap one to open it on Compose as it was saved. Hold it to rename or delete it.
+Pieces are kept on the iPad (`composePieces`).
+
+## Performance: the stage
+
+Performance plays the piece on Compose; it does not edit it. Play, tempo, bar and chord, Record; the harmony
+strip to conduct (next chord, hold, resolve, a chord, the key); then each player with its notes scrolling past,
+Solo and Mute (the same as on Compose). **Edit on Compose** and **Another piece…** lead off it. It no longer saves
+scenes of its own, and Scenes no longer lists them: the engine scenes (Satie techniques, form, automation, the
+voice sheets) are reached only with `--scene` at launch, for tests and development, until each is brought to
+Compose or let go.
+
 ## Not yet
 
 - The page still scrolls as one; the field's gestures take priority over scrolling.

@@ -421,7 +421,7 @@ final class ComposeModel: ObservableObject {
     // --- kept between launches --------------------------------------------------------------------------------
     /// The ensemble as it was left: its players and their settings, the phrases (with some of their history), the
     /// key's motion and the tempo. Written within two seconds of a change; read when the app starts.
-    private struct Saved: Codable {
+    struct Saved: Codable {
         var players: [Player]
         var lanes: [Lane]
         var nextId: Int
@@ -431,22 +431,30 @@ final class ComposeModel: ObservableObject {
         var keyMotion: KeyMotion.Settings
         var tempo: Double?
         var keyPedal: Int?
+        var piece: String?               // the piece it was saved as or opened from
     }
     private static let savedKey = "composeEnsemble"
     private weak var seqRef: Sequencer?
     private var savedTempo: Double?
     private var saving: AnyCancellable?
 
-    private func saveNow() {
+    private func snapshot() -> Saved {
         var ls = lanes
         for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
-        let s = Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
-                      keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal)
-        if let d = try? JSONEncoder().encode(s) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
+        return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
+                     keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece)
+    }
+    private func saveNow() {
+        if let d = try? JSONEncoder().encode(snapshot()) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
     }
     private func load() {
-        guard let d = UserDefaults.standard.data(forKey: Self.savedKey), let s = try? JSONDecoder().decode(Saved.self, from: d),
-              s.players.first?.technique == .melody, !s.lanes.isEmpty, s.lanes[0].player == 0 else { return }
+        guard let d = UserDefaults.standard.data(forKey: Self.savedKey), let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
+        apply(s)
+    }
+    private func apply(_ s: Saved) {
+        guard s.players.first?.technique == .melody, !s.lanes.isEmpty, s.lanes[0].player == 0 else { return }
+        piece = s.piece
+        entering.removeAll()
         players = s.players
         lanes = s.lanes
         nextId = max(s.nextId, (s.players.map(\.id).max() ?? 0) + 1)
@@ -459,7 +467,56 @@ final class ComposeModel: ObservableObject {
         for i in lanes.indices where lanes[i].phrase != nil { lanes[i].status = "As you left it" }
     }
 
+    // --- pieces: the ensemble saved under a name, to open again (listed on the Scenes page) --------------------
+    struct Piece: Codable, Identifiable, Equatable {
+        var id = UUID()
+        var name: String
+        var date: Date
+        var key: String
+        var tempo: Int
+        var players: Int
+        var saved: Saved
+        static func == (a: Piece, b: Piece) -> Bool { a.id == b.id && a.name == b.name && a.date == b.date }
+    }
+    @Published var pieces: [Piece] = []
+    @Published var piece: String?                     // the piece this ensemble was saved as or opened from
+    private static let piecesKey = "composePieces"
+    private func savePieces() { if let d = try? JSONEncoder().encode(pieces) { UserDefaults.standard.set(d, forKey: Self.piecesKey) } }
+
+    /// The ensemble as it is now, under a name: a piece of that name is replaced, else a new one is added.
+    func savePiece(_ name: String, _ seq: Sequencer) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return }
+        piece = n
+        let s = seq.state
+        let p = Piece(name: n, date: Date(), key: "\(Self.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())",
+                      tempo: Int(s.bpm.rounded()), players: players.count, saved: snapshot())
+        if let i = pieces.firstIndex(where: { $0.name == n }) { pieces[i] = p } else { pieces.insert(p, at: 0) }
+        savePieces()
+    }
+    /// A piece opened: its players, phrases, key motion and tempo, played from the next load of the scene.
+    func open(_ p: Piece, _ app: AppModel) {
+        apply(p.saved)
+        piece = p.name
+        ready = false
+        if app.page == .compose { prepare(app) }
+        app.page = .compose
+    }
+    func renamePiece(_ p: Piece, to name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, let i = pieces.firstIndex(where: { $0.id == p.id }) else { return }
+        if piece == pieces[i].name { piece = n }
+        pieces[i].name = n
+        savePieces()
+    }
+    func deletePiece(_ p: Piece) {
+        pieces.removeAll { $0.id == p.id }
+        savePieces()
+    }
+    static func noteName(_ pc: Int) -> String { ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((pc % 12) + 12) % 12] }
+
     init() {
+        if let d = UserDefaults.standard.data(forKey: Self.piecesKey), let k = try? JSONDecoder().decode([Piece].self, from: d) { pieces = k }
         if let d = UserDefaults.standard.data(forKey: "composeLibrary"), let k = try? JSONDecoder().decode([Kept].self, from: d) { library = k }
         if let d = UserDefaults.standard.data(forKey: "composeLived"), let k = try? JSONDecoder().decode([Kept].self, from: d) { lived = k }
         if !ProcessInfo.processInfo.arguments.contains("-freshEnsemble") { load() }
@@ -1224,6 +1281,8 @@ final class ComposeModel: ObservableObject {
 struct ComposeView: View {
     @AppStorage("composeSurface") private var surface = "controls"
     @State private var exported: [URL] = []
+    @State private var savingPiece = false
+    @State private var pieceName = ""
     @State private var showVocabulary = false
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var app: AppModel
@@ -1321,6 +1380,22 @@ struct ComposeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Export score")
+            Button { pieceName = model.piece ?? "Piece \(model.pieces.count + 1)"; savingPiece = true } label: {
+                Text("Save…").font(Typeface.text(16)).foregroundStyle(c.ink).frame(minWidth: 52, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Save the piece")
+        }
+        .ask($savingPiece, palette: c) {
+            Ask(title: "Save the piece",
+                message: "The players, their phrases and settings, the key and its motion, and the tempo, as they are now. Open it again from Scenes.",
+                field: $pieceName,
+                choices: model.piece.map { name in
+                    [.init(label: "Replace “\(name)”") { model.savePiece(name, seq); app.message = "Saved “\(name)”" },
+                     .init(label: "Save as a new piece") {
+                         let n = pieceName == name ? "\(name) 2" : pieceName
+                         model.savePiece(n, seq); app.message = "Saved “\(n)”" }]
+                } ?? [.init(label: "Save") { model.savePiece(pieceName, seq); app.message = "Saved “\(pieceName)”" }])
         }
     }
 
@@ -1341,7 +1416,8 @@ struct ComposeView: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
             Spacer()
-            Text("\(bars) bar\(bars == 1 ? "" : "s")  /  \(n) player\(n == 1 ? "" : "s")").font(Typeface.text(13)).foregroundStyle(c.quiet)
+            Text((model.piece.map { "\($0)  /  " } ?? "") + "\(bars) bar\(bars == 1 ? "" : "s")  /  \(n) player\(n == 1 ? "" : "s")").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                .accessibilityIdentifier("compose.piece")
         }
     }
 

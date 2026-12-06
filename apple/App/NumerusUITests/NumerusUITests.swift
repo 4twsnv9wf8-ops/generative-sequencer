@@ -44,6 +44,77 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(button("Play").waitForExistence(timeout: 3))
     }
 
+    /// A piece: the Compose ensemble saved under a name, changed, then opened again from Scenes as it was saved.
+    func testPieces() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        app.buttons["Add a player"].firstMatch.tap()
+        app.buttons["add.Phase pair"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Save the piece"].firstMatch.tap()
+        let field = app.textFields["ask.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        replaceText(field, with: "UI piece")
+        app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap()
+        let piece = app.staticTexts["compose.piece"].firstMatch
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'UI piece'"), evaluatedWith: piece)
+        waitForExpectations(timeout: 5)
+        add("Canon")
+        XCTAssertTrue(app.buttons["player.Canon"].firstMatch.waitForExistence(timeout: 5))
+        tap("Scenes")
+        let row = app.buttons["piece.UI piece"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the piece is not listed")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-pieces.png"))
+        row.tap()
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 10), "the piece did not open on Compose")
+        XCTAssertFalse(app.buttons["player.Canon"].firstMatch.exists, "the piece opened with a player added after it was saved")
+        stillPlaying()
+        tap("Scenes")
+        row.press(forDuration: 1.2)
+        tap("Delete…")
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
+        XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable, "the piece is still listed")
+        tap("Compose")
+    }
+
+    /// Performance as the stage for the Compose piece: its players, mute and solo there and on Compose, no scene saving.
+    func testStage() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Compose", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Add a player"].firstMatch.tap()
+        app.buttons["add.Phase pair"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
+        tap("Play")
+        tap("Performance")
+        XCTAssertTrue(app.staticTexts["stage.piece"].firstMatch.waitForExistence(timeout: 5), "no piece on the stage")
+        XCTAssertTrue(app.otherElements["stage.Melody"].firstMatch.exists || app.staticTexts["stage.Melody"].firstMatch.exists, "no Melody row")
+        XCTAssertFalse(beginning("Save…").exists, "the stage saves scenes")
+        stillPlaying()
+        tap("Mute Phase")
+        XCTAssertTrue(button("Unmute Phase").waitForExistence(timeout: 3))
+        tap("Solo Melody")
+        XCTAssertTrue(button("End the solo").waitForExistence(timeout: 3))
+        sleep(2)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-stage.png"))
+        tap("End the solo")
+        tap("Unmute Phase")
+        tap("Edit on Compose")
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
+        stillPlaying()
+        tap("Scenes")
+        XCTAssertTrue(app.staticTexts["Your pieces"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Your scenes"].firstMatch.exists, "the old scenes are still listed")
+    }
+
     /// Performance and Scenes in ink, light and inverted: screenshots for review.
     func testInkPages() {
         for dark in [false, true] {
