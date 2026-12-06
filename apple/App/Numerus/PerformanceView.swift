@@ -134,17 +134,14 @@ private struct Header: View {
             }
         }
         .sheet(item: $recordedFile) { f in RecordingSheet(file: f).themed(c) }
-        .alert("Save the scene", isPresented: $saving) {
-            TextField("Name", text: $saveName)
-            if preset?.mine == true {
-                Button("Replace “\(preset!.title)”") { app.save(as: saveName, replace: true) }
-                Button("Save as a new scene") { app.save(as: saveName, replace: false) }
-            } else {
-                Button("Save") { app.save(as: saveName, replace: false) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("With the key, tempo, macros and their modulation, the harmony and character controls, and each voice's settings as they are now.")
+        .ask($saving, palette: c) {
+            Ask(title: "Save the scene",
+                message: "With the key, tempo, macros and their modulation, the harmony and character controls, and each voice's settings as they are now.",
+                field: $saveName,
+                choices: preset?.mine == true
+                    ? [.init(label: "Replace “\(preset!.title)”") { app.save(as: saveName, replace: true) },
+                       .init(label: "Save as a new scene") { app.save(as: saveName, replace: false) }]
+                    : [.init(label: "Save") { app.save(as: saveName, replace: false) }])
         }
     }
 
@@ -513,7 +510,8 @@ struct RecordingSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: "", trailing: [SheetBar.Action(label: "Done", strong: true) { dismiss() }])
             VStack(alignment: .leading, spacing: 16) {
                 Text(file.url.deletingPathExtension().lastPathComponent).font(Typeface.title(26)).foregroundStyle(c.ink)
                 Text("A MIDI file: a track for each voice, with the tempo and the meter, from the bar line where recording began. It is kept in Files › On My iPad › Numerus › Recordings.")
@@ -523,9 +521,8 @@ struct RecordingSheet: View {
                 Spacer()
             }
             .padding(28)
-            .background(c.ground)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.font(Typeface.text(16, .semibold)) } }
         }
+        .background(c.ground)
         .tint(c.accent)
         .presentationDetents([.medium])
     }

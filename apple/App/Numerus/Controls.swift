@@ -288,7 +288,8 @@ struct CustomizeSheet: View {
         let pinned = layout.pinned(scene)
         let others = ControlID.allCases.filter { !pinned.contains($0) }
         let moving = others.filter { $0.reading(seq.state).moving }
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: "Performance layout · \(seq.sceneName)", trailing: [SheetBar.Action(label: "Done", strong: true) { dismiss() }])
             List {
                 Section {
                     ForEach(pinned) { id in row(id, pinned: true) }
@@ -302,11 +303,11 @@ struct CustomizeSheet: View {
                     if !items.isEmpty { Section { ForEach(items) { id in row(id, pinned: false) } } header: { header(g, "") } }
                 }
                 Section {
-                    Picker("Show controls that are moving", selection: Binding(get: { layout.showMoving(scene) }, set: { layout.setShowMoving($0, scene) })) {
-                        Text("Always").tag(true)
-                        Text("Pinned only").tag(false)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Show controls that are moving").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                        Choice(options: ["Always", "Pinned only"], selected: layout.showMoving(scene) ? 0 : 1) { layout.setShowMoving($0 == 0, scene) }
                     }
-                    .pickerStyle(.segmented)
+                    .padding(.vertical, 4)
                     .listRowBackground(c.ground)
                     Button("Reset to the standard layout") { layout.reset(scene) }
                         .font(Typeface.text(15)).foregroundStyle(c.accent).listRowBackground(c.ground)
@@ -315,10 +316,8 @@ struct CustomizeSheet: View {
             .environment(\.editMode, .constant(.active))
             .scrollContentBackground(.hidden)
             .background(c.ground)
-            .navigationTitle("Performance layout · \(seq.sceneName)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.font(Typeface.text(16, .semibold)) } }
         }
+        .background(c.ground)
         .tint(c.accent)
     }
 
@@ -349,18 +348,16 @@ struct AllControlsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: "All controls", trailing: [SheetBar.Action(label: "Done", strong: true) { dismiss() }])
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 28) {
                     ForEach(ControlID.allCases) { id in Fader(id: id, height: 190) }
                 }
                 .padding(28)
             }
-            .background(c.ground)
-            .navigationTitle("All controls")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.font(Typeface.text(16, .semibold)) } }
         }
+        .background(c.ground)
         .tint(c.accent)
     }
 }
@@ -420,8 +417,9 @@ struct LFOEditor: View {
                 Spacer()
                 Toggle("Modulate", isOn: Binding(get: { on }, set: { on = $0; send(force: true) })).labelsHidden()
             }
-            Picker("Shape", selection: sending($shape)) { ForEach(Self.shapeNames, id: \.0) { Text($0.1).tag($0.0) } }
-                .pickerStyle(.segmented)
+            Choice(options: Self.shapeNames.map(\.1), selected: Self.shapeNames.firstIndex { $0.0 == shape } ?? 0) { i in
+                sending($shape).wrappedValue = Self.shapeNames[i].0
+            }
             // The rate as plain buttons, not a menu: the popover redraws with the music thirty times a second,
             // and a menu redrawn while open lost the choice on the iPad (it stayed on 4 bars).
             VStack(alignment: .leading, spacing: 8) {

@@ -93,3 +93,117 @@ struct FitWidth<Content: View>: View {
         }
     }
 }
+
+/// A sheet's top line, in place of the system navigation bar: a quiet action at the left (Cancel), the sheet's
+/// name, and the actions at the right in the accent (the confirming one in the stronger weight), over a fine rule.
+struct SheetBar: View {
+    struct Action {
+        let label: String
+        var strong = false
+        var enabled = true
+        let run: () -> Void
+    }
+    let title: String
+    var leading: [Action] = []
+    var trailing: [Action] = []
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(title).font(Typeface.text(17, .medium)).foregroundStyle(c.ink).lineLimit(1)
+                    .padding(.horizontal, 200)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 2) {
+                    ForEach(leading.indices, id: \.self) { i in button(leading[i], quiet: true) }
+                    Spacer(minLength: 0)
+                    ForEach(trailing.indices, id: \.self) { i in button(trailing[i], quiet: false) }
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 56)
+            Rectangle().fill(c.rule).frame(height: 1)
+        }
+        .background(c.ground)
+    }
+
+    private func button(_ a: Action, quiet: Bool) -> some View {
+        Button(action: a.run) {
+            Text(a.label).font(Typeface.text(16, a.strong ? .semibold : .regular))
+                .foregroundStyle(quiet ? c.ink : c.accent)
+                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!a.enabled)
+        .opacity(a.enabled ? 1 : 0.4)
+    }
+}
+
+/// In place of the system's alerts and confirmation dialogs: a short sheet in the design. The question in the title
+/// type, what it means, an optional name to type, and the choices as outlined buttons (one that removes something
+/// in the accent). Cancel is always first.
+struct Ask: View {
+    struct Choice {
+        let label: String
+        var destructive = false
+        let run: () -> Void
+    }
+    let title: String
+    var message = ""
+    var field: Binding<String>? = nil
+    var placeholder = "Name"
+    let choices: [Choice]
+    var cancel: () -> Void = {}
+    @Environment(\.palette) private var c
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(Typeface.title(24)).foregroundStyle(c.ink).fixedSize(horizontal: false, vertical: true)
+            if !message.isEmpty {
+                Text(message).font(Typeface.text(15)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+            }
+            if let field {
+                TextField(placeholder, text: field)
+                    .font(Typeface.text(18)).foregroundStyle(c.ink)
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
+                    .focused($focused)
+                    .accessibilityIdentifier("ask.field")
+            }
+            HStack(spacing: 10) {
+                Button("Cancel") { cancel(); dismiss() }.buttonStyle(OutlineButtonStyle())
+                ForEach(choices.indices, id: \.self) { i in
+                    let ch = choices[i]
+                    Button { ch.run(); dismiss() } label: {
+                        Text(ch.label).font(Typeface.text(15, .medium)).foregroundStyle(ch.destructive ? c.accent : c.ink)
+                    }
+                    .buttonStyle(OutlineButtonStyle())
+                }
+            }
+            .padding(.top, 6)
+        }
+        .padding(28)
+        .frame(width: 520)
+        .background(c.ground)
+        .onAppear { if field != nil { focused = true } }
+    }
+}
+
+extension View {
+    /// A sheet's content under its `SheetBar`.
+    func sheetBar(_ title: String, leading: [SheetBar.Action] = [], trailing: [SheetBar.Action] = []) -> some View {
+        VStack(spacing: 0) {
+            SheetBar(title: title, leading: leading, trailing: trailing)
+            self.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    /// An `Ask` shown as a sheet only as large as it needs.
+    func ask(_ shown: Binding<Bool>, palette c: Palette, _ make: @escaping () -> Ask) -> some View {
+        sheet(isPresented: shown) {
+            if #available(iOS 18.0, *) { make().environment(\.palette, c).preferredColorScheme(c.scheme).tint(c.accent).presentationSizing(.fitted) }
+            else { make().environment(\.palette, c).preferredColorScheme(c.scheme).tint(c.accent).presentationDetents([.medium]) }
+        }
+    }
+}

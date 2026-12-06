@@ -47,19 +47,21 @@ struct ScenesView: View {
             Rectangle().fill(c.rule).frame(width: 1)
             list
         }
-        .alert("New tag", isPresented: Binding(get: { newTagFor != nil }, set: { if !$0 { newTagFor = nil } })) {
-            TextField("Tag", text: $newTag).textInputAutocapitalization(.never)
-            Button("Add") { if let p = newTagFor { library.addTag(newTag, to: p.id) }; newTag = ""; newTagFor = nil }
-            Button("Cancel", role: .cancel) { newTag = ""; newTagFor = nil }
-        } message: { Text(newTagFor.map { "For \($0.title)" } ?? "") }
-        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $newName)
-            Button("Rename") { if let p = renaming { app.rename(p, to: newName) }; renaming = nil }
-            Button("Cancel", role: .cancel) { renaming = nil }
+        .ask(Binding(get: { newTagFor != nil }, set: { if !$0 { newTagFor = nil } }), palette: c) {
+            Ask(title: "New tag", message: newTagFor.map { "For \($0.title)" } ?? "", field: $newTag, placeholder: "Tag",
+                choices: [.init(label: "Add") { if let p = newTagFor { library.addTag(newTag, to: p.id) }; newTag = ""; newTagFor = nil }],
+                cancel: { newTag = ""; newTagFor = nil })
         }
-        .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let p = deleting { app.delete(p) }; deleting = nil }
-        } message: { Text("Your scene is removed from this iPad.") }
+        .ask(Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), palette: c) {
+            Ask(title: "Rename", field: $newName,
+                choices: [.init(label: "Rename") { if let p = renaming { app.rename(p, to: newName) }; renaming = nil }],
+                cancel: { renaming = nil })
+        }
+        .ask(Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), palette: c) {
+            Ask(title: "Delete “\(deleting?.title ?? "")”?", message: "Your scene is removed from this iPad.",
+                choices: [.init(label: "Delete", destructive: true) { if let p = deleting { app.delete(p) }; deleting = nil }],
+                cancel: { deleting = nil })
+        }
         .sheet(isPresented: $creating) { NewSceneSheet().themed(c).pageSized() }
         .onAppear { if Screenshot.wants("new-scene") { creating = true } }
     }

@@ -19,7 +19,8 @@ struct VoiceSheet: View {
     private var patterned: Bool { ["steps", "euclidean", "turing"].contains(st.engine) }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: "", trailing: [SheetBar.Action(label: "Done", strong: true) { dismiss() }])
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
@@ -80,18 +81,19 @@ struct VoiceSheet: View {
                     if seq.voices.count > 1, let id = info?.id {
                         Button("Remove the voice…") { removing = true }
                             .font(Typeface.text(15)).foregroundStyle(c.accent).padding(.top, 28)
-                            .confirmationDialog("Remove “\(info?.name ?? id)” from the scene?", isPresented: $removing, titleVisibility: .visible) {
-                                Button("Remove", role: .destructive) {
-                                    if app.edit({ Sequencer.scene($0, removingVoice: id) }) { dismiss() }
-                                }
-                            } message: { Text("The scene plays again without it. Save to keep the change.") }
+                            .ask($removing, palette: c) {
+                                Ask(title: "Remove “\(info?.name ?? id)” from the scene?",
+                                    message: "The scene plays again without it. Save to keep the change.",
+                                    choices: [.init(label: "Remove", destructive: true) {
+                                        DispatchQueue.main.async { if app.edit({ Sequencer.scene($0, removingVoice: id) }) { dismiss() } }
+                                    }])
+                            }
                     }
                 }
                 .padding(.horizontal, 32).padding(.bottom, 32)
             }
-            .background(c.ground)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.font(Typeface.text(16, .semibold)) } }
         }
+        .background(c.ground)
         .tint(c.accent)
 
     }

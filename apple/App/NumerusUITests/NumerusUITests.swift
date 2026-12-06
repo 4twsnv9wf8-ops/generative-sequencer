@@ -146,11 +146,11 @@ final class NumerusUITests: XCTestCase {
 
         // save as a new scene, under a name; it becomes the scene shown
         beginning("Save…").tap()
-        let field = app.alerts.textFields.firstMatch
+        let field = app.textFields["ask.field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         replaceText(field, with: "UI test scene")
-        if app.alerts.buttons["Save as a new scene"].exists { app.alerts.buttons["Save as a new scene"].tap() }
-        else { app.alerts.buttons["Save"].tap() }
+        if app.buttons["Save as a new scene"].exists { app.buttons["Save as a new scene"].tap() }
+        else { app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap() }
         XCTAssertTrue(app.staticTexts["UI test scene"].waitForExistence(timeout: 5), "the saved scene is not shown")
 
         // and delete it from the scenes page

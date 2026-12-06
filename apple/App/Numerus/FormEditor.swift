@@ -101,7 +101,14 @@ struct FormEditor: View {
     private var index: Int? { form.sections.firstIndex { $0.id == selected } }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: original == nil ? "A new form" : "Form", leading: [SheetBar.Action(label: "Cancel") { dismiss() }],
+                     trailing: (original != nil ? [SheetBar.Action(label: "Remove the form") {
+                                    if app.edit({ Sequencer.scene($0, setting: "form", to: nil) }) { dismiss() }
+                                }] : []) + [SheetBar.Action(label: "Apply", strong: true) {
+                                    let json = form.json
+                                    if app.edit(goTo: index, { Sequencer.scene($0, setting: "form", to: json) }) { dismiss() }
+                                }])
             HStack(spacing: 0) {
                 sectionList.frame(width: 300)
                 Rectangle().fill(c.rule).frame(width: 1)
@@ -109,27 +116,8 @@ struct FormEditor: View {
                     if let i = index { SectionDetail(section: $form.sections[i], number: i + 1).padding(28) }
                 }
             }
-            .background(c.ground)
-            .navigationTitle(original == nil ? "A new form" : "Form")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                if original != nil {
-                    ToolbarItem(placement: .destructiveAction) {
-                        Button("Remove the form", role: .destructive) {
-                            if app.edit({ Sequencer.scene($0, setting: "form", to: nil) }) { dismiss() }
-                        }
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
-                        let json = form.json
-                        if app.edit(goTo: index, { Sequencer.scene($0, setting: "form", to: json) }) { dismiss() }
-                    }
-                    .font(Typeface.text(16, .semibold))
-                }
-            }
         }
+        .background(c.ground)
         .tint(c.accent)
     }
 

@@ -115,7 +115,8 @@ struct AddVoiceSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: "Add a voice", leading: [SheetBar.Action(label: "Cancel") { dismiss() }])
             VoicePicker { v in
                 if app.edit({ Sequencer.scene($0, addingVoice: v.voiceID, from: v.sceneJSON) }) {
                     app.message = "Added “\(v.name)”" + (v.follows.isEmpty ? "" : " with " + v.follows.joined(separator: ", "))
@@ -123,10 +124,8 @@ struct AddVoiceSheet: View {
                 }
             }
             .padding(.horizontal, 28).padding(.top, 12)
-            .background(c.ground)
-            .navigationTitle("Add a voice").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .background(c.ground)
         .tint(c.accent)
     }
 }
@@ -145,7 +144,8 @@ struct NewSceneSheet: View {
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: "New scene", leading: [SheetBar.Action(label: "Cancel") { dismiss() }])
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 18) {
                     TextField("Name", text: $name).font(Typeface.title(26)).foregroundStyle(c.ink)
@@ -185,10 +185,8 @@ struct NewSceneSheet: View {
                 }
                 .padding(28)
             }
-            .background(c.ground)
-            .navigationTitle("New scene").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .background(c.ground)
         .tint(c.accent)
     }
 

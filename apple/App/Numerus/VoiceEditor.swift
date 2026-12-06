@@ -22,7 +22,9 @@ struct VoiceEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: (def["name"] as? String) ?? voiceID, leading: [SheetBar.Action(label: "Cancel") { dismiss() }],
+                     trailing: [SheetBar.Action(label: "Apply", strong: true) { apply() }])
             VStack(alignment: .leading, spacing: 0) {
                 Choice(options: ["Settings", "Pattern", "As text"], selected: page) { p in
                     if page == 2, p != 2, let d = Def.parse(text) { def = d }      // what was typed carries over
@@ -45,15 +47,8 @@ struct VoiceEditor: View {
                 .scrollIndicators(.hidden)
             }
             .padding(.horizontal, 28).padding(.top, 14)
-            .background(c.ground)
-            .navigationTitle((def["name"] as? String) ?? voiceID).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") { apply() }.font(Typeface.text(16, .semibold))
-                }
-            }
         }
+        .background(c.ground)
         .tint(c.accent)
     }
 
