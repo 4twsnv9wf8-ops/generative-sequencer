@@ -65,7 +65,10 @@ Pieces are kept on the iPad (`composePieces`).
 
 Performance plays the piece on Compose; it does not edit it. Play, tempo, bar and chord, Record; the harmony
 strip to conduct (next chord, hold, resolve, a chord, the key); then each player with its notes scrolling past,
-Solo and Mute (the same as on Compose). **Edit on Compose** and **Another piece…** lead off it. It no longer saves
+Solo and Mute (the same as on Compose). Under each player whose technique is a process (a phasing copy, a phrase
+growing in cells or building up, an ostinato developing) are the conductor's controls of DIRECTION.md §2.2.2, the
+same words for every process: **Back**, **Hold**/**Go**, **Ahead**, **Reverse**, **Return**, with where it stands;
+and above the players, **Hold all**, **Go all** and **Return all**. They land as they do on Compose. **Edit on Compose** and **Another piece…** lead off it. It no longer saves
 scenes of its own, and Scenes no longer lists them: the engine scenes (Satie techniques, form, automation, the
 voice sheets) are reached only with `--scene` at launch, for tests and development, until each is brought to
 Compose or let go.

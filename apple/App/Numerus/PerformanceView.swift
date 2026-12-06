@@ -207,17 +207,26 @@ struct TempoReadout: View {
 
 // MARK: Players
 
-/// The piece's players as they play: each one's notes scrolling past, with solo and mute.
+/// The piece's players as they play: each one's notes scrolling past, with solo and mute; under a player whose
+/// technique is a process (phasing, growing cells or building up, an ostinato's development), the conductor's
+/// controls (docs/DIRECTION.md §2.2.2): Back, Hold or Go, Ahead, Reverse, Return, landing as they do on Compose.
 private struct PlayerRolls: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var c
 
     var body: some View {
+        let conducted = compose.players.filter { Conduct.of($0, compose, seq) != nil }
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 22) {
                 Text("Players").font(Typeface.text(17, .medium)).foregroundStyle(c.ink)
                 Spacer()
+                if !conducted.isEmpty {
+                    Text("Every process").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    word("Hold all") { for p in conducted { Conduct.of(p, compose, seq)?.go(false) } }
+                    word("Go all") { for p in conducted { Conduct.of(p, compose, seq)?.go(true) } }
+                    word("Return all") { for p in conducted { Conduct.of(p, compose, seq)?.ret() } }
+                }
             }
             .frame(minHeight: 44)
             ForEach(compose.players) { p in
@@ -256,7 +265,68 @@ private struct PlayerRolls: View {
                 }
                 .padding(.vertical, 6)
                 .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
+                if let k = Conduct.of(p, compose, seq) {
+                    HStack(spacing: 20) {
+                        word("Back", "\(p.name): back") { k.step(-1) }
+                        word(k.going ? "Hold" : "Go", "\(p.name): " + (k.going ? "hold" : "go")) { k.go(!k.going) }
+                        word("Ahead", "\(p.name): ahead") { k.step(1) }
+                        word("Reverse", "\(p.name): reverse") { k.reverse() }
+                        word("Return", "\(p.name): return") { k.ret() }
+                        Text(k.status).font(Typeface.text(13)).foregroundStyle(k.going ? c.accent : c.quiet).lineLimit(1)
+                            .accessibilityIdentifier("conduct.\(p.name)")
+                        Spacer()
+                    }
+                    .padding(.leading, 166)
+                    .padding(.bottom, 6)
+                }
             }
+        }
+    }
+
+    private func word(_ s: String, _ label: String? = nil, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(s).font(Typeface.text(15, .medium)).foregroundStyle(c.ink).frame(minHeight: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label ?? s)
+    }
+}
+
+/// One player's process, directed the same way whatever it is: a phasing copy, a phrase growing in cells or
+/// building up, an ostinato developing. Nil for a player with no process running.
+private struct Conduct {
+    let going: Bool
+    let status: String
+    let go: (Bool) -> Void
+    let step: (Int) -> Void
+    let reverse: () -> Void
+    let ret: () -> Void
+
+    @MainActor static func of(_ p: Player, _ m: ComposeModel, _ seq: Sequencer) -> Conduct? {
+        switch p.technique {
+        case .phase:
+            guard let v = m.voices(p, seq).first, seq.state.voices.indices.contains(v) else { return nil }
+            let s = seq.state.voices[v]
+            return Conduct(going: s.phaseState == 2, status: PhasePanel.offset(s.phaseOffset) + " · " + PhasePanel.state(s),
+                           go: { seq.phase(v, $0 ? .go : .hold) },
+                           step: { seq.phase(v, $0 > 0 ? .forward : .back) },
+                           reverse: { seq.phase(v, .reverse) },
+                           ret: { seq.phase(v, .returnToUnison) })
+        case .ostinato:
+            return Conduct(going: p.ostAuto, status: p.ostStatus.isEmpty ? "Stage \(p.ostStage)" : p.ostStatus,
+                           go: { m.ostGo(p.id, $0) },
+                           step: { m.ostStep(p.id, $0, seq) },
+                           reverse: { m.ostReverse(p.id) },
+                           ret: { m.ostReturn(p.id, seq) })
+        default:
+            guard let i = m.lanes.firstIndex(where: { $0.player == p.id }), m.lanes[i].process.kind != .none,
+                  let phrase = m.lanes[i].phrase else { return nil }
+            let pr = m.lanes[i].process
+            return Conduct(going: pr.auto, status: pr.kind.name + " · " + pr.describe(phrase),
+                           go: { m.processGo(i, $0) },
+                           step: { m.processStep(i, $0, seq) },
+                           reverse: { m.processReverse(i) },
+                           ret: { m.processReturn(i, seq) })
         }
     }
 }

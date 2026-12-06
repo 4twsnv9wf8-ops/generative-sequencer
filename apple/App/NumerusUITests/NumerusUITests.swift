@@ -99,7 +99,17 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["stage.Melody"].firstMatch.exists || app.staticTexts["stage.Melody"].firstMatch.exists, "no Melody row")
         XCTAssertFalse(beginning("Save…").exists, "the stage saves scenes")
         stillPlaying()
-        tap("Mute Phase")
+        // conducting the phasing copy: a step ahead lands, Return brings it back to unison
+        let phase = app.staticTexts["conduct.Phase"].firstMatch
+        XCTAssertTrue(phase.waitForExistence(timeout: 5), "no conducting under Phase")
+        let before = phase.label
+        tap("Phase: ahead")
+        XCTAssertFalse(before.contains("step ahead"))
+        expectation(for: NSPredicate(format: "label BEGINSWITH '1 step ahead'"), evaluatedWith: phase)
+        waitForExpectations(timeout: 15)
+        tap("Hold all")
+        tap("Return all")
+                tap("Mute Phase")
         XCTAssertTrue(button("Unmute Phase").waitForExistence(timeout: 3))
         tap("Solo Melody")
         XCTAssertTrue(button("End the solo").waitForExistence(timeout: 3))

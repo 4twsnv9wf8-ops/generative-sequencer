@@ -1936,7 +1936,7 @@ private struct Roll: View {
 
 /// Phasing directed by hand: the copy drifts ahead or behind the phrase, by gliding (continuous, Reich’s
 /// Piano Phase) or by whole steps (discrete), on its own or one step at a time, and returns to unison.
-private struct PhasePanel: View {
+struct PhasePanel: View {
     let voice: Int
     var settingsOnly = false
     @EnvironmentObject var seq: Sequencer
