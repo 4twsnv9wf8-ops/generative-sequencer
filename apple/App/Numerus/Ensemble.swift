@@ -110,12 +110,12 @@ enum EnsembleScene {
          "register": "A4", "range": ["C0", "C8"], "pattern": ["pitch": [0], "rhythm": "."]],
     ]
 
-    static func json(_ players: [Player]) -> String {
+    static func json(_ players: [Player], beats: Int = 4, tonic: Int = 9, scale: String = "aeolian") -> String {
         var voices = fixed
         let others = against(players)
         for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? []) }
         var scene: [String: Any] = ["schemaVersion": 1, "name": "Compose", "seed": "0x5eed0100", "tempo": 80,
-                                    "tonic": "A", "scale": "aeolian", "voices": voices]
+                                    "tonic": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((tonic % 12) + 12) % 12], "scale": scale, "beatsPerBar": beats, "voices": voices]
         // an external delay the ostinatos are played through: the engine predicts its echoes
         let sent = players.filter { $0.technique == .ostinato && $0.delayTime > 0 && !$0.delayMIDI }
         if let d = sent.first {

@@ -4,6 +4,7 @@ import GenSeqKit
 /// Key, mode and the chords, played live. Every change waits for the moment chosen at the right
 /// (the next bar by default), so it lands in time.
 struct HarmonyStrip: View {
+    var showsKey = true                  // the stage shows the piece's key in its header instead
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @AppStorage("harmonyQuantize") private var quantizeRaw = Int(Sequencer.Quantize.bar.rawValue)
@@ -29,18 +30,20 @@ struct HarmonyStrip: View {
                 .equatable()
             }
             HStack(spacing: 8) {
-                Button { pickKey = true } label: {
-                    HStack(spacing: 8) {
-                        Text(KeyName.of(s.tonic, s.scale)).font(Typeface.text(16, .medium))
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+                if showsKey {
+                    Button { pickKey = true } label: {
+                        HStack(spacing: 8) {
+                            Text(KeyName.of(s.tonic, s.scale)).font(Typeface.text(16, .medium))
+                            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundStyle(c.ink).frame(minWidth: 150, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
-                    .foregroundStyle(c.ink).frame(minWidth: 150, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $pickKey) {
+                        KeyPicker(quantize: q) { pending = $0 }.environmentObject(seq).themed(c)
+                    }
+                    .accessibilityLabel("Key: \(KeyName.of(s.tonic, s.scale))")
                 }
-                .buttonStyle(.plain)
-                .popover(isPresented: $pickKey) {
-                    KeyPicker(quantize: q) { pending = $0 }.environmentObject(seq).themed(c)
-                }
-                .accessibilityLabel("Key: \(KeyName.of(s.tonic, s.scale))")
                 if s.harmonyMoves {
                     action("Next chord") { seq.harmony(.next, q); note("Next chord") }
                     action(s.harmonyHold ? "Resume" : "Hold", on: s.harmonyHold) {

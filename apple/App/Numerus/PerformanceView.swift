@@ -20,7 +20,7 @@ struct PerformanceView: View {
                 Header(stage: stage)
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18)
-                HarmonyStrip().padding(.top, 18)
+                HarmonyStrip(showsKey: !stage).padding(.top, 18)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 22)
                 if stage { PlayerRolls().padding(.top, 14) } else { VoiceRolls().padding(.top, 14) }
             }
@@ -48,12 +48,85 @@ private struct Header: View {
     @State private var saving = false
     @State private var saveName = ""
     @State private var recordedFile: RecordedFile?
+    @State private var exported: [URL] = []
 
     var body: some View {
+        if stage { stageHeader } else { sceneHeader }
+    }
+
+    /// The stage: play, the tempo and the meter (drag either up or down, or − and +), where the music is, the key
+    /// (chosen outright or directed), the chord. Then the piece's name, Record and Export.
+    private var stageHeader: some View {
+        let s = seq.state
+        let rec = s.recording
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center, spacing: 30) {
+                Button { s.playing ? seq.stop() : seq.play() } label: {
+                    ZStack {
+                        Rectangle().fill(c.ink)
+                        Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 19)).foregroundStyle(c.ground)
+                    }
+                    .frame(width: 56, height: 56)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(s.playing ? "Stop" : "Play")
+                DragNumber(value: Int(s.bpm.rounded()), range: 30...240, points: 4, unit: s.clockFollowing ? "bpm · clock in" : "bpm",
+                           name: "Tempo", spoken: { "\($0) BPM" }, down: "Slower", up: "Faster", disabled: s.clockFollowing) { seq.setTempo(Double($0)) }
+                DragNumber(value: compose.beatsPerBar, range: ComposeModel.meters, points: 28, unit: "/ 4",
+                           name: "Meter", spoken: { "\($0) beats in a bar" }, down: "Fewer beats", up: "More beats") { compose.setMeter($0, seq) }
+                Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink)
+                    .frame(minWidth: 110, alignment: .leading)
+                    .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
+                KeyMenu()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("CHORD").font(Typeface.text(10)).tracking(2.2).foregroundStyle(c.quiet)
+                    Text(chord(s)).font(Typeface.title(26)).foregroundStyle(c.ink)
+                }
+                Spacer()
+                if s.lateEvents > 0 { Text("\(s.lateEvents) late").font(Typeface.text(13)).foregroundStyle(c.accent) }
+            }
+            Rectangle().fill(c.rule).frame(height: 1)
+            HStack(alignment: .firstTextBaseline, spacing: 22) {
+                Text(compose.piece ?? "Untitled piece").font(Typeface.title(34)).foregroundStyle(compose.piece == nil ? c.quiet : c.ink)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityIdentifier("stage.piece")
+                Button { app.page = .compose } label: {
+                    Text("Edit on Compose").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button { app.page = .scenes } label: {
+                    Text("Another piece…").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                Button { compose.record(seq) } label: {
+                    HStack(spacing: 8) {
+                        Circle().fill(rec == .off ? Color.clear : c.accent).overlay(Circle().strokeBorder(rec == .off ? c.ink : c.accent, lineWidth: 1.4))
+                            .frame(width: 11, height: 11)
+                        Text(rec == .off ? "Record" : rec == .waiting ? "From the bar" : rec == .full ? "Full" : "Recording").font(Typeface.text(16, rec == .off ? .regular : .semibold))
+                    }
+                    .foregroundStyle(rec == .off ? c.ink : c.accent).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(rec == .off ? "Record" : "Stop recording")
+                Button { exported = compose.exportScore(seq) } label: {
+                    Text("Export").font(Typeface.text(16)).foregroundStyle(c.ink).frame(minWidth: 56, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Export score")
+            }
+        }
+        .sheet(isPresented: Binding(get: { !exported.isEmpty }, set: { if !$0 { exported = [] } })) {
+            ShareSheet(items: exported).ignoresSafeArea()
+        }
+    }
+
+    private var sceneHeader: some View {
         let s = seq.state
         let preset = app.current
         let rec = s.recording
-        VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 34) {
                 Button { s.playing ? seq.stop() : seq.play() } label: {
                     ZStack {
@@ -109,22 +182,6 @@ private struct Header: View {
                 .accessibilityValue(rec == .waiting ? "from the next bar line" : rec == .off ? "" : "\(s.recorded) messages")
             }
             Rectangle().fill(c.rule).frame(height: 1)
-            if stage {
-                HStack(alignment: .firstTextBaseline, spacing: 22) {
-                    Text(compose.piece ?? "Untitled piece").font(Typeface.title(34)).foregroundStyle(compose.piece == nil ? c.quiet : c.ink)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                        .accessibilityIdentifier("stage.piece")
-                    Button { app.page = .compose } label: {
-                        Text("Edit on Compose").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Button { app.page = .scenes } label: {
-                        Text("Another piece…").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Spacer()
-                }
-            } else {
             HStack(alignment: .firstTextBaseline, spacing: 22) {
                 Text(preset?.title ?? seq.sceneName).font(Typeface.title(34)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.6)
                 Button { saveName = preset.map { $0.mine ? $0.title : "\($0.title), mine" } ?? seq.sceneName; saving = true } label: {
@@ -139,7 +196,6 @@ private struct Header: View {
                     .accessibilityLabel("Undo the last change to the scene")
                 }
                 Spacer()
-            }
             }
         }
         .sheet(item: $recordedFile) { f in RecordingSheet(file: f).themed(c) }
@@ -173,6 +229,55 @@ private struct Header: View {
         var n = Self.numerals[(r - s.tonic % 12 + 12) % 12]
         if has(3) && !has(4) { n = n.lowercased() }
         return n
+    }
+}
+
+/// A number set by dragging (up raises it, one for every `points` of travel) or by − and +: the tempo, the meter.
+/// While dragging it shows in vermilion; the value is sent as it changes.
+struct DragNumber: View {
+    let value: Int
+    let range: ClosedRange<Int>
+    let points: CGFloat
+    let unit: String
+    let name: String
+    let spoken: (Int) -> String
+    let down: String
+    let up: String
+    var disabled = false
+    let set: (Int) -> Void
+    @Environment(\.palette) private var c
+    @State private var start: Int?
+    @State private var dragged: Int?
+
+    var body: some View {
+        let shown = dragged ?? value
+        HStack(alignment: .center, spacing: 2) {
+            Button { set(max(range.lowerBound, value - 1)) } label: { Image(systemName: "minus").font(.system(size: 14)).frame(width: 40, height: 44).contentShape(Rectangle()) }
+                .accessibilityLabel(down)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text("\(shown)").font(Typeface.title(38)).monospacedDigit().foregroundStyle(dragged == nil ? c.ink : c.accent)
+                Text(unit).font(Typeface.text(13)).foregroundStyle(c.quiet)
+            }
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2)
+                .onChanged { g in
+                    let base = start ?? value
+                    if start == nil { start = base }
+                    let v = min(range.upperBound, max(range.lowerBound, base - Int((g.translation.height / points).rounded())))
+                    if v != dragged { dragged = v; set(v) }
+                }
+                .onEnded { _ in start = nil; dragged = nil })
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(name)
+            .accessibilityValue(spoken(shown))
+            .accessibilityIdentifier("drag.\(name)")
+            .accessibilityAdjustableAction { d in set(min(range.upperBound, max(range.lowerBound, value + (d == .increment ? 1 : -1)))) }
+            Button { set(min(range.upperBound, value + 1)) } label: { Image(systemName: "plus").font(.system(size: 14)).frame(width: 40, height: 44).contentShape(Rectangle()) }
+                .accessibilityLabel(up)
+        }
+        .buttonStyle(.plain).foregroundStyle(c.quiet)
+        .disabled(disabled)
     }
 }
 
@@ -322,7 +427,8 @@ private struct Conduct {
             guard let i = m.lanes.firstIndex(where: { $0.player == p.id }), m.lanes[i].process.kind != .none,
                   let phrase = m.lanes[i].phrase else { return nil }
             let pr = m.lanes[i].process
-            return Conduct(going: pr.auto, status: pr.kind.name + " · " + pr.describe(phrase),
+            return Conduct(going: pr.auto, status: pr.kind.name + " · " + pr.describe(phrase)
+                                + (pr.auto ? (pr.direction > 0 ? " · growing" : " · shrinking") : " · staying"),
                            go: { m.processGo(i, $0) },
                            step: { m.processStep(i, $0, seq) },
                            reverse: { m.processReverse(i) },

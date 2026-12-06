@@ -61,17 +61,27 @@ and settings, the key and its motion, and the tempo. The piece's name then shows
 Scenes lists **Your pieces** first: tap one to open it on Compose as it was saved. Hold it to rename or delete it.
 Pieces are kept on the iPad (`composePieces`).
 
-## Performance: the stage
+## Two pages, no task on both
 
-Performance plays the piece on Compose; it does not edit it. Play, tempo, bar and chord, Record; the harmony
-strip to conduct (next chord, hold, resolve, a chord, the key); then each player with its notes scrolling past,
-Solo and Mute (the same as on Compose). Under each player whose technique is a process (a phasing copy, a phrase
-growing in cells or building up, an ostinato developing) are the conductor's controls of DIRECTION.md §2.2.2, the
-same words for every process: **Back**, **Hold**/**Go**, **Ahead**, **Reverse**, **Return**, with where it stands;
-and above the players, **Hold all**, **Go all** and **Return all**. They land as they do on Compose. **Edit on Compose** and **Another piece…** lead off it. It no longer saves
-scenes of its own, and Scenes no longer lists them: the engine scenes (Satie techniques, form, automation, the
-voice sheets) are reached only with `--scene` at launch, for tests and development, until each is brought to
-Compose or let go.
+**Compose writes the piece; Performance plays it.** Nothing is done in both places.
+
+| Compose (writing) | Performance (playing) |
+|---|---|
+| Play and stop, where the music is (bar : beat) | Play and stop, where the music is |
+| The material: generate, develop, take, keep; the library | The tempo: drag the number up or down, or − and + |
+| The players: add, follow, channel, octave, their technique's settings (which process, how it drifts, how an ostinato is built) | The meter: drag it, or − and + (2 to 9 beats; it lands at the next bar line, the music from its start) |
+| What the key, tempo and meter are (a quiet line; tap it to go to Performance) | The key: chosen outright (twelve notes, the modes) as the piece's own key, kept with it, and where Home returns; or directed (brighter, darker, a fifth, relative, move, rehear, by itself) |
+| Save… | The chords: next, hold, resolve, a chord |
+| | Each player: Solo, Mute; and its process directed: Back, Hold/Go, Ahead, Reverse, Return; all at once above them |
+| | Record and Export |
+
+Under each player whose technique is a process (a phasing copy, a phrase growing in cells or building up, an
+ostinato developing) are the conductor's controls of DIRECTION.md §2.2.2, the same words for every process. The
+process moves by itself whichever page is shown (the ensemble's clock runs under both). **Edit on Compose** and
+**Another piece…** lead off the stage. It no longer saves scenes of its own, and Scenes no longer lists them: the
+engine scenes (Satie techniques, form, automation, the voice sheets) are reached only with `--scene` at launch, for
+tests and development, until each is brought to Compose or let go. The phase space (Compose › Phase › Open the
+phase space) keeps its own direct controls: it is a surface to play with the finger, not a duplicate list.
 
 ## Not yet
 

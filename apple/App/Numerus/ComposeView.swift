@@ -313,7 +313,7 @@ final class ComposeModel: ObservableObject {
 
     /// The ensemble written as a scene and handed over: at the next bar line while playing, at once when stopped.
     private func rebuild(_ seq: Sequencer) {
-        let json = EnsembleScene.json(players)
+        let json = EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale)
         guard json != seq.sceneJSON else { applyLive(seq); return }
         if seq.state.playing { _ = seq.replace(json: json) }
         else { _ = seq.load(json: json); restore(seq) }
@@ -331,6 +331,13 @@ final class ComposeModel: ObservableObject {
     }
     /// The scene playing changed: each lane's voice by its new index, and what was set live set again.
     func sync(_ seq: Sequencer) {
+        if meterChanged {                                                   // a new meter is a fresh engine: everything again
+            meterChanged = false
+            restore(seq)
+            if let k = meterKey { seq.setKey(tonic: k.tonic, scale: k.scale, .now) }   // and the key it was in
+            meterKey = nil
+            return
+        }
         for i in lanes.indices {
             guard let p = player(lanes[i].player) else { continue }
             lanes[i].voice = voice(p.voiceIds[0], seq) ?? -1
@@ -352,6 +359,7 @@ final class ComposeModel: ObservableObject {
     }
     /// At each bar line: players waiting to come in take their phrase where their source's pattern comes round.
     func barTick(_ seq: Sequencer) {
+        if let k = chosen, seq.state.tonic % 12 == k.tonic, Self.scaleIndex(k.scale) == seq.state.scale { chosen = nil }
         keyTick(seq)
         guard seq.state.playing else { return }
         if let p = lanes.first?.phrase, lanes[0].process.kind == .none, entering[0] == nil {   // the melody, let play
@@ -432,6 +440,26 @@ final class ComposeModel: ObservableObject {
         var tempo: Double?
         var keyPedal: Int?
         var piece: String?               // the piece it was saved as or opened from
+        var beats: Int?                  // beats in a bar (nil: 4)
+        var tonic: Int?                  // the piece's key, as chosen (nil: A aeolian)
+        var scale: String?
+    }
+    /// The piece's key as chosen outright: it starts there when opened, and Home returns to it.
+    @Published private(set) var homeTonic = 9
+    @Published private(set) var homeScale = "aeolian"
+    private var chosen: (tonic: Int, scale: String)?    // chosen and not yet arrived (it lands at the bar line)
+    /// Beats in a bar (quarter notes): the piece's meter. A change lands at the next bar line, the music from its start.
+    @Published private(set) var beatsPerBar = 4
+    private var meterChanged = false
+    private var meterKey: (tonic: Int, scale: Int)?
+    static let meters = 2...9
+    func setMeter(_ n: Int, _ seq: Sequencer) {
+        let b = min(max(n, Self.meters.lowerBound), Self.meters.upperBound)
+        guard b != beatsPerBar else { return }
+        beatsPerBar = b
+        meterChanged = seq.state.playing
+        meterKey = (seq.state.tonic % 12, seq.state.scale)
+        rebuild(seq)
     }
     private static let savedKey = "composeEnsemble"
     private weak var seqRef: Sequencer?
@@ -442,7 +470,7 @@ final class ComposeModel: ObservableObject {
         var ls = lanes
         for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
         return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
-                     keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece)
+                     keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale)
     }
     private func saveNow() {
         if let d = try? JSONEncoder().encode(snapshot()) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
@@ -463,6 +491,9 @@ final class ComposeModel: ObservableObject {
         keyRate = s.keyRate
         keyMotion = s.keyMotion
         keyPedal = s.keyPedal ?? 0
+        beatsPerBar = s.beats ?? 4
+        homeTonic = s.tonic ?? 9
+        homeScale = s.scale.flatMap { Self.scaleIndex($0) != nil ? $0 : nil } ?? "aeolian"
         savedTempo = s.tempo
         for i in lanes.indices where lanes[i].phrase != nil { lanes[i].status = "As you left it" }
     }
@@ -537,7 +568,7 @@ final class ComposeModel: ObservableObject {
         if !ready {                                                         // the scene (re)loaded: what was here plays again
             ready = true
             let was = seq.state.playing
-            _ = seq.load(json: EnsembleScene.json(players))
+            _ = seq.load(json: EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale))
             restore(seq)
             if let t = savedTempo { seq.setTempo(t); savedTempo = nil }
             if was { seq.play() }
@@ -1084,15 +1115,36 @@ final class ComposeModel: ObservableObject {
         keyOpen = false
         keyAway = 0
         keyPending = nil
-        seq.setKey(tonic: nil, scale: nil, .bar)
+        chosen = nil
+        let h = home
+        seq.setKey(tonic: h.tonic, scale: h.scale, .bar)
         keyNote = "Home"
-        pedal(from: (s.tonic, s.scale), to: (s.sceneTonic, s.sceneScale), seq)
+        pedal(from: (s.tonic, s.scale), to: (h.tonic, h.scale), seq)
     }
-    func keyChoose(_ seq: Sequencer, tonic: Int?, scale: Int?) {
+    /// A key chosen outright: the piece's own key from now on (kept with it, and where Home leads), from the next
+    /// bar line. A tonic and then a mode chosen before the bar line both count.
+    func keyChoose(_ seq: Sequencer, tonic: Int?, scale: String?) {
+        let s = seq.state
+        let now = chosen ?? (s.tonic % 12, Self.scaleKey(s.scale) ?? homeScale)
+        let t = tonic.map { (($0 % 12) + 12) % 12 } ?? now.tonic, k = scale ?? now.scale
+        guard let i = Self.scaleIndex(k) else { return }
+        chosen = (t, k)
+        homeTonic = t
+        homeScale = k
         keyOpen = false
-        seq.setKey(tonic: tonic ?? seq.state.tonic, scale: scale ?? seq.state.scale, .bar)
-        keyNote = ""
+        keyAway = 0
+        keyPending = nil
+        seq.setKey(tonic: t, scale: i, .bar)                            // the scene takes it at its next load (not now: no disruption)
+        keyNote = "\(Self.noteName(t)) \(Sequencer.scaleName(i).lowercased()): the piece's key"
     }
+    /// What a key is shown as while it is on its way: the one chosen, else the one playing.
+    func keyShown(_ s: EngineState) -> (tonic: Int, scale: Int) {
+        if let k = chosen, let i = Self.scaleIndex(k.scale) { return (k.tonic, i) }
+        return (s.tonic % 12, s.scale)
+    }
+    static func scaleKey(_ i: Int) -> String? { indexByKey.first { $0.value == i }?.key }
+    /// The piece's own key (chosen outright, else the scene's), where Home returns and key motion is drawn to.
+    var home: (tonic: Int, scale: Int) { (homeTonic, Self.scaleIndex(homeScale) ?? 0) }
     /// A collection with no home note: the phrase floats; new phrases do not close on the tonic.
     func keyOpen(_ seq: Sequencer, _ scale: String, _ name: String) {
         guard let i = Self.scaleIndex(scale) else { return }
@@ -1138,7 +1190,7 @@ final class ComposeModel: ObservableObject {
     func keyMove(_ op: KeyMotion.Op, _ seq: Sequencer, by who: String = "") {
         let s = seq.state
         keyOpen = false
-        guard let m = KeyMotion.move(op, home: (s.sceneTonic, KeyMotion.pcs(s.sceneScale)), now: (s.tonic, KeyMotion.pcs(s.scale)),
+        guard let m = KeyMotion.move(op, home: (home.tonic, KeyMotion.pcs(home.scale)), now: (s.tonic, KeyMotion.pcs(s.scale)),
                                      away: keyAway, melody: melodyPitchClasses(seq), keyMotion, seed: .random(in: 1...UInt64.max)) else {
             keyNote = op == .reinterpret ? "No other key holds the melody's notes" : "Nowhere to go"
             return
@@ -1191,7 +1243,7 @@ final class ComposeModel: ObservableObject {
         }
         scaleAhead = nil
         seq.setKey(tonic: m.tonic, scale: scale, .bar)
-        keyAway = m.tonic == s.sceneTonic && m.pcs == KeyMotion.pcs(s.sceneScale) ? 0 : keyAway + 1
+        keyAway = m.tonic == home.tonic && m.pcs == KeyMotion.pcs(home.scale) ? 0 : keyAway + 1
         keyNote = lead + (lead.isEmpty ? "Reheard: " : "reheard, ") + m.what
         pedal(from: (s.tonic, s.scale), to: (m.tonic, scale), seq)
     }
@@ -1236,7 +1288,7 @@ final class ComposeModel: ObservableObject {
             let f = dir.appendingPathComponent("Numerus \(stamp) performance.mid")
             if (try? rec.write(to: f)) != nil { out.append(f) }
             let x = dir.appendingPathComponent("Numerus \(stamp) performance.musicxml")
-            if let score = Score.musicXML(recording: rec, tonic: s.sceneTonic, scale: s.sceneScale, beatsPerBar: max(1, s.beatsPerBar)),
+            if let score = Score.musicXML(recording: rec, tonic: home.tonic, scale: home.scale, beatsPerBar: max(1, s.beatsPerBar)),
                (try? score.write(to: x, atomically: true, encoding: .utf8)) != nil { out.append(x) }
         }
         return out
@@ -1280,7 +1332,6 @@ final class ComposeModel: ObservableObject {
 
 struct ComposeView: View {
     @AppStorage("composeSurface") private var surface = "controls"
-    @State private var exported: [URL] = []
     @State private var savingPiece = false
     @State private var pieceName = ""
     @State private var showVocabulary = false
@@ -1301,14 +1352,6 @@ struct ComposeView: View {
         }
         .scrollIndicators(.hidden)
         .onAppear { model.prepare(app) }
-        .sheet(isPresented: Binding(get: { !exported.isEmpty }, set: { if !$0 { exported = [] } })) {
-            ShareSheet(items: exported).ignoresSafeArea()
-        }
-        .onChange(of: seq.state.voices.map(\.cycles)) { _, _ in model.tick(seq) }
-        .onChange(of: seq.state.bar) { _, _ in model.barTick(seq) }
-        .onChange(of: seq.state.voices.map(\.varPending)) { _, _ in model.tick(seq) }
-        .onChange(of: seq.state.sceneGeneration) { _, _ in model.sync(seq) }
-        .onChange(of: seq.voices.map(\.id)) { _, _ in model.sync(seq) }
     }
 
     // --- the page (docs/UNIFIED.md) ------------------------------------------------------------------------------------
@@ -1348,38 +1391,21 @@ struct ComposeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(s.playing ? "Stop" : "Play")
-            HStack(alignment: .center, spacing: 2) {
-                Button { seq.setTempo(max(30, s.bpm - 4)) } label: { Image(systemName: "minus").font(.system(size: 14)).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                    .accessibilityLabel("Slower")
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text("\(Int(s.bpm.rounded()))").font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink).frame(minWidth: 62, alignment: .trailing)
-                    Text("bpm").font(Typeface.text(13)).foregroundStyle(c.quiet)
-                }
-                Button { seq.setTempo(min(240, s.bpm + 4)) } label: { Image(systemName: "plus").font(.system(size: 14)).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                    .accessibilityLabel("Faster")
-            }
-            .buttonStyle(.plain).foregroundStyle(c.quiet)
             Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink)
                 .frame(minWidth: 116, alignment: .leading)
                 .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
-            KeyMenu()
+            // what the piece is set to; set (and played) on Performance
+            Button { app.page = .performance } label: {
+                Text("\(ComposeView.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())  ·  \(Int(s.bpm.rounded())) bpm  ·  \(model.beatsPerBar)/4")
+                    .font(Typeface.text(15)).foregroundStyle(c.quiet).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Key, tempo and meter: set on Performance")
+            .accessibilityIdentifier("compose.setting")
+            if rec != .off {
+                Text("Recording").font(Typeface.text(15, .semibold)).foregroundStyle(c.accent)
+            }
             Spacer()
-            Button { model.record(seq) } label: {
-                HStack(spacing: 8) {
-                    // filled while recording, open while not: the state is in the shape and the word, not only the colour
-                    Circle().fill(rec == .off ? Color.clear : c.accent).overlay(Circle().strokeBorder(rec == .off ? c.ink : c.accent, lineWidth: 1.4))
-                        .frame(width: 11, height: 11)
-                    Text(rec == .off ? "Record" : rec == .waiting ? "From the bar" : rec == .full ? "Full" : "Recording").font(Typeface.text(16, rec == .off ? .regular : .semibold))
-                }
-                .foregroundStyle(rec == .off ? c.ink : c.accent).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(rec == .off ? "Record" : "Stop recording")
-            Button { exported = model.exportScore(seq) } label: {
-                Text("Export").font(Typeface.text(16)).foregroundStyle(c.ink).frame(minWidth: 56, minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Export score")
             Button { pieceName = model.piece ?? "Piece \(model.pieces.count + 1)"; savingPiece = true } label: {
                 Text("Save…").font(Typeface.text(16)).foregroundStyle(c.ink).frame(minWidth: 52, minHeight: 44).contentShape(Rectangle())
             }
@@ -1474,6 +1500,25 @@ struct ComposeView: View {
     }
 
     static func noteName(_ pc: Int) -> String { ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((pc % 12) + 12) % 12] }
+}
+
+/// The ensemble's clock: processes moving by themselves, the key's motion, players coming in, voices found again
+/// when the scene changes. It runs under every page (Compose and Performance alike) while the Compose piece plays.
+struct ComposeDriver: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @EnvironmentObject var app: AppModel
+    private var on: Bool { app.current?.id.hasSuffix("compose.json") ?? false }
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onChange(of: seq.state.voices.map(\.cycles)) { _, _ in if on { model.tick(seq) } }
+            .onChange(of: seq.state.bar) { _, _ in if on { model.barTick(seq) } }
+            .onChange(of: seq.state.voices.map(\.varPending)) { _, _ in if on { model.tick(seq) } }
+            .onChange(of: seq.state.sceneGeneration) { _, _ in if on { model.sync(seq) } }
+            .onChange(of: seq.voices.map(\.id)) { _, _ in if on { model.sync(seq) } }
+    }
 }
 
 /// The ink shell's ensemble: an index, not tiles. Each player by name and channel, a mark for what it is doing
@@ -1636,10 +1681,6 @@ private struct PlayerPanel: View {
                     group("Octave") {
                         stepper(p.octave == 0 ? "0" : String(format: "%+d", p.octave), "octave", p.octave > -3, p.octave < 3) { d in model.live(id, seq) { $0.octave += d } }
                     }
-                    group(" ") {
-                        Chip(text: "Mute", on: p.muted) { model.live(id, seq) { $0.muted.toggle() } }
-                        Chip(text: "Solo", on: model.solo == id) { model.toggleSolo(id, seq) }
-                    }
                 }
                 technique(p)
             }
@@ -1699,7 +1740,7 @@ private struct PlayerPanel: View {
                                 .environment(\.palette, Palette.inkDark).environment(\.inkShell, true)
                         }
                     }
-                    PhasePanel(voice: v)
+                    PhasePanel(voice: v, transport: false)                   // directed on Performance
                 }
             }
         case .harmony:
@@ -1939,6 +1980,7 @@ private struct Roll: View {
 struct PhasePanel: View {
     let voice: Int
     var settingsOnly = false
+    var transport = true
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @Environment(\.inkShell) private var ink
@@ -1957,6 +1999,7 @@ struct PhasePanel: View {
                 Text(Self.state(v)).font(Typeface.text(14)).foregroundStyle(c.quiet)
                     .accessibilityIdentifier("phase.state")
             }
+            if transport {
             HStack(spacing: 6) {
                 if v.phaseState == 2 { act("Hold", "pause.fill") { seq.phase(voice, .hold) } }
                 else { act("Go", "play.fill") { seq.phase(voice, .go) } }
@@ -1964,6 +2007,7 @@ struct PhasePanel: View {
                 act("Step behind", "chevron.left") { seq.phase(voice, .back) }
                 act("Return", "arrow.uturn.backward") { seq.phase(voice, .returnToUnison) }
                 act("Reverse", "arrow.left.arrow.right") { seq.phase(voice, .reverse) }
+            }
             }
             }
             HStack(alignment: .top, spacing: 28) {
@@ -2158,14 +2202,10 @@ private struct ProcessRow: View {
                     .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
             } else {
                 HStack(spacing: 8) {
-                    if pr.auto { act("Stay", "pause.fill") { model.processGo(index, false) } }
-                    else { act("Go on", "play.fill") { model.processGo(index, true) } }
-                    act("Stage back", "minus") { model.processStep(index, -1, seq) }
-                    act("Stage on", "plus") { model.processStep(index, 1, seq) }
-                    act("Turn round", "arrow.left.arrow.right") { model.processReverse(index) }
-                    act(pr.kind == .cells ? "As written" : "Whole", "arrow.uturn.backward") { model.processReturn(index, seq) }
-                    if pr.kind == .build { act("Another order", "shuffle") { model.processOrder(index, seq) } }
-                    Rectangle().fill(c.rule).frame(width: 1, height: 36).padding(.horizontal, 6)
+                    if pr.kind == .build {
+                        act("Another order", "shuffle") { model.processOrder(index, seq) }
+                        Rectangle().fill(c.rule).frame(width: 1, height: 36).padding(.horizontal, 6)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Each stage plays").font(Typeface.text(12)).foregroundStyle(c.quiet)
                         HStack(spacing: 4) {
@@ -2232,7 +2272,7 @@ struct ShareSheet: UIViewControllerRepresentable {
 }
 
 /// The key, directed: brighter or darker, by fifths, to the relative, home; left to move by itself; or open.
-private struct KeyMenu: View {
+struct KeyMenu: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
@@ -2245,7 +2285,8 @@ private struct KeyMenu: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(ink ? "KEY" : "key").font(Typeface.text(ink ? 10 : 12)).tracking(ink ? 2.2 : 0).foregroundStyle(c.quiet)
                 HStack(spacing: 6) {
-                    Text("\(ComposeView.noteName(s.tonic)) \(Sequencer.scaleName(s.scale))").font(Typeface.text(20)).foregroundStyle(c.ink)
+                    let k = model.keyShown(s)
+                    Text("\(ComposeView.noteName(k.tonic)) \(Sequencer.scaleName(k.scale))").font(Typeface.text(20)).foregroundStyle(c.ink)
                     Image(systemName: "chevron.down").font(.system(size: 12)).foregroundStyle(c.quiet)
                 }
                 Text(model.keyNote).font(Typeface.text(12)).foregroundStyle(model.keyMoves ? c.accent : c.quiet).lineLimit(1)
@@ -2260,19 +2301,44 @@ private struct KeyMenu: View {
     }
 }
 
-private struct KeyPanel: View {
+struct KeyPanel: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
     private static let open = [("major-pentatonic", "Pentatonic"), ("whole-tone", "Whole tone"), ("half-whole-dim", "Octatonic")]
-    private static let choices = ["ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian", "harmonic-minor", "melodic-minor", "major-pentatonic", "minor-pentatonic"]
+    private static let modes = [("ionian", "Major"), ("dorian", "Dorian"), ("phrygian", "Phrygian"), ("lydian", "Lydian"),
+                                ("mixolydian", "Mixolydian"), ("aeolian", "Minor"), ("locrian", "Locrian")]
+    private static let modes2 = [("harmonic-minor", "Harmonic minor"), ("melodic-minor", "Melodic minor"),
+                                 ("major-pentatonic", "Major pentatonic"), ("minor-pentatonic", "Minor pentatonic")]
 
     var body: some View {
         let s = seq.state
         VStack(alignment: .leading, spacing: 14) {
-            Text("\(ComposeView.noteName(s.tonic)) \(Sequencer.scaleName(s.scale))").font(Typeface.title(24)).foregroundStyle(c.ink)
+            Text("\(ComposeView.noteName(model.keyShown(s).tonic)) \(Sequencer.scaleName(model.keyShown(s).scale))").font(Typeface.title(24)).foregroundStyle(c.ink)
             Text("Changes land at the next bar line. The phrases keep their degrees, so they follow.")
                 .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+            let shown = model.keyShown(s)
+            section("Choose the key") {
+                HStack(spacing: 4) {
+                    ForEach(0..<12, id: \.self) { t in
+                        chip(ComposeView.noteName(t), shown.tonic == t, "key.tonic.\(t)") { model.keyChoose(seq, tonic: t, scale: nil) }
+                    }
+                }
+                HStack(spacing: 4) {
+                    ForEach(Self.modes, id: \.0) { k, n in
+                        if let i = ComposeModel.scaleIndex(k) {
+                            chip(n, shown.scale == i, "key.mode.\(k)") { model.keyChoose(seq, tonic: nil, scale: k) }
+                        }
+                    }
+                }
+                HStack(spacing: 4) {
+                    ForEach(Self.modes2, id: \.0) { k, n in
+                        if let i = ComposeModel.scaleIndex(k) {
+                            chip(n, shown.scale == i, "key.mode.\(k)") { model.keyChoose(seq, tonic: nil, scale: k) }
+                        }
+                    }
+                }
+            }
             section("Direct it") {
                 HStack(spacing: 6) {
                     button("Brighter") { model.keyBrighter(seq) }
@@ -2282,7 +2348,7 @@ private struct KeyPanel: View {
                 }
                 HStack(spacing: 6) {
                     button("Relative") { model.keyRelative(seq) }
-                    button("Home: \(ComposeView.noteName(s.sceneTonic)) \(Sequencer.scaleName(s.sceneScale))") { model.keyHome(seq) }
+                    button("Home: \(ComposeView.noteName(model.home.tonic)) \(Sequencer.scaleName(model.home.scale))") { model.keyHome(seq) }
                 }
                 HStack(spacing: 6) {
                     button("Move key") { model.keyMove(.transpose, seq) }
@@ -2345,22 +2411,6 @@ private struct KeyPanel: View {
             }
             section("Open: no home note") {
                 HStack(spacing: 6) { ForEach(Self.open, id: \.0) { k in button(k.1) { model.keyOpen(seq, k.0, k.1) } } }
-            }
-            section("Choose") {
-                HStack(spacing: 12) {
-                    Picker("Tonic", selection: Binding(get: { s.tonic }, set: { model.keyChoose(seq, tonic: $0, scale: nil) })) {
-                        ForEach(0..<12, id: \.self) { t in Text(ComposeView.noteName(t)).tag(t) }
-                    }
-                    .accessibilityIdentifier("key.tonic")
-                    Picker("Mode", selection: Binding(get: { s.scale }, set: { model.keyChoose(seq, tonic: nil, scale: $0) })) {
-                        ForEach(Self.choices, id: \.self) { k in
-                            if let i = ComposeModel.scaleIndex(k) { Text(Sequencer.scaleName(i)).tag(i) }
-                        }
-                        if !Self.choices.compactMap(ComposeModel.scaleIndex).contains(s.scale) { Text(Sequencer.scaleName(s.scale)).tag(s.scale) }
-                    }
-                    .accessibilityIdentifier("key.mode")
-                }
-                .pickerStyle(.menu).tint(c.ink)
             }
         }
     }
@@ -2573,12 +2623,6 @@ private struct OstinatoPanel: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    if p.ostAuto { act("Stay", "pause.fill") { model.ostGo(id, false) } }
-                    else { act("Develop", "play.fill") { model.ostGo(id, true) } }
-                    act("Stage back", "minus") { model.ostStep(id, -1, seq) }
-                    act("Stage on", "plus") { model.ostStep(id, 1, seq) }
-                    act("Turn round", "arrow.left.arrow.right") { model.ostReverse(id) }
-                    act("As written", "arrow.uturn.backward") { model.ostReturn(id, seq) }
                     act("Another way", "shuffle") { model.ostAnother(id, seq) }
                     Rectangle().fill(c.rule).frame(width: 1, height: 36).padding(.horizontal, 6)
                     VStack(alignment: .leading, spacing: 2) {

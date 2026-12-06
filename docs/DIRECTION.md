@@ -1,7 +1,10 @@
 # Numerus: from generator to instrument
 
 Status: **in progress**. First round of removals done (app surfaces only; see §3.7). First playable drawing
-(the coincidence player and its interference field) built for evaluation: docs/INTERFERENCE.md. The engine, scene format and
+(the coincidence player and its interference field) built for evaluation: docs/INTERFERENCE.md. The app is being
+reorganized into ordered stages (Line, Arrange, Form, Perform, with the Library of pieces): the live controls (tempo,
+meter, the key chosen outright or directed, solo and mute, the process controls, Record and Export) now live on
+Perform only, and the ensemble's clock runs under every page (docs/UNIFIED.md). The engine, scene format and
 plug-in are unchanged. Checkpoints: `checkpoint-before-collaborative` (before the new direction) and
 `checkpoint-before-pruning` (before the first removals).
 

@@ -33,6 +33,7 @@ struct RootView: View {
             }
         }
         .background(c.ground.ignoresSafeArea())
+        .background(ComposeDriver())
         .overlay(alignment: .bottom) {
             if let m = app.message {
                 Text(m).font(Typeface.text(15)).foregroundStyle(c.ground)
