@@ -26,7 +26,7 @@ bool parseDuration(std::string_view s, MusicalTime& out) {
     char* e1; char* e2;
     std::string den(rest);
     long a = std::strtol(num.c_str(), &e1, 10), b = std::strtol(den.c_str(), &e2, 10);
-    if (*e1 || *e2 || a <= 0 || b <= 0) return false;
+    if (*e1 || *e2 || a <= 0 || b <= 0 || a > 1024 || b > 1024) return false;   // within reach of the arithmetic
     MusicalTime t = noteValue(a, b);
     if (mod == '.') t = t * 3 / 2;
     if (mod == 't') t = t * 2 / 3;
@@ -42,7 +42,7 @@ bool parseSpan(std::string_view s, MusicalTime barLen, MusicalTime& out) {
         std::string num(s.substr(0, sp));
         std::string_view unit = s.substr(sp + 1);
         char* e; double n = std::strtod(num.c_str(), &e);
-        if (*e || n < 0) return false;
+        if (*e || !(n >= 0 && n <= 65536)) return false;   // NaN and spans past the arithmetic refused
         MusicalTime u = (unit == "bar" || unit == "bars") ? barLen : (unit == "beat" || unit == "beats") ? kQuarter : 0;
         if (!u) return false;
         out = static_cast<MusicalTime>(std::llround(n * static_cast<double>(u)));
@@ -128,6 +128,8 @@ struct Ctx {
 };
 
 int geti(const Json& o, const char* k, int def) { auto* x = o.get(k); return x && x->isNumber() ? static_cast<int>(x->asInt()) : def; }
+// A value a saved state must hold: missing reads as 0 rather than a null dereference.
+static int64_t num(const Json& o, const char* k) { auto* x = o.get(k); return x ? x->asInt() : 0; }
 // Harmonic Gravity: a number 0 … 1, a word (strong, moderate, weak, none), or
 // { "amount", "anchor": "tonic" | "chord" | a note name, "pull": 0 … 1 }. Unset fields stay −1.
 bool parseGravity(const Json& x, int& amount, int& anchor, int& anchorPc, int& pull, int& stable, std::string& why) {
@@ -224,6 +226,9 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         if (!r->isArray() || r->size() != 2) return c.fail("rate must be [numerator, denominator]");
         v.rateNum = (*r)[0].asInt(); v.rateDen = (*r)[1].asInt();
         if (v.rateNum <= 0 || v.rateDen <= 0) return c.fail("rate must be positive");
+        // bounded, so a voice can never ask the render for more steps than a block can hold
+        if (v.rateNum > 4096 || v.rateDen > 4096 || v.rateNum > 16 * v.rateDen || v.rateDen > 16 * v.rateNum)
+            return c.fail("rate: each part at most 4096, and between 1/16 and 16 times as fast");
     }
     if (auto* r = j.get("register")) { if (!readNote(*r, v.registerBase)) return c.fail("bad register"); }
     v.constraints.low = v.registerBase - 5; v.constraints.high = v.registerBase + 19;
@@ -701,7 +706,8 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             } else return c.fail("isorhythm.accents is a string such as \"x..x.\" or a list of velocities");
         }
         if (auto* sc2 = is->get("scale")) {   // rhythmic augmentation / diminution of the whole voice
-            if (!sc2->isArray() || sc2->size() != 2 || (*sc2)[0].asInt() <= 0 || (*sc2)[1].asInt() <= 0) return c.fail("isorhythm.scale must be [num, den], e.g. [2, 1] for augmentation");
+            if (!sc2->isArray() || sc2->size() != 2 || (*sc2)[0].asInt() <= 0 || (*sc2)[1].asInt() <= 0 || (*sc2)[0].asInt() > 16 || (*sc2)[1].asInt() > 16)
+                return c.fail("isorhythm.scale must be [num, den], each 1 … 16, e.g. [2, 1] for augmentation");
             v.rateNum *= (*sc2)[1].asInt(); v.rateDen *= (*sc2)[0].asInt();
         }
     } else if (v.engine == EngineType::Isorhythm) return c.fail("engine 'isorhythm' requires an \"isorhythm\" block");
@@ -1086,7 +1092,8 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         if (auto* ax = cn->get("axis")) { int m; if (!readNote(*ax, m)) return c.fail("bad canon.axis"); cc.axis = m; }
         cc.retrograde = getb(*cn, "retrograde", false);
         if (auto* sc2 = cn->get("scale")) {
-            if (!sc2->isArray() || sc2->size() != 2 || (*sc2)[0].asInt() <= 0 || (*sc2)[1].asInt() <= 0) return c.fail("canon.scale must be [num, den], e.g. [2, 1] for augmentation");
+            if (!sc2->isArray() || sc2->size() != 2 || (*sc2)[0].asInt() <= 0 || (*sc2)[1].asInt() <= 0 || (*sc2)[0].asInt() > 16 || (*sc2)[1].asInt() > 16)
+                return c.fail("canon.scale must be [num, den], each 1 … 16, e.g. [2, 1] for augmentation");
             cc.scaleNum = (*sc2)[0].asInt(); cc.scaleDen = (*sc2)[1].asInt();
         }
         if (cc.mode == CanonConfig::Mode::Events && (cc.retrograde || cc.scaleNum != cc.scaleDen))
@@ -2082,6 +2089,8 @@ bool loadSceneFile(const std::string& path, SceneConfig& out, Json* raw, std::st
 
 // ===========================================================================
 // Runtime state
+std::string stateCheck(const Json& o);
+
 struct EngineAccess {
     static Engine& e(Engine& x) { return x; }
     static VoiceTable& voices(Engine& x) { return *x.voices_; }
@@ -2571,12 +2580,25 @@ Json EngineAccess::save(const Engine& e) {
         own.push(a);
     }
     o.set("owners", own);
+    o.set("check", Json::string(stateCheck(o)));
     return o;
+}
+
+// A saved state's own checksum: the hash of everything else in it, written compactly. A state damaged on its way
+// back (a file cut short, edited, or garbled) is refused whole rather than restored to values it never held.
+std::string stateCheck(const Json& o) {
+    Json rest = Json::object();
+    for (const auto& [k, v] : o.members()) if (k != "check") rest.set(k, v);
+    char b[24];
+    std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(fnv1a64(rest.dump(0))));
+    return b;
 }
 
 bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     if (!o.isObject()) return fail("runtime state must be an object");
+    if (auto* ck = o.get("check"); ck && (!ck->isString() || ck->asString() != stateCheck(o)))
+        return fail("the saved state is damaged (its checksum does not match)");   // states saved before checksums have none
     if (auto* tr = o.get("transition")) {                    // in the middle of a transition: rebuild where it stood
         if (!e.next_ || e.txPhase_.load() != 0) return fail("the state is in the middle of a scene transition: prepare the target scene (prepareTransition) before restoring it");
         auto* tm = tr->get("times");
@@ -2711,7 +2733,7 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
     }
     if (auto* h = o.get("harmonyPending")) {          // an older saved state: a key change waiting for its bar
         const HarmonicContext k = ctxFrom(*h);
-        e.hactions_.push_back({h->get("time")->asInt(), CommandType::SetHarmony, k.tonic, k.scaleIndex});
+        e.hactions_.push_back({num(*h, "time"), CommandType::SetHarmony, k.tonic, k.scaleIndex});
     }
     for (std::size_t i = 0; i < vs->size(); ++i) {
         const Json& x = (*vs)[i];
@@ -2725,26 +2747,27 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
             v.cfg.euclid.pulses = v.mb.pulses = geti(*l, "euclidPulses", v.cfg.euclid.pulses);
         }
         if (auto* r = x.get("rng")) {
-            v.rGen.setCounter(static_cast<uint64_t>(r->get("generate")->asInt()));
+            v.rGen.setCounter(static_cast<uint64_t>(num(*r, "generate")));
             if (auto* fc = r->get("fit")) v.rFit.setCounter(static_cast<uint64_t>(fc->asInt()));
-            v.rMutWhen.setCounter(static_cast<uint64_t>(r->get("mutationWhen")->asInt()));
-            v.rMutWhat.setCounter(static_cast<uint64_t>(r->get("mutationWhat")->asInt()));
-            v.rProb.setCounter(static_cast<uint64_t>(r->get("probability")->asInt()));
-            v.rTuring.setCounter(static_cast<uint64_t>(r->get("turing")->asInt()));
+            v.rMutWhen.setCounter(static_cast<uint64_t>(num(*r, "mutationWhen")));
+            v.rMutWhat.setCounter(static_cast<uint64_t>(num(*r, "mutationWhat")));
+            v.rProb.setCounter(static_cast<uint64_t>(num(*r, "probability")));
+            v.rTuring.setCounter(static_cast<uint64_t>(num(*r, "turing")));
         }
         if (auto* c = x.get("clock"); c && c->size() == 5) {
             v.clock.anchorMaster = (*c)[0].asInt(); v.clock.anchorVoice = (*c)[1].asInt();
             v.clock.rateNum = (*c)[2].asInt(); v.clock.rateDen = (*c)[3].asInt(); v.clock.shift = (*c)[4].asInt();
+            if (v.clock.rateNum <= 0 || v.clock.rateDen <= 0) return fail("bad voice clock");
         }
         if (auto* p = x.get("positions"); p && p->size() == 5) {
-            v.rpos = static_cast<int>((*p)[0].asInt()); v.ppos = static_cast<int>((*p)[1].asInt()); v.vpos = static_cast<int>((*p)[2].asInt());
-            v.apos = static_cast<int>((*p)[3].asInt()); v.prpos = static_cast<int>((*p)[4].asInt());
+            auto pos = [&](std::size_t k) { return static_cast<int>(std::clamp<int64_t>((*p)[k].asInt(), 0, 1 << 30)); };   // never negative
+            v.rpos = pos(0); v.ppos = pos(1); v.vpos = pos(2); v.apos = pos(3); v.prpos = pos(4);
         }
-        v.stepIndex = x.get("stepIndex")->asInt();
+        v.stepIndex = num(x, "stepIndex");
         if (auto* ec = x.get("eventCount")) v.eventCount = static_cast<uint32_t>(ec->asInt());
-        v.nextVoiceTime = x.get("nextVoiceTime")->asInt();
-        v.lastStepMaster = x.get("lastStepMaster")->asInt();
-        v.cycles = x.get("cycles")->asInt();
+        v.nextVoiceTime = num(x, "nextVoiceTime");
+        v.lastStepMaster = num(x, "lastStepMaster");
+        v.cycles = num(x, "cycles");
         v.mutationsThisCycle = geti(x, "mutationsThisCycle", 0);
         v.pendingMutations = geti(x, "pendingMutations", 0);
         v.cycleWrapped = getb(x, "cycleWrapped", false);
@@ -2897,16 +2920,18 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
             }
         }
         v.droneHeld.clear(); v.droneTokens.clear();
-        if (auto* d = x.get("droneHeld")) for (const auto& a : d->items()) { v.droneHeld.push_back(static_cast<int8_t>(a[0].asInt())); v.droneTokens.push_back(static_cast<uint32_t>(a[1].asInt())); }
+        if (auto* d = x.get("droneHeld")) for (const auto& a : d->items()) if (a.size() == 2 && !v.droneHeld.full() && !v.droneTokens.full()) { v.droneHeld.push_back(static_cast<int8_t>(a[0].asInt())); v.droneTokens.push_back(static_cast<uint32_t>(a[1].asInt())); }
         v.liveHeld.clear();
         if (auto* lh = x.get("liveHeld"))
             for (const auto& a : lh->items())
                 if (a.size() == 3 && !v.liveHeld.full()) v.liveHeld.push_back({static_cast<uint8_t>(a[0].asInt()), static_cast<uint8_t>(a[1].asInt()), static_cast<uint32_t>(a[2].asInt())});
         v.droneEpoch = geti(x, "droneEpoch", 0);
         if (auto* m = x.get("memory")) {
-            Pattern orig = patternFrom(*m->get("original"));
+            const Json* og = m->get("original"); const Json* cu = m->get("current");
+            if (!og || !cu) return fail("a voice's memory needs its original and current patterns");
+            Pattern orig = patternFrom(*og);
             v.mem.establish(orig);
-            v.mem.currentMutable() = patternFrom(*m->get("current"));
+            v.mem.currentMutable() = patternFrom(*cu);
             if (auto* s = m->get("snapshots")) for (const auto& p : s->items()) v.mem.pushSnapshot(patternFrom(p));
             if (auto* h = m->get("history")) for (const auto& d : h->items()) v.mem.pushHistory(deltaFrom(d));
         }
@@ -2919,11 +2944,15 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
         pe.seq = static_cast<uint32_t>(a[3].asInt()); pe.token = static_cast<uint32_t>(a[4].asInt()); pe.port = static_cast<uint8_t>(a[5].asInt());
         pe.channel = static_cast<uint8_t>(a[6].asInt()); pe.note = static_cast<uint8_t>(a[7].asInt()); pe.velocity = static_cast<uint8_t>(a[8].asInt());
         pe.voice = static_cast<int8_t>(a[9].asInt());
-        e.heap_.push(pe);
+        if (a[5].asInt() < 0 || a[5].asInt() >= kMaxPortsMidi || a[6].asInt() < 0 || a[6].asInt() > 15 || a[7].asInt() < 0 || a[7].asInt() > 127 ||
+            a[9].asInt() < -1 || a[9].asInt() >= 2 * kMaxVoices) return fail("bad pending event");
+        if (!e.heap_.push(pe)) return fail("too many pending events");
     }
     e.owners_ = NoteOwnership{};
     e.owners_.policy = e.scene_.overlap;
     if (auto* ow = o.get("owners")) for (const auto& a : ow->items()) {
+        if (a.size() != 5 || a[0].asInt() < 0 || a[0].asInt() >= kMaxPortsMidi || a[1].asInt() < 0 || a[1].asInt() > 15 ||
+            a[2].asInt() < 0 || a[2].asInt() > 127) return fail("bad note owner");
         auto& en = e.owners_.entry(static_cast<int>(a[0].asInt()), static_cast<int>(a[1].asInt()), static_cast<int>(a[2].asInt()));
         en.count = static_cast<uint16_t>(a[3].asInt()); en.token = static_cast<uint32_t>(a[4].asInt());
     }

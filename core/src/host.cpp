@@ -69,7 +69,7 @@ bool EngineHost::change(const SceneConfig& scene, int formSection, std::string* 
     tc.formSection = formSection;
     if (!e->prepareTransition(scene, tc, error)) return false;
     changing_.store(true, std::memory_order_release);
-    if (!cmds_.push(cmdBeginTransition())) { changing_.store(false, std::memory_order_release); if (error) *error = "the engine is busy: try again"; return false; }
+    beginWanted_.store(true, std::memory_order_release);
     describe(scene);
     return true;
 }
@@ -157,7 +157,7 @@ void EngineHost::adoptPending() {
         if (handMask_ & (1u << k)) e->apply(cmdSetMacro(static_cast<Macro>(k), handMacro_[static_cast<std::size_t>(k)] / 1000.0), buf_);
     stickyMask_ = 0;
     voiceMask_.fill(0);
-    txBegun_ = false; changing_.store(false, std::memory_order_release);
+    txBegun_ = false; changing_.store(false, std::memory_order_release); beginWanted_.store(false, std::memory_order_release);
     cutWanted_.store(false, std::memory_order_release); cutAt_ = -1;   // a cut not reached: this engine plays from its start
     ++generation_; adoptSeen_ = e->adoptions();
     for (auto& s : sounding_) s = {};
@@ -496,11 +496,12 @@ void EngineHost::startPlaying(uint64_t at, uint64_t nowNs, gs_sink sink, void* c
     resumed_ = false;
     if (!resumed) eng_->start();
     reapply();
-    if (clkPeriod_ == 0) bpm_ = tempoReq_.load(std::memory_order_acquire);
+    if (const double b = tempoReq_.load(std::memory_order_acquire); clkPeriod_ == 0 && b >= 10 && b <= 400) bpm_ = b;
     anchorNs_ = at;
     anchorT_ = rendered_ = resumed ? eng_->now() : 0;
     late_ = 0;
     clockNext_ = 0;
+    seeking_ = false;
     if (clockOn_.load(std::memory_order_relaxed)) system(0xFA, anchorNs_, nowNs, sink, ctx);
     for (auto& s : sounding_) s = {};
     shown_.clear();
@@ -523,15 +524,28 @@ void EngineHost::stopPlaying(uint64_t nowNs, gs_sink sink, void* ctx) {
 // To a song position: the music from its start played through in silence (it is the same music each time
 // from the same seed), so the scene arrives at `t` as it would have, form and all.
 void EngineHost::seek(MusicalTime t) {
-    const MusicalTime lat = eng_->outputLatency(), step = kQuarter / 4, end = t + lat;
-    for (MusicalTime x = rendered_; x < end;) {
-        x = std::min(x + step, end);
+    anchorT_ = t;                                // the music's time runs from t now; the render catches up to it
+    clockNext_ = t;
+    seeking_ = rendered_ < t + eng_->outputLatency();
+}
+
+// A bounded stretch of the way to the song position. The target is where the music is by now (it went on while
+// the render caught up), so nothing skipped is sent late; the clocks out start from there too.
+bool EngineHost::seekStep(uint64_t nowNs) {
+    const MusicalTime lat = eng_->outputLatency(), step = kQuarter / 4;
+    const MusicalTime target = std::max(anchorT_, musicalAt(nowNs)) + lat;
+    const MusicalTime stop = std::min(target, rendered_ + kSeekPerCall);
+    while (rendered_ < stop) {
+        const MusicalTime x = std::min(rendered_ + step, stop);
         eng_->render(x, seekBuf_);
         seekBuf_.clear();
+        rendered_ = x;
     }
-    rendered_ = end;
-    anchorT_ = t;
-    clockNext_ = t;
+    if (rendered_ < target) return false;
+    seeking_ = false;
+    constexpr MusicalTime kClock = kQuarter / 24;
+    clockNext_ = (rendered_ - lat + kClock - 1) / kClock * kClock;
+    return true;
 }
 
 void EngineHost::followClock(const In& in, uint64_t nowNs, gs_sink sink, void* ctx) {
@@ -641,6 +655,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
             bpm_ = b;
         }
     }
+    if (beginWanted_.exchange(false, std::memory_order_acq_rel)) { const Command b = cmdBeginTransition(); remember(b); eng_->apply(b, buf_); }
     Command c;
     while (cmds_.pop(c)) { remember(c); eng_->apply(c, buf_); }
     answerPhrase();   // at the engine's time: the point rendered so far
@@ -682,7 +697,8 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         }
     }
     recTick(nowNs);
-    if (playing_) {
+    if (playing_ && seeking_ && !seekStep(nowNs)) {}   // still on the way to the song position: silent this time
+    else if (playing_) {
         const uint64_t horizon = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         MusicalTime t1 = musicalAt(horizon) + eng_->outputLatency();
         if (cutAt_ >= 0) t1 = std::min(t1, cutAt_ + eng_->outputLatency());   // the old scene: everything heard before its last bar line

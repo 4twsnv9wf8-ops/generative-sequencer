@@ -2,6 +2,7 @@
 #include "genseq/phrase.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstdlib>
 #include "genseq/random.hpp"

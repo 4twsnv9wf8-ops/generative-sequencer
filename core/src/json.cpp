@@ -1,9 +1,14 @@
 #include "genseq/json.hpp"
 #include <cmath>
 #include <cstdio>
+#include <cerrno>
 #include <cstdlib>
+#include <string>
+#include <unordered_map>
 
 namespace genseq {
+
+const Json& Json::nullValue() { static const Json n; return n; }
 
 const Json* Json::get(std::string_view key) const {
     if (t_ != Type::Object) return nullptr;
@@ -42,6 +47,7 @@ void Json::dumpTo(std::string& o, int indent, int depth) const {
         case Type::Int: o += std::to_string(i_); break;
         case Type::Double: {
             char b[32];
+            if (!std::isfinite(d_)) { o += "null"; break; }   // JSON has no infinity or NaN: written so it reads back
             std::snprintf(b, sizeof b, "%.17g", d_);
             o += b;
             break;
@@ -98,6 +104,19 @@ struct Parser {
         }
         return false;
     }
+    bool hex4(unsigned& cp) {
+        if (p + 4 > s.size()) return false;
+        cp = 0;
+        for (int k = 0; k < 4; ++k) {
+            const char h = s[p++];
+            cp <<= 4;
+            if (h >= '0' && h <= '9') cp |= static_cast<unsigned>(h - '0');
+            else if (h >= 'a' && h <= 'f') cp |= static_cast<unsigned>(h - 'a' + 10);
+            else if (h >= 'A' && h <= 'F') cp |= static_cast<unsigned>(h - 'A' + 10);
+            else return false;
+        }
+        return true;
+    }
     bool lit(std::string_view w) { if (s.substr(p, w.size()) == w) { p += w.size(); return true; } return false; }
     bool str(std::string& out) {
         if (p >= s.size() || s[p] != '"') return fail("expected string");
@@ -111,15 +130,26 @@ struct Parser {
                     case 'n': out += '\n'; break; case 't': out += '\t'; break; case 'r': out += '\r'; break;
                     case 'b': out += '\b'; break; case 'f': out += '\f'; break;
                     case 'u': {
-                        if (p + 4 > s.size()) return fail("bad unicode escape");
-                        unsigned cp = static_cast<unsigned>(std::strtoul(std::string(s.substr(p, 4)).c_str(), nullptr, 16));
-                        p += 4;
-                        if (cp < 0x80) out += static_cast<char>(cp);
+                        unsigned cp = 0;
+                        if (!hex4(cp)) return fail("bad unicode escape");
+                        if (cp >= 0xD800 && cp < 0xDC00) {               // a surrogate pair: one code point
+                            unsigned lo = 0;
+                            if (!(p + 1 < s.size() && s[p] == '\\' && s[p + 1] == 'u')) return fail("bad unicode escape");
+                            p += 2;
+                            if (!hex4(lo) || lo < 0xDC00 || lo >= 0xE000) return fail("bad unicode escape");
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        } else if (cp >= 0xDC00 && cp < 0xE000) return fail("bad unicode escape");
+                        if (cp == 0) return fail("a string may not hold \\u0000");
+                        if (cp >= 0x10000) {
+                            out += static_cast<char>(0xF0 | (cp >> 18)); out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+                            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F));
+                        } else if (cp < 0x80) out += static_cast<char>(cp);
                         else if (cp < 0x800) { out += static_cast<char>(0xC0 | (cp >> 6)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
                         else { out += static_cast<char>(0xE0 | (cp >> 12)); out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
                         break;
                     }
-                    default: out += e;
+                    case '"': case '\\': case '/': out += e; break;
+                    default: return fail("bad escape");
                 }
             } else out += c;
         }
@@ -135,13 +165,15 @@ struct Parser {
         if (c == '{') {
             ++p; out = Json::object(); ws();
             if (p < s.size() && s[p] == '}') { ++p; return true; }
+            std::unordered_map<std::string, std::size_t> seen;   // keys already set: a large object parses in linear time
             for (;;) {
                 ws(); std::string k;
                 if (!str(k)) return false;
                 ws(); if (p >= s.size() || s[p] != ':') return fail("expected ':'");
                 ++p;
                 Json v; if (!value(v, depth + 1)) return false;
-                out.set(std::move(k), std::move(v));
+                if (auto it = seen.find(k); it != seen.end()) out.memberValue(it->second) = std::move(v);   // the last one wins
+                else { seen.emplace(k, out.size()); out.append(std::move(k), std::move(v)); }
                 ws();
                 if (p < s.size() && s[p] == ',') { ++p; ws(); if (p < s.size() && s[p] == '}') { ++p; return true; } continue; }
                 if (p < s.size() && s[p] == '}') { ++p; return true; }
@@ -164,17 +196,28 @@ struct Parser {
         if (lit("true")) { out = Json::boolean(true); return true; }
         if (lit("false")) { out = Json::boolean(false); return true; }
         if (lit("null")) { out = Json::null(); return true; }
-        std::size_t st = p;
-        if (s[p] == '-' || s[p] == '+') ++p;
+        // a number, as JSON writes one: -?digits(.digits)?([eE][+-]?digits)?
+        const std::size_t st = p;
+        auto digits = [&] { const std::size_t a = p; while (p < s.size() && s[p] >= '0' && s[p] <= '9') ++p; return p > a; };
+        if (s[p] == '-') ++p;
+        if (!digits()) return fail(p == st ? "unexpected character" : "bad number");
         bool isF = false;
-        while (p < s.size() && ((s[p] >= '0' && s[p] <= '9') || s[p] == '.' || s[p] == 'e' || s[p] == 'E' || s[p] == '-' || s[p] == '+')) {
-            if (s[p] == '.' || s[p] == 'e' || s[p] == 'E') isF = true;
-            ++p;
+        if (p < s.size() && s[p] == '.') { ++p; isF = true; if (!digits()) return fail("bad number"); }
+        if (p < s.size() && (s[p] == 'e' || s[p] == 'E')) {
+            ++p; isF = true;
+            if (p < s.size() && (s[p] == '+' || s[p] == '-')) ++p;
+            if (!digits()) return fail("bad number");
         }
-        if (p == st) return fail("unexpected character");
-        std::string num(s.substr(st, p - st));
-        if (isF) out = Json::number(std::strtod(num.c_str(), nullptr));
-        else out = Json::integer(std::strtoll(num.c_str(), nullptr, 10));
+        const std::string num(s.substr(st, p - st));
+        errno = 0;
+        if (!isF) {
+            const long long v = std::strtoll(num.c_str(), nullptr, 10);
+            if (errno != ERANGE) { out = Json::integer(v); return true; }
+            errno = 0;                                   // too large for an integer: as a number
+        }
+        const double d = std::strtod(num.c_str(), nullptr);
+        if (!std::isfinite(d)) return fail("number out of range");
+        out = Json::number(d);
         return true;
     }
 };

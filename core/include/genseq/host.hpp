@@ -45,7 +45,8 @@ public:
     // Interface thread: requests the real-time thread carries out on its next call.
     void play() { playReq_.store(true, std::memory_order_release); }
     void stop() { playReq_.store(false, std::memory_order_release); }
-    void setTempo(double bpm) { tempoReq_.store(bpm, std::memory_order_release); }
+    // 10 … 400 bpm, as a scene allows; anything else (0, negative, NaN) is ignored rather than stopping the clock
+    void setTempo(double bpm) { if (bpm >= 10 && bpm <= 400) tempoReq_.store(bpm, std::memory_order_release); }
     void setLookahead(double ms) { lookaheadNs_.store(static_cast<uint64_t>(std::clamp(ms, 2.0, 100.0) * 1e6), std::memory_order_release); }
     bool send(const Command& c);                 // false: the queue is full or no scene is loaded
 
@@ -97,6 +98,9 @@ private:
     std::atomic<Engine*> live_{nullptr};
     std::atomic<bool> changing_{false};          // a change sent and not yet finished (cleared by the real-time thread)
     bool txBegun_ = false;
+    // A prepared transition waiting to begin: a flag, not a command, because the plug-in sends its commands from the
+    // real-time thread while a scene change comes from the interface thread, and the command queue takes one producer.
+    std::atomic<bool> beginWanted_{false};
     // A change of meter: a new engine taken at the next bar line, from its start (real-time thread swaps)
     std::atomic<bool> cutWanted_{false};
     std::atomic<bool> inheritWanted_{false};   // the engine waiting takes what the one playing learned
@@ -170,7 +174,12 @@ private:
     int64_t clkFrom_ = 0;                        // …from this many clocks into the song
     int64_t sppClocks_ = 0;                      // where Continue goes on from: Song Position, or where Stop left it
     OutBuffer seekBuf_;                          // what is rendered on the way to a song position, and dropped
+    // On the way to a song position: rendered in silence a bounded stretch per call, so a jump far into a song never
+    // holds the real-time thread for long; the music is heard from where the host is when it arrives.
+    bool seeking_ = false;
+    static constexpr MusicalTime kSeekPerCall = kQuarter * 64;
     void seek(MusicalTime t);
+    bool seekStep(uint64_t nowNs);               // true once arrived
 
     // snapshots: a triple buffer (the writer fills back_, then swaps it with the middle)
     std::array<gs_snapshot, 3> snaps_{};

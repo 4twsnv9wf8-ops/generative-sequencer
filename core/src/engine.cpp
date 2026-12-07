@@ -1,6 +1,7 @@
 // The render loop and voice graph (ARCHITECTURE §9.4, §12, §13).
 #include "genseq/engine.hpp"
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <numeric>
 
@@ -639,6 +640,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
 }
 
 void Engine::start() {
+    txComplete();                                   // a change stopped half way: Play starts the scene it was going to
     global_ = makeContext(scene_.tonic, scene_.scale);
     hstate_ = HarmonyState{};
     hactions_.clear();
@@ -2324,6 +2326,17 @@ void Engine::inherit(const Engine& old) {
     }
 }
 
+// A transition cut short by Stop (or a Play after one): it completes at once, so the next Play starts the scene the
+// change was going to, and no time saved from the earlier run is left armed.
+void Engine::txComplete() {
+    if (!next_ || txPhase_.load(std::memory_order_relaxed) == 0) return;
+    const MusicalTime t = now_;
+    if (txPhase_.load(std::memory_order_relaxed) == 1) { txT0_ = txTs_ = t; txBegin(t); }
+    if (txPhase_.load(std::memory_order_relaxed) == 2) { txTs_ = t; txAdopt(t, true); txPhase_.store(3, std::memory_order_relaxed); }
+    txT1_ = t;
+    txFinish();
+}
+
 void Engine::txFinish() {
     const MusicalTime t = txT1_;
     for (int i = 0; i < nVoices_; ++i) {
@@ -2748,6 +2761,7 @@ void Engine::flushVoice(Voice& v, OutBuffer& out) {
 }
 
 void Engine::stop(OutBuffer& out) {
+    txComplete();
     heap_.clear();
     owners_.releaseAll(now_, out);
     for (int i = 0; i < nVoices_; ++i) {

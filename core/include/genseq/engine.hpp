@@ -524,6 +524,7 @@ private:
     void txAdopt(MusicalTime t, bool sideEffects);
     void txSwitchVoice(Voice& v, MusicalTime t, bool sideEffects);
     void txFinish();
+    void txComplete();                       // Stop or Play during a transition: the target takes over now
     // Phase 5b
     void processInput(MusicalTime t, OutBuffer& out);
     void liveNote(Voice& v, const InputEvent& e, bool on, MusicalTime t);
