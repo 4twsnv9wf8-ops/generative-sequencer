@@ -204,6 +204,29 @@ final class ComposeModel: ObservableObject {
         default: return nil
         }
     }
+    /// Whether a player changes by itself (drifting), is on its way somewhere it was sent (moving), or stays as it is
+    /// until it is moved (holding). Nil for a player that plays what it is given and nothing more.
+    enum Motion: String { case drifting, moving, holding }
+    func motion(_ p: Player, _ seq: Sequencer) -> Motion? {
+        switch p.technique {
+        case .phase:
+            guard let v = voices(p, seq).first, seq.state.voices.indices.contains(v) else { return nil }
+            switch seq.state.voices[v].phaseState {
+            case 2: return .drifting
+            case 1, 3: return .moving
+            default: return .holding
+            }
+        case .ostinato: return p.ostAuto ? .drifting : .holding
+        case .satie: return p.develops > 0 ? .drifting : .holding
+        case .markov: return p.change > 0 ? .drifting : .holding
+        default:
+            guard let l = p.lane, lanes.indices.contains(l), lanes[l].process.kind != .none else { return nil }
+            return lanes[l].process.auto ? .drifting : .holding
+        }
+    }
+    /// The players that drift, move or hold, in order.
+    func motions(_ seq: Sequencer) -> [(Player, Motion)] { players.compactMap { p in motion(p, seq).map { (p, $0) } } }
+
     /// A player's line as written (before any process): what a Satie player takes as its motif.
     func written(_ id: Int) -> Phrase? {
         guard let p = player(id) else { return nil }
@@ -1659,7 +1682,11 @@ private struct PlayerIndex: View {
                     mark(a)
                     Text(p.name).font(Typeface.text(16, on ? .semibold : .regular)).foregroundStyle(a == .muted ? c.quiet : c.ink).lineLimit(1)
                 }
-                Text(detail).font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1).padding(.leading, 18)
+                HStack(spacing: 8) {
+                    Text(detail).font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1)
+                    if !waiting, let m = model.motion(p, seq) { MotionMark(motion: m, size: 11) }
+                }
+                .padding(.leading, 18)
             }
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
@@ -4824,4 +4851,54 @@ struct SectionStrip: View {
         let bar = max(1, model.sectionBar + 1)
         return s.bars == 0 ? "\(s.name): bar \(bar), until moved on" : "\(s.name): bar \(min(bar, s.bars)) of \(s.bars)"
     }
+}
+
+/// Whether a player drifts (changes by itself), moves (goes where it was sent) or holds (stays as it is until it
+/// is moved): a mark and a word, ink when it changes, quiet when it holds (docs/UNIFIED.md, "Drifting and holding").
+struct MotionMark: View {
+    let motion: ComposeModel.Motion
+    var size: CGFloat = 12
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        let ink = motion == .holding ? c.quiet : c.ink
+        HStack(spacing: 5) {
+            glyph.stroke(ink, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .frame(width: size * 1.3, height: size * 0.8)
+            Text(motion.rawValue).font(Typeface.text(size, motion == .holding ? .regular : .medium))
+        }
+        .foregroundStyle(ink)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(motion.rawValue)
+    }
+
+    /// Drifting, a wave that goes on; moving, a line to an arrival; holding, two bars.
+    private var glyph: some Shape {
+        let m = motion
+        return GlyphShape { r in
+            var p = Path()
+            switch m {
+            case .drifting:
+                p.move(to: CGPoint(x: r.minX, y: r.midY))
+                p.addCurve(to: CGPoint(x: r.midX, y: r.midY), control1: CGPoint(x: r.minX + r.width * 0.15, y: r.minY - r.height * 0.3),
+                           control2: CGPoint(x: r.midX - r.width * 0.15, y: r.minY - r.height * 0.3))
+                p.addCurve(to: CGPoint(x: r.maxX, y: r.midY), control1: CGPoint(x: r.midX + r.width * 0.15, y: r.maxY + r.height * 0.3),
+                           control2: CGPoint(x: r.maxX - r.width * 0.15, y: r.maxY + r.height * 0.3))
+            case .moving:
+                p.move(to: CGPoint(x: r.minX, y: r.midY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+                p.move(to: CGPoint(x: r.maxX - r.height * 0.45, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+                p.addLine(to: CGPoint(x: r.maxX - r.height * 0.45, y: r.maxY))
+            case .holding:
+                p.move(to: CGPoint(x: r.midX - r.width * 0.15, y: r.minY)); p.addLine(to: CGPoint(x: r.midX - r.width * 0.15, y: r.maxY))
+                p.move(to: CGPoint(x: r.midX + r.width * 0.15, y: r.minY)); p.addLine(to: CGPoint(x: r.midX + r.width * 0.15, y: r.maxY))
+            }
+            return p
+        }
+    }
+}
+
+private struct GlyphShape: Shape {
+    let draw: (CGRect) -> Path
+    func path(in rect: CGRect) -> Path { draw(rect) }
 }

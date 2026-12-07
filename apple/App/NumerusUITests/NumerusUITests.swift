@@ -621,6 +621,36 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-export.png"))
     }
 
+    /// Drifting or holding, at a glance: the mark by the transport on every page, and each player's on Perform,
+    /// follow Go and Hold.
+    func testMotion() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Ostinato")
+        let summary = app.buttons["motion.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "no drifting/holding mark")
+        XCTAssertEqual(summary.label, "Every process holding")
+        tap("Perform")
+        tap("Ostinato: go")
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Ostinato drifting'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 5)
+        let row = app.descendants(matching: .any)["stage.Ostinato"].firstMatch
+        XCTAssertTrue(row.label.contains("drifting"), "the row does not say it drifts: \(row.label)")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-motion.png"))
+        tap("Ostinato: hold")
+        expectation(for: NSPredicate(format: "label == 'Every process holding'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(row.label.contains("holding"))
+        tap("Arrange")
+        summary.tap()                                                      // to Perform, where it is directed
+        XCTAssertTrue(button("Perform").isSelected)
+        tap("Stop")
+    }
+
     /// Satie and Markov as players: added on Arrange, their manners and settings chosen while playing, and the
     /// scene taking them without an error; a new line on Line given to the Satie player.
     func testSatieMarkov() {

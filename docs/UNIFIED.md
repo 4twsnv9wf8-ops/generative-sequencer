@@ -125,6 +125,24 @@ start; **Next section →** and a tap on a section move on at the next bar line,
 playing. A section counts its bars and, in its last, asks for the next so that it lands on time. Editing on Line or
 Arrange while a section plays changes what plays, not the section (until **Take what plays now**).
 
+### Drifting and holding
+
+Every player that can change by itself carries a mark: **drifting** (a wave: it changes by itself), **moving** (a
+line to an arrival: going where it was sent, then it holds) or **holding** (two bars: it stays as it is until it is
+moved). Drifting and moving are in ink, holding is quiet; neither is vermilion, which stays for intervention.
+
+| Player | Drifting when | Moving when |
+|---|---|---|
+| Phase | it drifts by itself (Go) | it moves a step, glides to an offset or returns |
+| Ostinato | it develops by itself (Go) | |
+| Process (and the melody's or a second melody's process) | it grows or shrinks by itself (Go) | |
+| Satie | it develops its statements (Develops: Sometimes, Often) | |
+| Markov | its line is rewritten (Its line: Slowly, Always new) | |
+
+The marks are on Perform's player rows and in Arrange's player index; by the transport, on every page, one mark
+says whether anything drifts (with how many of how many) or that every process holds; tapping it goes to Perform,
+where each is directed (Hold or Go, Hold all, Go all).
+
 ## Not yet
 
 - The page still scrolls as one; the field's gestures take priority over scrolling.

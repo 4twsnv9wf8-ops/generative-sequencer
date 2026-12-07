@@ -73,7 +73,7 @@ private struct TopBar: View {
             .fixedSize()
             Spacer(minLength: 16)
             HStack(spacing: 4) {
-                if let seq = app.sequencer, !(legacy && app.page == .perform) { Transport(seq: seq) }
+                if let seq = app.sequencer, !(legacy && app.page == .perform) { Transport(seq: seq, motion: !legacy) }
                 Rectangle().fill(c.rule).frame(width: 1, height: 28)
                 tab(.library)
                 if let seq = app.sequencer, !legacy { SavePiece(seq: seq) }
@@ -112,11 +112,42 @@ private struct TopBar: View {
 /// Play and stop, and where the music is: on every page, since the piece plays under all of them.
 private struct Transport: View {
     @ObservedObject var seq: Sequencer
+    var motion = true
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var c
 
     var body: some View {
+        HStack(spacing: 10) {
+            controls
+            if motion { summary }
+        }
+    }
+
+    /// Whether anything drifts, at a glance from every page: how many players change by themselves, or that all
+    /// hold. Tapping it goes to Perform, where each is directed.
+    @ViewBuilder private var summary: some View {
+        let ms = compose.motions(seq)
+        if !ms.isEmpty {
+            let d = ms.filter { $0.1 != .holding }
+            Button { app.page = .perform } label: {
+                MotionMark(motion: d.isEmpty ? .holding : .drifting, size: 13)
+                    .overlay(alignment: .topTrailing) {
+                        if d.count > 0 && ms.count > 1 {
+                            Text("\(d.count)/\(ms.count)").font(Typeface.number(10)).foregroundStyle(c.quiet).offset(x: 4, y: -12)
+                        }
+                    }
+                    .padding(.trailing, 10).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(d.isEmpty ? "Every process holding" : d.map(\.0.name).joined(separator: ", ") + (d.count == 1 ? " drifting" : " drifting") + "; on Perform")
+            .accessibilityIdentifier("motion.summary")
+        }
+    }
+
+    private var controls: some View {
         let s = seq.state
-        HStack(spacing: 12) {
+        return HStack(spacing: 12) {
             Button { s.playing ? seq.stop() : seq.play() } label: {
                 ZStack {
                     Rectangle().fill(c.ink)

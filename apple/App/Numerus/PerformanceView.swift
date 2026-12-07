@@ -324,11 +324,14 @@ private struct PlayerRolls: View {
                 let solo = compose.solo == p.id
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(p.name).font(Typeface.text(16)).foregroundStyle(audible ? c.ink : c.quiet).lineLimit(1)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(p.name).font(Typeface.text(16)).foregroundStyle(audible ? c.ink : c.quiet).lineLimit(1)
+                            if let m = compose.motion(p, seq) { MotionMark(motion: m, size: 11) }
+                        }
                         Text(p.technique.name.lowercased() + String(format: " · ch %02d", p.channel))
                             .font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1)
                     }
-                    .frame(width: 150, height: 44, alignment: .leading)
+                    .frame(width: 200, height: 44, alignment: .leading)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("stage.\(p.name)")
                     TimelineView(.animation(paused: !seq.state.playing)) { _ in
@@ -361,11 +364,11 @@ private struct PlayerRolls: View {
                         word("Ahead", "\(p.name): ahead") { k.step(1) }
                         word("Reverse", "\(p.name): reverse") { k.reverse() }
                         word("Return", "\(p.name): return") { k.ret() }
-                        Text(k.status).font(Typeface.text(13)).foregroundStyle(k.going ? c.accent : c.quiet).lineLimit(1)
+                        Text(k.status).font(Typeface.text(13)).foregroundStyle(k.going ? c.ink : c.quiet).lineLimit(1)
                             .accessibilityIdentifier("conduct.\(p.name)")
                         Spacer()
                     }
-                    .padding(.leading, 166)
+                    .padding(.leading, 216)
                     .padding(.bottom, 6)
                 }
             }
