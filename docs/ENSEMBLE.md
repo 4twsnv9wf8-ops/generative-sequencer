@@ -297,3 +297,31 @@ independent material; channels are given 1, 2, 3 … in order of adding.
 1. Is the order A → B → C right? If the ostinato matters more than combining techniques, B can come first. As a lone player it would replace the current accompaniment, like the others do.
 2. Is one shared melody plus one "Second melody" player enough independent material, or should any number of players own their own phrases?
 3. Channels: assign 1, 2, 3… in order of adding, or follow a fixed map you give (for example bass always on channel 2)?
+
+## Satie and Markov players
+
+Two players bring the engine's Satie motif writing (docs/SATIE.md) and its Markov chains (docs/MARKOV.md) into the
+ensemble, added on Arrange like any other.
+
+**Satie** takes its source's line as written (before any process) as its motif and states it phrase by phrase,
+with silence after each, now and then developed (`"engine": "motif"`). Its source must hold a line (the melody, a
+second melody, a process or a phasing copy); with none yet it states a motif of its own. When that line changes on
+Line, the player is written again with it, at the next bar line. Settings:
+
+| Manner | How it states the line |
+|---|---|
+| Gymnopédie | half as fast; form A A′ A A′; long silences (12–24 sixteenths); transposition, extension, ornamentation, fragmentation; light ornaments; humanised |
+| Gnossienne | as fast as written; in pairs, A A A′ A′; short silences (2–8); ornamentation first; modal ornaments |
+| Ogive | half as fast; restated, each statement scored anew: octaves, full chords, thin chords, full chords (the Ogive's textures) |
+
+**Develops**: Never, Sometimes, Often (the chance a statement is developed: 0, 0.5, 0.9); each manner has its own
+default (Sometimes, Often, Never).
+
+**Markov** learns which note follows which, and how long notes and rests last, from what its source sounds as it
+plays (`"from"`, `"listen": true`), and plays a line of its own in that manner, in eighths. Settings: **Learns from**
+its source or the keyboard; **Looks back** one note or two (`order`); **Its line** Loops (`change` 0, an 8-event
+loop), Slowly (0.25) or Always new (1); **Strays** Never, A little, Often (`novelty` 0, 0.08, 0.25). What it has
+learned is lost when the scene is written again (a setting changed); it learns again within a few bars.
+
+Tested: `tests/unit/test_players.cpp` (each manner and Markov load and sound; Markov's notes are the melody's pitch
+classes), `testSatieMarkov` (added, set while playing, no error, a new line taken).

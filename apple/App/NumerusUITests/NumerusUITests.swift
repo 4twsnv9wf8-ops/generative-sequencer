@@ -621,6 +621,55 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-export.png"))
     }
 
+    /// Satie and Markov as players: added on Arrange, their manners and settings chosen while playing, and the
+    /// scene taking them without an error; a new line on Line given to the Satie player.
+    func testSatieMarkov() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Satie")
+        XCTAssertTrue(app.staticTexts["satie.about"].firstMatch.waitForExistence(timeout: 5), "no Satie settings")
+        XCTAssertTrue(button("Gymnopédie").isSelected)
+        XCTAssertTrue(button("Sometimes").isSelected)                      // as the manner has it
+        tap("Gnossienne")
+        XCTAssertTrue(button("Gnossienne").isSelected)
+        XCTAssertTrue(button("Often").isSelected)
+        tap("Ogive")
+        XCTAssertTrue(button("Never").isSelected)
+        tap("Sometimes")
+        XCTAssertTrue(button("Sometimes").isSelected)
+        sleep(4)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused Satie: \(app.staticTexts["compose.error"].firstMatch.label)")
+        add("Markov")
+        XCTAssertTrue(button("Its source").waitForExistence(timeout: 5), "no Markov settings")
+        XCTAssertTrue(button("Its source").isSelected)
+        XCTAssertTrue(button("Two notes").isSelected)
+        tap("One note")
+        tap("Loops")
+        XCTAssertTrue(button("Loops").isSelected)
+        tap("The keyboard")
+        XCTAssertTrue(button("The keyboard").isSelected)
+        tap("Its source")
+        sleep(4)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused Markov: \(app.staticTexts["compose.error"].firstMatch.label)")
+        to("Line")
+        let gen = app.buttons["lane0.Generate"].firstMatch
+        XCTAssertTrue(gen.waitForExistence(timeout: 5))
+        gen.tap()                                                          // the Satie player takes the new line
+        sleep(4)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists)
+        tap("Perform")
+        XCTAssertTrue(app.staticTexts["Satie"].firstMatch.waitForExistence(timeout: 5) || button("Satie: mute").exists)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-satie.png"))
+        tap("Stop")
+    }
+
     /// The ostinato: its cycles set by hand, a delay counted into its rhythm, its development directed.
     func testOstinato() {
         app.terminate()

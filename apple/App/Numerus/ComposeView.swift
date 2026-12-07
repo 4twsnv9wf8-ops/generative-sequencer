@@ -204,6 +204,22 @@ final class ComposeModel: ObservableObject {
         default: return nil
         }
     }
+    /// A player's line as written (before any process): what a Satie player takes as its motif.
+    func written(_ id: Int) -> Phrase? {
+        guard let p = player(id) else { return nil }
+        switch p.technique {
+        case .melody, .second, .process: return p.lane.flatMap { lanes.indices.contains($0) ? lanes[$0].phrase : nil }
+        case .phase: return written(p.source)
+        default: return nil
+        }
+    }
+    /// The ensemble written as a scene: the players, the meter and key, and for each Satie player the line it
+    /// takes as its motif.
+    func ensembleJSON() -> String {
+        var lines: [Int: Phrase] = [:]
+        for p in players where p.technique == .satie { lines[p.id] = written(p.source) }
+        return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines)
+    }
     /// The players a new one may follow: those before it, and for one that takes a phrase, those that play one.
     func sources(for p: Player) -> [Player] {
         let before = players.prefix { $0.id != p.id }
@@ -314,8 +330,10 @@ final class ComposeModel: ObservableObject {
 
     /// The ensemble written as a scene and handed over: at the next bar line while playing, at once when stopped.
     private func rebuild(_ seq: Sequencer) {
-        let json = EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale)
+        let json = ensembleJSON()
         guard json != seq.sceneJSON else { applyLive(seq); return }
+        rebuilding = true
+        defer { rebuilding = false; satieAgain = false }
         if seq.state.playing { _ = seq.replace(json: json) }
         else { _ = seq.load(json: json); restore(seq) }
     }
@@ -429,10 +447,17 @@ final class ComposeModel: ObservableObject {
                 lanes[l].process.level = min(max(lanes[l].process.level, r.lowerBound), r.upperBound)
                 showing(l) { stageNow(l, seq, when: when) }
             case .harmony: reharmonize(f.id, seq, when: when)
+            case .satie: satieAgain = true            // its motif is the line as written: written again after this
             default: break
             }
         }
+        if satieAgain && !rebuilding {
+            satieAgain = false
+            rebuild(seq)
+        }
     }
+    private var satieAgain = false
+    private var rebuilding = false
 
     private var ready = false
 
@@ -594,7 +619,7 @@ final class ComposeModel: ObservableObject {
         if !ready {                                                         // the scene (re)loaded: what was here plays again
             ready = true
             let was = seq.state.playing
-            _ = seq.load(json: EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale))
+            _ = seq.load(json: ensembleJSON())
             restore(seq)
             if let t = savedTempo { seq.setTempo(t); savedTempo = nil }
             if was { seq.play() }
@@ -1404,7 +1429,7 @@ struct ComposeView: View {
     @ViewBuilder private var inkPage: some View {
         StageHeading(page: stage == .line ? .line : .arrange)
         infoLine.padding(.top, 12)
-        if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
+        if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8).accessibilityIdentifier("compose.error") }
         Rectangle().fill(c.rule).frame(height: 1).padding(.top, 12)
         if stage == .line {
             if model.ownLines.count > 1 { whose.padding(.top, 10) }
@@ -1815,6 +1840,48 @@ private struct PlayerPanel: View {
             }
         case .ostinato:
             OstinatoPanel(id: id)
+        case .satie:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 24) {
+                    group("Manner") {
+                        ForEach(Player.manners.indices, id: \.self) { k in
+                            Chip(text: Player.manners[k], on: p.manner == k) { model.set(id, seq) { $0.satieManner = k; $0.satieDevelops = nil } }
+                        }
+                    }
+                    group("Develops") {
+                        ForEach(Player.developings.indices, id: \.self) { k in
+                            Chip(text: Player.developings[k], on: p.develops == k) { model.set(id, seq) { $0.satieDevelops = k } }
+                        }
+                    }
+                }
+                Text(model.written(p.source) == nil ? "Its source has no line yet: it states a motif of its own."
+                     : ["Its source’s line, half as fast, with long silences after it; a few ornaments.",
+                        "Its source’s line in pairs, the second of each pair varied; short silences, modal ornaments.",
+                        "Its source’s line restated, scored each time anew: in octaves, full chords, thin, full."][min(2, max(0, p.manner))])
+                    .font(Typeface.text(14)).foregroundStyle(c.quiet)
+                    .accessibilityIdentifier("satie.about")
+            }
+        case .markov:
+            HStack(alignment: .top, spacing: 24) {
+                group("Learns from") {
+                    Chip(text: "Its source", on: !p.fromKeys) { model.set(id, seq) { $0.mkKeys = false } }
+                    Chip(text: "The keyboard", on: p.fromKeys) { model.set(id, seq) { $0.mkKeys = true } }
+                }
+                group("Looks back") {
+                    Chip(text: "One note", on: p.order == 1) { model.set(id, seq) { $0.mkOrder = 1 } }
+                    Chip(text: "Two notes", on: p.order == 2) { model.set(id, seq) { $0.mkOrder = 2 } }
+                }
+                group("Its line") {
+                    ForEach(Player.changes.indices, id: \.self) { k in
+                        Chip(text: Player.changes[k], on: p.change == k) { model.set(id, seq) { $0.mkChange = k } }
+                    }
+                }
+                group("Strays") {
+                    ForEach(Player.novelties.indices, id: \.self) { k in
+                        Chip(text: Player.novelties[k], on: p.novelty == k) { model.set(id, seq) { $0.mkNovelty = k } }
+                    }
+                }
+            }
         case .coincide:
             CoincidencePanel(id: id)
         case .melody:
@@ -4527,14 +4594,14 @@ extension ComposeModel {
             meterChanged = true                                                      // on arrival: every line given again
             meterKey = (homeTonic, Self.scaleIndex(homeScale) ?? 0)
             sectionTempo = s.tempo
-            let json = EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale)
+            let json = ensembleJSON()
             _ = seq.replace(json: json, over: over)
         } else {
             sectionPlaying = i
             sectionGoing = nil
             sectionBar = 0
             ready = true
-            _ = seq.load(json: EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale))
+            _ = seq.load(json: ensembleJSON())
             restore(seq)
             if let t = s.tempo { seq.setTempo(t) }
         }

@@ -1,0 +1,77 @@
+// The Satie and Markov players as the app writes them (apple/App/Numerus/Ensemble.swift): a motif voice whose
+// motif is its source's line (rests as null, lengths in sixteenths), in each of the three manners, and a Markov
+// voice learning from the melody as it plays. Each loads, and each sounds.
+#include <map>
+#include <vector>
+#include "genseq/host_c.h"
+#include "test.hpp"
+
+namespace {
+struct On { int ch; int key; };
+void collect(void* ctx, const gs_midi* ev, int n) {
+    auto* v = static_cast<std::vector<On>*>(ctx);
+    for (int i = 0; i < n; ++i) if ((ev[i].bytes[0] & 0xF0) == 0x90 && ev[i].bytes[2] > 0) v->push_back({(ev[i].bytes[0] & 0x0F) + 1, ev[i].bytes[1]});
+}
+const char* kScene = R"({ "schemaVersion": 1, "seed": "0x5eed0100", "tempo": 120, "tonic": "A", "scale": "aeolian", "beatsPerBar": 4,
+  "voices": [
+    { "id": "phrase", "engine": "steps", "port": 0, "channel": 1, "step": "1/16", "register": "A4", "range": ["A2", "A6"],
+      "pattern": { "pitch": [0], "rhythm": "x..............." } },
+    { "id": "keys", "engine": "live", "port": 7, "channel": 1, "live": { "range": ["C0", "C8"] } },
+    { "id": "p2", "name": "Satie", "engine": "motif", "port": 0, "channel": 2, "step": "1/16", "gate": 0.97, "chordFollow": "key",
+      "register": "A4", "range": ["E4", "A5"], "velocity": [50, 66],
+      "ornament": { "mode": "ornamental", "rate": 0.12, "length": "1/16" },
+      "humanize": { "timing": 10, "drift": 0.6, "velocity": 5 },
+      "motif": { "develop": 0.5, "drift": 0.0, "transpose": 2, "notes": [0, 1, null, 2, 4], "durations": [8, 8, 4, 4, 8],
+                 "form": "A A' A A'", "weights": { "transposition": 3, "extension": 1, "ornamentation": 2, "fragmentation": 1 },
+                 "silence": [12, 24] } },
+    { "id": "p3", "name": "Satie 2", "engine": "motif", "port": 0, "channel": 3, "step": "1/16", "gate": 0.97, "chordFollow": "key",
+      "register": "A4", "range": ["E4", "A5"], "velocity": [48, 64],
+      "ornament": { "mode": "modal", "rate": 0.3, "length": "1/16", "resolution": "phrase" },
+      "motif": { "develop": 0.9, "drift": 0.0, "transpose": 2, "notes": [0, 1, null, 2, 4], "durations": [4, 4, 2, 2, 4],
+                 "form": "A A A' A'", "weights": { "transposition": 2, "extension": 2, "fragmentation": 1, "ornamentation": 3, "diminution": 1, "augmentation": 1 },
+                 "silence": [2, 8] } },
+    { "id": "p4", "name": "Satie 3", "engine": "motif", "port": 0, "channel": 4, "step": "1/16", "gate": 0.97, "chordFollow": "key",
+      "register": "A4", "range": ["A3", "A5"], "velocity": [60, 72],
+      "motif": { "develop": 0.0, "drift": 0.0, "transpose": 2, "notes": [0, 1, null, 2, 4], "durations": [8, 8, 4, 4, 8],
+                 "form": "A", "weights": { "transposition": 1, "augmentation": 1, "reharmonization": 2 }, "silence": [4, 8],
+                 "textures": [ { "chord": [0, -7], "velocity": 42 }, { "chord": [0, -2, -4, -7, -9, -14], "velocity": 94 },
+                               { "chord": [0, -4, -7], "velocity": 30 }, { "chord": [0, -2, -4, -7, -9, -14], "velocity": 94 } ] } },
+    { "id": "p5", "name": "Satie 4", "engine": "motif", "port": 0, "channel": 5, "step": "1/16", "register": "A4", "range": ["E4", "A5"],
+      "motif": { "develop": 0.5, "generate": 6, "finalHold": 8, "form": "A A' A A'", "silence": [12, 24] } },
+    { "id": "p6", "name": "Markov", "engine": "markov", "port": 0, "channel": 6, "step": "1/8", "register": "A4", "range": ["E3", "A5"],
+      "velocity": [56, 72],
+      "markov": { "order": 2, "rhythmOrder": 1, "change": 0.25, "novelty": 0.08, "length": 16, "from": "phrase", "listen": true } } ] })";
+} // namespace
+
+TEST_CASE("players: Satie in three manners and Markov learning from the melody load and sound") {
+    gs_host* h = gs_host_create();
+    char err[256] = {};
+    REQUIRE(gs_host_load_json(h, kScene, err, 256) == 1);
+    std::vector<On> got;
+    uint64_t ns = 1'000'000;
+    auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, collect, &got); };
+    run(0.05);
+    gs_phrase a{};
+    a.length = 4 * GS_PHRASE_TPQ; a.bar = 4 * GS_PHRASE_TPQ;
+    const int16_t degs[] = {0, 2, 4, 3, 1, 2, 0, -1};
+    for (int i = 0; i < 8; ++i) a.notes[a.count++] = {degs[i], 0, 90, 800, i * GS_PHRASE_TPQ / 2, GS_PHRASE_TPQ / 2};
+    REQUIRE(gs_host_voice_set_phrase(h, 0, &a, 2) == 1);
+    gs_host_play(h);
+    run(24.0);                                                     // twelve bars at 120
+    std::map<int, int> n;
+    for (const auto& o : got) ++n[o.ch];
+    CHECK(n[1] > 40);                                              // the melody
+    CHECK(n[2] > 4);                                               // Gymnopédie
+    CHECK(n[3] > 8);                                               // Gnossienne
+    CHECK(n[4] > 8);                                               // Ogive, in chords
+    CHECK(n[5] > 4);                                               // a motif of its own
+    CHECK(n[6] > 8);                                               // Markov, learning
+    // what Markov plays is in the melody's manner: its notes are the melody's pitch classes
+    std::map<int, int> mel, mk;
+    for (const auto& o : got) { if (o.ch == 1) ++mel[o.key % 12]; if (o.ch == 6) ++mk[o.key % 12]; }
+    int inside = 0, all = 0;
+    for (const auto& [k, c] : mk) { all += c; if (mel.count(k)) inside += c; }
+    CHECK(all > 0);
+    CHECK(inside * 10 >= all * 7);
+    gs_host_destroy(h);
+}

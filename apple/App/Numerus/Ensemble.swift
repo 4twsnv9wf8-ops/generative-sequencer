@@ -5,9 +5,9 @@ import GenSeqKit
 /// source, MIDI channel and register. The ensemble is written as a scene; a change is handed to the engine at the
 /// next bar line, and players that did not change play straight on.
 enum Technique: Int, CaseIterable, Codable {
-    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide
+    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide, satie, markov
 
-    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence"][rawValue] }
+    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence", "Satie", "Markov"][rawValue] }
     var about: String {
         ["The line made on Line, as written or through a process.",
          "Pärt’s tintinnabuli: each note answered by the nearest tone of the triad, below or above it.",
@@ -18,14 +18,16 @@ enum Technique: Int, CaseIterable, Codable {
          "Its source again, under a process of its own: Glass’s growing cells, Reich’s building up.",
          "A phrase of its own: a bass line or a line against the melody.",
          "Frahm: a few notes, a rhythm, accents and octaves, each a cycle of its own length; a pedal; room for the delay’s echoes. It develops slowly, one change at a time.",
-         "Two players’ rhythms as cycles: it sounds only where they meet. Move a cycle and the meetings move."][rawValue]
+         "Two players’ rhythms as cycles: it sounds only where they meet. Move a cycle and the meetings move.",
+         "Satie: its source’s line as a motif, stated phrase by phrase with silence between, now and then developed, in the manner of a Gymnopédie, a Gnossienne or an Ogive.",
+         "A line of its own in its source’s manner: it learns which note follows which, and how long they last, as its source plays."][rawValue]
     }
     /// Players that play a phrase the app hands them (the others are made by the engine from their source).
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
     /// Players whose material is their source's phrase, so the source must hold one.
-    var needsPhraseSource: Bool { self == .phase || self == .process || self == .harmony }
+    var needsPhraseSource: Bool { self == .phase || self == .process || self == .harmony || self == .satie }
     /// Added from "+" (the melody is always there).
-    static let addable: [Technique] = [.ostinato, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide]
+    static let addable: [Technique] = [.ostinato, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide, .satie, .markov]
 }
 
 struct Player: Identifiable, Equatable, Codable {
@@ -71,6 +73,24 @@ struct Player: Identifiable, Equatable, Codable {
     var meetPitch: Int { coPitch ?? 0 }
     var near: Bool { coNear ?? false }
     static let meetPitches = ["Root, below", "Higher note", "Lower note"]
+    // Satie: the manner (0 Gymnopédie, 1 Gnossienne, 2 Ogive) and how often a statement is developed
+    var satieManner: Int?
+    var satieDevelops: Int?              // 0 never, 1 sometimes, 2 often (nil: as the manner has it)
+    var manner: Int { satieManner ?? 0 }
+    var develops: Int { satieDevelops ?? [1, 2, 0][min(2, max(0, manner))] }
+    static let manners = ["Gymnopédie", "Gnossienne", "Ogive"]
+    static let developings = ["Never", "Sometimes", "Often"]
+    // Markov: what it learns from, how far back it looks, how often it writes afresh, how often it strays
+    var mkKeys: Bool?                    // learns from the keyboard, not its source
+    var mkOrder: Int?                    // 1 or 2 notes back
+    var mkChange: Int?                   // 0 loops, 1 slowly, 2 always new
+    var mkNovelty: Int?                  // 0 never, 1 a little, 2 often
+    var fromKeys: Bool { mkKeys ?? false }
+    var order: Int { mkOrder ?? 2 }
+    var change: Int { mkChange ?? 1 }
+    var novelty: Int { mkNovelty ?? 1 }
+    static let changes = ["Loops", "Slowly", "Always new"]
+    static let novelties = ["Never", "A little", "Often"]
 
     /// The ostinato as it plays now: at its stage of development, with the delay counted in.
     var ostinatoNow: Ostinato {
@@ -86,7 +106,8 @@ struct Player: Identifiable, Equatable, Codable {
     private enum CodingKeys: String, CodingKey {
         case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
-             delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear
+             delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear, satieManner, satieDevelops, mkKeys,
+             mkOrder, mkChange, mkNovelty
     }
 
     /// The ids of its voices in the scene; the first is the one others follow.
@@ -110,10 +131,10 @@ enum EnsembleScene {
          "register": "A4", "range": ["C0", "C8"], "pattern": ["pitch": [0], "rhythm": "."]],
     ]
 
-    static func json(_ players: [Player], beats: Int = 4, tonic: Int = 9, scale: String = "aeolian") -> String {
+    static func json(_ players: [Player], beats: Int = 4, tonic: Int = 9, scale: String = "aeolian", lines: [Int: Phrase] = [:]) -> String {
         var voices = fixed
         let others = against(players)
-        for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? []) }
+        for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id]) }
         var scene: [String: Any] = ["schemaVersion": 1, "name": "Compose", "seed": "0x5eed0100", "tempo": 80,
                                     "tonic": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((tonic % 12) + 12) % 12], "scale": scale, "beatsPerBar": beats, "voices": voices]
         // an external delay the ostinatos are played through: the engine predicts its echoes
@@ -163,7 +184,72 @@ enum EnsembleScene {
         return out
     }
 
-    private static func voices(_ p: Player, _ all: [Player], _ others: [String] = []) -> [[String: Any]] {
+    /// A phrase as a motif: its notes (the highest where several begin together) and rests, in sixteenths, times
+    /// `stretch`; at most 48 events, none longer than 64 sixteenths.
+    static func motif(_ ph: Phrase, stretch: Int) -> (notes: [Any], durations: [Int])? {
+        let six = max(1, Phrase.tpq / 4)
+        var byStart: [Int: Phrase.Note] = [:]
+        for n in ph.notes where n.at >= 0 && n.at < ph.length {
+            if let o = byStart[n.at], o.degree >= n.degree { continue }
+            byStart[n.at] = n
+        }
+        let starts = byStart.keys.sorted()
+        guard !starts.isEmpty else { return nil }
+        var notes: [Any] = [], durs: [Int] = []
+        func put(_ x: Any, _ ticks: Int) {
+            let d = Int((Double(ticks) / Double(six)).rounded()) * stretch
+            guard d > 0, notes.count < 48 else { return }
+            notes.append(x); durs.append(min(64, d))
+        }
+        if starts[0] > 0 { put(NSNull(), starts[0]) }
+        for (k, at) in starts.enumerated() {
+            let n = byStart[at]!
+            let next = k + 1 < starts.count ? starts[k + 1] : ph.length
+            let sound = min(n.len, next - at)
+            if sound * 2 >= next - at { put(n.degree, next - at) }          // a note, held to the next
+            else { put(n.degree, sound); put(NSNull(), next - at - sound) }
+        }
+        guard notes.contains(where: { !($0 is NSNull) }) else { return nil }
+        return (notes, durs)
+    }
+
+    /// A Satie player, in its manner: its source's line as a motif (or, with none yet, one of its own).
+    private static func satie(_ p: Player, _ ch: Int, _ line: Phrase?) -> [String: Any] {
+        let m = min(2, max(0, p.manner))
+        let stretch = [2, 1, 2][m]
+        var mo: [String: Any] = ["develop": [0.0, 0.5, 0.9][min(2, max(0, p.develops))], "drift": 0.0, "transpose": 2]
+        if let line, let x = motif(line, stretch: stretch) { mo["notes"] = x.notes; mo["durations"] = x.durations }
+        else { mo["generate"] = 6; mo["finalHold"] = 8 }
+        var v: [String: Any] = ["id": "p\(p.id)", "name": p.name, "engine": "motif", "port": 0, "channel": ch, "step": "1/16",
+                                "gate": 0.97, "chordFollow": "key"]
+        switch m {
+        case 0:   // Gymnopédie: slow, long silences, light development, a few ornaments
+            mo["form"] = "A A' A A'"
+            mo["weights"] = ["transposition": 3, "extension": 1, "ornamentation": 2, "fragmentation": 1]
+            mo["silence"] = [12, 24]
+            v["register"] = "A4"; v["range"] = ["E4", "A5"]; v["velocity"] = [50, 66]
+            v["ornament"] = ["mode": "ornamental", "rate": 0.12, "length": "1/16"]
+            v["humanize"] = ["timing": 10, "drift": 0.6, "velocity": 5]
+        case 1:   // Gnossienne: in pairs, short silences, modal ornaments
+            mo["form"] = "A A A' A'"
+            mo["weights"] = ["transposition": 2, "extension": 2, "fragmentation": 1, "ornamentation": 3, "diminution": 1, "augmentation": 1]
+            mo["silence"] = [2, 8]
+            v["register"] = "A4"; v["range"] = ["E4", "A5"]; v["velocity"] = [48, 64]
+            v["ornament"] = ["mode": "modal", "rate": 0.3, "length": "1/16", "resolution": "phrase"]
+            v["humanize"] = ["timing": 8, "drift": 0.5, "velocity": 4]
+        default:  // Ogive: the line restated, each time scored differently: octaves, full chords, thin, full
+            mo["form"] = "A"
+            mo["weights"] = ["transposition": 1, "augmentation": 1, "reharmonization": 2]
+            mo["silence"] = [4, 8]
+            mo["textures"] = [["chord": [0, -7], "velocity": 42], ["chord": [0, -2, -4, -7, -9, -14], "velocity": 94],
+                              ["chord": [0, -4, -7], "velocity": 30], ["chord": [0, -2, -4, -7, -9, -14], "velocity": 94]]
+            v["register"] = "A4"; v["range"] = ["A3", "A5"]; v["velocity"] = [60, 72]
+        }
+        v["motif"] = mo
+        return v
+    }
+
+    private static func voices(_ p: Player, _ all: [Player], _ others: [String] = [], line: Phrase? = nil) -> [[String: Any]] {
         let src = all.first { $0.id == p.source }?.voiceIds.first ?? "phrase"
         let ch = p.writtenChannel
         switch p.technique {
@@ -198,6 +284,14 @@ enum EnsembleScene {
             }
             return v
         case .second: return [steps("p\(p.id)", p.name, ch, "A3", ["A1", "A5"], degree: -7)]
+        case .satie: return [satie(p, ch, line)]
+        case .markov:
+            var mk: [String: Any] = ["order": p.order, "rhythmOrder": 1, "change": [0.0, 0.25, 1.0][min(2, max(0, p.change))],
+                                     "novelty": [0.0, 0.08, 0.25][min(2, max(0, p.novelty))], "length": 16,
+                                     "from": p.fromKeys ? "keys" : src, "listen": true]
+            if p.change == 0 { mk["length"] = 8 }
+            return [["id": "p\(p.id)", "name": p.name, "engine": "markov", "port": 0, "channel": ch, "step": "1/8",
+                     "register": "A4", "range": ["E3", "A5"], "velocity": [56, 72], "markov": mk]]
         case .coincide:
             // written only when it has two different players to listen to
             guard let b = p.source2, b != p.source, all.contains(where: { $0.id == p.source }),

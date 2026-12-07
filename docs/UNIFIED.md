@@ -74,7 +74,7 @@ key, tempo and meter line on Line and Arrange goes to Perform).
 | Line | Arrange | Perform |
 |---|---|---|
 | Whose line (the melody's, or a second melody's own, when there is one); its material, character, length; generate, more like this, take from keyboard; develop, simplify, answer, hold, undo, keep | The players: add, choose, remove (not the melody), follow, channel, octave | The tempo, dragged or − and + |
-| Score (the touch layer: Edit, Draw, Tap, Move, Select), Controls, Studies | Each player's technique: which process and how it grows (the melody's and a second melody's too; their lines are made on Line, reached by **Its line →**), how a copy drifts (the phase ring and phase space), how an ostinato is built, harmony | The meter (2 to 9 beats, at the next bar line, the music from its start) |
+| Score (the touch layer: Edit, Draw, Tap, Move, Select), Controls, Studies | Each player's technique: which process and how it grows (the melody's and a second melody's too; their lines are made on Line, reached by **Its line →**), how a copy drifts (the phase ring and phase space), how an ostinato is built, harmony, a Satie player's manner, what a Markov player learns from (docs/ENSEMBLE.md) | The meter (2 to 9 beats, at the next bar line, the music from its start) |
 | Staff or roll; the kept lines and what new material leans to | | The key, chosen outright or directed; the chords |
 | | | Each player's Solo and Mute, and its process directed (Back, Hold/Go, Ahead, Reverse, Return) |
 | | | Record and Export |
