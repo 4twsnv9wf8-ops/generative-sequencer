@@ -654,6 +654,43 @@ final class NumerusUITests: XCTestCase {
         XCTAssertFalse(app.buttons["line.whose.1"].exists)
     }
 
+    /// Relationships on Arrange: a player makes room for the melody, then much; turned round from the other side;
+    /// gone with the player.
+    func testRelations() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Ostinato")
+        let room = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'relation.' AND identifier ENDSWITH '.0.0'")).firstMatch
+        XCTAssertTrue(room.waitForExistence(timeout: 5), "no Listens to")
+        let ost = room.identifier.split(separator: ".")[1]                 // the ostinato's id
+        room.tap()
+        let summary = app.staticTexts["relations.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.label.contains("Ostinato makes room for Melody"), summary.label)
+        let much = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'relation.' AND identifier ENDSWITH '.0.much'")).firstMatch
+        XCTAssertTrue(much.waitForExistence(timeout: 3))
+        much.tap()
+        XCTAssertTrue(app.staticTexts["relations.summary"].firstMatch.label.contains("much"))
+        sleep(4)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused the relation: \(app.staticTexts["compose.error"].firstMatch.label)")
+        // from the melody's side: it swells with the ostinato, which turns the first round
+        app.buttons["player.Melody"].firstMatch.tap()
+        let swell = app.buttons["relation.0.\(ost).1"].firstMatch
+        XCTAssertTrue(swell.waitForExistence(timeout: 5))
+        swell.tap()
+        XCTAssertTrue(app.staticTexts["relations.summary"].firstMatch.label.contains("Melody swells with Ostinato"))
+        XCTAssertFalse(app.staticTexts["relations.summary"].firstMatch.label.contains("makes room"))
+        sleep(3)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists)
+        tap("Stop")
+    }
+
     /// Drifting or holding, at a glance: the mark by the transport on every page, and each player's on Perform,
     /// follow Go and Hold.
     func testMotion() {

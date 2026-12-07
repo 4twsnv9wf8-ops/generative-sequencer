@@ -332,3 +332,26 @@ Tested: `tests/unit/test_players.cpp` (each manner and Markov load and sound; Ma
 classes; a change of technique keeps what Markov heard and Satie's place, a new line does not, another piece does
 not), `testSatieMarkov` (added, set while playing, no error, a new line taken, what Markov heard kept when Strays
 changes).
+
+## Relationships
+
+A player can listen to another, one way only. On Arrange, under a player's settings, **Listens to** has a row for
+each other player: **Not**, **Makes room** or **Swells**, and with either, **A little** or **Much**. Choosing a
+relation from one side removes any relation the other way round, so the two never answer each other in a loop. The
+ensemble's index shows them in words ("Ostinato makes room for Melody, much"). They belong to the arrangement: kept
+with it, saved with the piece.
+
+- **Makes room**: while the other plays, this one plays fewer notes (its density down by a quarter or nearly half of
+  its range). A player that has no rhythm of its own to thin (a T-voice, a counter-line, a canon, Harmonize,
+  Coincidence) plays softer instead.
+- **Swells**: while the other plays, this one plays louder.
+
+How it is written: one envelope for each player listened to, triggered by that player's notes (no attack, held an
+eighth, fading over a half note), routed to each of the listener's voices (`EnsembleScene.modulation`). Nothing is
+written into either player, so a relation added, changed or removed while playing takes hold at the next bar line
+with both players playing on; they are not played afresh (docs/UNIFIED.md, "Material, technique, direction"). At
+most twelve relations.
+
+Tested: `tests/unit/test_relations.cpp` (a player thinned to under half where the other plays and as before where it
+rests; swelling by more than fifteen velocity steps with as many notes; a relation added while playing takes hold),
+`testRelations` (set, made much, turned round from the other side, still playing, no error).

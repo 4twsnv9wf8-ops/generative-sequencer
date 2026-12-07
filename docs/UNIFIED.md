@@ -73,7 +73,7 @@ what it hands on, and the way to the next stage (**Arrange →**).
 | Stage | What it is for | Needs | Hands on |
 |---|---|---|---|
 | 1 Line | Make the line: generate it, shape it, develop it, or take it from the keyboard | nothing | the line |
-| 2 Arrange | Decide who plays with the line, and how each of them plays | a line | the players and their settings; kept as the piece's arrangements |
+| 2 Arrange | Decide who plays with the line, how each of them plays, and whom each listens to | a line | the players, their settings and relationships; kept as the piece's arrangements |
 | 3 Form | Put arrangements in order as sections, to give the piece its shape | an arrangement kept on Arrange | the sections, in order |
 | 4 Perform | Play the piece and steer it live | a line; the sections, if Form has any | |
 | Library | The pieces you have saved; open one to go on with it | | |

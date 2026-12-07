@@ -121,6 +121,23 @@ struct Player: Identifiable, Equatable, Codable {
     }
 }
 
+/// One player listening to another, one way only (docs/ENSEMBLE.md, "Relationships"). The listener responds to
+/// the other's notes: it makes room (thins out, or softens where it has no rhythm of its own to thin) or swells
+/// (plays louder) while the other plays, a little or much. Written as an envelope the other's notes trigger, routed
+/// to the listener: neither player's own writing changes, so neither is played afresh.
+struct Relation: Codable, Equatable, Hashable {
+    enum Kind: Int, Codable, CaseIterable {
+        case makesRoom, swells
+        var name: String { ["Makes room", "Swells"][rawValue] }
+        func phrase(_ other: String) -> String { ["makes room for \(other)", "swells with \(other)"][rawValue] }
+    }
+    var listener: Int                    // the player that responds
+    var to: Int                          // the player it listens to
+    var kind: Kind
+    var much = false
+    static let max = 12                  // the engine's envelopes are sixteen
+}
+
 enum EnsembleScene {
     /// The scene's voices before the players: the melody, the keyboard and the take (indices 0, 1, 2 always).
     static let fixed: [[String: Any]] = [
@@ -131,7 +148,8 @@ enum EnsembleScene {
          "register": "A4", "range": ["C0", "C8"], "pattern": ["pitch": [0], "rhythm": "."]],
     ]
 
-    static func json(_ players: [Player], beats: Int = 4, tonic: Int = 9, scale: String = "aeolian", lines: [Int: Phrase] = [:]) -> String {
+    static func json(_ players: [Player], beats: Int = 4, tonic: Int = 9, scale: String = "aeolian", lines: [Int: Phrase] = [:],
+                     relations: [Relation] = []) -> String {
         var voices = fixed
         let others = against(players)
         for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id]) }
@@ -142,8 +160,43 @@ enum EnsembleScene {
         if let d = sent.first {
             scene["delay"] = ["time": "\(d.delayTime)/16", "feedback": 0.45, "level": 0.65, "voices": sent.map { "p\($0.id)" }]
         }
+        if let m = modulation(relations, players, written: Set(voices.compactMap { $0["id"] as? String })) { scene["modulation"] = m }
         guard let d = try? JSONSerialization.data(withJSONObject: scene, options: [.sortedKeys]) else { return "{}" }
         return String(decoding: d, as: UTF8.self)
+    }
+
+    /// Players whose rhythm the engine draws step by step, so a density can thin it; the others follow their
+    /// sources' notes, and make room by playing softer.
+    static func thins(_ t: Technique) -> Bool { [.melody, .phase, .process, .second, .ostinato, .satie, .markov].contains(t) }
+
+    /// The relations as modulation: one envelope for each player listened to, triggered by its notes; a route from it
+    /// to each of the listener's voices. Only voices written in the scene are named.
+    static func modulation(_ relations: [Relation], _ players: [Player], written: Set<String>) -> [String: Any]? {
+        var sources: [[String: Any]] = [], routes: [[String: Any]] = []
+        var env: [Int: String] = [:]
+        for r in relations.prefix(Relation.max) {
+            guard let a = players.first(where: { $0.id == r.to }), let b = players.first(where: { $0.id == r.listener }),
+                  let trig = a.voiceIds.first, written.contains(trig) else { continue }
+            let targets = b.voiceIds.filter { written.contains($0) }
+            guard !targets.isEmpty else { continue }
+            let src = env[a.id] ?? {
+                let id = "l\(a.id)"
+                sources.append(["id": id, "shape": "envelope", "trigger": trig, "on": "notes", "attack": "0", "hold": "1/8", "decay": "1/2"])
+                env[a.id] = id
+                return id
+            }()
+            for v in targets {
+                switch r.kind {
+                case .makesRoom where thins(b.technique):
+                    routes.append(["from": src, "to": "density", "voice": v, "depth": r.much ? -0.45 : -0.25])
+                case .makesRoom:
+                    routes.append(["from": src, "to": "velocity", "voice": v, "depth": r.much ? -0.45 : -0.25])
+                case .swells:
+                    routes.append(["from": src, "to": "velocity", "voice": v, "depth": r.much ? 0.3 : 0.15])
+                }
+            }
+        }
+        return routes.isEmpty ? nil : ["sources": sources, "routes": routes]
     }
 
     private static func steps(_ id: String, _ name: String, _ ch: Int, _ reg: String, _ range: [String], degree: Int = 0) -> [String: Any] {

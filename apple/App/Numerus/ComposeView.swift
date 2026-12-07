@@ -241,7 +241,22 @@ final class ComposeModel: ObservableObject {
     func ensembleJSON() -> String {
         var lines: [Int: Phrase] = [:]
         for p in players where p.technique == .satie || (p.technique == .markov && !p.fromKeys) { lines[p.id] = written(p.source) }
-        return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines)
+        return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations)
+    }
+    /// Who listens to whom (docs/ENSEMBLE.md, "Relationships"): one way only.
+    @Published var relations: [Relation] = []
+    func relation(_ listener: Int, _ to: Int) -> Relation? { relations.first { $0.listener == listener && $0.to == to } }
+    /// The listener responds to `to` as `kind` (nil: not at all). The other way round, if set, gives way to this.
+    func setRelation(_ listener: Int, _ to: Int, _ kind: Relation.Kind?, much: Bool, _ seq: Sequencer) {
+        guard listener != to else { return }
+        relations.removeAll { ($0.listener == listener && $0.to == to) || ($0.listener == to && $0.to == listener) }
+        if let kind, relations.count < Relation.max { relations.append(Relation(listener: listener, to: to, kind: kind, much: much)) }
+        rebuild(seq)
+    }
+    /// What a player does in relation to the others, in words.
+    func relationText(_ id: Int) -> String? {
+        let mine = relations.filter { $0.listener == id }.compactMap { r in player(r.to).map { r.kind.phrase($0.name) + (r.much ? ", much" : "") } }
+        return mine.isEmpty ? nil : mine.joined(separator: "; ")
     }
     /// The players a new one may follow: those before it, and for one that takes a phrase, those that play one.
     func sources(for p: Player) -> [Player] {
@@ -307,6 +322,7 @@ final class ComposeModel: ObservableObject {
         guard let i = pi(id) else { return }
         let gone = players[i]
         players.remove(at: i)
+        relations.removeAll { $0.listener == id || $0.to == id }
         entering[id] = nil
         if solo == id { solo = nil }
         if selected == id { selected = nil }
@@ -504,6 +520,7 @@ final class ComposeModel: ObservableObject {
         var form: [Section]? = nil       // its sections, in order (Form)
         var formEnd: String? = nil
         var arrangements: [Arrangement]? = nil   // the piece's arrangements, kept on Arrange
+        var relations: [Relation]? = nil  // who listens to whom (Arrange)
     }
     /// The piece's key as chosen outright: it starts there when opened, and Home returns to it.
     @Published private(set) var homeTonic = 9
@@ -532,7 +549,7 @@ final class ComposeModel: ObservableObject {
         for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
         return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
                      keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale,
-                     form: form, formEnd: formEnd.rawValue, arrangements: arrangements)
+                     form: form, formEnd: formEnd.rawValue, arrangements: arrangements, relations: relations)
     }
     private func saveNow() {
         if let d = try? JSONEncoder().encode(snapshot()) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
@@ -554,6 +571,7 @@ final class ComposeModel: ObservableObject {
         entering.removeAll()
         players = s.players
         lanes = s.lanes
+        relations = (s.relations ?? []).filter { r in s.players.contains { $0.id == r.listener } && s.players.contains { $0.id == r.to } }
         nextId = max(s.nextId, (s.players.map(\.id).max() ?? 0) + 1)
         selected = s.selected
         keyMoves = s.keyMoves
@@ -1654,6 +1672,11 @@ private struct PlayerIndex: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .leading), count: 4), alignment: .leading, spacing: 6) {
                 ForEach(model.players) { p in entry(p) }
             }
+            if !model.relations.isEmpty {
+                Text(model.players.compactMap { p in model.relationText(p.id).map { "\(p.name) \($0)" } }.joined(separator: "  ·  "))
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    .accessibilityIdentifier("relations.summary")
+            }
             HStack {
                 if model.players.count < ComposeModel.maxPlayers {
                     Button { adding = true } label: {
@@ -1805,6 +1828,7 @@ private struct PlayerPanel: View {
                     }
                 }
                 technique(p)
+                if model.players.count > 1 { ListensTo(id: id) }
             }
         }
     }
@@ -5057,6 +5081,52 @@ struct ArrangementsRow: View {
                 choices: [.init(label: "Rename") { if let a = holding { model.renameArrangement(a.id, name) } },
                           .init(label: "Replace with what plays") { if let a = holding { _ = model.keepArrangement(a.name); app.message = "“\(a.name)” replaced with what plays" } },
                           .init(label: "Remove", destructive: true) { if let a = holding { model.removeArrangement(a.id) } }])
+        }
+    }
+}
+
+/// Whom a player listens to, and how (docs/ENSEMBLE.md, "Relationships"): one row for each other player. One way
+/// only: choosing here turns round a relation the other way.
+private struct ListensTo: View {
+    let id: Int
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Rectangle().fill(c.rule).frame(height: 1).padding(.bottom, 6)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Listens to").font(Typeface.text(16, .semibold)).foregroundStyle(c.ink)
+                Text("While the other plays, this one makes room (plays less, or softer) or swells. One way: the other does not answer.")
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
+            }
+            ForEach(model.players.filter { $0.id != id }) { o in row(o) }
+        }
+    }
+
+    private func row(_ o: Player) -> some View {
+        let r = model.relation(id, o.id)
+        let back = model.relation(o.id, id)
+        return HStack(spacing: 6) {
+            Text(o.name).font(Typeface.text(15)).foregroundStyle(c.ink).frame(width: 150, alignment: .leading).lineLimit(1)
+            Chip(text: "Not", on: r == nil) { model.setRelation(id, o.id, nil, much: false, seq) }
+                .accessibilityIdentifier("relation.\(id).\(o.id).none")
+            ForEach(Relation.Kind.allCases, id: \.self) { k in
+                Chip(text: k.name, on: r?.kind == k) { model.setRelation(id, o.id, k, much: r?.much ?? false, seq) }
+                    .accessibilityIdentifier("relation.\(id).\(o.id).\(k.rawValue)")
+            }
+            if let r {
+                Rectangle().fill(c.rule).frame(width: 1, height: 22).padding(.horizontal, 8)
+                Chip(text: "A little", on: !r.much) { model.setRelation(id, o.id, r.kind, much: false, seq) }
+                    .accessibilityIdentifier("relation.\(id).\(o.id).little")
+                Chip(text: "Much", on: r.much) { model.setRelation(id, o.id, r.kind, much: true, seq) }
+                    .accessibilityIdentifier("relation.\(id).\(o.id).much")
+            } else if let back {
+                Text("(\(o.name) \(back.kind.phrase("this one")): choosing here turns that round)")
+                    .font(Typeface.text(12)).foregroundStyle(c.quiet).padding(.leading, 8)
+            }
+            Spacer(minLength: 0)
         }
     }
 }
