@@ -27,6 +27,10 @@ struct PerformanceView: View {
                 }
                 HarmonyStrip(showsKey: !stage).padding(.top, 18)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 22)
+                if stage {
+                    DirectionStrip().padding(.top, 14)
+                    Rectangle().fill(c.rule).frame(height: 1).padding(.top, 14)
+                }
                 if stage { PlayerRolls().padding(.top, 14) } else { VoiceRolls().padding(.top, 14) }
             }
             .padding(.horizontal, 48)
@@ -600,5 +604,111 @@ struct RecordingSheet: View {
         .background(c.ground)
         .tint(c.accent)
         .presentationDetents([.medium])
+    }
+}
+
+// MARK: Direction
+
+/// The conductor's axes (docs/UNIFIED.md, "Direction"): Activity, Independence, Stability and Pace, each a line to
+/// drag along, its mark where the music now stands (a recorded movement moves it). Recall brings every player back
+/// to its beginning. A movement can be recorded over some bars and loops from then on, kept with the piece.
+private struct DirectionStrip: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var compose: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var dragging: Axis?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 20) {
+                Text("Direction").font(Typeface.text(17, .medium)).foregroundStyle(c.ink)
+                Text("How the players' playing moves: drag along a line; double-tap it to go back.")
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet).lineLimit(1)
+                Spacer()
+                word("Recall", "direction.recall") { recall() }
+                word("As written", "direction.reset") { compose.directionAsWritten(seq) }
+            }
+            .frame(minHeight: 44)
+            ForEach(Axis.allCases, id: \.self) { a in row(a) }
+            HStack(spacing: 16) {
+                Text("Record a movement").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                ForEach([4, 8, 16], id: \.self) { n in
+                    word("\(n) bars", "direction.record.\(n)") { compose.recordDirection(bars: n, seq) }
+                        .disabled(!seq.state.playing || compose.directionRec != nil)
+                        .opacity(seq.state.playing && compose.directionRec == nil ? 1 : 0.4)
+                }
+                if compose.directionRec != nil { word("Cancel", "direction.cancel") { compose.cancelDirectionRecording() } }
+                if !compose.direction.lanes.isEmpty && compose.directionRec == nil {
+                    word("Forget the movement", "direction.forget") { compose.forgetMovement(seq) }
+                }
+                Text(status).font(Typeface.text(13)).foregroundStyle(compose.directionRec?.start != nil ? c.accent : c.quiet)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("direction.status")
+                Spacer()
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private var status: String {
+        if let r = compose.directionRec {
+            return r.start == nil ? "Recording from the next bar line" : "Recording: bar \(r.bar + 1) of \(r.bars)"
+        }
+        let moving = compose.direction.lanes.compactMap { l in Axis(rawValue: l.axis).map { "\($0.name) (\(l.bars) bars)" } }
+        if !seq.state.playing && moving.isEmpty { return "Play to record a movement" }
+        return moving.isEmpty ? "No movement recorded" : "Moving by itself: " + moving.joined(separator: ", ") + ". A hand on it holds it until its loop comes round."
+    }
+
+    private func row(_ a: Axis) -> some View {
+        let heard = a.heard(seq.state.macrosLive)
+        let hand = compose.direction.value(a)
+        let shown = dragging == a ? hand : heard
+        return HStack(spacing: 14) {
+            Text(a.name).font(Typeface.text(16)).foregroundStyle(c.ink).frame(width: 130, alignment: .leading)
+            Text(a.low).font(Typeface.text(13)).foregroundStyle(c.quiet).frame(width: 82, alignment: .trailing)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(c.rule).frame(height: 1).frame(maxHeight: .infinity)
+                    Rectangle().fill(c.quiet).frame(width: 1, height: 12).offset(x: g.size.width / 2)
+                    Circle().fill(dragging == a ? c.accent : c.ink).frame(width: 12, height: 12)
+                        .offset(x: max(0, min(g.size.width, shown * g.size.width)) - 6)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in dragging = a; compose.setAxis(a, v.location.x / max(1, g.size.width), seq) }
+                    .onEnded { _ in dragging = nil })
+                .simultaneousGesture(TapGesture(count: 2).onEnded { compose.setAxis(a, 0.5, seq) })
+            }
+            .frame(height: 44)
+            .accessibilityElement()
+            .accessibilityLabel(a.name)
+            .accessibilityValue(a.word(heard))
+            .accessibilityHint(a.about)
+            .accessibilityAdjustableAction { d in
+                compose.setAxis(a, hand + (d == .increment ? 0.1 : -0.1), seq)
+            }
+            .accessibilityIdentifier("direction.\(a.name)")
+            Text(a.high).font(Typeface.text(13)).foregroundStyle(c.quiet).frame(width: 82, alignment: .leading)
+            Text(a.word(heard) + (compose.direction.lane(a) != nil ? " · moving" : ""))
+                .font(Typeface.text(13)).foregroundStyle(abs(heard - 0.5) < 0.04 ? c.quiet : c.ink)
+                .frame(width: 170, alignment: .leading).lineLimit(1)
+                .accessibilityIdentifier("direction.\(a.name).word")
+        }
+    }
+
+    /// Every player back to its beginning: each process returned, each Satie player's motif stated as first written.
+    private func recall() {
+        for p in compose.players {
+            Conduct.of(p, compose, seq)?.ret()
+            if p.technique == .satie, let v = compose.voices(p, seq).first { seq.pattern(v, .original) }
+        }
+    }
+
+    private func word(_ s: String, _ id: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(s).font(Typeface.text(15, .medium)).foregroundStyle(c.ink).frame(minHeight: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 }

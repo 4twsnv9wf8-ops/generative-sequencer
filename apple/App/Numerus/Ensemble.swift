@@ -149,7 +149,7 @@ enum EnsembleScene {
     ]
 
     static func json(_ players: [Player], beats: Int = 4, tonic: Int = 9, scale: String = "aeolian", lines: [Int: Phrase] = [:],
-                     relations: [Relation] = []) -> String {
+                     relations: [Relation] = [], automation: [[String: Any]] = []) -> String {
         var voices = fixed
         let others = against(players)
         for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id]) }
@@ -161,6 +161,7 @@ enum EnsembleScene {
             scene["delay"] = ["time": "\(d.delayTime)/16", "feedback": 0.45, "level": 0.65, "voices": sent.map { "p\($0.id)" }]
         }
         if let m = modulation(relations, players, written: Set(voices.compactMap { $0["id"] as? String })) { scene["modulation"] = m }
+        if !automation.isEmpty { scene["automation"] = automation }
         guard let d = try? JSONSerialization.data(withJSONObject: scene, options: [.sortedKeys]) else { return "{}" }
         return String(decoding: d, as: UTF8.self)
     }

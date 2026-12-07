@@ -2133,6 +2133,7 @@ void Engine::txBegin(MusicalTime t) {
     Engine& n = *next_;
     txMacroA_ = macros_;
     txMacroB_ = n.macros_;
+    for (int k = 0; k < kMacroCount; ++k) if ((txKeep_ >> k) & 1u) txMacroB_[static_cast<std::size_t>(k)] = macros_[static_cast<std::size_t>(k)];
     txModB_ = n.macroMod_;
     for (int j = 0; j < nVoices_; ++j) {
         Voice& v = (*voices_)[static_cast<std::size_t>(j)];
@@ -2198,7 +2199,26 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
         formSec_ = tx_.formSection > 0 && tx_.formSection < nSec ? tx_.formSection - 1 : -1;   // formEnter moves on by one
         formNext_ = scene_.form.active() ? t : kNever;
     }
-    autoReset(t);                                   // and its automation, from the switch
+    {   // and its automation, from the switch; a lane written as before goes on where it was in its loop
+        std::array<bool, kMacroCount> same{};
+        std::array<MusicalTime, kMacroCount> t0s{};
+        std::array<int64_t, kMacroCount> loops{};
+        std::array<AutoState, kMacroCount> states{};
+        for (const auto& c : scene_.automation) {
+            if (c.macro < 0 || c.macro >= kMacroCount) continue;
+            const AutoLaneRT& o = auto_[static_cast<std::size_t>(c.macro)];
+            if ((o.state != AutoState::Playing && o.state != AutoState::Stopped) || o.len != barLen_ * std::max(1, c.bars) ||
+                o.pts.size() != c.points.size()) continue;
+            bool eq = true;
+            for (std::size_t i = 0; i < c.points.size() && eq; ++i) eq = o.pts[i].at == c.points[i].at && o.pts[i].value == c.points[i].value;
+            if (!eq) continue;
+            const auto k = static_cast<std::size_t>(c.macro);
+            same[k] = true; t0s[k] = o.t0; loops[k] = o.loop; states[k] = o.state;
+        }
+        autoReset(t);
+        for (std::size_t k = 0; k < same.size(); ++k)
+            if (same[k]) { auto_[k].t0 = t0s[k]; auto_[k].loop = loops[k]; auto_[k].state = states[k]; }
+    }
     *voices_ = table;
     nVoices_ = nNew;
     txOld_ = oldOf;

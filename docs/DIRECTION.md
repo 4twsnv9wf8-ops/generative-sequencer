@@ -289,6 +289,12 @@ Per voice and for the ensemble, with audible meaning:
 Continuous technique parameters (phase rate, augmentation) are gestures too. LFOs on abstract macros, and automation
 of them, go.
 
+*As built (step 3 of the next phase):* the ensemble gestures are four direction axes on Perform (Activity,
+Independence, Stability, Pace), each a fixed blend of macros, read back in words from the live macro values, and
+recordable as looping automation of those macros. The axes are the only surface for the macros; the macros
+themselves are not shown. Dynamics, register and tempo stay as they are (velocity through relationships, octave on
+Arrange, tempo on Perform). See docs/UNIFIED.md, "Direction".
+
 ### 2.9 Real time, determinism, threads
 
 - **Unchanged:**

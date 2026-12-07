@@ -691,6 +691,50 @@ final class NumerusUITests: XCTestCase {
         tap("Stop")
     }
 
+    /// Direction on Perform: Activity moved by hand stays where it is when a player is added; a movement recorded
+    /// over four bars then loops by itself; forgotten; back to as written.
+    func testDirection() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        to("Perform")
+        let activity = app.otherElements["direction.Activity"].firstMatch
+        XCTAssertTrue(activity.waitForExistence(timeout: 5), "no Activity")
+        let word = app.staticTexts["direction.Activity.word"].firstMatch
+        XCTAssertTrue(word.label.hasPrefix("as written"), word.label)
+        activity.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 0.1)
+        sleep(1)
+        XCTAssertTrue(word.label.contains("restrained"), word.label)
+        add("Ostinato")                                                  // the arrangement changes: the direction does not
+        sleep(4)
+        to("Perform")
+        XCTAssertTrue(app.staticTexts["direction.Activity.word"].firstMatch.label.contains("restrained"),
+                      app.staticTexts["direction.Activity.word"].firstMatch.label)
+        app.buttons["direction.record.4"].firstMatch.tap()
+        let status = app.staticTexts["direction.status"].firstMatch
+        XCTAssertTrue(status.label.contains("Recording"), status.label)
+        sleep(4)
+        activity.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            .press(forDuration: 0.2, thenDragTo: activity.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: 120, thenHoldForDuration: 0.2)
+        let moving = NSPredicate(format: "label CONTAINS 'Moving by itself: Activity'")
+        expectation(for: moving, evaluatedWith: status)
+        waitForExpectations(timeout: 25)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists)
+        app.buttons["direction.forget"].firstMatch.tap()
+        sleep(1)
+        XCTAssertFalse(status.label.contains("Moving"), status.label)
+        app.buttons["direction.reset"].firstMatch.tap()
+        sleep(1)
+        XCTAssertTrue(app.staticTexts["direction.Activity.word"].firstMatch.label.hasPrefix("as written"))
+        app.buttons["direction.recall"].firstMatch.tap()
+        stillPlaying()
+        tap("Stop")
+    }
+
     /// Drifting or holding, at a glance: the mark by the transport on every page, and each player's on Perform,
     /// follow Go and Hold.
     func testMotion() {

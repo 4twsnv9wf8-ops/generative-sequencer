@@ -376,6 +376,9 @@ public:
     // meter): each Markov voice taught the same material as one of the same id in `old` keeps what that one
     // learned by listening.
     void inherit(const Engine& old);
+    // Real-time thread, before a transition begins: the macros the hand holds (bit k: macro k) stay where they are
+    // through it rather than going to the target scene's values.
+    void keepMacros(uint16_t mask) { txKeep_ = mask; }
     // Render all events with performed time < t1. Real-time safe.
     void render(MusicalTime t1, OutBuffer& out);
     // What is already scheduled before t1, without generating anything more: for a scene ending at a bar line,
@@ -629,6 +632,7 @@ private:
     uint32_t adoptions_ = 0;
     MusicalTime txT0_ = 0, txTs_ = 0, txT1_ = 0;
     std::array<int, kMacroCount> txMacroA_{}, txMacroB_{};
+    uint16_t txKeep_ = 0;                                  // macros the hand holds: a transition leaves them where they are
     std::array<int8_t, kMaxVoices> txOld_{};                 // after the switch: each voice's index before it (−1 arrived)
     int txOldCount_ = 0;
 };

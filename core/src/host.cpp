@@ -112,12 +112,16 @@ void EngineHost::adoptPending() {
     if (retired_.load(std::memory_order_acquire)) return;   // the last one is not freed yet: wait
     Engine* e = pending_.exchange(nullptr, std::memory_order_acq_rel);
     if (!e) return;
-    if (eng_ && inheritWanted_.exchange(false, std::memory_order_acq_rel)) e->inherit(*eng_);   // the same piece: what its Markov voices heard, kept
+    const bool same = eng_ && inheritWanted_.exchange(false, std::memory_order_acq_rel);   // the same piece written again
+    if (same) e->inherit(*eng_);                         // what its Markov voices heard, kept
     retired_.store(eng_, std::memory_order_release);
     eng_ = e;
     live_.store(e, std::memory_order_release);
     bpm_ = e->scene().bpm;
-    handMask_ = lfoMask_ = 0;
+    if (!same) handMask_ = 0;                            // the same piece: the hand's macros stay where they are
+    lfoMask_ = 0;
+    for (int k = 0; k < kMacroCount; ++k)
+        if (handMask_ & (1u << k)) e->apply(cmdSetMacro(static_cast<Macro>(k), handMacro_[static_cast<std::size_t>(k)] / 1000.0), buf_);
     stickyMask_ = 0;
     voiceMask_.fill(0);
     txBegun_ = false; changing_.store(false, std::memory_order_release);
@@ -128,7 +132,11 @@ void EngineHost::adoptPending() {
 }
 
 void EngineHost::remember(const Command& c) {
-    if (c.type == CommandType::BeginTransition) { voiceMask_.fill(0); txBegun_ = true; return; }   // the new scene has them written in
+    if (c.type == CommandType::BeginTransition) {   // the new scene has the voices' settings written in; the hand's macros stay
+        voiceMask_.fill(0); txBegun_ = true;
+        if (eng_) eng_->keepMacros(handMask_);
+        return;
+    }
     if (c.type == CommandType::SetMacro && c.a >= 0 && c.a < kMacroCount) {
         handMacro_[static_cast<std::size_t>(c.a)] = c.b;
         handMask_ = static_cast<uint16_t>(handMask_ | (1u << c.a));

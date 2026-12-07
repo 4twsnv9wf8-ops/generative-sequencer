@@ -87,6 +87,7 @@ key, tempo and meter line on Line and Arrange goes to Perform).
 | Score (the touch layer: Edit, Draw, Tap, Move, Select), Controls, Studies | Each player's technique: which process and how it grows (the melody's and a second melody's too; their lines are made on Line, reached by **Its line →**), how a copy drifts (the phase ring and phase space), how an ostinato is built, harmony, a Satie player's manner, what a Markov player learns from (docs/ENSEMBLE.md) | The meter (2 to 9 beats, at the next bar line, the music from its start) |
 | Staff or roll; the kept lines and what new material leans to | | The key, chosen outright or directed; the chords |
 | | | Each player's Solo and Mute, and its process directed (Back, Hold/Go, Ahead, Reverse, Return) |
+| | | Direction: Activity, Independence, Stability, Pace; recorded as movement |
 | | | Record and Export |
 | | | The sections: which plays, From the first, Next section, a section by a tap |
 
@@ -162,6 +163,31 @@ moved). Drifting and moving are in ink, holding is quiet; neither is vermilion, 
 The marks are on Perform's player rows and in Arrange's player index; by the transport, on every page, one mark
 says whether anything drifts (with how many of how many) or that every process holds; tapping it goes to Perform,
 where each is directed (Hold or Go, Hold all, Go all).
+
+### Direction
+
+Perform's **Direction** strip is the conductor's intention for the whole ensemble, separate from any player's
+technique. Four axes, each a strip from 0 to 1 dragged with the finger (a double tap returns it to the middle), each
+naming in words where it stands and what is heard:
+
+| Axis | Low | High | Moves (engine macros) |
+|---|---|---|---|
+| Activity | restrained | active | Density up, Space down |
+| Independence | together | apart | Motion and Complexity up |
+| Stability | settled | unsettled | Resolution down, Tension up |
+| Pace | still | restless | Evolution up, Memory down |
+
+The word under each axis reads back what the engine is doing, not only where the strip was left. An axis held by the
+hand stays where it was put when the arrangement changes, a section changes, the piece is written again, and through
+Stop and Play (`Engine::keepMacros`, `txKeep_`); opening another piece returns it to the middle.
+
+**Record 4 / 8 / 16 bars** arms at the next bar line and records every axis moved in that time as a looping
+movement (thinned to at most 120 points per axis, written into the scene as automation lanes). The status line says
+**Recording**, **Moving by itself: Activity, …** or **No movement recorded**; **Forget the movement** removes the
+lanes and leaves the axes where they are. A lane written the same keeps its place in its loop when the scene is
+written again. **Reset** returns every axis to the middle; **Recall** returns every player's process to where it
+was written (each Return, and a Satie player's original statement). Direction is saved with the piece and with each
+arrangement.
 
 ## Not yet
 

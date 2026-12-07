@@ -241,10 +241,13 @@ final class ComposeModel: ObservableObject {
     func ensembleJSON() -> String {
         var lines: [Int: Phrase] = [:]
         for p in players where p.technique == .satie || (p.technique == .markov && !p.fromKeys) { lines[p.id] = written(p.source) }
-        return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations)
+        return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations, automation: direction.automation)
     }
     /// Who listens to whom (docs/ENSEMBLE.md, "Relationships"): one way only.
     @Published var relations: [Relation] = []
+    /// The direction axes and a recorded movement (Perform; docs/UNIFIED.md, "Direction").
+    @Published var direction = Direction()
+    @Published var directionRec: DirectionRecording?
     func relation(_ listener: Int, _ to: Int) -> Relation? { relations.first { $0.listener == listener && $0.to == to } }
     /// The listener responds to `to` as `kind` (nil: not at all). The other way round, if set, gives way to this.
     func setRelation(_ listener: Int, _ to: Int, _ kind: Relation.Kind?, much: Bool, _ seq: Sequencer) {
@@ -420,6 +423,7 @@ final class ComposeModel: ObservableObject {
     /// At each bar line: players waiting to come in take their phrase where their source's pattern comes round.
     func barTick(_ seq: Sequencer) {
         formTick(seq)
+        directionTick(seq)
         if let k = chosen, seq.state.tonic % 12 == k.tonic, Self.scaleIndex(k.scale) == seq.state.scale { chosen = nil }
         keyTick(seq)
         guard seq.state.playing else { return }
@@ -521,6 +525,7 @@ final class ComposeModel: ObservableObject {
         var formEnd: String? = nil
         var arrangements: [Arrangement]? = nil   // the piece's arrangements, kept on Arrange
         var relations: [Relation]? = nil  // who listens to whom (Arrange)
+        var direction: Direction? = nil   // where the direction axes stand, and a movement recorded on Perform
     }
     /// The piece's key as chosen outright: it starts there when opened, and Home returns to it.
     @Published private(set) var homeTonic = 9
@@ -549,7 +554,7 @@ final class ComposeModel: ObservableObject {
         for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
         return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
                      keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale,
-                     form: form, formEnd: formEnd.rawValue, arrangements: arrangements, relations: relations)
+                     form: form, formEnd: formEnd.rawValue, arrangements: arrangements, relations: relations, direction: direction)
     }
     private func saveNow() {
         if let d = try? JSONEncoder().encode(snapshot()) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
@@ -566,6 +571,8 @@ final class ComposeModel: ObservableObject {
             sectionPlaying = nil; sectionGoing = nil
             arrangements = s.arrangements ?? []
             arrangement = nil
+            direction = s.direction ?? Direction()        // the piece's; an arrangement or section leaves it as it is
+            directionRec = nil
         }
         piece = s.piece
         entering.removeAll()
@@ -683,6 +690,7 @@ final class ComposeModel: ObservableObject {
             let was = seq.state.playing
             _ = seq.load(json: ensembleJSON())
             restore(seq)
+            applyDirection(seq)
             if let t = savedTempo { seq.setTempo(t); savedTempo = nil }
             if was { seq.play() }
             if lanes[0].phrase == nil {
@@ -4749,7 +4757,7 @@ extension ComposeModel {
             sectionGoing = nil
             sectionBar = 0
             ready = true
-            _ = seq.load(json: ensembleJSON())
+            _ = seq.load(json: ensembleJSON(), keeping: true)
             restore(seq)
             if let t = s.tempo { seq.setTempo(t) }
         }
@@ -5128,5 +5136,137 @@ private struct ListensTo: View {
             }
             Spacer(minLength: 0)
         }
+    }
+}
+
+// MARK: Direction
+
+/// One of the conductor's axes on Perform (docs/UNIFIED.md, "Direction"): 0 … 1, 0.5 as written. Each moves two of
+/// the engine's macros, with it or against it, so every technique hears it in its own terms.
+enum Axis: Int, CaseIterable, Codable {
+    case activity, independence, stability, pace
+    var name: String { ["Activity", "Independence", "Stability", "Pace"][rawValue] }
+    var low: String { ["restrained", "together", "wandering", "slow"][rawValue] }
+    var high: String { ["intense", "apart", "resolving", "quick"][rawValue] }
+    var about: String {
+        ["Fewer notes and more silence, down to none; or fuller. (Density, with Space against it.)",
+         "Tighter, plainer timing; or looser, with more ornament and choice. (Motion and Complexity.)",
+         "More tension, harmony that wanders; or a pull toward stable notes and chords. (Resolution, with Tension against it.)",
+         "Players develop and the harmony moves more slowly; or sooner. (Evolution, with Memory against it.)"][rawValue]
+    }
+    /// The two macros it moves (indices as the engine numbers them), and whether the second goes against it.
+    var macros: (first: Int, second: Int, against: Bool) { [(1, 5, true), (6, 2, false), (8, 4, true), (3, 0, true)][rawValue] }
+    static let macroNames = ["memory", "density", "complexity", "evolution", "tension", "space", "motion", "phraseLength", "resolution"]
+    func values(_ x: Double) -> (Double, Double) { (x, macros.against ? 1 - x : x) }
+    /// Where it stands as the music hears it (a recorded movement, or the hand), from the macros' live values.
+    func heard(_ m: [Double]) -> Double {
+        let k = macros
+        guard m.count > max(k.first, k.second) else { return 0.5 }
+        return (m[k.first] + (k.against ? 1 - m[k.second] : m[k.second])) / 2
+    }
+    func word(_ x: Double) -> String {
+        let d = abs(x - 0.5)
+        if d < 0.04 { return "as written" }
+        return (d > 0.42 ? "fully " : d < 0.2 ? "a little " : "") + (x < 0.5 ? low : high)
+    }
+}
+
+/// Where the axes stand, and the movements recorded on Perform: kept with the piece, not with an arrangement, so a
+/// change of arrangement or section leaves the direction as it is. A movement is written into the scene as
+/// automation of its axis's two macros, looping over its bars.
+struct Direction: Codable, Equatable {
+    var at: [Double] = Array(repeating: 0.5, count: Axis.allCases.count)
+    var lanes: [Lane] = []
+    struct Lane: Codable, Equatable {
+        var axis: Int
+        var bars: Int
+        var points: [[Double]]           // [bar, value], the first at bar 0
+    }
+    func value(_ a: Axis) -> Double { at.indices.contains(a.rawValue) ? at[a.rawValue] : 0.5 }
+    func lane(_ a: Axis) -> Lane? { lanes.first { $0.axis == a.rawValue } }
+    var automation: [[String: Any]] {
+        lanes.flatMap { l -> [[String: Any]] in
+            guard let a = Axis(rawValue: l.axis) else { return [] }
+            let k = a.macros
+            func r(_ x: Double) -> Double { (x * 1000).rounded() / 1000 }
+            return [["macro": Axis.macroNames[k.first], "bars": l.bars, "points": l.points.map { [r($0[0]), r($0[1])] }],
+                    ["macro": Axis.macroNames[k.second], "bars": l.bars, "points": l.points.map { [r($0[0]), r(k.against ? 1 - $0[1] : $0[1])] }]]
+        }
+    }
+}
+
+/// A movement being recorded: armed until the next bar line, then for `bars` bars.
+struct DirectionRecording: Equatable {
+    var bars: Int
+    var start: Double?                   // beats, at the bar line it began
+    var samples: [Int: [[Double]]] = [:] // axis → [bar, value]
+    var bar = 0                          // bars recorded so far
+}
+
+extension ComposeModel {
+    /// The hand moves an axis: its two macros at once; recorded if a recording is under way.
+    func setAxis(_ a: Axis, _ x: Double, _ seq: Sequencer) {
+        let v = min(1, max(0, x))
+        direction.at[a.rawValue] = v
+        let (p, s) = a.values(v)
+        seq.setMacro(a.macros.first, p)
+        seq.setMacro(a.macros.second, s)
+        if var r = directionRec, let start = r.start {
+            let bar = (seq.state.position(at: ProcessInfo.processInfo.systemUptime) - start) / Double(max(1, beatsPerBar))
+            if bar >= 0 && bar < Double(r.bars) { r.samples[a.rawValue, default: []].append([bar, v]); directionRec = r }
+        }
+    }
+    /// Every axis where it stands, given to the engine (after a scene is loaded afresh).
+    func applyDirection(_ seq: Sequencer) {
+        for a in Axis.allCases {
+            let (p, s) = a.values(direction.value(a))
+            seq.setMacro(a.macros.first, p)
+            seq.setMacro(a.macros.second, s)
+        }
+    }
+    func directionAsWritten(_ seq: Sequencer) { for a in Axis.allCases { setAxis(a, 0.5, seq) } }
+    /// Records the axes' movement over the next `bars` bars, from the next bar line.
+    func recordDirection(bars: Int, _ seq: Sequencer) {
+        guard seq.state.playing else { return }
+        directionRec = DirectionRecording(bars: max(1, min(64, bars)))
+    }
+    func cancelDirectionRecording() { directionRec = nil }
+    /// The recorded movements let go: the axes stay where the hand last put them.
+    func forgetMovement(_ seq: Sequencer) {
+        directionRec = nil
+        guard !direction.lanes.isEmpty else { return }
+        direction.lanes = []
+        rebuild(seq)
+        applyDirection(seq)
+    }
+    /// At each bar line: a recording armed begins; one under way counts its bars and, at its end, becomes a movement.
+    func directionTick(_ seq: Sequencer) {
+        guard var r = directionRec else { return }
+        guard seq.state.playing else { directionRec = nil; return }
+        let bpb = Double(max(1, beatsPerBar))
+        if r.start == nil {
+            r.start = (seq.state.positionBeats / bpb).rounded() * bpb
+            for a in Axis.allCases { r.samples[a.rawValue] = [[0, direction.value(a)]] }
+            directionRec = r
+            return
+        }
+        r.bar += 1
+        directionRec = r
+        guard r.bar >= r.bars else { return }
+        directionRec = nil
+        var moved = false
+        for a in Axis.allCases {
+            guard let ss = r.samples[a.rawValue], ss.contains(where: { abs($0[1] - ss[0][1]) > 0.01 }) else { continue }
+            var pts: [[Double]] = []
+            for p in ss where p[0] < Double(r.bars) {                       // at most one point every 32nd of a bar
+                if let last = pts.last, p[0] - last[0] < 1.0 / 32 { pts[pts.count - 1] = [last[0], p[1]] }
+                else if pts.last.map({ abs($0[1] - p[1]) > 0.005 }) ?? true { pts.append(p) }
+            }
+            if pts.count > 120 { pts = stride(from: 0, to: pts.count, by: (pts.count + 119) / 120).map { pts[$0] } }
+            direction.lanes.removeAll { $0.axis == a.rawValue }
+            direction.lanes.append(Direction.Lane(axis: a.rawValue, bars: r.bars, points: pts))
+            moved = true
+        }
+        if moved { rebuild(seq) }
     }
 }
