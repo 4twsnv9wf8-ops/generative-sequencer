@@ -695,6 +695,12 @@ void additiveAdvance(Voice& v);                            // next stage
 void motifAdvance(Voice& v);                               // the next phrase: the motif, or one development of it
 void markovTrain(Voice& v);                                // the written / file material → the model; histories reset
 void markovClock(Voice& v);                                // the event at this step: drawn afresh (by chance) or kept
+// The same written material to learn from (both Markov voices, taught the same phrases): what one learned
+// beyond it, by listening, may be carried to the other.
+bool markovSameMaterial(const VoiceConfig& a, const VoiceConfig& b);
+// A model learned beyond the material (`trained` events of it written), taken into a voice taught the same
+// material: it goes on from what it heard, and its line is drawn again from what it knows.
+void markovAdopt(Voice& v, const MarkovModel& m, uint32_t trained);
 // Takes in a source voice's notes with onsets in [from, upTo): each note's pitch (top note of a chord),
 // length and the rest after it, measured in this voice's steps. With `live`, continues from where it left off.
 void markovHear(Voice& v, const Voice& src, MusicalTime from, MusicalTime upTo, bool live);

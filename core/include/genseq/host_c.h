@@ -67,6 +67,9 @@ typedef struct {
     double cycle_start;          /* beats: where its pattern last began, at or before now (−1: not known) */
     double cycle_beats;          /* the pattern's written length in beats */
     double phase_goal;           /* phase_state 3: where the glide goes, in steps ahead (0: unison) */
+    uint32_t markov_heard;       /* a Markov voice: events learned by listening, beyond its written material */
+    uint32_t motif_phrases;      /* a motif voice: phrases stated */
+    uint8_t motif_moved;         /* a motif voice: what it has become differs from the motif as written */
 } gs_voice_state;
 
 /* A note starting or ending, as it sounds: for drawing what the voices play. */
@@ -123,6 +126,9 @@ void gs_host_destroy(gs_host* h);
 
 /* Scenes (interface thread, transport stopped). Return 1 on success; on failure `err` explains. */
 int gs_host_load_json(gs_host* h, const char* json, char* err, int err_len);
+/* The same piece written again (stopped): as gs_host_load_json, but each Markov voice taught the same material as
+ * one of the same id in the scene before keeps what that one learned by listening. */
+int gs_host_reload_json(gs_host* h, const char* json, char* err, int err_len);
 /* An edited scene in place of the one playing, without stopping: at the next bar line. Voices written as
  * before play straight on; the form stays in its section (form_section −1) or goes to one. Another number of
  * beats per bar starts the scene afresh at that bar line instead, at the tempo playing, with the hand's

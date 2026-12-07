@@ -358,7 +358,7 @@ final class ComposeModel: ObservableObject {
         rebuilding = true
         defer { rebuilding = false; satieAgain = false }
         if seq.state.playing { _ = seq.replace(json: json) }
-        else { _ = seq.load(json: json); restore(seq) }
+        else { _ = seq.load(json: json, keeping: true); restore(seq) }
     }
     /// After a load: every voice is given what it plays again, and what was set live.
     private func restore(_ seq: Sequencer) {
@@ -1912,6 +1912,7 @@ private struct PlayerPanel: View {
                     .accessibilityIdentifier("satie.about")
             }
         case .markov:
+            VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 24) {
                 group("Learns from") {
                     Chip(text: "Its source", on: !p.fromKeys) { model.set(id, seq) { $0.mkKeys = false } }
@@ -1932,6 +1933,10 @@ private struct PlayerPanel: View {
                     }
                 }
             }
+            Text(heardText(p))
+                .font(Typeface.text(14)).foregroundStyle(c.quiet)
+                .accessibilityIdentifier("markov.heard")
+            }
         case .coincide:
             CoincidencePanel(id: id)
         case .melody:
@@ -1947,6 +1952,16 @@ private struct PlayerPanel: View {
                 if model.lanes.indices.contains(0), model.lanes[0].process.kind != .none { GrowthField(index: 0) }
             }
         }
+    }
+
+    /// What a Markov player has learned by listening: kept when its settings change, the piece is written again,
+    /// or it stops and plays again; only new material to learn from starts it over.
+    private func heardText(_ p: Player) -> String {
+        let s = seq.state.voices
+        let n = model.voices(p, seq).first.flatMap { s.indices.contains($0) ? s[$0].markovHeard : nil } ?? 0
+        let from = p.fromKeys ? "the keyboard" : "its source"
+        return n == 0 ? "Has heard nothing yet from \(from)."
+                      : "Has heard \(n) note\(n == 1 ? "" : "s") from \(from). Kept when you change how it plays."
     }
 
     private func group<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {

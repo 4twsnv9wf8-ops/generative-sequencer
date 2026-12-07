@@ -55,6 +55,7 @@ struct MarkovEvent {
     int16_t pitch = 0;
     uint8_t steps = 1;
     bool rest = false, midi = false, start = false;
+    bool operator==(const MarkovEvent&) const = default;
 };
 
 // What a learning stream has seen last (each source keeps its own, so phrases do not run together).

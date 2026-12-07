@@ -323,8 +323,12 @@ its source or the keyboard; **Looks back** one note or two (`order`); **Its line
 loop), Slowly (0.25) or Always new (1); **Strays** Never, A little, Often (`novelty` 0, 0.08, 0.25). When its
 source holds a line (the melody, a second melody, a process or a phasing copy), that line as written is learned
 before it starts (`learn`, in eighths), so it plays in that manner from the first bar, then goes on learning from
-what its source sounds. What it learned by listening is lost when the scene is written again (a setting changed);
-the written line is learned again at once.
+what its source sounds. What it learned by listening is kept when its settings change, when the piece is written
+again while stopped, and through Stop then Play; it is let go only when what it learns from changes (its source's
+line, or source against keyboard), or another piece is opened. Its panel says how many notes it has heard.
+A Satie player whose Develops changes keeps what its motif has become and its place in its form.
 
 Tested: `tests/unit/test_players.cpp` (each manner and Markov load and sound; Markov's notes are the melody's pitch
-classes), `testSatieMarkov` (added, set while playing, no error, a new line taken).
+classes; a change of technique keeps what Markov heard and Satie's place, a new line does not, another piece does
+not), `testSatieMarkov` (added, set while playing, no error, a new line taken, what Markov heard kept when Strays
+changes).

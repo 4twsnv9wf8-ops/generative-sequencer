@@ -24,13 +24,14 @@ EngineHost::~EngineHost() {
     delete retired_.exchange(nullptr);
 }
 
-bool EngineHost::load(const SceneConfig& scene, std::string* error) {
+bool EngineHost::load(const SceneConfig& scene, std::string* error, bool keep) {
     if (playReq_.load(std::memory_order_acquire) || playing_) { if (error) *error = "stop the transport before loading a scene"; return false; }
     auto e = std::make_unique<Engine>();
     if (!e->prepare(scene, error)) return false;
     delete retired_.exchange(nullptr);              // the engine the real-time thread let go of last time
     describe(scene);
     tempoReq_.store(scene.bpm, std::memory_order_release);
+    inheritWanted_.store(keep, std::memory_order_release);
     delete pending_.exchange(e.release());          // a scene loaded before this one and never taken
     return true;
 }
@@ -72,10 +73,10 @@ bool EngineHost::change(const SceneConfig& scene, int formSection, std::string* 
     return true;
 }
 
-bool EngineHost::loadJson(std::string_view json, std::string* error) {
+bool EngineHost::loadJson(std::string_view json, std::string* error, bool keep) {
     Json j; SceneConfig sc;
     if (!Json::parse(std::string(json), j, error) || !parseScene(j, sc, error)) return false;
-    return load(sc, error);
+    return load(sc, error, keep);
 }
 
 bool EngineHost::loadFile(const std::string& path, std::string* error) {
@@ -111,6 +112,7 @@ void EngineHost::adoptPending() {
     if (retired_.load(std::memory_order_acquire)) return;   // the last one is not freed yet: wait
     Engine* e = pending_.exchange(nullptr, std::memory_order_acq_rel);
     if (!e) return;
+    if (eng_ && inheritWanted_.exchange(false, std::memory_order_acq_rel)) e->inherit(*eng_);   // the same piece: what its Markov voices heard, kept
     retired_.store(eng_, std::memory_order_release);
     eng_ = e;
     live_.store(e, std::memory_order_release);
@@ -617,6 +619,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
             for (const auto& e : buf_) emit(e, nowNs, sink, ctx);
             buf_.clear();
             Engine* n = pending_.exchange(nullptr, std::memory_order_acq_rel);
+            n->inherit(*eng_);
             const uint64_t at = hostAt(cutAt_);
             retired_.store(eng_, std::memory_order_release);
             eng_ = n;
@@ -737,6 +740,9 @@ void EngineHost::publish(uint64_t nowNs) {
         o.follow = v.cfg.followMode;
         o.motif_locked = v.cfg.motif.locked ? 1 : 0;
         o.markov_listening = v.mkListening ? 1 : 0;
+        o.markov_heard = v.cfg.engine == genseq::EngineType::Markov ? v.mk.learned - v.mkTrained : 0;
+        o.motif_phrases = v.motifPhrase;
+        o.motif_moved = v.cfg.engine == genseq::EngineType::Motif && !(v.motifCur == v.motifOrig) ? 1 : 0;
         o.euclid_pulses = static_cast<uint8_t>(std::clamp(v.cfg.euclid.pulses, 0, 255));
         o.euclid_steps = static_cast<uint8_t>(std::clamp(v.cfg.euclid.steps, 0, 255));
         o.turing_knob = static_cast<int16_t>(v.mb.knob);
@@ -803,6 +809,7 @@ extern "C" {
 gs_host* gs_host_create(void) { return new gs_host; }
 void gs_host_destroy(gs_host* h) { delete h; }
 int gs_host_load_json(gs_host* h, const char* json, char* err, int len) { std::string e; return report(h->h.loadJson(json, &e), e, err, len); }
+int gs_host_reload_json(gs_host* h, const char* json, char* err, int len) { std::string e; return report(h->h.loadJson(json, &e, true), e, err, len); }
 int gs_host_load_file(gs_host* h, const char* path, char* err, int len) { std::string e; return report(h->h.loadFile(path, &e), e, err, len); }
 const char* gs_host_scene_name(const gs_host* h) { return h->h.sceneName().c_str(); }
 int gs_host_voice_count(const gs_host* h) { return h->h.voiceCount(); }

@@ -423,6 +423,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     if (ScaleLibrary::builtin().indexOf(scene.scale) < 0) return fail("unknown scale: " + scene.scale);
     scene_ = scene;
     if (!varKeep_) varKeep_ = std::make_unique<VarState>();
+    if (!mkKeep_) mkKeep_ = std::make_unique<MarkovModel>();
     gravityLive_ = -1; chromaticLive_ = -1; budgetLive_ = -1; ornUsed_ = 0; ornUsedAt_ = 0;
     nVoices_ = static_cast<int>(scene.voices.size());
     barLen_ = kQuarter * std::max(1, scene.beatsPerBar);
@@ -694,6 +695,11 @@ void Engine::start() {
         const bool carry = varKeep_ && voiceVaries(v) && (v.var.touched || v.var.freeze) &&
                            v.cfg.uuid == scene_.voices[static_cast<std::size_t>(i)].uuid && v.cfg.engine == scene_.voices[static_cast<std::size_t>(i)].engine;
         if (carry) { varyKeep(v); *varKeep_ = v.var; }
+        // what a Markov voice learned by listening stays through Stop then Play, while its material is the same
+        const bool mkCarry = mkKeep_ && v.cfg.uuid == scene_.voices[static_cast<std::size_t>(i)].uuid &&
+                             markovSameMaterial(v.cfg, scene_.voices[static_cast<std::size_t>(i)]) && v.mk.learned != v.mkTrained;
+        const uint32_t mkTrained = v.mkTrained;
+        if (mkCarry) *mkKeep_ = v.mk;
         VoiceConfig keep = std::move(v.cfg);
         std::destroy_at(&v);
         std::construct_at(&v);
@@ -731,6 +737,7 @@ void Engine::start() {
         }
         generatePattern(v, barLen_);
         if (carry) { const uint64_t seed = v.var.seed; v.var = *varKeep_; v.var.seed = seed; varyCarry(v); }
+        if (mkCarry) markovAdopt(v, *mkKeep_, mkTrained);
         refreshHarmonyPattern(v);
         if (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Pattern) deriveCanonPattern(v);
         v.nextVoiceTime = isTransformer(v.cfg) ? kNever : 0;
@@ -2256,6 +2263,15 @@ void Engine::txSwitchVoice(Voice& v, MusicalTime t, bool sideEffects) {
     tg.cfg.muted = v.cfg.muted;
     tg.txA = v.txA; tg.txB = v.txB; tg.txLerp = v.txLerp;
     if (v.cfg.engine == EngineType::Live && tg.cfg.engine == EngineType::Live) tg.liveHeld = v.liveHeld;
+    if (markovSameMaterial(v.cfg, tg.cfg)) {          // its settings changed, not its material: it goes on from what it heard
+        markovAdopt(tg, v.mk, v.mkTrained);
+        tg.mkHear = v.mkHear; tg.mkSeen = v.mkSeen; tg.mkPend = v.mkPend;
+        tg.mkShift = v.mkShift; tg.mkShiftSet = v.mkShiftSet;
+    }
+    if (v.cfg.engine == EngineType::Motif && tg.cfg.engine == EngineType::Motif && tg.motifOrig == v.motifOrig) {
+        // the same motif, developed otherwise: it keeps what it has become and its place in the form
+        tg.motifCur = v.motifCur; tg.motifPhrase = v.motifPhrase; tg.motifAway = v.motifAway; tg.rMotif = v.rMotif;
+    }
     const bool sameEvents = v.cfg.engine == tg.cfg.engine && (v.cfg.engine == EngineType::Echo ||
                             (v.cfg.engine == EngineType::Canon && v.cfg.canon.mode == CanonConfig::Mode::Events && tg.cfg.canon.mode == CanonConfig::Mode::Events));
     if (sameEvents) tg.canonPending = v.canonPending;
@@ -2266,6 +2282,17 @@ void Engine::txSwitchVoice(Voice& v, MusicalTime t, bool sideEffects) {
     tg.ctx = voiceContext(tg.cfg);
     refreshHarmonyPattern(tg);
     if (sideEffects && (tg.cfg.engine == EngineType::Drone || tg.cfg.engine == EngineType::Chords)) updateDrone(tg, t);
+}
+
+void Engine::inherit(const Engine& old) {
+    for (int i = 0; i < nVoices_; ++i) {
+        Voice& v = (*voices_)[static_cast<std::size_t>(i)];
+        if (v.cfg.engine != EngineType::Markov) continue;
+        const int j = old.voiceIndex(v.cfg.id);
+        if (j < 0) continue;
+        const Voice& o = old.voice(j);
+        if (markovSameMaterial(o.cfg, v.cfg)) markovAdopt(v, o.mk, o.mkTrained);
+    }
 }
 
 void Engine::txFinish() {

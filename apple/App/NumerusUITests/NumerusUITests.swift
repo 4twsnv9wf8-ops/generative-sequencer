@@ -720,6 +720,17 @@ final class NumerusUITests: XCTestCase {
         sleep(4)
         stillPlaying()
         XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused Markov: \(app.staticTexts["compose.error"].firstMatch.label)")
+        // what it heard stays when how it plays changes (material, technique, direction kept apart)
+        func heard() -> Int {
+            let words = app.staticTexts["markov.heard"].firstMatch.label.split(separator: " ")
+            return words.count > 2 ? Int(words[2]) ?? 0 : 0
+        }
+        sleep(8)
+        let before = heard()
+        XCTAssertGreaterThan(before, 0, "Markov heard nothing: \(app.staticTexts["markov.heard"].firstMatch.label)")
+        tap("Often")
+        sleep(5)
+        XCTAssertGreaterThanOrEqual(heard(), before, "changing how it strays forgot what it heard")
         to("Line")
         let gen = app.buttons["lane0.Generate"].firstMatch
         XCTAssertTrue(gen.waitForExistence(timeout: 5))

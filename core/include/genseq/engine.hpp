@@ -372,6 +372,10 @@ public:
     bool prepare(const SceneConfig& scene, std::string* error = nullptr);
     // Transport start from t = 0 (re-applies scene start state).
     void start();
+    // Real-time thread, before this engine takes over from `old` (a scene loaded while stopped, or another
+    // meter): each Markov voice taught the same material as one of the same id in `old` keeps what that one
+    // learned by listening.
+    void inherit(const Engine& old);
     // Render all events with performed time < t1. Real-time safe.
     void render(MusicalTime t1, OutBuffer& out);
     // What is already scheduled before t1, without generating anything more: for a scene ending at a bar line,
@@ -528,6 +532,7 @@ private:
     std::unique_ptr<std::array<Voice, kMaxVoices>> pool2_;  // more, for a transition (made when first needed)
     std::unique_ptr<VoiceTable> voices_;
     std::unique_ptr<VarState> varKeep_;                    // carries a varied voice through Stop then Play (allocated at prepare)
+    std::unique_ptr<MarkovModel> mkKeep_;                 // carries what a Markov voice heard through Stop then Play (allocated at prepare)
     int nVoices_ = 0;
     std::array<int, kMaxVoices> topo_{};                    // evaluation order
     std::array<FixedVector<int8_t, kMaxVoices>, kMaxVoices> mutateTargets_{};

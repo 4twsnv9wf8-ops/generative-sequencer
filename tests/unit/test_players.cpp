@@ -1,7 +1,9 @@
 // The Satie and Markov players as the app writes them (apple/App/Numerus/Ensemble.swift): a motif voice whose
 // motif is its source's line (rests as null, lengths in sixteenths), in each of the three manners, and a Markov
 // voice learning from the melody as it plays. Each loads, and each sounds.
+#include <cstring>
 #include <map>
+#include <string>
 #include <vector>
 #include "genseq/host_c.h"
 #include "test.hpp"
@@ -83,5 +85,91 @@ TEST_CASE("players: Satie in three manners and Markov learning from the melody l
     for (const auto& o : got) if (o.ch == 7) { const int pc = o.key % 12; if (pc == 9 || pc == 0 || pc == 4) ++seeded; else ++other; }
     CHECK(seeded > 0);
     CHECK(other == 0);
+    gs_host_destroy(h);
+}
+
+// Material, technique, direction (docs/UNIFIED.md): a change to how a player plays leaves what it has learned and
+// where it is. A Markov player's settings changed, or the scene loaded again while stopped, or Stop then Play: it
+// keeps what it heard. Only new material to learn from starts it again. A Satie player developed otherwise, its
+// motif the same: it goes on in its form rather than starting over.
+namespace {
+std::string levelsScene(const char* change, const char* develop, const char* learn) {
+    std::string s = R"({ "schemaVersion": 1, "seed": "0x5eed0100", "tempo": 120, "tonic": "A", "scale": "aeolian", "beatsPerBar": 4,
+  "voices": [
+    { "id": "phrase", "engine": "steps", "port": 0, "channel": 1, "step": "1/16", "register": "A4", "range": ["A2", "A6"],
+      "pattern": { "pitch": [0], "rhythm": "x..............." } },
+    { "id": "p2", "name": "Satie", "engine": "motif", "port": 0, "channel": 2, "step": "1/16", "register": "A4", "range": ["E4", "A5"],
+      "motif": { "develop": DEVELOP, "drift": 0.0, "transpose": 2, "notes": [0, 1, null, 2, 4], "durations": [2, 2, 1, 1, 2],
+                 "form": "A A' A A'", "silence": [1, 2] } },
+    { "id": "p6", "name": "Markov", "engine": "markov", "port": 0, "channel": 6, "step": "1/8", "register": "A4", "range": ["E3", "A5"],
+      "markov": { "order": 2, "rhythmOrder": 1, "change": CHANGE, "novelty": 0.08, "length": 16, "from": "phrase", "listen": true,
+                  "learn": [ { "notes": LEARN, "durations": [1, 1, 2, 1] } ] } } ] })";
+    auto put = [&](const char* k, const char* v) { s.replace(s.find(k), std::strlen(k), v); };
+    put("DEVELOP", develop); put("CHANGE", change); put("LEARN", learn);
+    return s;
+}
+void noSink(void*, const gs_midi*, int) {}
+} // namespace
+
+TEST_CASE("players: a change of technique keeps what a player learned and where it is") {
+    gs_host* h = gs_host_create();
+    char err[256] = {};
+    const std::string a = levelsScene("0.25", "0.9", "[0, 2, 4, 2]");
+    REQUIRE(gs_host_load_json(h, a.c_str(), err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, noSink, nullptr); };
+    gs_snapshot snap{};
+    auto heard = [&] { gs_host_snapshot(h, &snap); return snap.voices[2].markov_heard; };
+    auto phrases = [&] { gs_host_snapshot(h, &snap); return snap.voices[1].motif_phrases; };
+    run(0.05);
+    gs_phrase m{};
+    m.length = 4 * GS_PHRASE_TPQ; m.bar = 4 * GS_PHRASE_TPQ;
+    const int16_t degs[] = {0, 2, 4, 3, 1, 2, 0, -1};
+    for (int i = 0; i < 8; ++i) m.notes[m.count++] = {degs[i], 0, 90, 800, i * GS_PHRASE_TPQ / 2, GS_PHRASE_TPQ / 2};
+    REQUIRE(gs_host_voice_set_phrase(h, 0, &m, 2) == 1);
+    gs_host_play(h);
+    run(16.0);
+    const uint32_t h1 = heard(), p1 = phrases();
+    CHECK(h1 > 8);
+    CHECK(p1 > 3);
+    // its settings changed while playing: it goes on from what it heard; Satie, developed less, goes on in its form
+    const std::string b = levelsScene("1.0", "0.5", "[0, 2, 4, 2]");
+    REQUIRE(gs_host_change_json(h, b.c_str(), -1, err, 256) == 1);
+    run(8.0);
+    const uint32_t h2 = heard();
+    CHECK(h2 >= h1);
+    CHECK(phrases() > p1);
+    // Stop then Play
+    gs_host_stop(h);
+    run(0.2);
+    gs_host_play(h);
+    run(0.5);
+    CHECK(heard() >= h2);
+    // loaded again while stopped (as the app writes a scene when nothing plays), then played
+    gs_host_stop(h);
+    run(0.2);
+    const uint32_t h3 = heard();
+    CHECK(h3 > 8);
+    const std::string c = levelsScene("0.0", "0.5", "[0, 2, 4, 2]");
+    REQUIRE(gs_host_reload_json(h, c.c_str(), err, 256) == 1);
+    run(0.2);
+    CHECK(heard() >= h3);
+    gs_host_play(h);
+    run(4.0);
+    const uint32_t h4 = heard();
+    CHECK(h4 >= h3);
+    // new material: it starts again from that
+    const std::string d = levelsScene("0.0", "0.5", "[0, 1, 3, 1]");
+    REQUIRE(gs_host_change_json(h, d.c_str(), -1, err, 256) == 1);
+    run(2.5);
+    CHECK(heard() < h4 / 2);
+    // another scene loaded (another piece opened): nothing carried
+    run(8.0);
+    gs_host_stop(h);
+    run(0.2);
+    CHECK(heard() > 8);
+    REQUIRE(gs_host_load_json(h, d.c_str(), err, 256) == 1);
+    run(0.2);
+    CHECK(heard() == 0);
     gs_host_destroy(h);
 }

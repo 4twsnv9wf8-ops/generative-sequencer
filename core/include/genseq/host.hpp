@@ -21,8 +21,10 @@ public:
     ~EngineHost();
 
     // Interface thread, transport stopped.
-    bool load(const SceneConfig& scene, std::string* error);
-    bool loadJson(std::string_view json, std::string* error);
+    // With `keep`, the same piece written again: each Markov voice taught the same material as one of the same
+    // id in the scene before keeps what that one learned by listening (Engine::inherit).
+    bool load(const SceneConfig& scene, std::string* error, bool keep = false);
+    bool loadJson(std::string_view json, std::string* error, bool keep = false);
     bool loadFile(const std::string& path, std::string* error);
     // An edited scene in place of the one playing, without stopping: it takes over at the next bar line
     // (voices written as before play straight on; the form stays in its section, or goes to `formSection`).
@@ -90,6 +92,7 @@ private:
     bool txBegun_ = false;
     // A change of meter: a new engine taken at the next bar line, from its start (real-time thread swaps)
     std::atomic<bool> cutWanted_{false};
+    std::atomic<bool> inheritWanted_{false};   // the engine waiting takes what the one playing learned
     MusicalTime cutAt_ = -1;                     // real-time thread: the bar line it is taken at (−1: not set)
     void reapply();                              // the hand's settings onto a fresh engine
     uint32_t generation_ = 0, adoptSeen_ = 0;    // real-time thread: scenes taken; the engine's adoptions counted

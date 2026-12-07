@@ -1374,6 +1374,20 @@ void markovTrain(Voice& v) {
     v.mkListening = v.cfg.markov.learnFrom >= 0 && v.cfg.markov.listen;
 }
 
+bool markovSameMaterial(const VoiceConfig& a, const VoiceConfig& b) {
+    return a.engine == EngineType::Markov && b.engine == EngineType::Markov && !a.markov.hasModel && !b.markov.hasModel &&
+           a.markov.corpus == b.markov.corpus;
+}
+
+void markovAdopt(Voice& v, const MarkovModel& m, uint32_t trained) {
+    if (m.learned == trained) return;                           // nothing heard: training again gave the same model
+    v.mk = m;
+    v.mkTrained = trained;
+    Pattern& p = v.mem.currentMutable();
+    for (int i = 0; i < p.pitch.length && i < p.rhythm.length; ++i) markovEventInto(v, p, i, v.mkGen, v.rGen);
+    v.mkGen.reset();
+}
+
 void markovClock(Voice& v) {
     Pattern& p = v.mem.currentMutable();
     const int idx = v.rpos % std::max<int>(1, p.rhythm.length);

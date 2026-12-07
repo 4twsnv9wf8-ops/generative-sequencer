@@ -140,6 +140,7 @@ public struct EngineState: Sendable {
         public var locks = 0              // bit 0 pitch, 1 rhythm, 2 velocity
         public var follow = 0             // 0 key, 1 root, 2 tones, 3 fixed
         public var motifLocked = false, markovListening = false
+        public var markovHeard = 0                  // a Markov voice: notes learned by listening, beyond its written material
         public var pulses = 0, euclidSteps = 0
         public var knob = 0.0             // −1 … 1
         public var undo = 0
@@ -199,7 +200,7 @@ public struct EngineState: Sendable {
             var o = VoiceState(step: v.step, notes: notes, muted: v.muted != 0, channel: Int(v.channel))
             o.engine = String(cString: gs_engine_name(Int32(v.engine)))
             o.take = Int(v.take); o.locks = Int(v.locks); o.follow = Int(v.follow)
-            o.motifLocked = v.motif_locked != 0; o.markovListening = v.markov_listening != 0
+            o.motifLocked = v.motif_locked != 0; o.markovListening = v.markov_listening != 0; o.markovHeard = Int(v.markov_heard)
             o.pulses = Int(v.euclid_pulses); o.euclidSteps = Int(v.euclid_steps)
             o.knob = Double(v.turing_knob) / 1000; o.undo = Int(v.undo)
             o.density = Double(v.density) / 1000; o.octave = Int(v.octave); o.velocity = Int(v.velocity)
@@ -351,8 +352,9 @@ public final class Sequencer: ObservableObject {
     }
 
     @discardableResult
-    public func load(json: String) -> Bool {
-        let ok = load { err, n in gs_host_load_json(host, json, err, n) }
+    /// `keeping`: the same piece written again, so what its Markov players learned by listening stays.
+    public func load(json: String, keeping: Bool = false) -> Bool {
+        let ok = load { err, n in keeping ? gs_host_reload_json(host, json, err, n) : gs_host_load_json(host, json, err, n) }
         if ok { sceneJSON = json }
         return ok
     }
@@ -383,7 +385,7 @@ public final class Sequencer: ObservableObject {
             }
         }
         pendingChange = nil
-        guard load(json: json) else { return false }
+        guard load(json: json, keeping: true) else { return false }
         if was {
             play()
             if let section { goToSection(section) }
@@ -701,14 +703,14 @@ public final class Sequencer: ObservableObject {
         state = next
         runAudio(next)
         if let p = pendingChange {
-            if !next.playing { pendingChange = nil; _ = load(json: p.json) }
+            if !next.playing { pendingChange = nil; _ = load(json: p.json, keeping: true) }
             else {
                 switch change(p.json, p.section, p.bars) {
                 case .applied: pendingChange = nil
                 case .busy: break
                 case .refused:                                      // another meter: stop and start again
                     pendingChange = nil
-                    if load(json: p.json) { play(); if let sec = p.section { goToSection(sec) } }
+                    if load(json: p.json, keeping: true) { play(); if let sec = p.section { goToSection(sec) } }
                 }
             }
         }

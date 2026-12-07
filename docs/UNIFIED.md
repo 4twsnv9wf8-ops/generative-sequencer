@@ -19,6 +19,16 @@ inverted ink for Compose.
   filled mark sounding, open silent, a dash muted, with the words "muted" / "solo" and accessibility values;
   the chosen player has a rule beneath it and the selected trait.
 - **Targets** stay at least 44 points.
+- **Material, technique, direction.** Three levels of authority: what the players play (the lines, made on Line),
+  how each interprets it (its technique, set on Arrange), and how that interpretation moves over time (Go and Hold,
+  the live controls, Perform). A change at one level leaves the others as they are. Concretely, in the engine
+  (`Engine::txSwitchVoice`, `Engine::start`, `Engine::inherit`, `gs_host_reload_json`): a player whose settings
+  change goes on from where it is rather than starting over. A Markov player keeps what it learned by listening when
+  its settings change, when the piece is written again while stopped, and through Stop then Play; a Satie player
+  whose motif is the same keeps what it has become and its place in its form. Only new material starts a player
+  again: a Markov player taught another line, a Satie player given another motif (it states the new one at the end
+  of its phrase). Opening another piece starts everything afresh. Its Markov panel on Arrange says how much it has
+  heard (`markov.heard`).
 
 ## Typography
 

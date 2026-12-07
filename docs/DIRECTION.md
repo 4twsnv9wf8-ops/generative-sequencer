@@ -13,7 +13,8 @@ ensemble's clock runs under every page. The engine and scene format are unchange
 transition length (`EngineHost::change`, `gs_host_change_json_over`). Checkpoints: `checkpoint-before-collaborative`
 (before the new direction), `checkpoint-before-pruning` (before the first removals), `checkpoint-before-stages`
 (before the stages), `checkpoint-before-form` (before Form), `checkpoint-before-lines` (before Line chose whose
-line, Satie and Markov players, and the drifting/holding marks).
+line, Satie and Markov players, and the drifting/holding marks), `checkpoint-before-levels` (before material,
+technique and direction were kept apart in the engine: docs/UNIFIED.md, "Rules").
 
 Sources: the briefs *From generator to instrument* (01–07), *Musical seeds & collaborative architecture*, and the
 notes that followed them (three responsibilities, constrained unpredictability, continuous processes, harmonic
