@@ -182,6 +182,7 @@ final class ComposeModel: ObservableObject {
         Player(id: 1, technique: .tvoice, name: "T-voice", channel: 2, writtenChannel: 2),
     ]
     @Published var selected: Int? = 1                 // the player whose panel is open
+    @Published var lineLane = 0                       // whose line Line is working on (a lane)
     @Published var solo: Int?
     private var nextId = 2
     /// Players that have joined and wait for their source's pattern to come round before they take their phrase.
@@ -731,6 +732,11 @@ final class ComposeModel: ObservableObject {
     }
     /// The lane's name, for choosing which phrase to play.
     func laneTitle(_ i: Int) -> String { i == 0 ? "Melody" : (player(lanes[i].player)?.name ?? "Lane \(i + 1)") }
+    /// The lanes that are a player's own line, made on Line: the melody and each second melody. (A process
+    /// player's lane is what it makes of its source, shown on Arrange.)
+    var ownLines: [Int] { lanes.indices.filter { $0 == 0 || player(lanes[$0].player)?.technique == .second } }
+    /// The line Line is working on now.
+    var lineShown: Int { ownLines.contains(lineLane) ? lineLane : 0 }
     /// What was played on the keyboard in the last bars becomes the phrase.
     func take(_ i: Int, _ seq: Sequencer) async {
         guard seq.state.playing else { lanes[i].status = "Press Play, play on the keyboard, then Take"; return }
@@ -1401,9 +1407,10 @@ struct ComposeView: View {
         if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
         Rectangle().fill(c.rule).frame(height: 1).padding(.top, 12)
         if stage == .line {
+            if model.ownLines.count > 1 { whose.padding(.top, 10) }
             surfaceTabs.padding(.top, 6)
             Group {
-                if surface == "controls" { LaneView(index: 0, title: "Melody", process: false) }
+                if surface == "controls" { LaneView(index: model.lineShown, title: model.laneTitle(model.lineShown), process: false).id(model.lineShown) }
                 else if surface == "studies" { StudiesView() }
                 else { ScoreSurface() }
             }
@@ -1447,6 +1454,21 @@ struct ComposeView: View {
             if s.recording != .off {
                 Text("Recording").font(Typeface.text(15, .semibold)).foregroundStyle(c.accent)
             }
+            Spacer()
+        }
+    }
+
+    /// Whose line is being made: the melody, or a second melody's own.
+    private var whose: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text("Whose line").font(Typeface.text(13)).foregroundStyle(c.quiet)
+            HStack(spacing: 4) {
+                ForEach(model.ownLines, id: \.self) { k in
+                    Chip(text: model.laneTitle(k), on: k == model.lineShown, height: 44) { model.lineLane = k }
+                        .accessibilityIdentifier("line.whose.\(k)")
+                }
+            }
+            .fixedSize()
             Spacer()
         }
     }
@@ -1778,7 +1800,19 @@ private struct PlayerPanel: View {
                 }
             }
         case .second:
-            if let l = p.lane { LaneView(index: l, title: "Its phrase") }
+            if let l = p.lane {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        Text("Its own line is made on Line. Here, how it unfolds as it plays.").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                        Button { model.lineLane = l; app.page = .line } label: {
+                            Text("Its line →").font(Typeface.text(14, .medium)).foregroundStyle(c.ink).frame(minHeight: 40).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("arrange.toLine.\(id)")
+                    }
+                    ProcessRow(index: l)
+                    if model.lanes.indices.contains(l), model.lanes[l].process.kind != .none { GrowthField(index: l) }
+                }
+            }
         case .ostinato:
             OstinatoPanel(id: id)
         case .coincide:
@@ -1787,7 +1821,7 @@ private struct PlayerPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
                     Text("Its line is made on Line. Here, how it unfolds as it plays.").font(Typeface.text(14)).foregroundStyle(c.quiet)
-                    Button { app.page = .line } label: {
+                    Button { model.lineLane = 0; app.page = .line } label: {
                         Text("Line →").font(Typeface.text(14, .medium)).foregroundStyle(c.ink).frame(minHeight: 40)
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("arrange.toLine")
@@ -2830,7 +2864,6 @@ private struct ScoreSurface: View {
     @Environment(\.palette) private var c
     @AppStorage("scoreOthers") private var others = false
     @State private var cache = StaffCache()
-    @State private var laneIndex = 0
     @State private var mode = Mode.draw
     @State private var details = false
     @State private var span: Range<Int>?
@@ -2873,7 +2906,7 @@ private struct ScoreSurface: View {
     enum Ink { case established, muted, faint, proposed, anticipated, other }
 
     var body: some View {
-        let i = model.lanes.indices.contains(laneIndex) ? laneIndex : 0
+        let i = model.lineShown
         let lane = model.lanes[i]
         let s = seq.state
         let pending = s.voices.indices.contains(lane.voice) && s.voices[lane.voice].varPending
@@ -2900,20 +2933,12 @@ private struct ScoreSurface: View {
             }
         }
         .onChange(of: lane.phrase) { _, _ in focus = 0 }
+        .onChange(of: model.lineShown) { _, _ in span = nil; taps = []; lastStroke = []; picked = nil; focus = 0 }
     }
 
     private func header(_ i: Int, _ lane: ComposeModel.Lane, _ pending: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Text(model.laneTitle(i)).font(Typeface.title(30)).foregroundStyle(c.ink)
-            if model.lanes.count > 1 {
-                HStack(spacing: 4) {
-                    ForEach(model.lanes.indices, id: \.self) { k in
-                        Chip(text: model.laneTitle(k), on: k == i, height: 44) { laneIndex = k; span = nil; taps = []; lastStroke = []; picked = nil }
-                            .accessibilityIdentifier("score.lane.\(k)")
-                    }
-                }
-                .fixedSize()
-            }
             Spacer()
             Text(lane.status).font(Typeface.text(14)).foregroundStyle(pending ? c.accent : c.quiet).lineLimit(1)
                 .accessibilityIdentifier("score.status")
