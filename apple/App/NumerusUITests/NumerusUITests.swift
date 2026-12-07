@@ -1418,6 +1418,24 @@ final class NumerusUITests: XCTestCase {
         tap("form.territory.0")
         XCTAssertTrue(place.waitForExistence(timeout: 5))
         XCTAssertEqual(place.label, "Home")
+        // two fingers: spreading goes out a terrace at a time, turning walks round it, pinching comes back Home
+        let surface = app.windows.firstMatch
+        surface.pinch(withScale: 2.4, velocity: 1)
+        expectation(for: NSPredicate(format: "label != 'Home'"), evaluatedWith: place)
+        waitForExpectations(timeout: 5)
+        let spread = place.label
+        surface.rotate(-0.9, withVelocity: -1)
+        expectation(for: NSPredicate(format: "label != %@", spread), evaluatedWith: place)
+        waitForExpectations(timeout: 5)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-territory-e.png"))
+        surface.pinch(withScale: 0.15, velocity: -2)
+        at("Home")
+        // one finger draws: a stroke through several places ends on the last, and one Undo takes the stroke back
+        app.descendants(matching: .any)["territory.0.0"].firstMatch
+            .press(forDuration: 0.2, thenDragTo: app.descendants(matching: .any)["territory.2.1"].firstMatch)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-territory-f.png"))
+        at("H1 · R2")
+        tap("territory.undo"); at("Home")
         go(0, -1); at("M1"); go(1, -1); at("M1 · R1")
         tap("territory.keep")
         XCTAssertTrue(app.buttons["form.section.0"].firstMatch.waitForExistence(timeout: 5))

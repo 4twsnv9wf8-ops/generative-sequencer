@@ -43,7 +43,7 @@ right. The UI test checks this through a fingerprint of the realized line and ke
 
 ## Moving, hearing, keeping
 
-- **Touch or drag** to a place. The line is handed over from the next beat, and it goes on from where it was
+- **Touch or draw** to a place (see "Playing it"). The line is handed over from the next beat, and it goes on from where it was
   in its own length rather than starting again (an in-place handover in the engine, `gs_host_voice_set_phrase_in_place`).
   Players that follow the line (Phase, Ostinato, Counterpoint, Harmonize) are handed over in the same way.
   A key change also lands on the beat.
@@ -53,6 +53,27 @@ right. The UI test checks this through a fingerprint of the realized line and ke
 - **Undo**: to the place before, back through the whole visit.
 - **Keep**: the section takes what plays now (as "Take what plays now" does) and keeps its place. Only this
   section changes; the arrangement it came from is untouched.
+
+## Playing it
+
+Nothing underneath changes: every gesture ends in the same move to a place (`territoryMove`), on the beat.
+
+- **One finger draws.** The pen leaves a vermilion line that fades to ink. Under it the nearest place is
+  magnetic: the place you are on holds a little longer (a margin of an eighth of a cell) so the line does
+  not flicker between two. While you draw, each new place is sent; a fast sweep lands only where the pen
+  is when the beat comes, because each send replaces the one still waiting.
+- **A tap** goes straight to the place under it.
+- **One stroke, one Undo.** Undo goes back to where the stroke began, not through every place it crossed.
+- **Two fingers: spread and turn.** Spread or pinch moves outward or inward one terrace for every
+  1.32× of spread; the terrace you are on is outlined while you hold. Turning moves around the terrace.
+  It starts from where the stroke began, and from Home it keeps the last direction you used. Pinch all the
+  way in for Home. A spread is also one Undo.
+- The first 0.12 s of a touch waits to see whether a second finger follows, so a spread never starts
+  with a stray one-finger move.
+- A ring springs onto the place that is coming; it settles when it sounds.
+
+Limits: holding one place while the other hand explores is not built. The terraces are the reaches
+(Harmony and Material 4, Rhythm and Time 3), so a spread past a short axis's reach skips that axis.
 
 ## The field
 

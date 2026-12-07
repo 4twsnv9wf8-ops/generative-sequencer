@@ -6565,6 +6565,45 @@ fileprivate struct TerritoryGround: View, Equatable {
     }
 }
 
+/// What the hand is doing on the territory: the pen's stroke and the one before it, the place it is held to, the
+/// two-finger spread, and the ring's spring. A reference, so that drawing can move the spring without re-rendering.
+fileprivate final class TerritoryFeel {
+    var pen: [CGPoint] = [], trace: [CGPoint] = []
+    var lifted: TimeInterval?, start: TimeInterval = 0
+    var held: [Int]?, origin = [0, 0], first = true, usedTwo = false
+    var two = false, base = [0, 0], baseAngle = 0.0, lastAngle = 0.0, ringShown: Int?
+    private var ring: CGPoint?, vel = CGPoint.zero, last: TimeInterval = 0
+
+    /// The place the pen is drawn to: the one held, until the pen is clearly nearer another (or off the territory).
+    func magnet(_ L: TerritoryLayout, _ p: CGPoint) -> [Int]? {
+        let x = Int(((p.x - L.home.x) / L.u).rounded()), y = Int(((L.home.y - p.y) / L.u).rounded())
+        guard ComposeModel.Territory.valid(x, y) else { return nil }
+        if let h = held, h != [x, y] {
+            let a = L.at(h[0], h[1]), b = L.at(x, y)
+            if hypot(p.x - a.x, p.y - a.y) < hypot(p.x - b.x, p.y - b.y) + L.u * 0.12 { return h }
+        }
+        return [x, y]
+    }
+    /// The place on terrace r nearest the direction a (radians, Rhythm 0, Harmony π/2).
+    static func onRing(_ r: Int, _ a: Double) -> [Int] {
+        guard r > 0 else { return [0, 0] }
+        let d = abs(cos(a)) + abs(sin(a)), px = Double(r) * cos(a) / d, py = Double(r) * sin(a) / d
+        let ring = ComposeModel.Territory.places.filter { abs($0.0) + abs($0.1) == r }
+        let best = ring.min { hypot(Double($0.0) - px, Double($0.1) - py) < hypot(Double($1.0) - px, Double($1.1) - py) }
+        return best.map { [$0.0, $0.1] } ?? [0, 0]
+    }
+    /// A critically damped spring towards the goal.
+    func spring(to goal: CGPoint, at t: TimeInterval) -> CGPoint {
+        guard var p = ring else { ring = goal; last = t; return goal }
+        let dt = CGFloat(min(0.05, max(0, t - last))); last = t
+        let k: CGFloat = 260, c: CGFloat = 2 * k.squareRoot()
+        vel.x += (k * (goal.x - p.x) - c * vel.x) * dt; vel.y += (k * (goal.y - p.y) - c * vel.y) * dt
+        p.x += vel.x * dt; p.y += vel.y * dt
+        ring = p
+        return p
+    }
+}
+
 /// A playable graphic score: the section's territory, entered from Form (docs/TERRITORY.md). Home at the centre;
 /// each terrace outward is one more step; up Harmony, right Rhythm, down Material, left Time. Touch or drag to a
 /// place: it is heard from the next beat, the line going on where it was. Keep, and Form has it.
@@ -6572,7 +6611,8 @@ struct TerritoryView: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @AppStorage("territoryInverted") private var inverted = false
-    @State private var last: [Int]?
+    @State private var feel = TerritoryFeel()
+    @State private var moving = false
 
     private var c: Palette { inverted ? .inkDark : .inkLight }
 
@@ -6581,14 +6621,18 @@ struct TerritoryView: View {
             let L = TerritoryLayout(size: geo.size)
             ZStack(alignment: .topLeading) {
                 TerritoryGround(size: geo.size, inverted: inverted, seed: model.territory?.seed ?? 1).equatable()
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !seq.state.playing)) { tl in
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !(seq.state.playing || moving))) { tl in
                     Canvas { g, _ in draw(g, L, uptime: ProcessInfo.processInfo.systemUptime) }
                         .id(tl.date.timeIntervalSinceReferenceDate > 0)
                 }
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { v in touch(L, v.location) }
-                    .onEnded { _ in last = nil })
+                .gesture(SimultaneousGesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { v in pen(L, v.location) }
+                        .onEnded { _ in lift(L) },
+                    SimultaneousGesture(MagnifyGesture(), RotateGesture())
+                        .onChanged { v in spread(scale: v.first?.magnification ?? 1, turn: v.second?.rotation ?? .zero) }
+                        .onEnded { _ in feel.two = false; feel.ringShown = nil }))
                 places(L)
                 shell(L)
             }
@@ -6598,10 +6642,64 @@ struct TerritoryView: View {
         .statusBarHidden()
     }
 
-    private func touch(_ L: TerritoryLayout, _ p: CGPoint) {
-        guard let (x, y) = L.place(near: p), last != [x, y] else { return }
-        last = [x, y]
-        model.territoryMove(x, y, seq)
+    // --- the hand: a pen with one finger, spread and turn with two (docs/TERRITORY.md, "Playing it") ----------
+    /// One finger draws: the ink follows it exactly; the place it is drawn to is the one nearest the pen, held
+    /// until the pen is clearly nearer another, and is sent at once (it lands on the beat, so a fast sweep is heard
+    /// only where the pen is when the beat comes). A whole stroke is one Undo.
+    private func pen(_ L: TerritoryLayout, _ p: CGPoint) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if feel.lifted != nil || !moving {                                  // a new stroke
+            feel.trace = feel.pen
+            feel.pen = []
+            feel.lifted = nil
+            feel.first = true
+            feel.held = model.territory.map { [$0.x, $0.y] }
+            feel.origin = feel.held ?? [0, 0]
+            feel.start = now
+            feel.usedTwo = false
+            moving = true
+        }
+        if feel.two || feel.usedTwo { return }
+        feel.pen.append(p)
+        if feel.pen.count > 600 { feel.pen.removeFirst(feel.pen.count - 600) }
+        // a moment's grace, so that the first of two fingers does not move the music before the second arrives
+        guard now - feel.start > 0.12, let to = feel.magnet(L, p) else { return }
+        send(to)
+    }
+    private func lift(_ L: TerritoryLayout) {
+        if !feel.usedTwo, let p = feel.pen.last, let to = feel.magnet(L, p) { send(to) }   // a tap
+        feel.lifted = ProcessInfo.processInfo.systemUptime
+        feel.two = false
+        feel.ringShown = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { if feel.lifted != nil { moving = false } }
+    }
+    /// Two fingers: spreading goes out a terrace at a time, pinching comes back towards Home; turning walks round
+    /// the terrace, through the places where two directions meet.
+    private func spread(scale: CGFloat, turn: Angle) {
+        guard let t = model.territory else { return }
+        if !feel.two {
+            if !moving || feel.lifted != nil {                              // two fingers before the pen knew of one
+                feel.origin = [t.x, t.y]; feel.held = feel.origin; feel.first = true; feel.lifted = nil; moving = true
+            }
+            feel.two = true
+            feel.usedTwo = true
+            feel.pen = []
+            feel.base = feel.origin
+            feel.baseAngle = feel.base == [0, 0] ? feel.lastAngle : atan2(Double(feel.base[1]), Double(feel.base[0]))
+            _ = t
+        }
+        let r0 = abs(feel.base[0]) + abs(feel.base[1])
+        let r = min(ComposeModel.Territory.ring, max(0, r0 + Int((log(max(0.05, Double(scale))) / log(1.32)).rounded())))
+        let a = feel.baseAngle - turn.radians
+        feel.ringShown = r
+        if r > 0 { feel.lastAngle = a }
+        send(TerritoryFeel.onRing(r, a))
+    }
+    private func send(_ to: [Int]) {
+        guard to != feel.held else { return }
+        feel.held = to
+        model.territoryMove(to[0], to[1], seq, remember: feel.first)
+        feel.first = false
     }
 
     /// The places as the accessibility tree sees them (the field itself takes the touches).
@@ -6716,12 +6814,31 @@ struct TerritoryView: View {
             }
             for (a, b) in Terrain.edges(Set(sounding), rect) { g.stroke(line([a, b]), with: .color(accent), lineWidth: 1.3) }
         }
-        // what is coming: the steps of the place asked for, outlined, and a ring where it is
+        // what is coming: the steps of the place asked for, outlined
         if tx != sx || ty != sy {
             for (a, b) in Terrain.edges(Set(fine(Terrain.route(tx, ty))), rect) {
                 g.stroke(line([a, b]), with: .color(accent), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
             }
-            g.stroke(disc(L.at(tx, ty), 10), with: .color(accent), lineWidth: 2)
+        }
+        // the terrace being spread to, while two fingers are down
+        if let r = feel.ringShown, r > 0 {
+            for (a, b) in Terrain.edges(Terrain.fine(3 * r + 1), rect) { g.stroke(line([a, b]), with: .color(accent.opacity(0.55)), lineWidth: 1.4) }
+        }
+        // the stroke before this one, left in the paper; the pen's ink, vermilion while it draws, settling into it
+        if feel.trace.count > 1 {
+            g.fill(Brush.stroke(Brush.through(feel.trace, 4), width: 1.6, seed: t.seed &+ 31, taper: (0.1, 0.3), breathe: 0.4, floor: 0.2), with: .color(ink.opacity(0.10)))
+        }
+        if feel.pen.count > 1 {
+            let fade = feel.lifted.map { min(1, (uptime - $0) / 1.4) } ?? 0
+            let p = Brush.stroke(Brush.through(feel.pen, 4), width: 2.2, seed: t.seed &+ 33, taper: (0.15, 0.05), breathe: 0.4, floor: 0.25)
+            if fade < 1 { g.fill(p, with: .color(accent.opacity(0.85 * (1 - fade)))) }
+            g.fill(p, with: .color(ink.opacity(0.10 * fade)))
+        }
+        // the ring: it follows the place asked for on a spring, and rests on what sounds
+        let goal = L.at(tx, ty)
+        let rp = feel.spring(to: goal, at: uptime)
+        if tx != sx || ty != sy || hypot(rp.x - goal.x, rp.y - goal.y) > 1 {
+            g.stroke(disc(rp, 10), with: .color(accent), lineWidth: 2)
         }
         g.fill(disc(L.at(sx, sy), 4.5), with: .color(accent))
         if sx != 0 || sy != 0 { g.fill(disc(L.home, 2.4), with: .color(ink)) }
