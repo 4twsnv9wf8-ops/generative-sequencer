@@ -6384,14 +6384,14 @@ fileprivate enum Brush {
     }
 }
 
-/// Where everything is: the field's Home and its unit step, set off-centre for the negative space, and the places.
+/// Where everything is: Home at the centre of the page, the unit step (one terrace), the score, the loop's dial.
 fileprivate struct TerritoryLayout {
     let size: CGSize
     var wide: Bool { size.width >= size.height }
-    var home: CGPoint { wide ? CGPoint(x: size.width * 0.42, y: size.height * 0.53) : CGPoint(x: size.width * 0.47, y: size.height * 0.45) }
-    var u: CGFloat { min(size.width, size.height) * (wide ? 0.088 : 0.092) }
+    var home: CGPoint { CGPoint(x: size.width * 0.5, y: size.height * (wide ? 0.47 : 0.445)) }
+    var u: CGFloat { wide ? size.height * 0.080 : size.width * 0.098 }
     func at(_ x: Int, _ y: Int) -> CGPoint { CGPoint(x: home.x + CGFloat(x) * u, y: home.y - CGFloat(y) * u) }
-    func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: home.x + x * u, y: home.y - y * u) }
+    func cell(_ x: Int, _ y: Int) -> CGRect { let p = at(x, y); return CGRect(x: p.x - u / 2, y: p.y - u / 2, width: u, height: u) }
     /// The place nearest a point, if one is near enough.
     func place(near p: CGPoint) -> (Int, Int)? {
         let x = Int(((p.x - home.x) / u).rounded()), y = Int(((home.y - p.y) / u).rounded())
@@ -6399,23 +6399,179 @@ fileprivate struct TerritoryLayout {
         guard ComposeModel.Territory.valid(x, y), hypot(q.x - p.x, q.y - p.y) < u * 0.62 else { return nil }
         return (x, y)
     }
-    /// The loop of the section: a great circle, mostly off the page.
-    var loopCentre: CGPoint { wide ? CGPoint(x: size.width * 1.02, y: size.height * 0.30) : CGPoint(x: size.width * 1.04, y: size.height * 0.10) }
-    var loopRadius: CGFloat { wide ? size.height * 0.36 : size.height * 0.27 }
-    /// The line as it sounds, drawn as a score along the foot of the page.
+    var dial: CGPoint { CGPoint(x: size.width - 70, y: 74) }
     var score: CGRect {
-        wide ? CGRect(x: 48, y: size.height - 132, width: home.x - 2.2 * u - 48, height: 70)
-             : CGRect(x: 48, y: size.height - 210, width: size.width * 0.52, height: 80)
+        wide ? CGRect(x: 48, y: size.height - 116, width: size.width * 0.30, height: 52)
+             : CGRect(x: 48, y: size.height - 168, width: size.width * 0.42, height: 62)
     }
 }
 
-/// A playable graphic score: the section's territory, entered from Form (docs/TERRITORY.md). Home is the solid
-/// disc; each terrace outward is one more step; up Harmony, right Rhythm, down Material, left Time. Touch or drag
-/// to a place: it is heard from the next beat, the line going on where it was. Keep, and Form has it.
+/// The geometry of the terraces: which cells a place is made through, and the stepped outline of a set of cells.
+fileprivate enum Terrain {
+    /// The cells from Home to a place in the order it is made: Material down Home's column, then Rhythm or Time
+    /// along the row, then Harmony up the place's column. Home itself is not included.
+    static func route(_ x: Int, _ y: Int) -> [[Int]] {
+        var out: [[Int]] = []
+        if y < 0 { for k in 1...(-y) { out.append([0, -k]) } }
+        let row = min(y, 0)
+        if x != 0 { for k in 1...abs(x) { out.append([x > 0 ? k : -k, row]) } }
+        if y > 0 { for k in 1...y { out.append([x, k]) } }
+        return out
+    }
+    /// The outside edges of a set of cells, as segments.
+    static func edges(_ cells: Set<[Int]>, _ rect: ([Int]) -> CGRect) -> [(CGPoint, CGPoint)] {
+        var out: [(CGPoint, CGPoint)] = []
+        for c in cells {
+            let r = rect(c), x = c[0], y = c[1]
+            if !cells.contains([x + 1, y]) { out.append((CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY))) }
+            if !cells.contains([x - 1, y]) { out.append((CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.minX, y: r.maxY))) }
+            if !cells.contains([x, y + 1]) { out.append((CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY))) }
+            if !cells.contains([x, y - 1]) { out.append((CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY))) }
+        }
+        return out
+    }
+    /// The small cells (a third of a step) within m small steps of Home, held to the reach of Rhythm and Time.
+    static func fine(_ m: Int) -> Set<[Int]> {
+        var out = Set<[Int]>()
+        for i in -m...m { for j in -m...m where abs(i) + abs(j) <= m && abs(i) <= 3 * ComposeModel.Territory.rhythmReach + 1 && abs(j) <= 3 * ComposeModel.Territory.harmonyReach + 1 { out.insert([i, j]) } }
+        return out
+    }
+    static func ring(_ k: Int) -> Set<[Int]> {
+        Set(ComposeModel.Territory.places.filter { abs($0.0) + abs($0.1) <= k }.map { [$0.0, $0.1] })
+    }
+}
+
+/// The page that does not move: paper, the terraces (one for each step from Home, stepped as the places are, so
+/// their shape is the reach of each direction), washes laid on them, the four directions, Home, and the places.
+/// Drawn once for a size, a palette and a territory; seeded, so it is the same each time.
+fileprivate struct TerritoryGround: View, Equatable {
+    let size: CGSize
+    let inverted: Bool
+    let seed: UInt32
+
+    var body: some View {
+        Canvas { g, _ in paint(g) }
+    }
+
+    private func paint(_ g: GraphicsContext) {
+        typealias T = ComposeModel.Territory
+        let c: Palette = inverted ? .inkDark : .inkLight
+        let L = TerritoryLayout(size: size), u = L.u, ink = c.ink, w = size.width, h = size.height
+        g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(c.ground))
+
+        // the paper: a grain of fine specks and a few broad, faint stains
+        var grain = Path()
+        for k in 0..<3200 {
+            let x = (Brush.noise(k, 7) + 1) / 2 * w, y = (Brush.noise(k, 8) + 1) / 2 * h, r = 0.25 + 0.45 * abs(Brush.noise(k, 9))
+            grain.addEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+        }
+        g.fill(grain, with: .color(ink.opacity(inverted ? 0.05 : 0.04)))
+        for k in 0..<6 {
+            let p = CGPoint(x: (Brush.noise(k, 11) + 1) / 2 * w, y: (Brush.noise(k, 12) + 1) / 2 * h)
+            g.fill(Brush.mass(Brush.circle(p, 140 + 120 * abs(Brush.noise(k, 13)), 60), wobble: 40, seed: 14 &+ UInt32(k), knots: 7),
+                   with: .color(ink.opacity(0.006)))
+        }
+
+        // the terraces are traced on a grid a third of a step fine: ring k holds the small cells whose centres are
+        // within 3k+1 small steps of Home, so its stepped edge always falls between two rings of places and never
+        // on one; the outer ring is held in by the reach of Rhythm and Time
+        let f = u / 3
+        let fineRect: ([Int]) -> CGRect = { CGRect(x: L.home.x + CGFloat($0[0]) * f - f / 2, y: L.home.y - CGFloat($0[1]) * f - f / 2, width: f, height: f) }
+        let rings = (0...T.ring).map { Terrain.fine($0 == 0 ? 2 : 3 * $0 + 1) }
+
+        // washes: the bands two and four steps out, and two quadrants a shade deeper, mottled as watercolour dries
+        var washed = Path()
+        for k in 1...T.ring {
+            var band = Path(), deep = Path()
+            for cc in rings[k].subtracting(rings[k - 1]) {
+                let r = fineRect(cc)
+                band.addRect(r)
+                let (x, y) = (cc[0], cc[1])
+                if (x < 0 && y >= 0 && k >= 2) || (x > 0 && y < 0 && k >= 3) { deep.addRect(r) }
+            }
+            let a = [0, 0, 0.06, 0.018, 0.075][k]
+            if a > 0 { g.fill(band, with: .color(ink.opacity(a))); washed.addPath(band) }
+            g.fill(deep, with: .color(ink.opacity(0.03))); washed.addPath(deep)
+        }
+        var mottle = g
+        mottle.clip(to: washed)
+        for (k, (x, y)) in T.places.enumerated() {
+            let r = L.cell(x, y)
+            for j in 0..<3 {
+                let s = seed &+ UInt32(k * 5 + j)
+                let p = CGPoint(x: r.midX + CGFloat(Brush.noise(j, s)) * u * 0.4, y: r.midY + CGFloat(Brush.noise(j + 9, s)) * u * 0.4)
+                mottle.fill(Brush.mass(Brush.circle(p, u * (0.18 + 0.2 * abs(CGFloat(Brush.noise(j + 3, s)))), 32), wobble: u * 0.05, seed: s),
+                            with: .color(ink.opacity(0.016)))
+            }
+        }
+
+        // the terraces' edges, drawn as a pen draws, now and then lifted
+        func pen(_ a: CGPoint, _ b: CGPoint, _ width: CGFloat, _ s: UInt32, _ alpha: Double, lift: Bool = true) {
+            let len = hypot(b.x - a.x, b.y - a.y)
+            guard len > 0.5 else { return }
+            let nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len
+            func pts(_ t0: CGFloat, _ t1: CGFloat) -> [CGPoint] {
+                (0...6).map { j in
+                    let t = t0 + (t1 - t0) * CGFloat(j) / 6, d = CGFloat(Brush.smooth(Double(t), s, knots: 2)) * 0.3
+                    return CGPoint(x: a.x + (b.x - a.x) * t + nx * d, y: a.y + (b.y - a.y) * t + ny * d)
+                }
+            }
+            let pieces: [(CGFloat, CGFloat)]
+            if lift && Brush.noise(1, s) > 0.72 {
+                let m = 0.3 + 0.4 * CGFloat(Brush.noise(2, s) + 1) / 2, gap = (2 + 2.5 * CGFloat(Brush.noise(3, s) + 1) / 2) / len
+                pieces = [(0, max(0, m - gap / 2)), (min(1, m + gap / 2), 1)]
+            } else { pieces = [(0, 1)] }
+            for (t0, t1) in pieces where t1 > t0 {
+                g.fill(Brush.stroke(pts(t0, t1), width: width, seed: s &+ 1, taper: (0.0, 0.0), breathe: 0.3, floor: 0.6), with: .color(ink.opacity(alpha)))
+            }
+        }
+        for k in 1...T.ring {
+            for (j, (a, b)) in Terrain.edges(rings[k], fineRect).enumerated() {
+                pen(a, b, k == T.ring ? 1.1 : 0.85, seed &+ UInt32(k * 1000 + j), k == T.ring ? 0.85 : 0.6)
+            }
+        }
+
+        // the four directions: exact, through Home to past the last step, a stroke across, and the name
+        func line(_ a: CGPoint, _ b: CGPoint) -> Path { var p = Path(); p.move(to: a); p.addLine(to: b); return p }
+        let dirs: [(String, Int, Int, Int)] = [("HARMONY", 0, 1, T.harmonyReach), ("RHYTHM", 1, 0, T.rhythmReach),
+                                               ("MATERIAL", 0, -1, T.materialReach), ("TIME", -1, 0, T.timeReach)]
+        for (name, dx, dy, reach) in dirs {
+            let r = CGFloat(reach) + (dx == 0 ? 0.85 : 1.3)
+            let end = CGPoint(x: L.home.x + CGFloat(dx) * r * u, y: L.home.y - CGFloat(dy) * r * u)
+            g.stroke(line(L.home, end), with: .color(ink.opacity(0.78)), lineWidth: 0.8)
+            let across = CGPoint(x: CGFloat(abs(dy)) * 6, y: CGFloat(abs(dx)) * 6)
+            g.stroke(line(CGPoint(x: end.x - across.x, y: end.y - across.y), CGPoint(x: end.x + across.x, y: end.y + across.y)),
+                     with: .color(ink), lineWidth: 1.4)
+            let label = Text(name).font(Typeface.text(12, .medium)).tracking(4).foregroundColor(ink)
+            switch (dx, dy) {
+            case (0, 1): g.draw(label, at: CGPoint(x: end.x, y: end.y - 16), anchor: .bottom)
+            case (0, _): g.draw(label, at: CGPoint(x: end.x, y: end.y + 16), anchor: .top)
+            case (1, _): g.draw(label, at: CGPoint(x: end.x, y: end.y - 16), anchor: .bottom)
+            default:     g.draw(label, at: CGPoint(x: end.x, y: end.y - 16), anchor: .bottom)
+            }
+        }
+
+        // the places: a point at the centre of each step, exact
+        for (x, y) in T.places where !(x == 0 && y == 0) {
+            let p = L.at(x, y), r: CGFloat = x == 0 || y == 0 ? 2.4 : 1.9
+            g.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(ink))
+        }
+
+        // Home: the same stepped diamond drawn small and firm, inside the first ring
+        var fill = Path(); for cc in rings[0] { fill.addRect(fineRect(cc)) }
+        g.fill(fill, with: .color(c.ground))
+        for (j, (a, b)) in Terrain.edges(rings[0], fineRect).enumerated() { pen(a, b, 1.6, seed &+ UInt32(5000 + j), 1, lift: false) }
+        g.draw(Text("HOME").font(Typeface.text(11, .medium)).tracking(3.5).foregroundColor(ink), at: CGPoint(x: L.home.x + 2, y: L.home.y - 8), anchor: .bottom)
+    }
+}
+
+/// A playable graphic score: the section's territory, entered from Form (docs/TERRITORY.md). Home at the centre;
+/// each terrace outward is one more step; up Harmony, right Rhythm, down Material, left Time. Touch or drag to a
+/// place: it is heard from the next beat, the line going on where it was. Keep, and Form has it.
 struct TerritoryView: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
-    @AppStorage("territoryInverted") private var inverted = true
+    @AppStorage("territoryInverted") private var inverted = false
     @State private var last: [Int]?
 
     private var c: Palette { inverted ? .inkDark : .inkLight }
@@ -6424,7 +6580,7 @@ struct TerritoryView: View {
         GeometryReader { geo in
             let L = TerritoryLayout(size: geo.size)
             ZStack(alignment: .topLeading) {
-                c.ground
+                TerritoryGround(size: geo.size, inverted: inverted, seed: model.territory?.seed ?? 1).equatable()
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !seq.state.playing)) { tl in
                     Canvas { g, _ in draw(g, L, uptime: ProcessInfo.processInfo.systemUptime) }
                         .id(tl.date.timeIntervalSinceReferenceDate > 0)
@@ -6439,7 +6595,6 @@ struct TerritoryView: View {
         }
         .ignoresSafeArea()
         .environment(\.palette, c)
-        .preferredColorScheme(c.scheme)
         .statusBarHidden()
     }
 
@@ -6464,7 +6619,7 @@ struct TerritoryView: View {
         }
     }
 
-    // --- the shell: who, where, and Back, Home, Undo, Keep ------------------------------------------------------
+    // --- the shell: which section, where it stands, and Back, Home, Undo, Keep --------------------------------------
     private func shell(_ L: TerritoryLayout) -> some View {
         let i = model.territoryOpen ?? 0
         let s = model.form.indices.contains(i) ? model.form[i] : nil
@@ -6472,36 +6627,42 @@ struct TerritoryView: View {
         let r = t.map { ComposeModel.realize($0, $0.x, $0.y) }
         let pending = model.territorySent != model.territorySounding
         let steps = t?.steps ?? 0
+        let rule = Rectangle().fill(c.ink.opacity(0.55)).frame(width: 84, height: 0.7)
         return ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("\(i + 1)").font(Typeface.number(15)).foregroundStyle(c.quiet)
-                Text(s?.name ?? "").font(Typeface.title(46)).foregroundStyle(c.ink).tracking(Typeface.tight(46))
-                    .accessibilityIdentifier("territory.section")
+            VStack(alignment: L.wide ? .leading : .center, spacing: 8) {
+                HStack(spacing: 16) {
+                    if !L.wide { rule }
+                    Text("\(i + 1)   \((s?.name ?? "").uppercased())").font(Typeface.text(14, .medium)).tracking(5).foregroundStyle(c.ink)
+                        .accessibilityIdentifier("territory.section")
+                    if !L.wide { rule }
+                }
                 Text("\(s.map { $0.bars == 0 ? "until moved on" : "\($0.bars) bars" } ?? "")  ·  from \(s?.from ?? "")  ·  looping")
-                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    .font(Typeface.text(12)).foregroundStyle(c.quiet)
             }
-            .padding(.leading, 48).padding(.top, 40)
+            .frame(maxWidth: L.wide ? nil : .infinity, alignment: L.wide ? .leading : .center)
+            .padding(.leading, L.wide ? 48 : 0).padding(.top, 40)
             HStack {
                 Spacer()
                 Button { inverted.toggle() } label: {
-                    Text(inverted ? "Light" : "Inverted").font(Typeface.text(13)).foregroundStyle(c.quiet).frame(minWidth: 44, minHeight: 44)
+                    Text(inverted ? "Light" : "Inverted").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("territory.invert")
             }
-            .padding(.trailing, 36).padding(.top, 28)
+            .padding(.trailing, 118).padding(.top, 52)
             VStack(alignment: .trailing, spacing: 6) {
                 Spacer()
                 Text(ComposeModel.Territory.label(t?.x ?? 0, t?.y ?? 0))
-                    .font(Typeface.title(34)).foregroundStyle(c.ink).tracking(Typeface.tight(34))
+                    .font(Typeface.title(30)).foregroundStyle(c.ink).tracking(Typeface.tight(30))
                     .accessibilityIdentifier("territory.place")
                     .accessibilityValue(r.map { ComposeModel.digest($0) } ?? "")
                 Text(steps == 0 ? "the section as it was written" : "\(["", "one step", "two steps", "three steps", "four steps"][min(4, steps)]) from Home")
-                    .font(Typeface.text(14)).foregroundStyle(c.quiet)
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
                 Text(r?.words.joined(separator: "  ·  ") ?? "")
-                    .font(Typeface.text(14)).foregroundStyle(c.ink).multilineTextAlignment(.trailing)
+                    .font(Typeface.text(13)).foregroundStyle(c.ink).multilineTextAlignment(.trailing)
                     .frame(maxWidth: L.size.width * 0.36, alignment: .trailing)
                     .accessibilityIdentifier("territory.words")
-                Text(pending ? "from the next beat" : "sounding").font(Typeface.text(13, .medium))
+                Text(pending ? "from the next beat" : "sounding").font(Typeface.text(12, .medium))
                     .foregroundStyle(pending ? c.accent : c.quiet).accessibilityIdentifier("territory.state")
                 HStack(spacing: 26) {
                     word("Back", "territory.back") { model.territoryBack(seq) }
@@ -6509,181 +6670,83 @@ struct TerritoryView: View {
                     word("Undo", "territory.undo") { model.territoryUndoMove(seq) }.disabled(model.territoryUndo.isEmpty)
                     word("Keep", "territory.keep", strong: true) { model.territoryKeep(seq) }
                 }
-                .padding(.top, 14)
+                .padding(.top, 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .padding(.trailing, 48).padding(.bottom, 34)
+            .padding(.trailing, 48).padding(.bottom, 30)
         }
     }
     private func word(_ s: String, _ id: String, strong: Bool = false, _ f: @escaping () -> Void) -> some View {
         Button(action: f) {
-            Text(s).font(Typeface.text(19, strong ? .semibold : .regular)).foregroundStyle(strong ? c.accent : c.ink)
+            Text(s.uppercased()).font(Typeface.text(14, strong ? .semibold : .medium)).tracking(3.5).foregroundStyle(strong ? c.accent : c.ink)
                 .frame(minWidth: 44, minHeight: 48).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityIdentifier(id)
+        .buttonStyle(.plain).accessibilityIdentifier(id).accessibilityLabel(s)
     }
 
-    // --- the field ------------------------------------------------------------------------------------------
+    // --- what moves: vermilion where you intervene, the loop, the line as it sounds ------------------------------
     private func draw(_ g: GraphicsContext, _ L: TerritoryLayout, uptime: TimeInterval) {
         guard let t = model.territory else { return }
-        let ink = c.ink, ground = c.ground, accent = c.accent
-        let seed = t.seed
-        let u = L.u
+        let ink = c.ink, accent = c.accent, u = L.u
         let sx = model.territorySounding.first ?? 0, sy = model.territorySounding.last ?? 0
         let tx = model.territorySent.first ?? 0, ty = model.territorySent.last ?? 0
-        typealias T = ComposeModel.Territory
+        func disc(_ p: CGPoint, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)) }
+        func line(_ pts: [CGPoint]) -> Path { var p = Path(); p.addLines(pts); return p }
+        // a route is drawn on the fine grid of the terraces, so that it steps around Home as they do
+        let f = u / 3, home = Terrain.fine(2)
+        let rect: ([Int]) -> CGRect = { CGRect(x: L.home.x + CGFloat($0[0]) * f - f / 2, y: L.home.y - CGFloat($0[1]) * f - f / 2, width: f, height: f) }
+        func fine(_ cells: [[Int]]) -> [[Int]] {
+            cells.flatMap { c in (-1...1).flatMap { i in (-1...1).map { j in [3 * c[0] + i, 3 * c[1] + j] } } }.filter { !home.contains($0) }
+        }
 
-        // the loop: a great circle, mostly beyond the page; the bars of the section on it; a mass where it has reached
+        // what sounds: the steps it is made through, laid in vermilion wash with a firmer edge
+        let sounding = fine(Terrain.route(sx, sy))
+        if !sounding.isEmpty {
+            var area = Path(); for cc in sounding { area.addRect(rect(cc)) }
+            g.fill(area, with: .color(accent.opacity(inverted ? 0.26 : 0.17)))
+            var m = g
+            m.clip(to: area)
+            for (k, cc) in sounding.enumerated() {
+                let r = rect(cc).insetBy(dx: -f, dy: -f)
+                for j in 0..<(k % 3 == 0 ? 1 : 0) {
+                    let s = t.seed &+ UInt32(7000 + k * 5 + j)
+                    let p = CGPoint(x: r.midX + CGFloat(Brush.noise(j, s)) * u * 0.45, y: r.midY + CGFloat(Brush.noise(j + 4, s)) * u * 0.45)
+                    m.fill(Brush.mass(Brush.circle(p, u * 0.28, 32), wobble: u * 0.06, seed: s), with: .color(accent.opacity(0.07)))
+                }
+            }
+            for (a, b) in Terrain.edges(Set(sounding), rect) { g.stroke(line([a, b]), with: .color(accent), lineWidth: 1.3) }
+        }
+        // what is coming: the steps of the place asked for, outlined, and a ring where it is
+        if tx != sx || ty != sy {
+            for (a, b) in Terrain.edges(Set(fine(Terrain.route(tx, ty))), rect) {
+                g.stroke(line([a, b]), with: .color(accent), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+            }
+            g.stroke(disc(L.at(tx, ty), 10), with: .color(accent), lineWidth: 2)
+        }
+        g.fill(disc(L.at(sx, sy), 4.5), with: .color(accent))
+        if sx != 0 || sy != 0 { g.fill(disc(L.home, 2.4), with: .color(ink)) }
+
+        // the loop of the section: a small exact dial, a mark for each bar, the arc of how far it has played
         if let i = model.territoryOpen, model.form.indices.contains(i) {
             let bars = max(1, model.form[i].bars == 0 ? 8 : model.form[i].bars)
-            let lc = L.loopCentre, lr = L.loopRadius
-            g.fill(Brush.stroke(Brush.circle(lc, lr, 220) + [Brush.circle(lc, lr, 220)[0]], width: 1.1, seed: seed &+ 3, taper: (0, 0), breathe: 0.5), with: .color(ink.opacity(0.75)))
-            for b in 0..<bars {                                              // a mark for each bar
-                let a = -Double.pi / 2 + Double(b) / Double(bars) * 2 * .pi
-                let p0 = CGPoint(x: lc.x + (lr - 7) * CGFloat(cos(a)), y: lc.y + (lr - 7) * CGFloat(sin(a)))
-                let p1 = CGPoint(x: lc.x + (lr + (b % 4 == 0 ? 14 : 6)) * CGFloat(cos(a)), y: lc.y + (lr + (b % 4 == 0 ? 14 : 6)) * CGFloat(sin(a)))
-                g.fill(Brush.stroke([p0, p1], width: b % 4 == 0 ? 2.2 : 1.2, seed: seed &+ UInt32(b), taper: (0.3, 0.3)), with: .color(ink.opacity(0.8)))
+            let lc = L.dial, lr: CGFloat = 22
+            g.stroke(disc(lc, lr), with: .color(ink.opacity(0.7)), lineWidth: 0.8)
+            for b in 0..<bars {
+                let a = -Double.pi / 2 + Double(b) / Double(bars) * 2 * .pi, d = CGPoint(x: cos(a), y: sin(a))
+                let r1 = lr + (b == 0 ? 7 : 4)
+                g.stroke(line([CGPoint(x: lc.x + lr * d.x, y: lc.y + lr * d.y), CGPoint(x: lc.x + r1 * d.x, y: lc.y + r1 * d.y)]),
+                         with: .color(ink), lineWidth: b == 0 ? 1.4 : 0.8)
             }
             let beats = Double(max(1, seq.state.beatsPerBar))
-            let frac = (Double(model.sectionBar) + (seq.state.beat.truncatingRemainder(dividingBy: beats)) / beats) / Double(bars)
-            let reach = max(0.002, min(1, frac))
-            let n = max(2, Int(reach * 160))
-            let arc = (0...n).map { k -> CGPoint in
-                let a = -Double.pi / 2 + Double(k) / Double(n) * reach * 2 * .pi
-                return CGPoint(x: lc.x + (lr - 18) * CGFloat(cos(a)), y: lc.y + (lr - 18) * CGFloat(sin(a)))
-            }
-            g.fill(Brush.stroke(arc, width: 22, seed: seed &+ 11, taper: (0.05, 0.12), breathe: 0.45), with: .color(ink))
+            let frac = min(1, max(0, (Double(model.sectionBar) + seq.state.beat.truncatingRemainder(dividingBy: beats) / beats) / Double(bars)))
+            var arc = Path()
+            arc.addArc(center: lc, radius: lr - 5, startAngle: .radians(-.pi / 2), endAngle: .radians(-.pi / 2 + frac * 2 * .pi), clockwise: false)
+            g.stroke(arc, with: .color(ink), style: StrokeStyle(lineWidth: 4, lineCap: .butt))
+            g.draw(Text("BAR \(min(bars, model.sectionBar + 1)) OF \(bars)").font(Typeface.text(10, .medium)).tracking(2.5).foregroundColor(c.quiet),
+                   at: CGPoint(x: lc.x, y: lc.y + lr + 14), anchor: .top)
         }
 
-        // the terraces: each ring one more step from Home, stepped as the places are; hatched by the pair of
-        // directions it combines, the denser the farther
-        for k in stride(from: T.ring, through: 1, by: -1) {
-            let inRing = Set(T.places.filter { abs($0.0) + abs($0.1) <= k }.map { [$0.0, $0.1] })
-            for p in inRing {
-                let (x, y) = (p[0], p[1])
-                let cx = CGFloat(x), cy = CGFloat(y)
-                let edges: [([Int], CGPoint, CGPoint)] = [
-                    ([x + 1, y], L.at(cx + 0.5, cy + 0.5), L.at(cx + 0.5, cy - 0.5)), ([x - 1, y], L.at(cx - 0.5, cy + 0.5), L.at(cx - 0.5, cy - 0.5)),
-                    ([x, y + 1], L.at(cx - 0.5, cy + 0.5), L.at(cx + 0.5, cy + 0.5)), ([x, y - 1], L.at(cx - 0.5, cy - 0.5), L.at(cx + 0.5, cy - 0.5))]
-                for (j, (nb, a, b)) in edges.enumerated() where !inRing.contains(nb) {
-                    let s = seed &+ UInt32(k * 1000 + (x + 8) * 40 + (y + 8) * 3 + j)
-                    let wob = CGFloat(Brush.noise(j, s)) * 0.6
-                    g.fill(Brush.stroke([CGPoint(x: a.x + wob, y: a.y - wob), CGPoint(x: b.x - wob, y: b.y + wob)],
-                                      width: 0.6 + CGFloat(T.ring - k) * 0.45, seed: s, taper: (0.08, 0.08), breathe: 0.5, floor: 0.4),
-                           with: .color(ink.opacity(0.55 + 0.1 * Double(T.ring - k))))
-                }
-            }
-        }
-        for (x, y) in T.places where abs(x) + abs(y) >= 1 {                // the hatching, cell by cell
-            let k = abs(x) + abs(y)
-            let box = CGRect(x: L.at(x, y).x - u / 2 + 3, y: L.at(x, y).y - u / 2 + 3, width: u - 6, height: u - 6)
-            let dir: CGFloat = x == 0 || y == 0 ? 0 : ((x > 0) == (y > 0) ? 1 : -1)
-            let lines = 1 + k
-            var h = Path()
-            for j in 0..<lines {
-                let f = (CGFloat(j) + 0.5) / CGFloat(lines)
-                let jit = CGFloat(Brush.noise(j, seed &+ UInt32(k * 97 + (x + 8) * 13 + (y + 8)))) * 1.5
-                if dir == 0 {
-                    if y == 0 { h.move(to: CGPoint(x: box.minX + f * box.width + jit, y: box.minY + 6)); h.addLine(to: CGPoint(x: box.minX + f * box.width - jit, y: box.maxY - 6)) }
-                    else { h.move(to: CGPoint(x: box.minX + 6, y: box.minY + f * box.height + jit)); h.addLine(to: CGPoint(x: box.maxX - 6, y: box.minY + f * box.height - jit)) }
-                } else {
-                    let a = CGPoint(x: box.minX + f * box.width, y: dir > 0 ? box.maxY : box.minY)
-                    let b = CGPoint(x: box.minX + f * box.width + (dir > 0 ? 1 : 1) * box.width * 0.35, y: dir > 0 ? box.maxY - box.height * 0.35 : box.minY + box.height * 0.35)
-                    h.move(to: CGPoint(x: a.x + jit, y: a.y)); h.addLine(to: b)
-                }
-            }
-            g.stroke(h, with: .color(ink.opacity(0.10 + 0.05 * Double(k))), lineWidth: 0.7)
-        }
-
-        // the four directions: exact through their places, then sweeping out to their names; a bar where each ends
-        let dirs: [(String, Int, Int, Int, CGPoint, CGPoint)] = {
-            let w = L.size.width, h = L.size.height
-            return [("HARMONY", 0, 1, T.harmonyReach, CGPoint(x: L.home.x + w * 0.10, y: 26), CGPoint(x: L.home.x + w * 0.10 + 14, y: 40)),
-                    ("RHYTHM", 1, 0, T.rhythmReach, CGPoint(x: w - 26, y: L.home.y + h * 0.16), CGPoint(x: w - 120, y: L.home.y + h * 0.16 - 26)),
-                    ("MATERIAL", 0, -1, T.materialReach, CGPoint(x: L.home.x + w * 0.16, y: h - 18), CGPoint(x: L.home.x + w * 0.16 + 16, y: h - 40)),
-                    ("TIME", -1, 0, T.timeReach, CGPoint(x: 22, y: L.home.y - h * 0.05), CGPoint(x: 40, y: L.home.y - h * 0.05 - 24))]
-        }()
-        for (k, (name, dx, dy, reach, far, labelAt)) in dirs.enumerated() {
-            let s = seed &+ UInt32(50 + k)
-            let end = L.at(dx * reach, dy * reach)
-            g.fill(Brush.stroke([L.home, end], width: 3.2, seed: s, taper: (0, 0.9), breathe: 0.3, floor: 0.35), with: .color(ink))
-            let nx = CGFloat(-dy), ny = CGFloat(-dx)                         // across the direction (screen y is down)
-            g.fill(Brush.stroke([CGPoint(x: end.x - nx * 11, y: end.y - ny * 11), CGPoint(x: end.x + nx * 11, y: end.y + ny * 11)], width: 4.5, seed: s &+ 1, taper: (0.2, 0.2)),
-                   with: .color(ink))
-            let d = CGPoint(x: CGFloat(dx), y: CGFloat(-dy))
-            let c1 = CGPoint(x: end.x + d.x * u * 1.6, y: end.y + d.y * u * 1.6)
-            let c2 = CGPoint(x: far.x - d.x * u * 0.4 + d.y * u * 1.4, y: far.y - d.y * u * 0.4 + d.x * u * 1.4)
-            g.fill(Brush.stroke(Brush.bezier(CGPoint(x: end.x + d.x * 14, y: end.y + d.y * 14), c1, c2, far, 60), width: 1.6, seed: s &+ 2, taper: (0.1, 0.6), breathe: 0.6),
-                   with: .color(ink.opacity(0.8)))
-            g.draw(Text(name).font(Typeface.text(12, .medium)).tracking(3).foregroundColor(ink), at: labelAt, anchor: .topLeading)
-        }
-
-        // the piece: every section where it stands in its own territory, joined in the order they play
-        if model.form.count > 1, let open = model.territoryOpen {
-            var pts: [CGPoint] = [], at: [(Int, CGPoint)] = []
-            var homeCount = 0
-            for (j, s) in model.form.enumerated() {
-                let (x, y) = j == open ? (sx, sy) : (s.territory?.x ?? 0, s.territory?.y ?? 0)
-                var p = L.at(x, y)
-                if x == 0 && y == 0 && j != open {                          // at Home: round its edge
-                    let a = -2.3 + Double(homeCount) * 0.62
-                    p = CGPoint(x: L.home.x + u * 0.78 * CGFloat(cos(a)), y: L.home.y + u * 0.78 * CGFloat(sin(a)))
-                    homeCount += 1
-                }
-                pts.append(p); at.append((j, p))
-            }
-            g.fill(Brush.stroke(Brush.through(pts, 20), width: 2.4, seed: seed &+ 77, taper: (0.15, 0.2), breathe: 0.7, floor: 0.2), with: .color(ink.opacity(0.62)))
-            for (j, p) in at where j != open {
-                g.fill(Brush.mass(Brush.circle(p, 7.5, 24), wobble: 1.2, seed: seed &+ UInt32(j)), with: .color(ground))
-                g.stroke(Brush.mass(Brush.circle(p, 7.5, 24), wobble: 1.2, seed: seed &+ UInt32(j)), with: .color(ink), lineWidth: 1.3)
-                g.draw(Text("\(j + 1)").font(Typeface.number(11)).foregroundColor(ink), at: CGPoint(x: p.x + 11, y: p.y - 11), anchor: .bottomLeading)
-            }
-        }
-
-        // the gesture: where the hand has been, fading
-        if model.territoryTrail.count > 1 {
-            let pts = model.territoryTrail.map { L.at($0[0], $0[1]) }
-            g.fill(Brush.stroke(Brush.through(pts, 10), width: 1.4, seed: seed &+ 91, taper: (0.9, 0), breathe: 0.4, floor: 0.05), with: .color(ink.opacity(0.4)))
-        }
-
-        // what is in effect: a mass from Home to the place sounding, its edge as a brush leaves it
-        var massPath: Path?
-        if sx != 0 || sy != 0 {
-            let a = L.at(min(0, sx), max(0, sy)), b = L.at(max(0, sx), min(0, sy))
-            let pad = u * 0.34
-            let rect = CGRect(x: min(a.x, b.x) - pad, y: min(a.y, b.y) - pad, width: abs(b.x - a.x) + 2 * pad, height: abs(b.y - a.y) + 2 * pad)
-            let m = Brush.mass(Brush.capsule(rect, pad * 1.1, 4), wobble: u * 0.07, seed: seed &+ UInt32(500 + (sx + 8) * 17 + (sy + 8)))
-            g.fill(m, with: .color(ink.opacity(0.94)))
-            massPath = m
-        }
-        // Home: the theme, a solid disc
-        let homeDisc = Brush.mass(Brush.circle(L.home, u * 0.40, 72), wobble: u * 0.035, seed: seed &+ 5)
-        g.fill(homeDisc, with: .color(ink))
-        g.draw(Text("HOME").font(Typeface.text(9, .semibold)).tracking(2).foregroundColor(ground), at: L.home, anchor: .center)
-
-        // the places: a point each, larger farther out; in ground colour where ink lies under them
-        for (x, y) in T.places where !(x == 0 && y == 0) {
-            let p = L.at(x, y), k = abs(x) + abs(y)
-            let r = 1.6 + CGFloat(k) * 0.55
-            let under = massPath?.contains(p) ?? false
-            g.fill(Brush.mass(Brush.circle(p, r, 14), wobble: 0.35, seed: seed &+ UInt32(k * 31 + x + 50)), with: .color(under ? ground : ink))
-        }
-
-        // the way from Home, in the order the operations are made: material or harmony last as they are taken
-        if tx != 0 || ty != 0 {
-            let corner = ty > 0 ? L.at(tx, 0) : L.at(0, ty)
-            let route = [L.home, corner, L.at(tx, ty)]
-            g.fill(Brush.stroke(route, width: 2.0, seed: seed &+ 13, taper: (0.1, 0.1), breathe: 0.3, floor: 0.5), with: .color(accent))
-        }
-        // where it is: what sounds, a vermilion mark; what was asked for and is on its way, a ring
-        let here = L.at(sx, sy)
-        g.fill(Brush.mass(Brush.circle(here, u * 0.20, 40), wobble: u * 0.025, seed: seed &+ 17), with: .color(accent))
-        if tx != sx || ty != sy {
-            let p = L.at(tx, ty)
-            g.fill(Brush.stroke(Brush.circle(p, u * 0.26, 60) + [Brush.circle(p, u * 0.26, 60)[0]], width: 2.2, seed: seed &+ 19, taper: (0, 0), breathe: 0.4), with: .color(accent))
-        }
-
-        // the line as it sounds, a score along the foot: Home beneath it, faint, so its ancestry shows
+        // the line as it sounds, along the foot, over Home in grey
         let box = L.score
         let now = ComposeModel.realize(t, sx, sy).line
         let span = CGFloat(max(now.length, t.home.length, 1))
@@ -6691,24 +6754,22 @@ struct TerritoryView: View {
         let lo = CGFloat((degs.min() ?? 0) - 1), hi = CGFloat((degs.max() ?? 7) + 1)
         func y(_ d: Int) -> CGFloat { box.maxY - (CGFloat(d) - lo) / max(1, hi - lo) * box.height }
         func xx(_ tick: Int) -> CGFloat { box.minX + CGFloat(tick) / span * box.width }
-        var b = 0
-        while b <= Int(span) {                                              // the bar lines
-            g.fill(Brush.stroke([CGPoint(x: xx(b), y: box.minY - 6), CGPoint(x: xx(b), y: box.maxY + 6)], width: 0.9, seed: seed &+ UInt32(b), taper: (0.3, 0.3)),
-                   with: .color(ink.opacity(0.35)))
-            b += max(1, now.bar)
+        var bl = 0
+        while bl <= Int(span) {
+            g.stroke(line([CGPoint(x: xx(bl), y: box.minY - 6), CGPoint(x: xx(bl), y: box.maxY + 6)]), with: .color(ink.opacity(0.3)), lineWidth: 0.7)
+            bl += max(1, now.bar)
         }
-        for (k, n) in t.home.notes.enumerated() {
-            g.fill(Brush.stroke([CGPoint(x: xx(n.at), y: y(n.degree)), CGPoint(x: xx(n.at + n.len), y: y(n.degree))], width: 3, seed: seed &+ UInt32(900 + k), taper: (0.05, 0.5)),
-                   with: .color(ink.opacity(0.2)))
+        for n in t.home.notes {
+            g.stroke(line([CGPoint(x: xx(n.at), y: y(n.degree)), CGPoint(x: xx(n.at + n.len), y: y(n.degree))]), with: .color(ink.opacity(0.18)), lineWidth: 3)
         }
-        for (k, n) in now.notes.enumerated() {
-            let a = CGPoint(x: xx(n.at), y: y(n.degree)), e = CGPoint(x: xx(n.at + n.len), y: y(n.degree))
-            g.fill(Brush.stroke([a, e], width: 2.4, seed: seed &+ UInt32(1300 + k), taper: (0.02, 0.6), breathe: 0.3), with: .color(ink))
-            g.fill(Brush.mass(Brush.circle(a, 3.2, 12), wobble: 0.5, seed: seed &+ UInt32(k)), with: .color(ink))
+        for n in now.notes {
+            let a = CGPoint(x: xx(n.at), y: y(n.degree))
+            g.stroke(line([a, CGPoint(x: xx(n.at + n.len), y: y(n.degree))]), with: .color(ink), lineWidth: 1.2)
+            g.fill(disc(a, 2.4), with: .color(ink))
         }
         if seq.state.playing, model.lanes.indices.contains(0), let ph = lanePlayhead(seq, model.lanes[0], at: uptime) {
             let px = box.minX + CGFloat(ph) * CGFloat(now.length) / span * box.width
-            g.fill(Brush.stroke([CGPoint(x: px, y: box.minY - 12), CGPoint(x: px, y: box.maxY + 12)], width: 1.4, seed: seed &+ 29, taper: (0.4, 0.4)), with: .color(ink.opacity(0.7)))
+            g.stroke(line([CGPoint(x: px, y: box.minY - 12), CGPoint(x: px, y: box.maxY + 12)]), with: .color(ink), lineWidth: 1)
         }
     }
 }

@@ -144,6 +144,11 @@ from what is playing. Each section holds:
 After the last section the form **Stays on it** or goes **Again from the first**. The sections are kept with the
 piece (Save…).
 
+Each section can be developed in its **territory** (docs/TERRITORY.md): **Enter its territory** opens a full-screen
+ink field where the section loops and moves away from its Home in four directions (Harmony up, Rhythm right,
+Material down, Time left), heard from the next beat; **Keep** changes only that section. The row shows its
+**departure** (a small diamond with its place, `H2 · R1`) and offers **Hear it in context**, from the section before.
+
 On Perform, the **Sections** strip shows them in order, the one playing underlined and where it is (`Verse: bar 3 of
 8`); the one asked for is in vermilion until it lands at the bar line. A transition under way says so
 (`Full: bar 2 of 8, accumulating: 1 still to come in`, `To Quiet: dissolving, 2 still to leave`, `To Full: suspended,

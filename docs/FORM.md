@@ -88,3 +88,8 @@ keys); players in both are not doubled, they simply carry on; the first's own pl
 next's take free ones; and the density of each side is halved for the overlap so the sum is not twice as thick.
 Both are left until the four simple ways have been lived with.
 
+
+## Territory
+
+A section can be developed away from what it was written with, without touching the arrangement it came from:
+see docs/TERRITORY.md. On Form, each row has **Enter its territory**, the departure glyph, and **Hear it in context**.

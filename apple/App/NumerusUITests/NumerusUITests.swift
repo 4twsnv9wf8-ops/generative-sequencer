@@ -1356,6 +1356,80 @@ final class NumerusUITests: XCTestCase {
         tap("Stop")
     }
 
+    /// The territory: entered from Form, a place the same music whichever way it is reached, Undo, Home, Back
+    /// leaving the section as it was, Keep leaving its departure on Form.
+    func testTerritory() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Arrange")
+        app.buttons["arrangement.keep"].firstMatch.tap()
+        let field = app.textFields["ask.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        replaceText(field, with: "Ground")
+        app.buttons.matching(NSPredicate(format: "label == 'Keep'")).firstMatch.tap()
+        tap("Form")
+        app.buttons["form.add.Ground"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["form.section.0"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Departure: Home"].firstMatch.exists)
+        tap("form.territory.0")
+        let place = app.descendants(matching: .any)["territory.place"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        XCTAssertEqual(place.label, "Home")
+        let home = place.value as? String
+        func go(_ x: Int, _ y: Int) { app.descendants(matching: .any)["territory.\(x).\(y)"].firstMatch.tap() }
+        func at(_ label: String) { expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: place); waitForExpectations(timeout: 5) }
+        go(1, 0); at("R1"); go(1, 1); at("H1 · R1")
+        let viaRhythm = place.value as? String
+        go(0, 0); at("Home")
+        XCTAssertEqual(place.value as? String, home, "Home is not what it was")
+        go(0, 1); at("H1"); go(1, 1); at("H1 · R1")
+        XCTAssertEqual(place.value as? String, viaRhythm, "a place depends on the way it was reached")
+        go(-2, 0); at("T2"); go(0, -2); at("M2")
+        XCTAssertFalse(app.staticTexts["territory.words"].firstMatch.label.isEmpty)
+        let state = app.staticTexts["territory.state"].firstMatch
+        expectation(for: NSPredicate(format: "label == 'sounding'"), evaluatedWith: state)
+        waitForExpectations(timeout: 10)
+        stillPlaying()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-territory-a.png"))
+        let inv = app.buttons["territory.invert"].firstMatch
+        let was = inv.label
+        tap("territory.invert")
+        expectation(for: NSPredicate(format: "label != %@", was), evaluatedWith: inv)
+        waitForExpectations(timeout: 5)
+        go(-1, 2); at("H2 · T1")
+        expectation(for: NSPredicate(format: "label == 'sounding'"), evaluatedWith: state)
+        waitForExpectations(timeout: 10)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-territory-b.png"))
+        tap("territory.invert")
+        sleep(1)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-territory-c.png"))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-territory-d.png"))
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        tap("territory.undo"); at("M2")
+        tap("territory.home"); at("Home")
+        go(1, 2); at("H2 · R1")
+        tap("territory.back")
+        XCTAssertTrue(app.buttons["form.section.0"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Departure: Home"].firstMatch.exists, "Back kept a departure")
+        tap("form.territory.0")
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        XCTAssertEqual(place.label, "Home")
+        go(0, -1); at("M1"); go(1, -1); at("M1 · R1")
+        tap("territory.keep")
+        XCTAssertTrue(app.buttons["form.section.0"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Departure: M1 · R1"].firstMatch.waitForExistence(timeout: 3), "Keep left no departure")
+        to("Arrange")
+        XCTAssertTrue(app.descendants(matching: .any)["arrangement.Ground"].firstMatch.waitForExistence(timeout: 5), "the source arrangement went")
+        tap("Form")
+        tap("form.context.0")
+        stillPlaying()
+        tap("Stop")
+    }
+
     func testForm() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
