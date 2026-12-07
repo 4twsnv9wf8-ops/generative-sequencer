@@ -864,6 +864,9 @@ void Engine::landVariation(Voice& v, MusicalTime t) {
     VarState& s = v.var;
     s.pending = false;
     const bool phrase = s.pendingMem && static_cast<VaryMemOp>(s.pendingA) == VaryMemOp::Phrase;
+    const bool inPlace = phrase && s.pendingInPlace;
+    const int64_t was = v.rpos;                              // where the phrase before had reached
+    s.pendingInPlace = false;
     const bool changed = s.pendingMem ? varyMemory(v, static_cast<VaryMemOp>(s.pendingA), s.pendingB)
                                       : varyVoice(v, unpackVary(s.pendingA, s.pendingB), barLen_, t);
     if (phrase) {
@@ -872,6 +875,7 @@ void Engine::landVariation(Voice& v, MusicalTime t) {
         int64_t k = s.pendingCycle ? 0 : v.phaseSkips;          // at its own cycle it is already where it should be
         if (!s.pendingCycle && s.pendingAt != kNever && v.cfg.stepLen > 0)
             k += floorDiv(v.nextVoiceTime - v.phaseRef.voiceTime(s.pendingAt), v.cfg.stepLen);
+        if (inPlace) k = was % std::max<int64_t>(1, v.mem.current().rhythm.length);   // on from there, in the new line
         for (int64_t i = 0; i < k; ++i) skipStepSilently(v);
         for (int64_t i = 0; i < -k; ++i) rewindStep(v);
     }
@@ -900,6 +904,11 @@ bool Engine::stagePhrase(int voice, const Pattern& p) {
     in.p.authored = v.ctx;
     in.reg = v.reg; in.ov = v.var.ov; in.step = v.stepIndex;
     return true;
+}
+
+void Engine::setPhraseInPlace(int voice, bool on) {
+    if (voice < 0 || voice >= nVoices_) return;
+    (*voices_)[static_cast<std::size_t>(voice)].var.pendingInPlace = on;
 }
 
 void Engine::landPending(int voice) {

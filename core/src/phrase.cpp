@@ -476,6 +476,82 @@ void phraseAnswer(const Phrase& in, Phrase& out) {
     tidy(out);
 }
 
+// --- in time and rhythm (docs/TERRITORY.md) ------------------------------------------------------------------
+bool phraseDevelopStep(const Phrase& in, PhraseDev step, uint32_t seed, Phrase& out) {
+    out = in;
+    if (step == PhraseDev::Count) return false;
+    Rng r(seed, streamId(in.shape ^ in.surface, "phrase/step"));
+    if (develop(step, out, r) && !(out == in)) { tidy(out); return true; }
+    out = in;
+    return false;
+}
+
+bool phraseScale(const Phrase& in, int num, int den, bool restate, Phrase& out) {
+    out = in;
+    if (num <= 0 || den <= 0 || num == den || num * 4 < den || num > 4 * den || in.notes.empty()) return false;
+    const int64_t bar = std::max(1, in.bar);
+    const int64_t scaled = static_cast<int64_t>(in.length) * num / den;
+    int64_t len = std::clamp<int64_t>((scaled + bar - 1) / bar * bar, bar, static_cast<int64_t>(kPhraseMaxBars) * bar);
+    Notes n;
+    for (auto x : in.notes) {
+        const int64_t at = static_cast<int64_t>(x.at) * num / den;
+        if (at >= len) break;
+        x.at = static_cast<int32_t>(at);
+        x.len = static_cast<int32_t>(std::max<int64_t>(1, static_cast<int64_t>(x.len) * num / den));
+        n.push_back(x);
+    }
+    if (restate && num < den) {                                         // stated again until the length is filled
+        const int64_t span = std::max<int64_t>(1, scaled), target = in.length;
+        Notes m = n;
+        for (int64_t off = span; off < target; off += span)
+            for (auto x : n) {
+                if (x.at + off >= target || m.full()) break;
+                x.at = static_cast<int32_t>(x.at + off);
+                m.push_back(x);
+            }
+        n = m;
+        len = target;
+    }
+    out.notes = n;
+    out.length = static_cast<int32_t>(len);
+    tidy(out);
+    return !(out == in);
+}
+
+bool phraseSyncopate(const Phrase& in, uint32_t seed, Phrase& out) {
+    out = in;
+    Notes& n = out.notes;
+    const int beat = kPhraseTPQ, e = kPhraseTPQ / 2;
+    FixedVector<int, kPhraseNotes> c;
+    for (int i = 1; i < static_cast<int>(n.size()); ++i) {
+        const auto& x = n[static_cast<std::size_t>(i)];
+        if (x.at % beat == 0 && x.at - e > n[static_cast<std::size_t>(i - 1)].at) c.push_back(i);
+    }
+    if (c.empty()) return false;
+    Rng r(seed, streamId(in.shape ^ in.surface, "phrase/syncopate"));
+    const int k = std::max(1, static_cast<int>(c.size()) / 2);
+    for (int j = 0; j < k; ++j) {
+        const int pick = j + static_cast<int>(r.below(static_cast<uint64_t>(static_cast<int>(c.size()) - j)));
+        std::swap(c[static_cast<std::size_t>(j)], c[static_cast<std::size_t>(pick)]);
+        auto& x = n[static_cast<std::size_t>(c[static_cast<std::size_t>(j)])];
+        x.at -= e;
+        x.len += e;
+    }
+    tidy(out);
+    return !(out == in);
+}
+
+bool phraseDisplace(const Phrase& in, int ticks, Phrase& out) {
+    out = in;
+    const int T = in.length;
+    if (T <= 0 || in.notes.empty()) return false;
+    const int d = ((ticks % T) + T) % T;
+    if (d == 0) return false;
+    for (auto& x : out.notes) x.at = (x.at + d) % T;
+    tidy(out);
+    return !(out == in);
+}
+
 void phraseToPattern(const Phrase& ph, Pattern& p) {
     const int S = kPhraseStepTicks;
     const int n = clampi((ph.length + S / 2) / S, 1, kMaxSteps);

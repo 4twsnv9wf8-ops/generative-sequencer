@@ -39,6 +39,58 @@ What it does not keep, by agreement:
 - Keep the passage *before* you start adjusting, then again after: two passages of the same moment, compared.
 - One change at a time between two passages, written down.
 
+## Examples
+
+Six pieces of about five minutes each, made to hear how Numerus develops over time rather than how a piece opens.
+They are in `listening/` in the repository:
+
+| File | What it is |
+|---|---|
+| `N-name.mid` | the recording: what the app played, every channel, from Record on (primary: play it through your synths) |
+| `N-name.txt` | how it was made: key, meter, tempo, the theme's seeds, each section's players, line and way into the next |
+| `N-name.passage` | the passage kept at bar 5 or 6 of its first section (also on the iPad, in Library › Passages) |
+| `N-name.profile.txt` | the recording described bar by bar in the wear test's terms (below) |
+| `audio/N-name.m4a` | a preview through the plain additive tones of `tools/render-audio` (secondary; not in git) |
+
+| | Example | Key, meter, tempo | Form |
+|---|---|---|---|
+| 1 | Drift (Reich) | E dorian, 4/4, 108 | a one-bar figure against a drifting copy · a build-up below and a T-voice · the figure developed, canoned · the drift again with the theme |
+| 2 | Cells (Glass) | A aeolian, 4/4, 138 | growing cells over a bass line · a second process building up · Suspend into F lydian, the figure developed and harmonized in pulses · the cells again in A |
+| 3 | Gymnopédie (Satie) | D ionian, 3/4, 70 | a Satie player stating the line with silence between, over pulsed chords (the line itself silent) · Gnossienne in D dorian · Ogive on the line said another way · Gymnopédie again, developing often |
+| 4 | Rewriting (Markov) | G mixolydian, 5/4, 96 | a Markov line learned from the melody, making room for it · always new and straying, with a counter-line · the line simplified · home, looping |
+| 5 | Delay (Frahm) | D aeolian, 4/4, 84 | an ostinato with written echoes, developing by itself, over a bass ostinato and pedal · the line enters · Suspend into B♭ lydian, the line developed · the return to D |
+| 6 | Chorale (Pärt, counterpoint) | B aeolian, 4/4, 60 | a sparse line between T-voices below and above · harmonized as a chorale · answered, against a counter-line and a canon · the tintinnabuli again over the chorale |
+
+**How they were made.** In the app, in real time, on the simulator: `-listening 1,2,…` builds each one through the
+model as the pages would (a new piece; its key, meter and tempo; a theme generated with fixed seeds; for each section
+a line-up, the line it plays, Keep as an arrangement, Add as a section, its bars and its way into the next), turns
+Record on, plays the form, keeps a passage near the start, and stops after the form's length. Only one thing is done
+by hand during the performance, as a performer would: a phase player is sent off (**Go**) once in each section. The
+code is `Listening` in `ComposeView.swift`. Everything the app does by itself at bar lines (processes, an ostinato
+developing, sections moving on, transitions) is in the recording.
+
+**The themes' seeds** were chosen mechanically, not by ear: for each kind and character, the seed among forty whose
+phrase spans the most scale degrees, so that no example starts from a degenerate line (ostinato-kind themes are three
+or four degrees by design). Every other choice (the players, the sections and their lengths) is mine, made to show
+the techniques in contrast, and it is not a verdict on what sounds best; listening is.
+
+**Reproducing one.** Open its passage (Library › Passages): the piece as it was at that bar, the engine in the same
+state; Play goes on from there as it did in the recording. From the passage's bar on, the music is the same notes at
+the same times, until the first phase Go of the next section, which the recording had at a moment the app chose, not
+a bar the passage holds. Its piece, with its arrangements and form, comes with it: change anything, and play the form
+again from Form.
+
+**The profile.** `python3 tools/listening/profile.py listening/1-drift.mid --bpm 108 --beats 4` (needs numpy) says,
+channel by channel and bar by bar, what repeats (the same as a bar at most 16 before), recurs (the same as one further
+back), is transformed (the same rhythm, or half the same notes, as an earlier bar) or is new, and how many notes and
+pitches sound each minute. It describes; it does not judge, and it cannot tell whether a repetition creates
+expectation or boredom. Its bar grid is the piece's first tempo and meter.
+
+**Timing.** The recordings are written from the engine's ticks. Onsets off the sixteenth grid: none in 2, 4, 5 and 6;
+in 1 (14%) they are the phase player's drift, as meant; in 3 (17%, under 4 ms for 95%) the Satie players' rubato and
+the Gymnopédie's own tempo against the profile's grid. Examples 3 to 5 were recorded while the Mac was also building;
+nothing in them shows it.
+
 ## The questions
 
 | | Ask |

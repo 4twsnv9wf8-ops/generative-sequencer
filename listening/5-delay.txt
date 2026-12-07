@@ -1,0 +1,14 @@
+Delay
+
+Frahm: an ostinato thinned for a dotted-eighth delay (echoes written as notes), developing by itself, over a plainer one with a held pedal; the line enters; a suspension into B♭ lydian with the line developed; the return to D.
+
+Key D aeolian, 4/4, 84 bpm. Theme: motif, tender, 2 bars (shape 281, surface 282).
+About 5 min 0 s.
+
+Form
+1. Ostinato alone: 20 bars, D aeolian, the theme (the melody silent); Ostinato, Ostinato; into the next: Crossfade, 2 bars
+2. The line enters: 32 bars, D aeolian, the theme; Ostinato, Ostinato; into the next: Suspend, 4 bars
+3. Elsewhere: 24 bars, B♭ lydian, the theme developed (1 step); Ostinato, Ostinato, T-voice; into the next: Crossfade, 2 bars
+4. Return: 28 bars, D aeolian, the theme; Ostinato, Ostinato
+
+The passage file opens in the app (Library, Passages) at the bar it was kept, as it was then.

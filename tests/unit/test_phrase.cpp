@@ -357,3 +357,109 @@ TEST_CASE("phrase gestures: a tapped rhythm keeps the pitch sequence") {
     CHECK_EQ(int(out.notes[0].degree), 0);
     CHECK_EQ(int(out.notes[1].degree), 2);
 }
+
+TEST_CASE("phrases: augmentation, diminution, syncopation, displacement and named steps (docs/TERRITORY.md)") {
+    for (uint32_t seed = 1; seed < 60; ++seed) {
+        Phrase a, x, y;
+        phraseGenerate(static_cast<PhraseKind>(seed % 2), static_cast<PhraseCharacter>(seed % 4), 1 + static_cast<int>(seed % 3), 4, seed, seed + 7, a);
+        // augmentation: twice as long, the same notes at twice the times
+        REQUIRE(phraseScale(a, 2, 1, false, x));
+        CHECK(wellFormed(x));
+        CHECK_EQ(x.length, std::min(2 * a.length, kPhraseMaxBars * a.bar));
+        CHECK_EQ(x.notes.size(), a.notes.size());
+        for (std::size_t i = 0; i < x.notes.size(); ++i) { CHECK_EQ(x.notes[i].at, 2 * a.notes[i].at); CHECK_EQ(x.notes[i].degree, a.notes[i].degree); }
+        // three halves: rounded up to whole bars
+        REQUIRE(phraseScale(a, 3, 2, false, y));
+        CHECK(wellFormed(y));
+        CHECK_EQ(y.length % a.bar, 0);
+        CHECK(y.length >= a.length * 3 / 2);
+        // diminution, restated: the same length, the statement heard twice
+        REQUIRE(phraseScale(a, 1, 2, true, x));
+        CHECK(wellFormed(x));
+        CHECK_EQ(x.length, a.length);
+        CHECK_EQ(x.notes.size(), 2 * a.notes.size());
+        for (std::size_t i = 0; i < a.notes.size(); ++i) CHECK_EQ(x.notes[i].at, a.notes[i].at / 2);
+        // repeatable: the same input, the same result
+        phraseScale(a, 1, 2, true, y);
+        CHECK(x == y);
+        // diminution not restated: rounded up to a bar
+        phraseScale(a, 1, 2, false, y);
+        CHECK(wellFormed(y));
+        CHECK_EQ(y.notes.size(), a.notes.size());
+        // displacement: the same notes, moved round
+        REQUIRE(phraseDisplace(a, kPhraseTPQ / 2, x));
+        CHECK(wellFormed(x));
+        CHECK_EQ(x.length, a.length);
+        CHECK_EQ(x.notes.size(), a.notes.size());
+        std::multiset<int> da, dx;
+        for (const auto& n : a.notes) da.insert(n.degree);
+        for (const auto& n : x.notes) dx.insert(n.degree);
+        CHECK(da == dx);
+        // syncopation, where there is a note on a beat to anticipate
+        if (phraseSyncopate(a, seed, x)) {
+            CHECK(wellFormed(x));
+            CHECK_EQ(x.notes.size(), a.notes.size());
+            int moved = 0;
+            for (std::size_t i = 0; i < a.notes.size(); ++i) if (x.notes[i].at != a.notes[i].at) { ++moved; CHECK_EQ(x.notes[i].at, a.notes[i].at - kPhraseTPQ / 2); }
+            CHECK(moved >= 1);
+            phraseSyncopate(a, seed, y);
+            CHECK(x == y);
+        }
+        // a named step is that step, and repeatable
+        if (phraseDevelopStep(a, PhraseDev::Rhythm, seed, x)) {
+            CHECK(wellFormed(x));
+            CHECK(x.notes.size() != a.notes.size());
+            phraseDevelopStep(a, PhraseDev::Rhythm, seed, y);
+            CHECK(x == y);
+        }
+    }
+    Phrase a, x;
+    phraseGenerate(PhraseKind::Motif, PhraseCharacter::Tender, 2, 4, 3, 3, a);
+    CHECK(!phraseScale(a, 1, 1, false, x));                           // no change, no ratio out of range
+    CHECK(!phraseScale(a, 5, 1, false, x));
+    CHECK(!phraseScale(a, 1, 5, false, x));
+    CHECK(!phraseDisplace(a, a.length, x));
+    // the C API: the same
+    gs_phrase c{}, d{};
+    gs_phrase_generate(0, 3, 2, 4, 3, 3, &c);
+    CHECK_EQ(gs_phrase_scale(&c, 2, 1, 0, &d), 1);
+    CHECK_EQ(d.length, 2 * c.length);
+    CHECK_EQ(gs_phrase_develop_step(&c, 99, 1, &d), 0);
+}
+
+TEST_CASE("phrases: handed over on the beat in place, the new line goes on from where the old had reached") {
+    auto stair = [](int from) {                                        // a note on each quarter: from, from+1, from+2, from+3
+        gs_phrase p{};
+        p.length = 4 * GS_PHRASE_TPQ; p.bar = 4 * GS_PHRASE_TPQ;
+        for (int i = 0; i < 4; ++i) p.notes[p.count++] = {static_cast<int16_t>(from + i), 0, 90, 800, GS_PHRASE_TPQ * i, GS_PHRASE_TPQ / 2};
+        return p;
+    };
+    for (int inPlace = 0; inPlace < 2; ++inPlace) {
+        gs_host* h = gs_host_create();
+        char err[256];
+        const char* json = R"({ "seed": 3, "tempo": 120, "tonic": "C", "scale": "major", "voices": [
+            { "id": "a", "engine": "steps", "channel": 1, "step": "1/16", "pattern": { "pitch": [0], "rhythm": "x..." } } ] })";
+        REQUIRE(gs_host_load_json(h, json, err, 256) == 1);
+        std::vector<On> got;
+        uint64_t ns = 1'000'000;
+        auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, ons, &got); };
+        run(0.05);
+        gs_phrase a = stair(0), b = stair(7);
+        REQUIRE(gs_host_voice_set_phrase(h, 0, &a, 2) == 1);
+        gs_host_play(h); run(2.0);                                     // a bar of 0 1 2 3
+        REQUIRE(!got.empty());
+        int base = 127;
+        for (const auto& o : got) base = std::min(base, o.note);
+        run(0.7);                                                      // into the second bar's second beat
+        got.clear();
+        REQUIRE((inPlace ? gs_host_voice_set_phrase_in_place(h, 0, &b, 1) : gs_host_voice_set_phrase(h, 0, &b, 1)) == 1);
+        run(1.0);
+        int first = -1;
+        for (const auto& o : got) if (o.note >= base + 12) { first = o.note; break; }
+        // in place: the third beat of the bar plays the new line's third note (degree 9: E an octave up); otherwise
+        // the new line starts from its first (degree 7: C an octave up)
+        CHECK_EQ(first, inPlace ? base + 16 : base + 12);
+        gs_host_stop(h); run(0.1);
+        gs_host_destroy(h);
+    }
+}

@@ -41,6 +41,7 @@ struct NumerusApp: App {
             .onAppear {
                 model.library = library; model.start()
                 if SelfTest.wanted { Task { await SelfTest.run(model); exit(0) } }
+                if Listening.wanted { Task { await Listening.run(model, compose) } }
             }
         }
     }

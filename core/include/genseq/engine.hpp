@@ -396,6 +396,9 @@ public:
     // to land, if one is.
     bool setChordTrack(int voice, const Pattern::ChordTrack& t, bool withPending);
     void landPending(int voice);
+    // The phrase waiting on a voice goes on from the step the one before had reached (modulo its length), rather
+    // than from its beginning: a change heard on the beat without moving the line against the bar.
+    void setPhraseInPlace(int voice, bool on);
     SpscQueue<Command, 1024>& commands() { return queue_; }
     // Live MIDI input: the platform pushes messages here (from its MIDI thread); render reads them.
     SpscQueue<InputEvent, 1024>& input() { return inputQ_; }

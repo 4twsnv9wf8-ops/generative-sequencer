@@ -1,0 +1,38 @@
+1-drift.mid: 3918 notes, 5.1 min, 138 bars of 4/4 at 108
+
+channel 1: 1375 notes, 57–76
+  1 new · 2–73 repeats · 74 transformed · 75–107 repeats · 108 recurs · 109–137 repeats · 138 transformed
+
+channel 2: 1316 notes, 57–76
+  1 new · 2 transformed · 3–5 new · 6 transformed · 7–10 repeats · 11–13 new · 14 transformed · 15–17 repeats
+  18 transformed · 19–21 new · 22 transformed · 23–26 repeats · 27–29 new · 30 transformed · 31–32 repeats
+  33 new · 34–39 recurs · 40–43 repeats · 44 transformed · 45 recurs · 46 transformed · 47 recurs
+  48–50 repeats · 51–53 recurs · 54 transformed · 55 recurs · 56–59 repeats · 60 transformed · 61 recurs
+  62 transformed · 63 recurs · 64–66 repeats · 67 transformed · 68 new · 69–72 silent · 73 recurs
+  74–79 transformed · 80–83 repeats · 84 new · 85–87 transformed · 88–90 repeats · 91–95 transformed
+  96–99 repeats · 100 new · 101–103 transformed · 104–106 repeats · 107 silent · 108–110 recurs
+  111 transformed · 112–113 recurs · 114–117 repeats · 118 recurs · 119 transformed · 120–121 recurs
+  122–124 repeats · 125–126 recurs · 127 transformed · 128–129 recurs · 130–133 repeats · 134 recurs
+  135 transformed · 136–137 recurs · 138 transformed
+
+channel 3: 846 notes, 56–88
+  1–32 silent · 33 new · 34 repeats · 35 transformed · 36 repeats · 37 transformed · 38 repeats · 39 transformed
+  40 repeats · 41 transformed · 42 repeats · 43 transformed · 44 repeats · 45 transformed · 46 repeats
+  47 transformed · 48 repeats · 49 transformed · 50 repeats · 51 transformed · 52 repeats · 53 repeats every 3
+  54 repeats · 55 repeats every 7 · 56 repeats · 57 repeats every 11 · 58 repeats · 59 repeats every 15
+  60 repeats · 61 recurs · 62 repeats · 63 recurs · 64 repeats · 65 recurs · 66 repeats · 67 recurs · 68 repeats
+  69 recurs · 70 repeats · 71–72 silent · 73–74 new · 75 transformed · 76–106 repeats · 107 new
+  108 transformed · 109–137 repeats · 138 transformed
+
+channel 4: 381 notes, 68–80
+  1–32 silent · 33 new · 34–70 repeats · 71 new · 72–138 silent
+
+All channels, bars sounding: repeats 74%, recurs 9%, transformed 12%, new 6%
+
+By minute: notes, distinct pitches, channels sounding
+  0:00   542 notes    4 pitches  2 channels
+  1:00   881 notes    6 pitches  4 channels
+  2:00   808 notes   16 pitches  4 channels
+  3:00   800 notes   17 pitches  3 channels
+  4:00   812 notes    6 pitches  3 channels
+  5:00    75 notes    6 pitches  3 channels

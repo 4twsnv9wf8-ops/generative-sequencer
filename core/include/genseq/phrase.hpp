@@ -60,6 +60,20 @@ bool phraseSimplify(const Phrase& in, Phrase& out);
 // half becomes the answer to its first). The answer closes on the tonic.
 void phraseAnswer(const Phrase& in, Phrase& out);
 
+// --- in time and rhythm (docs/TERRITORY.md) ------------------------------------------------------------
+// One named step of development (as phraseDevelop takes one by chance). False if it could not change the phrase.
+bool phraseDevelopStep(const Phrase& in, PhraseDev step, uint32_t seed, Phrase& out);
+// Augmentation (num/den above 1) and diminution (below 1), from 1/4 to 4: every onset and length scaled. The length
+// becomes the scaled length rounded up to a whole bar, at most kPhraseMaxBars bars; notes that would begin beyond it
+// are left out. With `restate`, a diminution is stated again until it fills the original length, which it keeps.
+// False if nothing changed.
+bool phraseScale(const Phrase& in, int num, int den, bool restate, Phrase& out);
+// Syncopation: notes on a beat (not the first note) anticipated by an eighth, half of them (at least one), chosen by
+// `seed`; the note before gives way. False if none could move.
+bool phraseSyncopate(const Phrase& in, uint32_t seed, Phrase& out);
+// Displacement: the line moved later by `ticks` within its own length; what passes the end comes round to the start.
+bool phraseDisplace(const Phrase& in, int ticks, Phrase& out);
+
 // --- gestures on the phrase (docs/TOUCH.md) ------------------------------------------------------------
 // A contour traced over the span [from, to): `curve` holds n heights (0 low … 1 high) spread evenly across it. The
 // notes in the span keep their times and take pitches that follow the curve: where it rises by half a scale

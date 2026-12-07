@@ -1,0 +1,54 @@
+2-cells.mid: 5066 notes, 4.9 min, 170 bars of 4/4 at 138
+
+channel 1: 1673 notes, 41–93
+  1 new · 2 transformed · 3–41 repeats every 2 · 42 repeats · 43 repeats every 3 · 44–86 repeats every 2
+  87 new · 88 silent · 89 transformed · 90 new · 91 transformed · 92–130 repeats · 131 recurs · 132 repeats
+  133 recurs · 134–169 repeats every 2 · 170 transformed
+
+channel 2: 1656 notes, 77–105
+  1 new · 2 transformed · 3–4 repeats every 2 · 5 new · 6 transformed · 7 new · 8 repeats every 5
+  9–10 transformed · 11 repeats every 7 · 12 transformed · 13–14 repeats every 5 · 15 transformed
+  16–17 repeats every 10 · 18 repeats · 19–20 repeats every 8 · 21 repeats · 22 repeats every 3
+  23 repeats every 2 · 24 repeats · 25 repeats every 3 · 26 repeats every 2 · 27 repeats · 28 transformed
+  29 repeats every 11 · 30–31 repeats · 32–33 recurs · 34 repeats · 35 transformed · 36 repeats every 9
+  37–38 repeats · 39 repeats every 7 · 40 repeats every 6 · 41 new · 42 transformed · 43–45 recurs
+  46 repeats every 15 · 47 recurs · 48 repeats every 9 · 49 recurs · 50 repeats every 7 · 51 repeats every 13
+  52–53 repeats every 5 · 54 repeats every 14 · 55–56 repeats every 10 · 57 repeats · 58–59 repeats every 8
+  60 repeats · 61 repeats every 3 · 62 repeats every 2 · 63 repeats · 64 repeats every 3 · 65 repeats every 2
+  66 repeats · 67 recurs · 68 repeats every 11 · 69–70 repeats · 71–72 recurs · 73 repeats · 74 recurs
+  75 repeats every 9 · 76–77 repeats · 78 repeats every 7 · 79 repeats every 6 · 80 repeats · 81 transformed
+  82 repeats every 12 · 83–84 repeats · 85 transformed · 86 repeats every 9 · 87 transformed · 88–89 silent
+  90–91 transformed · 92 repeats · 93–95 transformed · 96 repeats every 4 · 97–98 transformed
+  99 repeats every 3 · 100 transformed · 101 repeats every 2 · 102 repeats every 5 · 103 transformed
+  104–105 repeats every 10 · 106 repeats · 107 repeats every 6 · 108 repeats every 8 · 109 repeats
+  110 repeats every 3 · 111 repeats every 2 · 112 repeats · 113 repeats every 3 · 114 repeats every 2
+  115 repeats · 116 recurs · 117 repeats every 11 · 118–119 repeats · 120–121 recurs · 122 repeats · 123 recurs
+  124 repeats every 9 · 125–126 repeats · 127 repeats every 7 · 128 repeats every 6 · 129–130 repeats
+  131 silent · 132–136 recurs · 137 repeats every 5 · 138–139 recurs · 140 repeats every 7 · 141 recurs
+  142–143 repeats every 5 · 144 recurs · 145–146 repeats every 10 · 147 repeats · 148–149 repeats every 8
+  150 repeats · 151 repeats every 3 · 152 repeats every 2 · 153 repeats · 154 repeats every 3
+  155 repeats every 2 · 156 repeats · 157 recurs · 158 repeats every 11 · 159–160 repeats · 161–162 recurs
+  163 repeats · 164 recurs · 165 repeats every 9 · 166–167 repeats · 168 repeats every 7 · 169 repeats every 6
+  170 transformed
+
+channel 3: 1210 notes, 33–81
+  1 new · 2–3 transformed · 4–40 repeats every 2 · 41 new · 42–43 silent · 44 new · 45 transformed
+  46–47 repeats every 2 · 48 transformed · 49–52 repeats every 2 · 53 repeats every 7 · 54–55 repeats every 2
+  56 transformed · 57–60 repeats every 2 · 61 repeats every 7 · 62–64 repeats every 2 · 65–68 repeats
+  69 transformed · 70–72 repeats every 2 · 73 transformed · 74–76 repeats every 2 · 77 transformed
+  78–80 repeats every 2 · 81 transformed · 82–83 repeats every 2 · 84 transformed · 85–86 repeats every 2
+  87 transformed · 88–89 silent · 90 transformed · 91 new · 92–130 repeats · 131 silent · 132 recurs
+  133 transformed · 134–170 repeats every 2
+
+channel 4: 527 notes, 33–97
+  1–40 silent · 41 new · 42–43 silent · 44–45 new · 46 transformed · 47–86 repeats every 2 · 87 transformed
+  88–130 silent · 131 new · 132–133 transformed · 134–169 repeats every 2 · 170 transformed
+
+All channels, bars sounding: repeats 85%, recurs 5%, transformed 8%, new 3%
+
+By minute: notes, distinct pitches, channels sounding
+  0:00   796 notes    9 pitches  3 channels
+  1:00   855 notes   13 pitches  4 channels
+  2:00  1048 notes   20 pitches  4 channels
+  3:00  1313 notes   19 pitches  4 channels
+  4:00  1054 notes   12 pitches  4 channels

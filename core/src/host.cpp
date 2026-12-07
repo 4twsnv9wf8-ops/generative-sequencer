@@ -458,16 +458,18 @@ void EngineHost::answerPhrase() {
     bool ok = eng_->stagePhrase(v, phrIn_);
     if (ok) {
         eng_->apply(cmdVaryMemory(v, VaryMemOp::Phrase, 0, playing_ ? static_cast<VaryWhen>(when) : VaryWhen::Step), buf_);
+        eng_->setPhraseInPlace(v, playing_ && phrInPlace_);
         if (!playing_) eng_->landPending(v);
     }
     phrDone_.store(ok ? (w >> 8) : -(w >> 8), std::memory_order_release);
     phrWant_.store(-1, std::memory_order_release);
 }
 
-bool EngineHost::setVoicePhrase(int v, const Pattern& p, int when) {
+bool EngineHost::setVoicePhrase(int v, const Pattern& p, int when, bool inPlace) {
     if (v < 0 || v >= 32 || when < 0 || when == 5 || when > 7) return false;
     for (int k = 0; k < 100 && phrWant_.load(std::memory_order_acquire) != -1; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     if (phrWant_.load(std::memory_order_acquire) != -1) return false;
+    phrInPlace_ = inPlace;
     phrIn_ = p;                                       // the real-time thread reads it only once phrWant_ is set
     const int token = (++phrToken_ & 0x3FFFFF) + 1;
     phrWant_.store(token << 8 | when << 5 | v, std::memory_order_release);
@@ -1055,6 +1057,38 @@ void gs_phrase_answer(const gs_phrase* in, gs_phrase* out) {
     genseq::phraseAnswer(a, b);
     toC(b, out);
 }
+int gs_phrase_develop_step(const gs_phrase* in, int step, uint32_t seed, gs_phrase* out) {
+    if (!in || !out || step < 0 || step >= static_cast<int>(genseq::PhraseDev::Count)) return 0;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    const bool ok = genseq::phraseDevelopStep(a, static_cast<genseq::PhraseDev>(step), seed, b);
+    toC(b, out);
+    return ok ? 1 : 0;
+}
+int gs_phrase_scale(const gs_phrase* in, int num, int den, int restate, gs_phrase* out) {
+    if (!in || !out) return 0;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    const bool ok = genseq::phraseScale(a, num, den, restate != 0, b);
+    toC(b, out);
+    return ok ? 1 : 0;
+}
+int gs_phrase_syncopate(const gs_phrase* in, uint32_t seed, gs_phrase* out) {
+    if (!in || !out) return 0;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    const bool ok = genseq::phraseSyncopate(a, seed, b);
+    toC(b, out);
+    return ok ? 1 : 0;
+}
+int gs_phrase_displace(const gs_phrase* in, int ticks, gs_phrase* out) {
+    if (!in || !out) return 0;
+    genseq::Phrase a, b;
+    fromC(in, a);
+    const bool ok = genseq::phraseDisplace(a, ticks, b);
+    toC(b, out);
+    return ok ? 1 : 0;
+}
 int gs_phrase_contour(const gs_phrase* in, int from, int to, const float* curve, int n, uint32_t seed, gs_phrase* out) {
     if (!in || !out) return 0;
     genseq::Phrase a, b;
@@ -1198,6 +1232,14 @@ int gs_host_voice_set_phrase(gs_host* h, int v, const gs_phrase* phrase, int whe
     auto pat = std::make_unique<genseq::Pattern>();
     genseq::phraseToPattern(a, *pat);
     return h->h.setVoicePhrase(v, *pat, when) ? 1 : 0;
+}
+int gs_host_voice_set_phrase_in_place(gs_host* h, int v, const gs_phrase* phrase, int when) {
+    if (!h || !phrase) return 0;
+    genseq::Phrase a;
+    fromC(phrase, a);
+    auto pat = std::make_unique<genseq::Pattern>();
+    genseq::phraseToPattern(a, *pat);
+    return h->h.setVoicePhrase(v, *pat, when, true) ? 1 : 0;
 }
 namespace {
 void ostFromC(const gs_ostinato* o, genseq::OstinatoSpec& s) {

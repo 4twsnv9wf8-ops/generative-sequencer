@@ -1,0 +1,14 @@
+Gymnopédie
+
+Satie: a tender four-bar line taken as a motif, stated phrase by phrase with silence between, in the manner of a Gymnopédie, over the line harmonized in pulsed chords below (the line itself silent); then a Gnossienne in D dorian over modal chords; an Ogive on the line said another way, over a pedal reading; the Gymnopédie again, developing often.
+
+Key D ionian, 3/4, 70 bpm. Theme: motif, tender, 4 bars (shape 101, surface 102).
+About 5 min 21 s.
+
+Form
+1. Gymnopédie: 36 bars, D ionian, the theme (the melody silent); Satie, Harmonize; into the next: Crossfade, 2 bars
+2. Gnossienne: 36 bars, D dorian, the theme (the melody silent); Satie, Harmonize; into the next: Crossfade, 2 bars
+3. Ogive: 24 bars, D ionian, the theme said another way (More) (the melody silent); Satie, Harmonize; into the next: Crossfade, 2 bars
+4. Gymnopédie again: 28 bars, D ionian, the theme (the melody silent); Satie, Harmonize
+
+The passage file opens in the app (Library, Passages) at the bar it was kept, as it was then.

@@ -1,0 +1,34 @@
+5-delay.mid: 2828 notes, 5.0 min, 106 bars of 4/4 at 84
+
+channel 1: 402 notes, 46–82
+  1–21 silent · 22–23 new · 24–48 repeats · 49 transformed · 50 silent · 51 transformed · 52–53 silent · 54 new
+  55 transformed · 56–77 repeats every 2 · 78 transformed · 79 repeats · 80 transformed · 81–105 repeats every 2
+  106 transformed
+
+channel 2: 1761 notes, 50–69
+  1 new · 2 transformed · 3–4 repeats · 5 transformed · 6–8 repeats · 9 new · 10 transformed · 11–12 repeats
+  13 transformed · 14–16 repeats · 17–18 transformed · 19–20 repeats · 21 transformed · 22 new · 23–24 recurs
+  25 repeats · 26 recurs · 27–29 repeats · 30–31 recurs · 32–33 repeats · 34 recurs · 35–37 repeats
+  38–39 recurs · 40–45 repeats · 46–47 transformed · 48 repeats · 49 new · 50–52 silent · 53 new
+  54–55 transformed · 56 repeats · 57 transformed · 58–60 repeats · 61–62 transformed · 63–64 repeats
+  65 transformed · 66–68 repeats · 69–70 transformed · 71–76 repeats · 77 transformed · 78–80 recurs
+  81 repeats · 82 recurs · 83–85 repeats · 86–87 recurs · 88–89 repeats · 90 recurs · 91–93 repeats
+  94–95 recurs · 96–101 repeats · 102–103 recurs · 104–105 repeats · 106 new
+
+channel 3: 496 notes, 34–62
+  1 new · 2–3 transformed · 4–21 repeats every 2 · 22 silent · 23 repeats every 2 · 24 repeats every 4
+  25–48 repeats every 2 · 49 new · 50–52 silent · 53–55 transformed · 56–77 repeats every 2 · 78 silent
+  79–80 recurs · 81–105 repeats every 2 · 106 transformed
+
+channel 4: 169 notes, 74–82
+  1–52 silent · 53–54 new · 55 transformed · 56–77 repeats every 2 · 78–106 silent
+
+All channels, bars sounding: repeats 79%, recurs 7%, transformed 10%, new 4%
+
+By minute: notes, distinct pitches, channels sounding
+  0:00   480 notes    7 pitches  2 channels
+  1:00   485 notes   11 pitches  3 channels
+  2:00   525 notes   15 pitches  4 channels
+  3:00   703 notes   15 pitches  4 channels
+  4:00   629 notes   12 pitches  3 channels
+  5:00     6 notes    5 pitches  3 channels

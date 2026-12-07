@@ -94,6 +94,7 @@ struct VarState {
     bool pending = false, pendingCycle = false, pendingMem = false;
     MusicalTime pendingAt = 0;
     int32_t pendingA = 0, pendingB = 0;
+    bool pendingInPlace = false;                    // a phrase waiting: it goes on from where the one before had reached
     // Each variation draws from its own stream: (seed, serial).
     uint64_t seed = 0;
     uint32_t serial = 0;

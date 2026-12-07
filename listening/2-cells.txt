@@ -1,0 +1,14 @@
+Cells
+
+Glass: a two-bar figure in growing cells over a bass line; a second process builds up below; a suspension into F lydian, the figure developed and harmonized in pulses; the cells return in A.
+
+Key A aeolian, 4/4, 138 bpm. Theme: ostinato, driving, 2 bars (shape 181, surface 182).
+About 4 min 55 s.
+
+Form
+1. Cells: 40 bars, A aeolian, the theme; Process, Second melody; into the next: Accumulate, 4 bars
+2. Building: 48 bars, A aeolian, the theme; Process, Process, Second melody; into the next: Suspend, 2 bars
+3. Away: 40 bars, F lydian, the theme developed (1 step); Process, Harmonize; into the next: Crossfade, 2 bars
+4. Cells again: 40 bars, A aeolian, the theme; Process, Second melody, T-voice
+
+The passage file opens in the app (Library, Passages) at the bar it was kept, as it was then.

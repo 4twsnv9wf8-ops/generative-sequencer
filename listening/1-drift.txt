@@ -1,0 +1,14 @@
+Drift
+
+Reich: a one-bar driving figure against a copy of itself that drifts out of line; a build-up below and a T-voice join; the figure is developed and canoned; the drift returns with the theme.
+
+Key E dorian, 4/4, 108 bpm. Theme: ostinato, driving, 1 bar (shape 41, surface 42).
+About 5 min 5 s.
+
+Form
+1. Unison and drift: 32 bars, E dorian, the theme; Phase
+2. Built below: 40 bars, E dorian, the theme; Phase, Process, T-voice; into the next: Dissolve, 4 bars
+3. Turned: 32 bars, E dorian, the theme developed (2 steps); Phase, Canon; into the next: Crossfade, 2 bars
+4. Unison again: 32 bars, E dorian, the theme; Phase, T-voice
+
+The passage file opens in the app (Library, Passages) at the bar it was kept, as it was then.

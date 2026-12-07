@@ -1,0 +1,31 @@
+4-rewriting.mid: 1649 notes, 5.7 min, 109 bars of 5/4 at 96
+
+channel 1: 594 notes, 67–76
+  1 new · 2 transformed · 3–33 repeats every 2 · 34 transformed · 35 repeats every 3 · 36–65 repeats every 2
+  66–67 transformed · 68–87 repeats every 2 · 88–89 recurs · 90–109 repeats every 2
+
+channel 2: 430 notes, 43–71
+  1–9 new · 10 transformed · 11–28 new · 29 transformed · 30–34 new · 35 transformed · 36 new · 37 silent
+  38 new · 39–40 transformed · 41 silent · 42 transformed · 43–45 new · 46 silent · 47 transformed · 48–49 new
+  50–54 transformed · 55 silent · 56 transformed · 57 repeats every 6 · 58 silent · 59 new · 60 recurs
+  61–64 silent · 65–70 new · 71 transformed · 72–75 new · 76 repeats every 3 · 77–80 new · 81 transformed
+  82–83 new · 84 transformed · 85–87 new · 88 transformed · 89–109 repeats
+
+channel 3: 476 notes, 48–79
+  1 new · 2 transformed · 3–32 repeats every 2 · 33–34 silent · 35–36 new · 37–40 transformed
+  41 repeats every 4 · 42–59 transformed · 60 recurs · 61 transformed · 62 new · 63–86 silent · 87 transformed
+  88–89 recurs · 90–109 repeats every 2
+
+channel 4: 149 notes, 71–79
+  1–32 silent · 33 new · 34–35 silent · 36–37 new · 38 transformed · 39–62 repeats every 2 · 63 recurs
+  64–109 silent
+
+All channels, bars sounding: repeats 62%, recurs 2%, transformed 15%, new 21%
+
+By minute: notes, distinct pitches, channels sounding
+  0:00   296 notes   18 pitches  3 channels
+  1:00   283 notes   20 pitches  4 channels
+  2:00   337 notes   20 pitches  4 channels
+  3:00   200 notes   19 pitches  4 channels
+  4:00   273 notes   17 pitches  3 channels
+  5:00   260 notes   12 pitches  3 channels

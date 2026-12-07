@@ -1,0 +1,14 @@
+Rewriting
+
+Markov, in 5/4: a line of its own learned from the melody's manner, making room for it, under a T-voice; then always new and straying, with a counter-line; thinned to the line simplified; home, looping.
+
+Key G mixolydian, 5/4, 96 bpm. Theme: motif, contemplative, 2 bars (shape 161, surface 162).
+About 5 min 40 s.
+
+Form
+1. Learning: 32 bars, G mixolydian, the theme; Markov, T-voice; into the next: Accumulate, 4 bars
+2. Straying: 32 bars, G mixolydian, the theme developed (1 step); Markov, Counter-line, T-voice; into the next: Dissolve, 4 bars
+3. Thinning: 20 bars, G mixolydian, the theme simplified; Markov; into the next: Crossfade, 2 bars
+4. Home: 24 bars, G mixolydian, the theme; Markov, T-voice
+
+The passage file opens in the app (Library, Passages) at the bar it was kept, as it was then.

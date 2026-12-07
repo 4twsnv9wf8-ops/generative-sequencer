@@ -261,6 +261,13 @@ int gs_phrase_develop(const gs_phrase* in, uint32_t seed, gs_phrase* out);      
 const char* gs_phrase_develop_name(int step);
 int gs_phrase_simplify(const gs_phrase* in, gs_phrase* out);                        /* 0: it cannot be simpler */
 void gs_phrase_answer(const gs_phrase* in, gs_phrase* out);
+/* docs/TERRITORY.md: one named step of development (0 Sequence … 6 Rhythm); augmentation and diminution (num/den,
+   1/4 … 4; restate: a diminution stated again to keep the length); syncopation; displacement. Each returns 1 if
+   the phrase changed. */
+int gs_phrase_develop_step(const gs_phrase* in, int step, uint32_t seed, gs_phrase* out);
+int gs_phrase_scale(const gs_phrase* in, int num, int den, int restate, gs_phrase* out);
+int gs_phrase_syncopate(const gs_phrase* in, uint32_t seed, gs_phrase* out);
+int gs_phrase_displace(const gs_phrase* in, int ticks, gs_phrase* out);
 /* Gestures on the phrase (phrase.hpp): a traced contour; a tapped rhythm. Over the span [from, to) in ticks. 0 if
    nothing changed (out is then the phrase as it was). */
 int gs_phrase_contour(const gs_phrase* in, int from, int to, const float* curve, int n, uint32_t seed, gs_phrase* out);
@@ -313,6 +320,9 @@ void gs_phrase_build(const gs_phrase* in, int count, uint32_t seed, gs_phrase* o
 /* The voice plays the phrase from its start at `when` (as vary: 0 step, 1 beat, 2 bar, 3 its cycle, 4 phrase;
  * at once while stopped), undoable with vary_memory. Interface thread; waits for the real-time thread. */
 int gs_host_voice_set_phrase(gs_host* h, int voice, const gs_phrase* phrase, int when);
+/* The same, going on from where the phrase before had reached rather than from its beginning (in_place 1): for a
+   change heard on the beat without moving the line against the bar (docs/TERRITORY.md). */
+int gs_host_voice_set_phrase_in_place(gs_host* h, int voice, const gs_phrase* phrase, int when);
 /* The ostinato (docs/ENSEMBLE.md §4): a few notes, a rhythm, accents and octaves, each a cycle of its own length;
  * a pedal every k-th note; syncopation; room for an external delay's echoes. */
 typedef struct {

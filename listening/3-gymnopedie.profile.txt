@@ -1,0 +1,36 @@
+3-gymnopedie.mid: 1707 notes, 5.4 min, 126 bars of 3/4 at 70
+
+channel 2: 616 notes, 47–81
+  1–2 new · 3 repeats every 2 · 4 transformed · 5–6 new · 7 repeats every 4 · 8 transformed · 9 silent
+  10–12 new · 13–14 transformed · 15 new · 16 transformed · 17 repeats every 6 · 18 new · 19 silent
+  20 transformed · 21–22 new · 23 transformed · 24 new · 25 transformed · 26 new · 27 repeats every 4
+  28 transformed · 29 silent · 30–31 new · 32 transformed · 33–34 new · 35 silent · 36–38 new · 39 transformed
+  40 new · 41 transformed · 42 new · 43 transformed · 44 new · 45 transformed · 46–49 new · 50 transformed
+  51 new · 52 transformed · 53 new · 54 transformed · 55–59 new · 60–61 transformed · 62 new · 63 transformed
+  64–75 new · 76–78 transformed · 79–80 new · 81 repeats every 4 · 82 transformed · 83–84 new · 85 transformed
+  86 repeats every 2 · 87 new · 88 transformed · 89–90 repeats every 4 · 91–93 new · 94 repeats every 2
+  95 transformed · 96–97 new · 98 repeats every 4 · 99–100 new · 101 recurs · 102 transformed · 103 recurs
+  104 new · 105 transformed · 106 recurs · 107 transformed · 108 silent · 109 transformed · 110–111 new
+  112–113 transformed · 114 new · 115 transformed · 116 repeats every 4 · 117 new · 118 recurs
+  119–120 transformed · 121 recurs · 122–124 transformed · 125 repeats every 4 · 126 transformed
+
+channel 3: 1091 notes, 35–78
+  1 new · 2–5 transformed · 6–37 repeats every 4 · 38 silent · 39 new · 40–41 transformed · 42 repeats every 2
+  43 repeats every 4 · 44 repeats every 2 · 45 repeats every 4 · 46 repeats every 2 · 47 repeats every 4
+  48 repeats every 2 · 49 repeats every 4 · 50 repeats every 2 · 51 repeats every 4 · 52 repeats every 2
+  53 repeats every 4 · 54 repeats every 2 · 55 repeats every 4 · 56 repeats every 2 · 57 repeats every 4
+  58 repeats every 2 · 59 repeats every 4 · 60 repeats every 2 · 61 repeats every 4 · 62 repeats every 2
+  63 repeats every 4 · 64 repeats every 2 · 65 repeats every 4 · 66 repeats every 2 · 67 repeats every 4
+  68 repeats every 2 · 69 repeats every 4 · 70 repeats every 2 · 71 repeats every 4 · 72 repeats every 2
+  73 repeats every 4 · 74 repeats every 2 · 75 silent · 76–79 transformed · 80–99 repeats every 4 · 100 silent
+  101–104 recurs · 105–125 repeats every 4 · 126 new
+
+All channels, bars sounding: repeats 48%, recurs 4%, transformed 20%, new 27%
+
+By minute: notes, distinct pitches, channels sounding
+  0:00   414 notes   17 pitches  2 channels
+  1:00   315 notes   23 pitches  2 channels
+  2:00   188 notes   16 pitches  2 channels
+  3:00   269 notes   26 pitches  2 channels
+  4:00   365 notes   20 pitches  2 channels
+  5:00   156 notes   15 pitches  2 channels

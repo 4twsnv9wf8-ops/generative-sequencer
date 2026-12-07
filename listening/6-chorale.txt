@@ -1,0 +1,14 @@
+Chorale
+
+Pärt and counterpoint, slow: a sparse four-bar line between T-voices below and above; harmonized as a chorale; answered, against a counter-line and a canon of it; the tintinnabuli again, over the chorale.
+
+Key B aeolian, 4/4, 60 bpm. Theme: motif, sparse, 4 bars (shape 21, surface 22).
+About 5 min 7 s.
+
+Form
+1. Tintinnabuli: 20 bars, B aeolian, the theme; T-voice, T-voice; into the next: Crossfade, 2 bars
+2. Chorale: 20 bars, B aeolian, the theme; Harmonize, T-voice; into the next: Crossfade, 2 bars
+3. Counterpoint: 20 bars, B aeolian, the theme answered; Counter-line, Canon; into the next: Crossfade, 2 bars
+4. Tintinnabuli again: 16 bars, B aeolian, the theme; T-voice, T-voice, Harmonize
+
+The passage file opens in the app (Library, Passages) at the bar it was kept, as it was then.

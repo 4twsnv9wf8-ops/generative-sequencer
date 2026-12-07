@@ -494,7 +494,7 @@ final class ComposeModel: ObservableObject {
         for f in players where f.source == id && entering[f.id] == nil {
             switch f.technique {
             case .phase:
-                if let v = voices(f, seq).first, let ph = plays(id) { _ = seq.setPhrase(v, ph, when: when) }
+                if let v = voices(f, seq).first, let ph = plays(id) { _ = seq.setPhrase(v, ph, when: when, inPlace: auditioning) }
                 propagate(f.id, seq, when: when)
             case .process:
                 guard let l = f.lane, let ph = plays(id) else { continue }
@@ -634,6 +634,17 @@ final class ComposeModel: ObservableObject {
     @Published var sectionGoing: Int?                 // asked for, landing at the next bar line
     @Published var sectionBar = 0                     // bars into the section playing
     @Published var transit: Transit?                  // a transition under way (Accumulate, Dissolve, Suspend)
+    /// The territory open (docs/TERRITORY.md): its section, as the section was when entered (for Back), the places
+    /// left (for Undo), the place last asked for and the one sounding. While it is open the section loops.
+    @Published var territoryOpen: Int?
+    var territoryEntry: Section?
+    @Published var territoryUndo: [[Int]] = []
+    @Published var territorySent: [Int] = [0, 0]
+    @Published var territorySounding: [Int] = [0, 0]
+    @Published var territoryTrail: [[Int]] = []
+    var loopSection: Int?
+    /// Changes land on the beat, in place, while a territory is open; at the bar line otherwise.
+    var auditioning: Bool { territoryOpen != nil }
     @Published var heldOut: Set<Int> = []             // players a transition keeps silent for now
     @Published var wear: Wear?                        // how the line held up when last tried (Line)
     @Published var passages: [Passage] = ComposeModel.loadPassages()   // passages kept, newest first (Library)
@@ -787,6 +798,18 @@ final class ComposeModel: ObservableObject {
         guard let p = lanes[i].phrase else { return }
         adopt(i, p.answered(), "Question and answer", seq)
     }
+    /// Augmentation: the line at half speed, twice as long (within eight bars).
+    func augment(_ i: Int, _ seq: Sequencer) {
+        guard let p = lanes[i].phrase else { return }
+        guard let a = p.scaled(2, 1) else { lanes[i].status = "It cannot grow longer"; return }
+        adopt(i, a, "Augmented", seq)
+    }
+    /// Diminution: the line at twice the speed, stated twice, so that it keeps its length.
+    func diminish(_ i: Int, _ seq: Sequencer) {
+        guard let p = lanes[i].phrase else { return }
+        guard let d = p.scaled(1, 2, restate: true) else { lanes[i].status = "It cannot be quicker"; return }
+        adopt(i, d, "Diminished, stated twice", seq)
+    }
     /// Nothing waiting goes ahead: what plays goes on as it is.
     func hold(_ i: Int, _ seq: Sequencer) {
         let v = lanes[i].voice
@@ -889,7 +912,7 @@ final class ComposeModel: ObservableObject {
         lanes[i].process.stage = s
         lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
         guard lanes[i].voice >= 0, entering[lanes[i].player] == nil else { return }
-        _ = seq.setPhrase(lanes[i].voice, s, when: when)
+        _ = seq.setPhrase(lanes[i].voice, s, when: when, inPlace: auditioning)
         propagate(lanes[i].player, seq, when: when)
     }
     func setProcess(_ i: Int, _ k: ProcessKind, _ seq: Sequencer) {
@@ -947,6 +970,7 @@ final class ComposeModel: ObservableObject {
     /// Called as the music moves: a process going by itself hands over its next stage during the last repeat
     /// of the one playing, so the change lands exactly where the pattern comes round.
     func tick(_ seq: Sequencer) {
+        territoryHeard(seq)
         guard seq.state.playing else { return }
         for p in players where p.technique == .ostinato && p.ostAuto && entering[p.id] == nil {
             guard let v = voices(p, seq).first, seq.state.voices.indices.contains(v), let i = pi(p.id) else { continue }
@@ -1143,9 +1167,9 @@ final class ComposeModel: ObservableObject {
         players[i].reading = h
         let vs = voices(players[i], seq)
         guard vs.count == 3, entering[id] == nil else { return }
-        _ = seq.setPhrase(vs[0], h.upper, when: when)
-        _ = seq.setPhrase(vs[1], h.middle, when: when)
-        _ = seq.setPhrase(vs[2], h.bass, when: when)
+        _ = seq.setPhrase(vs[0], h.upper, when: when, inPlace: auditioning)
+        _ = seq.setPhrase(vs[1], h.middle, when: when, inPlace: auditioning)
+        _ = seq.setPhrase(vs[2], h.bass, when: when, inPlace: auditioning)
         seq.hold(vs[2], chordRoots: h.chords.map(\.root), slot: max(1, h.slotLen / (Phrase.tpq / 4)))
         refollow(seq)
     }
@@ -2112,6 +2136,8 @@ private struct LaneView: View {
                 act("Develop", "arrow.up.right") { model.develop(index, seq) }
                 act("Simplify", "minus") { model.simplify(index, seq) }
                 act("Answer", "arrowshape.turn.up.left") { model.answer(index, seq) }
+                act("Augment", "arrow.left.and.right") { model.augment(index, seq) }
+                act("Diminish", "arrow.right.and.line.vertical.and.arrow.left") { model.diminish(index, seq) }
                 act("Hold", "pause") { model.hold(index, seq) }
                 act("Undo", "arrow.uturn.backward") { model.undo(index, seq) }
                 act("Keep", "tray.and.arrow.down") { model.keep(index) }
@@ -3558,6 +3584,8 @@ private struct ScoreSurface: View {
                 word("Develop") { model.develop(i, seq) }
                 word("Simplify") { model.simplify(i, seq) }
                 word("Answer") { model.answer(i, seq) }
+                word("Augment") { model.augment(i, seq) }
+                word("Diminish") { model.diminish(i, seq) }
                 word("Hold") { model.hold(i, seq) }
                 Spacer()
                 word("Undo") { model.undo(i, seq) }
@@ -4635,10 +4663,11 @@ extension ComposeModel {
         var bars = 8
         var transition = 0
         var way: Way?                    // how the bars of transition are used (nil: a crossfade)
+        var territory: Territory?        // its place in its musical territory (docs/TERRITORY.md); nil: never entered
         static func == (a: Section, b: Section) -> Bool {
             a.id == b.id && a.name == b.name && a.from == b.from && a.bars == b.bars && a.transition == b.transition && a.way == b.way
                 && a.saved.players.count == b.saved.players.count && a.saved.tempo == b.saved.tempo && a.saved.beats == b.saved.beats
-                && a.saved.tonic == b.saved.tonic && a.saved.scale == b.saved.scale
+                && a.saved.tonic == b.saved.tonic && a.saved.scale == b.saved.scale && a.territory == b.territory
         }
         var beats: Int { saved.beats ?? 4 }
         var tempo: Int { Int((saved.tempo ?? 80).rounded()) }
@@ -4931,6 +4960,7 @@ extension ComposeModel {
         guard seq.state.playing, let k = sectionPlaying, sectionGoing == nil, form.indices.contains(k) else { return }
         sectionBar += 1
         let n = form[k].bars
+        if loopSection == k { if n > 0 && sectionBar >= n { sectionBar = 0 }; return }   // a territory open: it stays
         if n > 0 && sectionBar >= max(0, n - 1 - lead(k)), let next = after(k), next != k { goToSection(next, seq) }
     }
 }
@@ -4984,6 +5014,9 @@ struct FormView: View {
             .padding(.horizontal, 48).padding(.top, 22).padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
+        .fullScreenCover(isPresented: Binding(get: { model.territoryOpen != nil }, set: { if !$0 && model.territoryOpen != nil { model.territoryBack(seq) } })) {
+            TerritoryView().environmentObject(seq).environmentObject(model)
+        }
         .ask(Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), palette: c) {
             Ask(title: "Rename the section", field: $newName,
                 choices: [.init(label: "Rename") { if let i = renaming { model.renameSection(i, newName) } }])
@@ -5068,6 +5101,9 @@ struct FormView: View {
                 if model.source(of: s) != nil {
                     word("Take again from \(s.from)", id: "form.again.\(i)", quiet: true) { model.takeAgain(i) }
                 }
+                word("Enter its territory", id: "form.territory.\(i)") { model.enterTerritory(i, seq) }
+                DepartureGlyph(territory: s.territory)
+                word("Hear it in context", id: "form.context.\(i)", quiet: true) { model.hearInContext(i, seq) }
                 word("Take what plays now", id: "form.now.\(i)", quiet: true) { model.takeNow(i) }
                 Spacer()
             }
@@ -5680,7 +5716,22 @@ extension ComposeModel {
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
+    /// The listening examples' passages (presets/listening, docs/LISTENING.md), put among the passages once each:
+    /// one deleted stays deleted.
+    private static func seedListeningExamples() {
+        guard let dir = Bundle.main.url(forResource: "presets", withExtension: nil)?.appendingPathComponent("listening"),
+              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        var seeded = Set(UserDefaults.standard.stringArray(forKey: "listeningSeeded") ?? [])
+        for f in files where f.lastPathComponent.hasSuffix(".passage") {
+            guard let d = try? Data(contentsOf: f), let k = try? JSONDecoder().decode(Passage.self, from: d),
+                  !seeded.contains(k.id.uuidString) else { continue }
+            try? d.write(to: passageFolder.appendingPathComponent("\(k.id.uuidString).json"), options: .atomic)
+            seeded.insert(k.id.uuidString)
+        }
+        UserDefaults.standard.set(Array(seeded), forKey: "listeningSeeded")
+    }
     static func loadPassages() -> [Passage] {
+        seedListeningExamples()
         let files = (try? FileManager.default.contentsOfDirectory(at: passageFolder, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }
             .compactMap { try? JSONDecoder().decode(Passage.self, from: Data(contentsOf: $0)) }
@@ -5755,5 +5806,941 @@ extension ComposeModel {
     func deletePassage(_ k: Passage) {
         try? FileManager.default.removeItem(at: Self.passageFolder.appendingPathComponent("\(k.id.uuidString).json"))
         passages.removeAll { $0.id == k.id }
+    }
+}
+
+// MARK: - Listening examples (docs/LISTENING.md, "Examples")
+
+/// `-listening [1,3,…] [-exampleSeconds s]`, for the simulator: each example built as a person would on Line,
+/// Arrange and Form (a theme, sections from arrangements, transitions), its form played in real time with Record on,
+/// a passage kept near its start, and the recording (MIDI), the passage and a description written to
+/// Documents/Listening. Phase players are sent off (Go) once in each section, as a performer would.
+@MainActor
+enum Listening {
+    static var wanted: Bool { ProcessInfo.processInfo.arguments.contains("-listening") }
+    static func arg(_ name: String) -> String? {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: name), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }
+    enum Line {
+        case theme, developed(Int, UInt32), answered, simplified, more(UInt32)
+        var words: String {
+            switch self {
+            case .theme: "the theme"
+            case .developed(let n, _): "the theme developed (\(n) step\(n == 1 ? "" : "s"))"
+            case .answered: "the theme answered"
+            case .simplified: "the theme simplified"
+            case .more: "the theme said another way (More)"
+            }
+        }
+    }
+    struct Sec {
+        var name: String
+        var bars: Int
+        var transition = 0
+        var way: ComposeModel.Way? = nil
+        var tonic: Int? = nil
+        var scale: String? = nil
+        var tempo: Double? = nil
+        var line = Line.theme
+        var melodyMuted = false
+        var process: ComposeModel.ProcessKind? = nil
+        var players: [(Technique, (inout Player) -> Void)]
+        var relations: [(Int, Int, Relation.Kind, Bool)] = []   // listener, to: places in the line-up (0 the melody)
+    }
+    struct Example {
+        var slug: String, name: String, about: String
+        var tonic: Int, scale: String, beats: Int, tempo: Double
+        var kind: Phrase.Kind, character: Phrase.Character, bars: Int, shape: UInt32, surface: UInt32
+        var sections: [Sec]
+        var seconds: Double {
+            sections.reduce(0) { $0 + Double($1.bars * beats) * 60 / ($1.tempo ?? tempo) } + 3
+        }
+    }
+
+    static let all: [Example] = [
+        Example(slug: "1-drift", name: "Drift",
+                about: "Reich: a one-bar driving figure against a copy of itself that drifts out of line; a build-up below and a T-voice join; the figure is developed and canoned; the drift returns with the theme.",
+                tonic: 4, scale: "dorian", beats: 4, tempo: 108, kind: .ostinato, character: .driving, bars: 1, shape: 41, surface: 42,
+                sections: [
+                    Sec(name: "Unison and drift", bars: 32, players: [(.phase, { _ in })]),
+                    Sec(name: "Built below", bars: 40, transition: 4, way: .dissolve, process: .build,
+                        players: [(.phase, { _ in }), (.process, { $0.octave = -1 }), (.tvoice, { $0.tint = 1 })]),
+                    Sec(name: "Turned", bars: 32, transition: 2, line: .developed(2, 31),
+                        players: [(.phase, { _ in }), (.canon, { $0.canonBeats = 3; $0.canonOctave = 1 })]),
+                    Sec(name: "Unison again", bars: 32, players: [(.phase, { _ in }), (.tvoice, { $0.tint = 0 })]),
+                ]),
+        Example(slug: "2-cells", name: "Cells",
+                about: "Glass: a two-bar figure in growing cells over a bass line; a second process builds up below; a suspension into F lydian, the figure developed and harmonized in pulses; the cells return in A.",
+                tonic: 9, scale: "aeolian", beats: 4, tempo: 138, kind: .ostinato, character: .driving, bars: 2, shape: 181, surface: 182,
+                sections: [
+                    Sec(name: "Cells", bars: 40, transition: 4, way: .accumulate,
+                        players: [(.process, { _ in }), (.second, { $0.octave = -1 })]),
+                    Sec(name: "Building", bars: 48, transition: 2, way: .suspend,
+                        players: [(.process, { _ in }), (.process, { $0.octave = -2 }), (.second, { $0.octave = -1 })]),
+                    Sec(name: "Away", bars: 40, transition: 2, tonic: 5, scale: "lydian", line: .developed(1, 41),
+                        players: [(.process, { _ in }), (.harmony, { $0.harmony.texture = 1 })]),
+                    Sec(name: "Cells again", bars: 40,
+                        players: [(.process, { _ in }), (.second, { $0.octave = -1 }), (.tvoice, { $0.tint = 1 })]),
+                ]),
+        Example(slug: "3-gymnopedie", name: "Gymnopédie",
+                about: "Satie: a tender four-bar line taken as a motif, stated phrase by phrase with silence between, in the manner of a Gymnopédie, over the line harmonized in pulsed chords below (the line itself silent); then a Gnossienne in D dorian over modal chords; an Ogive on the line said another way, over a pedal reading; the Gymnopédie again, developing often.",
+                tonic: 2, scale: "ionian", beats: 3, tempo: 70, kind: .motif, character: .tender, bars: 4, shape: 101, surface: 102,
+                sections: [
+                    Sec(name: "Gymnopédie", bars: 36, transition: 2, melodyMuted: true, players: [(.satie, { $0.satieManner = 0 }), (.harmony, { $0.harmony.texture = 1; $0.octave = -1 })]),
+                    Sec(name: "Gnossienne", bars: 36, transition: 2, scale: "dorian", melodyMuted: true, players: [(.satie, { $0.satieManner = 1 }), (.harmony, { $0.harmony.style = 1; $0.octave = -1 })]),
+                    Sec(name: "Ogive", bars: 24, transition: 2, line: .more(33), melodyMuted: true, players: [(.satie, { $0.satieManner = 2 }), (.harmony, { $0.harmony.style = 3; $0.octave = -1 })]),
+                    Sec(name: "Gymnopédie again", bars: 28, melodyMuted: true, players: [(.satie, { $0.satieManner = 0; $0.satieDevelops = 2 }), (.harmony, { $0.harmony.texture = 1; $0.octave = -1 })]),
+                ]),
+        Example(slug: "4-rewriting", name: "Rewriting",
+                about: "Markov, in 5/4: a line of its own learned from the melody's manner, making room for it, under a T-voice; then always new and straying, with a counter-line; thinned to the line simplified; home, looping.",
+                tonic: 7, scale: "mixolydian", beats: 5, tempo: 96, kind: .motif, character: .contemplative, bars: 2, shape: 161, surface: 162,
+                sections: [
+                    Sec(name: "Learning", bars: 32, transition: 4, way: .accumulate,
+                        players: [(.markov, { $0.mkChange = 1; $0.mkNovelty = 1; $0.octave = -1 }), (.tvoice, { $0.tint = 1 })],
+                        relations: [(1, 0, .makesRoom, false)]),
+                    Sec(name: "Straying", bars: 32, transition: 4, way: .dissolve, line: .developed(1, 51),
+                        players: [(.markov, { $0.mkChange = 2; $0.mkNovelty = 2; $0.octave = -1 }), (.counter, { _ in }), (.tvoice, { $0.tint = 1 })],
+                        relations: [(1, 0, .makesRoom, true)]),
+                    Sec(name: "Thinning", bars: 20, transition: 2, line: .simplified,
+                        players: [(.markov, { $0.mkChange = 1; $0.mkNovelty = 0; $0.octave = -1 })]),
+                    Sec(name: "Home", bars: 24, players: [(.markov, { $0.mkChange = 0; $0.mkNovelty = 0; $0.octave = -1 }), (.tvoice, { $0.tint = 1 })]),
+                ]),
+        Example(slug: "5-delay", name: "Delay",
+                about: "Frahm: an ostinato thinned for a dotted-eighth delay (echoes written as notes), developing by itself, over a plainer one with a held pedal; the line enters; a suspension into B♭ lydian with the line developed; the return to D.",
+                tonic: 2, scale: "aeolian", beats: 4, tempo: 84, kind: .motif, character: .tender, bars: 2, shape: 281, surface: 282,
+                sections: [
+                    Sec(name: "Ostinato alone", bars: 20, transition: 2, melodyMuted: true, players: ostinatos),
+                    Sec(name: "The line enters", bars: 32, transition: 4, way: .suspend, players: ostinatos),
+                    Sec(name: "Elsewhere", bars: 24, transition: 2, tonic: 10, scale: "lydian", line: .developed(1, 63),
+                        players: ostinatos + [(.tvoice, { $0.tint = 1 })]),
+                    Sec(name: "Return", bars: 28, players: ostinatos),
+                ]),
+        Example(slug: "6-chorale", name: "Chorale",
+                about: "Pärt and counterpoint, slow: a sparse four-bar line between T-voices below and above; harmonized as a chorale; answered, against a counter-line and a canon of it; the tintinnabuli again, over the chorale.",
+                tonic: 11, scale: "aeolian", beats: 4, tempo: 60, kind: .motif, character: .sparse, bars: 4, shape: 21, surface: 22,
+                sections: [
+                    Sec(name: "Tintinnabuli", bars: 20, transition: 2, players: [(.tvoice, { $0.tint = 0 }), (.tvoice, { $0.tint = 1 })]),
+                    Sec(name: "Chorale", bars: 20, transition: 2, players: [(.harmony, { _ in }), (.tvoice, { $0.tint = 1 })]),
+                    Sec(name: "Counterpoint", bars: 20, transition: 2, line: .answered,
+                        players: [(.counter, { _ in }), (.canon, { $0.source = -1; $0.canonBeats = 4; $0.canonOctave = 2 })]),
+                    Sec(name: "Tintinnabuli again", bars: 16, players: [(.tvoice, { $0.tint = 0 }), (.tvoice, { $0.tint = 1 }), (.harmony, { _ in })]),
+                ]),
+    ]
+    static let ostinatos: [(Technique, (inout Player) -> Void)] = [
+        (.ostinato, { $0.ost.pulses = 9; $0.delayTime = 3; $0.delayRepeats = 2; $0.delayMIDI = true; $0.ostAuto = true }),
+        (.ostinato, { $0.ost.vocab = [0, 4]; $0.ost.pulses = 5; $0.ost.accents = [1, 0, 0]; $0.octave = -1; $0.pedalHeld = true }),
+    ]
+
+    static var folder: URL {
+        let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Listening", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+
+    static func run(_ app: AppModel, _ model: ComposeModel) async {
+        try? await Task.sleep(for: .seconds(2))
+        guard let seq = app.sequencer else { print("LISTENING FAIL no sequencer"); return }
+        let which = arg("-listening").map { $0.split(separator: ",").compactMap { Int($0) } } ?? []
+        let cap = arg("-exampleSeconds").flatMap(Double.init)
+        for (n, e) in all.enumerated() where which.isEmpty || which.contains(n + 1) {
+            guard model.buildExample(e, app) else { print("LISTENING FAIL \(e.slug) not built"); continue }
+            app.page = .perform
+            try? await Task.sleep(for: .seconds(1))
+            seq.record(true)
+            model.playForm(seq)
+            let total = cap ?? e.seconds
+            let start = Date()
+            var kept: Int?, sent = Set<Int>()
+            print("LISTENING \(e.slug) playing \(Int(total)) s, \(model.form.count) sections")
+            while Date().timeIntervalSince(start) < total {
+                try? await Task.sleep(for: .milliseconds(200))
+                if let k = model.sectionPlaying, model.transit == nil, model.sectionBar >= 1, !sent.contains(k) {
+                    sent.insert(k)                                             // the phase players sent off, once a section
+                    for p in model.players where p.technique == .phase {
+                        for v in model.voices(p, seq) { seq.phase(v, .go) }
+                    }
+                }
+                if kept == nil, model.sectionPlaying == 0, model.sectionBar >= 4, !model.keeping {
+                    kept = model.passages.count
+                    model.keepPassage(seq)
+                }
+            }
+            seq.stop()
+            try? await Task.sleep(for: .milliseconds(300))
+            let midi = seq.recordingMIDI()
+            seq.record(false)
+            let dir = folder
+            if let midi { try? midi.write(to: dir.appendingPathComponent("\(e.slug).mid")) }
+            if var p = model.passages.first(where: { $0.piece == e.name }) {
+                p.name = "Example \(n + 1): \(e.name), bar \(p.bar + 1)"
+                p.notes = e.about
+                let enc = JSONEncoder()
+                enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+                if let d = try? enc.encode(p) { try? d.write(to: dir.appendingPathComponent("\(e.slug).passage")) }
+            }
+            try? describe(e, model).write(to: dir.appendingPathComponent("\(e.slug).txt"), atomically: true, encoding: .utf8)
+            print("LISTENING \(e.slug) done: midi \(midi?.count ?? 0) bytes, passage \(model.passages.contains { $0.piece == e.name } ? "kept" : "MISSING")")
+            model.savePiece(e.name, seq)
+        }
+        print("LISTENING DONE")
+    }
+
+    static func describe(_ e: Example, _ model: ComposeModel) -> String {
+        var s = "\(e.name)\n\n\(e.about)\n\n"
+        s += "Key \(ComposeModel.noteName(e.tonic)) \(e.scale), \(e.beats)/4, \(Int(e.tempo)) bpm. "
+        s += "Theme: \(e.kind.name.lowercased()), \(e.character.name.lowercased()), \(e.bars) bar\(e.bars == 1 ? "" : "s") (shape \(e.shape), surface \(e.surface)).\n"
+        s += "About \(Int(e.seconds / 60)) min \(Int(e.seconds) % 60) s.\n\nForm\n"
+        for (i, x) in e.sections.enumerated() {
+            let key = x.tonic.map { ComposeModel.noteName($0) } ?? ComposeModel.noteName(e.tonic)
+            s += "\(i + 1). \(x.name): \(x.bars) bars, \(key) \(x.scale ?? e.scale), \(x.line.words)"
+            s += x.melodyMuted ? " (the melody silent)" : ""
+            s += "; " + x.players.map { $0.0.name }.joined(separator: ", ")
+            if x.transition > 0 { s += "; into the next: \((x.way ?? .crossfade).name), \(x.transition) bars" }
+            s += "\n"
+        }
+        s += "\nThe passage file opens in the app (Library, Passages) at the bar it was kept, as it was then.\n"
+        return s
+    }
+}
+
+extension ComposeModel {
+    /// An example built through the model, as the pages would: a new piece, its key, meter and theme; for each
+    /// section a line-up, the line it plays, kept as an arrangement and added to the form.
+    fileprivate func buildExample(_ e: Listening.Example, _ app: AppModel) -> Bool {
+        guard let seq = app.sequencer else { return false }
+        if seq.state.playing { seq.stop() }
+        newPiece(app)
+        piece = e.name
+        arrangements = []
+        form = []
+        relations = []
+        formEnd = .stay
+        setMeter(e.beats, seq)
+        keyChoose(seq, tonic: e.tonic, scale: e.scale)
+        seq.setTempo(e.tempo)
+        lanes[0].kind = e.kind
+        lanes[0].character = e.character
+        lanes[0].bars = e.bars
+        let theme = Phrase.generate(e.kind, e.character, bars: e.bars, beatsPerBar: e.beats, shape: e.shape, surface: e.surface)
+        for s in e.sections {
+            keyChoose(seq, tonic: s.tonic ?? e.tonic, scale: s.scale ?? e.scale)
+            var line = theme
+            switch s.line {
+            case .theme: break
+            case .developed(let n, let seed):
+                for k in 0..<n { if let d = line.developed(seed: seed &+ UInt32(k)) { line = d.0 } }
+            case .answered: line = theme.answered()
+            case .simplified: line = theme.simplified() ?? theme
+            case .more(let seed): line = theme.more(surface: seed)
+            }
+            lineUp(LineUp(id: s.name, about: "", players: s.players), seq)
+            adoptNow(0, line, "Example", seq, remember: false)
+            if let i = pi(0) { players[i].muted = s.melodyMuted }
+            if let k = s.process {
+                for i in lanes.indices where i > 0 && player(lanes[i].player)?.technique == .process {
+                    lanes[i].process.kind = k
+                    lanes[i].process.auto = true
+                    if k == .build && lanes[i].process.seed == 0 { lanes[i].process.seed = UInt32(i) &* 7919 }
+                }
+            }
+            for (a, b, kind, much) in s.relations where players.indices.contains(a) && players.indices.contains(b) {
+                setRelation(players[a].id, players[b].id, kind, much: much, seq)
+            }
+            rebuild(seq)
+            keepArrangement(s.name)
+            guard let a = arrangements.first(where: { $0.name == s.name }) else { return false }
+            addSection(from: a)
+            let k = form.count - 1
+            form[k].saved.tempo = s.tempo ?? e.tempo
+            form[k].saved.beats = e.beats
+            setSectionBars(k, s.bars)
+            if let w = s.way { setWay(k, w) }
+            setTransition(k, s.transition)
+            if let w = s.way, s.transition > 0 { form[k].way = w == .crossfade ? nil : w }
+        }
+        return !form.isEmpty
+    }
+}
+
+// MARK: - Musical territory (docs/TERRITORY.md)
+
+extension ComposeModel {
+    /// A section's place in its territory: its Home (the line, the key and the Harmonize readings it had when it was
+    /// first entered), the seed its transformations draw on, and where it stands. Every place is made afresh from
+    /// Home, so Home is never lost and a place always means the same music.
+    struct Territory: Codable, Equatable {
+        var home: Phrase
+        var tonic: Int
+        var scale: String
+        var readings: [Reading] = []
+        var seed: UInt32
+        var x = 0                        // Rhythm (right, +) or Time (left, −): steps
+        var y = 0                        // Harmony (up, +) or Material (down, −): steps
+        struct Reading: Codable, Equatable { var player: Int; var settings: HarmonySettings }
+
+        /// How far each direction reaches (its chain of steps), and the outermost ring: a place is at most four steps
+        /// from Home, and only adjacent directions combine.
+        static let harmonyReach = 4, rhythmReach = 3, materialReach = 4, timeReach = 3, ring = 4
+        static func valid(_ x: Int, _ y: Int) -> Bool {
+            abs(x) + abs(y) <= ring && (x >= 0 ? x <= rhythmReach : -x <= timeReach) && (y >= 0 ? y <= harmonyReach : -y <= materialReach)
+        }
+        static let places: [(Int, Int)] = (-ring...ring).flatMap { y in (-ring...ring).compactMap { x in valid(x, y) ? (x, y) : nil } }
+        var steps: Int { abs(x) + abs(y) }
+        /// "H2 · R1", or "Home".
+        static func label(_ x: Int, _ y: Int) -> String {
+            var p: [String] = []
+            if y > 0 { p.append("H\(y)") }
+            if y < 0 { p.append("M\(-y)") }
+            if x > 0 { p.append("R\(x)") }
+            if x < 0 { p.append("T\(-x)") }
+            return p.isEmpty ? "Home" : p.joined(separator: " · ")
+        }
+    }
+
+    /// What a place plays: its line, its key, its Harmonize readings, and in words what was done to Home.
+    struct Realized: Equatable {
+        var line: Phrase
+        var tonic: Int
+        var scale: String
+        var readings: [Territory.Reading]
+        var words: [String]
+    }
+    /// The seven modes from brightest to darkest: a step along them changes one note of the scale.
+    static let brightness = ["lydian", "ionian", "mixolydian", "dorian", "aeolian", "phrygian", "locrian"]
+
+    /// A place made from Home, always in one order (material, then rhythm or time on the line; harmony on the key and
+    /// the readings), each operation seeded by the territory's seed and its step: the same place is the same music,
+    /// whichever way it was reached.
+    static func realize(_ t: Territory, _ x: Int, _ y: Int) -> Realized {
+        var line = t.home, words: [String] = []
+        if y < 0 {                                                          // Material: development, step by step
+            let chain: [Phrase.Step] = [.ornament, .sequence, .fragment, .turnedEnding]
+            let spare: [Phrase.Step] = [.newEnding, .octave, .sequence, .ornament, .fragment]
+            for k in 0..<min(-y, chain.count) {
+                let s = t.seed &+ UInt32(101 * (k + 1))
+                for st in [chain[k]] + spare {
+                    if let d = line.developed(st, seed: s) { line = d; words.append(stepName(st)); break }
+                }
+            }
+        }
+        if x > 0 {                                                          // Rhythm: syncopation, displacement, redistribution
+            for k in 0..<min(x, Territory.rhythmReach) {
+                let s = t.seed &+ UInt32(211 * (k + 1))
+                let ops: [(String, (Phrase) -> Phrase?)] = [
+                    ("syncopated", { $0.syncopated(seed: s) }),
+                    ("displaced by an eighth", { $0.displaced(by: Phrase.tpq / 2) }),
+                    ("rhythm redistributed", { $0.developed(.rhythm, seed: s) }),
+                    ("displaced by a sixteenth", { $0.displaced(by: Phrase.tpq / 4) })]
+                for j in 0..<ops.count {
+                    let (name, f) = ops[(k + j) % ops.count]
+                    if let d = f(line) { line = d; words.append(name); break }
+                }
+            }
+        }
+        if x < 0 {                                                          // Time: augmentation, wider at each step
+            let ratio = [(3, 2), (2, 1), (3, 1)][min(-x, Territory.timeReach) - 1]
+            if let d = line.scaled(ratio.0, ratio.1) {
+                let cut = d.length < t.home.length * ratio.0 / ratio.1
+                line = d
+                words.append("augmented ×\(ratio.1 == 1 ? "\(ratio.0)" : "\(ratio.0)/\(ratio.1)")" + (cut ? ", its end left out (eight bars at most)" : ""))
+            }
+        }
+        var tonic = t.tonic, scale = t.scale, readings = t.readings
+        if y > 0 {                                                          // Harmony: the mode, then the key, one note at a time
+            if let i = brightness.firstIndex(of: t.scale) {
+                let darker = brightness.count - 1 - i, brighter = i
+                let dir = brighter > darker ? -1 : darker > brighter ? 1 : (t.seed & 1 == 0 ? 1 : -1)
+                let room = dir < 0 ? brighter : darker, n = min(y, room)
+                scale = brightness[i + dir * n]
+                let beyond = y - n                                          // past the last mode: the tonic by fifths
+                tonic = ((t.tonic + (dir < 0 ? 7 : 5) * beyond) % 12 + 12) % 12
+            } else {
+                let dir = t.seed & 1 == 0 ? 1 : -1
+                tonic = ((t.tonic + (dir < 0 ? 7 : 5) * y) % 12 + 12) % 12
+            }
+            words.insert("\(noteName(tonic)) \(scale)", at: 0)
+            for k in readings.indices {
+                readings[k].settings.seed = t.readings[k].settings.seed &+ UInt32(y)
+                if y >= 2 { readings[k].settings.style = 2 }
+            }
+            if !readings.isEmpty { words.insert(y >= 2 ? "reharmonized, rich" : "reharmonized", at: 1) }
+        }
+        return Realized(line: line, tonic: tonic, scale: scale, readings: readings, words: words)
+    }
+    static func stepName(_ s: Phrase.Step) -> String {
+        switch s {
+        case .sequence: "sequence"
+        case .ornament: "ornament"
+        case .turnedEnding: "turned ending"
+        case .fragment: "fragment"
+        case .newEnding: "new ending"
+        case .octave: "octave"
+        case .rhythm: "rhythm"
+        }
+    }
+    /// A short fingerprint of what a place plays (for tests and the eye): the line's notes and the key.
+    static func digest(_ r: Realized) -> String {
+        var h: UInt64 = 1469598103934665603
+        func mix(_ v: Int) { h = (h ^ UInt64(bitPattern: Int64(v))) &* 1099511628211 }
+        for n in r.line.notes { mix(n.at); mix(n.len); mix(Int(n.degree)); mix(Int(n.alter)) }
+        mix(r.line.length); mix(r.tonic); for u in r.scale.unicodeScalars { mix(Int(u.value)) }
+        return String(h % 0xFFFFFF, radix: 16)
+    }
+
+    // --- the editor ---------------------------------------------------------------------------------------
+    /// The section's territory opened: it plays from its start and loops; its Home is taken the first time.
+    func enterTerritory(_ i: Int, _ seq: Sequencer) {
+        guard form.indices.contains(i) else { return }
+        if form[i].territory == nil {
+            let s = form[i].saved
+            guard let home = s.lanes.first?.phrase else { return }
+            let readings = s.players.filter { $0.technique == .harmony }.map { Territory.Reading(player: $0.id, settings: $0.harmony) }
+            form[i].territory = Territory(home: home, tonic: s.tonic ?? 9, scale: s.scale ?? "aeolian", readings: readings,
+                                          seed: .random(in: 1...UInt32.max))
+        }
+        territoryEntry = form[i]
+        let t = form[i].territory!
+        territoryUndo = []
+        territoryTrail = [[t.x, t.y]]
+        territorySent = [t.x, t.y]
+        territorySounding = [t.x, t.y]
+        territoryOpen = i
+        loopSection = i
+        if seq.state.playing { seq.stop() }
+        goToSection(i, seq)
+        seq.play()
+    }
+    var territory: Territory? { territoryOpen.flatMap { form.indices.contains($0) ? form[$0].territory : nil } }
+    /// To a place: made from Home and heard from the next beat, the line going on where it was.
+    func territoryMove(_ x: Int, _ y: Int, _ seq: Sequencer, remember: Bool = true) {
+        guard let i = territoryOpen, var t = form[i].territory, Territory.valid(x, y), x != t.x || y != t.y else { return }
+        if remember { territoryUndo.append([t.x, t.y]) }
+        t.x = x; t.y = y
+        form[i].territory = t
+        territoryTrail.append([x, y])
+        if territoryTrail.count > 24 { territoryTrail.removeFirst() }
+        territoryApply(Self.realize(t, x, y), seq)
+        territorySent = [x, y]
+    }
+    func territoryHome(_ seq: Sequencer) { territoryMove(0, 0, seq) }
+    func territoryUndoMove(_ seq: Sequencer) {
+        guard let p = territoryUndo.popLast() else { return }
+        territoryMove(p[0], p[1], seq, remember: false)
+    }
+    /// The place kept for this section, and back to Form; the arrangement it came from is untouched.
+    func territoryKeep(_ seq: Sequencer) {
+        guard let i = territoryOpen else { return }
+        let t = form[i].territory
+        takeNow(i)
+        form[i].territory = t
+        territoryClose()
+    }
+    /// Back to Form as the section was when entered: what was tried is let go.
+    func territoryBack(_ seq: Sequencer) {
+        guard let i = territoryOpen, let e = territoryEntry else { return }
+        if let t = e.territory ?? form[i].territory { territoryApply(Self.realize(t, e.territory?.x ?? 0, e.territory?.y ?? 0), seq) }
+        form[i] = e
+        territoryClose()
+    }
+    private func territoryClose() {
+        territoryOpen = nil
+        territoryEntry = nil
+        loopSection = nil
+        territoryUndo = []
+        territoryTrail = []
+    }
+    private func territoryApply(_ r: Realized, _ seq: Sequencer) {
+        if r.tonic != homeTonic || r.scale != homeScale, let k = Self.scaleIndex(r.scale) {
+            homeTonic = r.tonic
+            homeScale = r.scale
+            seq.setKey(tonic: r.tonic, scale: k, .beat)
+        }
+        for rd in r.readings { if let j = pi(rd.player) { players[j].harmony = rd.settings } }
+        wear = nil
+        lanes[0].phrase = r.line
+        var play = r.line
+        if lanes[0].process.kind != .none {
+            let g = lanes[0].process.range(r.line)
+            lanes[0].process.level = min(max(lanes[0].process.level, g.lowerBound), g.upperBound)
+            play = lanes[0].process.apply(r.line)
+            lanes[0].process.stage = play
+        }
+        lanes[0].changed = []
+        if lanes[0].voice >= 0 { _ = seq.setPhrase(lanes[0].voice, play, when: 1, inPlace: true) }
+        propagate(lanes[0].player, seq, when: 1)
+    }
+    /// What is heard: the place asked for, once the line has landed.
+    fileprivate func territoryHeard(_ seq: Sequencer) {
+        guard territoryOpen != nil, territorySounding != territorySent else { return }
+        let v = lanes[0].voice
+        if v >= 0, seq.state.voices.indices.contains(v), !seq.state.voices[v].varPending { territorySounding = territorySent }
+    }
+    /// The section played from the one before it, so that its way in and its way out are heard.
+    func hearInContext(_ i: Int, _ seq: Sequencer) {
+        guard form.indices.contains(i) else { return }
+        if seq.state.playing { seq.stop() }
+        goToSection(max(0, i - 1), seq)
+        seq.play()
+    }
+}
+
+// MARK: - The territory, full screen (docs/TERRITORY.md, "The field")
+
+/// Ink that behaves like ink: seeded, so a mark is the same every time it is drawn (no flicker), over exact geometry.
+fileprivate enum Brush {
+    static func noise(_ i: Int, _ seed: UInt32) -> Double {
+        var h = UInt64(bitPattern: Int64(i)) &* 0x9E3779B97F4A7C15 ^ (UInt64(seed) &* 0xBF58476D1CE4E5B9)
+        h ^= h >> 31; h = h &* 0x94D049BB133111EB; h ^= h >> 29
+        return Double(h % 20001) / 10000 - 1
+    }
+    /// Smooth noise along t (0 … 1).
+    static func smooth(_ t: Double, _ seed: UInt32, knots: Int = 5) -> Double {
+        let x = t * Double(knots), i = Int(floor(x)), f = x - Double(i)
+        let a = noise(i, seed), b = noise(i + 1, seed), s = f * f * (3 - 2 * f)
+        return a + (b - a) * s
+    }
+    static func bezier(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint, _ n: Int = 48) -> [CGPoint] {
+        (0...n).map { k in
+            let t = CGFloat(k) / CGFloat(n), u = 1 - t
+            return CGPoint(x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
+                           y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y)
+        }
+    }
+    /// A line through points (Catmull–Rom), sampled.
+    static func through(_ p: [CGPoint], _ per: Int = 16) -> [CGPoint] {
+        guard p.count > 2 else { return p }
+        var out: [CGPoint] = []
+        for i in 0..<(p.count - 1) {
+            let p0 = p[max(0, i - 1)], p1 = p[i], p2 = p[i + 1], p3 = p[min(p.count - 1, i + 2)]
+            for k in 0..<per {
+                let t = CGFloat(k) / CGFloat(per), t2 = t * t, t3 = t2 * t
+                func f(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> CGFloat {
+                    0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
+                }
+                out.append(CGPoint(x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y)))
+            }
+        }
+        out.append(p[p.count - 1])
+        return out
+    }
+    /// A stroke along points: its width tapered at the ends and breathing along it, as a brush or pen leaves it.
+    static func stroke(_ pts: [CGPoint], width: CGFloat, seed: UInt32, taper: (CGFloat, CGFloat) = (0.2, 0.3), breathe: CGFloat = 0.35,
+                       floor: CGFloat = 0.12) -> Path {
+        var path = Path()
+        guard pts.count > 1 else { return path }
+        var left: [CGPoint] = [], right: [CGPoint] = []
+        let n = pts.count
+        for i in 0..<n {
+            let a = pts[max(0, i - 1)], b = pts[min(n - 1, i + 1)]
+            var dx = b.x - a.x, dy = b.y - a.y
+            let l = max(0.0001, (dx * dx + dy * dy).squareRoot()); dx /= l; dy /= l
+            let t = CGFloat(i) / CGFloat(n - 1)
+            let env = max(floor, min(1, taper.0 > 0 ? t / taper.0 : 1, taper.1 > 0 ? (1 - t) / taper.1 : 1))
+            let w = width * env * (1 + breathe * CGFloat(smooth(Double(t), seed, knots: 4))) / 2
+            left.append(CGPoint(x: pts[i].x - dy * w, y: pts[i].y + dx * w))
+            right.append(CGPoint(x: pts[i].x + dy * w, y: pts[i].y - dx * w))
+        }
+        path.move(to: left[0])
+        for p in left.dropFirst() { path.addLine(to: p) }
+        for p in right.reversed() { path.addLine(to: p) }
+        path.closeSubpath()
+        return path
+    }
+    /// A closed shape around points, its edge moved in and out a little: a mass laid down with a loaded brush.
+    static func mass(_ outline: [CGPoint], wobble: CGFloat, seed: UInt32, knots: Int = 22) -> Path {
+        var path = Path()
+        guard outline.count > 2 else { return path }
+        var c = CGPoint.zero
+        for p in outline { c.x += p.x; c.y += p.y }
+        c.x /= CGFloat(outline.count); c.y /= CGFloat(outline.count)
+        let n = outline.count
+        for i in 0..<n {
+            let p = outline[i], t = Double(i) / Double(n)
+            var dx = p.x - c.x, dy = p.y - c.y
+            let l = max(0.0001, (dx * dx + dy * dy).squareRoot()); dx /= l; dy /= l
+            let o = wobble * CGFloat(smooth(t, seed, knots: knots)) + wobble * 0.25 * CGFloat(noise(i, seed &+ 7))
+            let q = CGPoint(x: p.x + dx * o, y: p.y + dy * o)
+            if i == 0 { path.move(to: q) } else { path.addLine(to: q) }
+        }
+        path.closeSubpath()
+        return path
+    }
+    static func circle(_ c: CGPoint, _ r: CGFloat, _ n: Int = 64) -> [CGPoint] {
+        (0..<n).map { k in let a = Double(k) / Double(n) * 2 * .pi; return CGPoint(x: c.x + r * CGFloat(cos(a)), y: c.y + r * CGFloat(sin(a))) }
+    }
+    /// A rounded rectangle's outline, sampled.
+    static func capsule(_ r: CGRect, _ radius: CGFloat, _ step: CGFloat = 5) -> [CGPoint] {
+        let rr = min(radius, r.width / 2, r.height / 2)
+        var out: [CGPoint] = []
+        let corners = [(CGPoint(x: r.maxX - rr, y: r.minY + rr), -Double.pi / 2), (CGPoint(x: r.maxX - rr, y: r.maxY - rr), 0.0),
+                       (CGPoint(x: r.minX + rr, y: r.maxY - rr), Double.pi / 2), (CGPoint(x: r.minX + rr, y: r.minY + rr), Double.pi)]
+        for (c, a0) in corners {
+            let k = max(4, Int(rr * .pi / 2 / step))
+            for j in 0...k { let a = a0 + Double(j) / Double(k) * .pi / 2; out.append(CGPoint(x: c.x + rr * CGFloat(cos(a)), y: c.y + rr * CGFloat(sin(a)))) }
+        }
+        return out
+    }
+}
+
+/// Where everything is: the field's Home and its unit step, set off-centre for the negative space, and the places.
+fileprivate struct TerritoryLayout {
+    let size: CGSize
+    var wide: Bool { size.width >= size.height }
+    var home: CGPoint { wide ? CGPoint(x: size.width * 0.42, y: size.height * 0.53) : CGPoint(x: size.width * 0.47, y: size.height * 0.45) }
+    var u: CGFloat { min(size.width, size.height) * (wide ? 0.088 : 0.092) }
+    func at(_ x: Int, _ y: Int) -> CGPoint { CGPoint(x: home.x + CGFloat(x) * u, y: home.y - CGFloat(y) * u) }
+    func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: home.x + x * u, y: home.y - y * u) }
+    /// The place nearest a point, if one is near enough.
+    func place(near p: CGPoint) -> (Int, Int)? {
+        let x = Int(((p.x - home.x) / u).rounded()), y = Int(((home.y - p.y) / u).rounded())
+        let q = at(x, y)
+        guard ComposeModel.Territory.valid(x, y), hypot(q.x - p.x, q.y - p.y) < u * 0.62 else { return nil }
+        return (x, y)
+    }
+    /// The loop of the section: a great circle, mostly off the page.
+    var loopCentre: CGPoint { wide ? CGPoint(x: size.width * 1.02, y: size.height * 0.30) : CGPoint(x: size.width * 1.04, y: size.height * 0.10) }
+    var loopRadius: CGFloat { wide ? size.height * 0.36 : size.height * 0.27 }
+    /// The line as it sounds, drawn as a score along the foot of the page.
+    var score: CGRect {
+        wide ? CGRect(x: 48, y: size.height - 132, width: home.x - 2.2 * u - 48, height: 70)
+             : CGRect(x: 48, y: size.height - 210, width: size.width * 0.52, height: 80)
+    }
+}
+
+/// A playable graphic score: the section's territory, entered from Form (docs/TERRITORY.md). Home is the solid
+/// disc; each terrace outward is one more step; up Harmony, right Rhythm, down Material, left Time. Touch or drag
+/// to a place: it is heard from the next beat, the line going on where it was. Keep, and Form has it.
+struct TerritoryView: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @AppStorage("territoryInverted") private var inverted = true
+    @State private var last: [Int]?
+
+    private var c: Palette { inverted ? .inkDark : .inkLight }
+
+    var body: some View {
+        GeometryReader { geo in
+            let L = TerritoryLayout(size: geo.size)
+            ZStack(alignment: .topLeading) {
+                c.ground
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !seq.state.playing)) { tl in
+                    Canvas { g, _ in draw(g, L, uptime: ProcessInfo.processInfo.systemUptime) }
+                        .id(tl.date.timeIntervalSinceReferenceDate > 0)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in touch(L, v.location) }
+                    .onEnded { _ in last = nil })
+                places(L)
+                shell(L)
+            }
+        }
+        .ignoresSafeArea()
+        .environment(\.palette, c)
+        .preferredColorScheme(c.scheme)
+        .statusBarHidden()
+    }
+
+    private func touch(_ L: TerritoryLayout, _ p: CGPoint) {
+        guard let (x, y) = L.place(near: p), last != [x, y] else { return }
+        last = [x, y]
+        model.territoryMove(x, y, seq)
+    }
+
+    /// The places as the accessibility tree sees them (the field itself takes the touches).
+    private func places(_ L: TerritoryLayout) -> some View {
+        ForEach(ComposeModel.Territory.places.indices, id: \.self) { k in
+            let (x, y) = ComposeModel.Territory.places[k]
+            Color.clear.frame(width: 30, height: 30)
+                .position(L.at(x, y))
+                .allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel(ComposeModel.Territory.label(x, y))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { model.territoryMove(x, y, seq) }
+                .accessibilityIdentifier("territory.\(x).\(y)")
+        }
+    }
+
+    // --- the shell: who, where, and Back, Home, Undo, Keep ------------------------------------------------------
+    private func shell(_ L: TerritoryLayout) -> some View {
+        let i = model.territoryOpen ?? 0
+        let s = model.form.indices.contains(i) ? model.form[i] : nil
+        let t = model.territory
+        let r = t.map { ComposeModel.realize($0, $0.x, $0.y) }
+        let pending = model.territorySent != model.territorySounding
+        let steps = t?.steps ?? 0
+        return ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(i + 1)").font(Typeface.number(15)).foregroundStyle(c.quiet)
+                Text(s?.name ?? "").font(Typeface.title(46)).foregroundStyle(c.ink).tracking(Typeface.tight(46))
+                    .accessibilityIdentifier("territory.section")
+                Text("\(s.map { $0.bars == 0 ? "until moved on" : "\($0.bars) bars" } ?? "")  ·  from \(s?.from ?? "")  ·  looping")
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
+            }
+            .padding(.leading, 48).padding(.top, 40)
+            HStack {
+                Spacer()
+                Button { inverted.toggle() } label: {
+                    Text(inverted ? "Light" : "Inverted").font(Typeface.text(13)).foregroundStyle(c.quiet).frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("territory.invert")
+            }
+            .padding(.trailing, 36).padding(.top, 28)
+            VStack(alignment: .trailing, spacing: 6) {
+                Spacer()
+                Text(ComposeModel.Territory.label(t?.x ?? 0, t?.y ?? 0))
+                    .font(Typeface.title(34)).foregroundStyle(c.ink).tracking(Typeface.tight(34))
+                    .accessibilityIdentifier("territory.place")
+                    .accessibilityValue(r.map { ComposeModel.digest($0) } ?? "")
+                Text(steps == 0 ? "the section as it was written" : "\(["", "one step", "two steps", "three steps", "four steps"][min(4, steps)]) from Home")
+                    .font(Typeface.text(14)).foregroundStyle(c.quiet)
+                Text(r?.words.joined(separator: "  ·  ") ?? "")
+                    .font(Typeface.text(14)).foregroundStyle(c.ink).multilineTextAlignment(.trailing)
+                    .frame(maxWidth: L.size.width * 0.36, alignment: .trailing)
+                    .accessibilityIdentifier("territory.words")
+                Text(pending ? "from the next beat" : "sounding").font(Typeface.text(13, .medium))
+                    .foregroundStyle(pending ? c.accent : c.quiet).accessibilityIdentifier("territory.state")
+                HStack(spacing: 26) {
+                    word("Back", "territory.back") { model.territoryBack(seq) }
+                    word("Home", "territory.home") { model.territoryHome(seq) }
+                    word("Undo", "territory.undo") { model.territoryUndoMove(seq) }.disabled(model.territoryUndo.isEmpty)
+                    word("Keep", "territory.keep", strong: true) { model.territoryKeep(seq) }
+                }
+                .padding(.top, 14)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .padding(.trailing, 48).padding(.bottom, 34)
+        }
+    }
+    private func word(_ s: String, _ id: String, strong: Bool = false, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(s).font(Typeface.text(19, strong ? .semibold : .regular)).foregroundStyle(strong ? c.accent : c.ink)
+                .frame(minWidth: 44, minHeight: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityIdentifier(id)
+    }
+
+    // --- the field ------------------------------------------------------------------------------------------
+    private func draw(_ g: GraphicsContext, _ L: TerritoryLayout, uptime: TimeInterval) {
+        guard let t = model.territory else { return }
+        let ink = c.ink, ground = c.ground, accent = c.accent
+        let seed = t.seed
+        let u = L.u
+        let sx = model.territorySounding.first ?? 0, sy = model.territorySounding.last ?? 0
+        let tx = model.territorySent.first ?? 0, ty = model.territorySent.last ?? 0
+        typealias T = ComposeModel.Territory
+
+        // the loop: a great circle, mostly beyond the page; the bars of the section on it; a mass where it has reached
+        if let i = model.territoryOpen, model.form.indices.contains(i) {
+            let bars = max(1, model.form[i].bars == 0 ? 8 : model.form[i].bars)
+            let lc = L.loopCentre, lr = L.loopRadius
+            g.fill(Brush.stroke(Brush.circle(lc, lr, 220) + [Brush.circle(lc, lr, 220)[0]], width: 1.1, seed: seed &+ 3, taper: (0, 0), breathe: 0.5), with: .color(ink.opacity(0.75)))
+            for b in 0..<bars {                                              // a mark for each bar
+                let a = -Double.pi / 2 + Double(b) / Double(bars) * 2 * .pi
+                let p0 = CGPoint(x: lc.x + (lr - 7) * CGFloat(cos(a)), y: lc.y + (lr - 7) * CGFloat(sin(a)))
+                let p1 = CGPoint(x: lc.x + (lr + (b % 4 == 0 ? 14 : 6)) * CGFloat(cos(a)), y: lc.y + (lr + (b % 4 == 0 ? 14 : 6)) * CGFloat(sin(a)))
+                g.fill(Brush.stroke([p0, p1], width: b % 4 == 0 ? 2.2 : 1.2, seed: seed &+ UInt32(b), taper: (0.3, 0.3)), with: .color(ink.opacity(0.8)))
+            }
+            let beats = Double(max(1, seq.state.beatsPerBar))
+            let frac = (Double(model.sectionBar) + (seq.state.beat.truncatingRemainder(dividingBy: beats)) / beats) / Double(bars)
+            let reach = max(0.002, min(1, frac))
+            let n = max(2, Int(reach * 160))
+            let arc = (0...n).map { k -> CGPoint in
+                let a = -Double.pi / 2 + Double(k) / Double(n) * reach * 2 * .pi
+                return CGPoint(x: lc.x + (lr - 18) * CGFloat(cos(a)), y: lc.y + (lr - 18) * CGFloat(sin(a)))
+            }
+            g.fill(Brush.stroke(arc, width: 22, seed: seed &+ 11, taper: (0.05, 0.12), breathe: 0.45), with: .color(ink))
+        }
+
+        // the terraces: each ring one more step from Home, stepped as the places are; hatched by the pair of
+        // directions it combines, the denser the farther
+        for k in stride(from: T.ring, through: 1, by: -1) {
+            let inRing = Set(T.places.filter { abs($0.0) + abs($0.1) <= k }.map { [$0.0, $0.1] })
+            for p in inRing {
+                let (x, y) = (p[0], p[1])
+                let cx = CGFloat(x), cy = CGFloat(y)
+                let edges: [([Int], CGPoint, CGPoint)] = [
+                    ([x + 1, y], L.at(cx + 0.5, cy + 0.5), L.at(cx + 0.5, cy - 0.5)), ([x - 1, y], L.at(cx - 0.5, cy + 0.5), L.at(cx - 0.5, cy - 0.5)),
+                    ([x, y + 1], L.at(cx - 0.5, cy + 0.5), L.at(cx + 0.5, cy + 0.5)), ([x, y - 1], L.at(cx - 0.5, cy - 0.5), L.at(cx + 0.5, cy - 0.5))]
+                for (j, (nb, a, b)) in edges.enumerated() where !inRing.contains(nb) {
+                    let s = seed &+ UInt32(k * 1000 + (x + 8) * 40 + (y + 8) * 3 + j)
+                    let wob = CGFloat(Brush.noise(j, s)) * 0.6
+                    g.fill(Brush.stroke([CGPoint(x: a.x + wob, y: a.y - wob), CGPoint(x: b.x - wob, y: b.y + wob)],
+                                      width: 0.6 + CGFloat(T.ring - k) * 0.45, seed: s, taper: (0.08, 0.08), breathe: 0.5, floor: 0.4),
+                           with: .color(ink.opacity(0.55 + 0.1 * Double(T.ring - k))))
+                }
+            }
+        }
+        for (x, y) in T.places where abs(x) + abs(y) >= 1 {                // the hatching, cell by cell
+            let k = abs(x) + abs(y)
+            let box = CGRect(x: L.at(x, y).x - u / 2 + 3, y: L.at(x, y).y - u / 2 + 3, width: u - 6, height: u - 6)
+            let dir: CGFloat = x == 0 || y == 0 ? 0 : ((x > 0) == (y > 0) ? 1 : -1)
+            let lines = 1 + k
+            var h = Path()
+            for j in 0..<lines {
+                let f = (CGFloat(j) + 0.5) / CGFloat(lines)
+                let jit = CGFloat(Brush.noise(j, seed &+ UInt32(k * 97 + (x + 8) * 13 + (y + 8)))) * 1.5
+                if dir == 0 {
+                    if y == 0 { h.move(to: CGPoint(x: box.minX + f * box.width + jit, y: box.minY + 6)); h.addLine(to: CGPoint(x: box.minX + f * box.width - jit, y: box.maxY - 6)) }
+                    else { h.move(to: CGPoint(x: box.minX + 6, y: box.minY + f * box.height + jit)); h.addLine(to: CGPoint(x: box.maxX - 6, y: box.minY + f * box.height - jit)) }
+                } else {
+                    let a = CGPoint(x: box.minX + f * box.width, y: dir > 0 ? box.maxY : box.minY)
+                    let b = CGPoint(x: box.minX + f * box.width + (dir > 0 ? 1 : 1) * box.width * 0.35, y: dir > 0 ? box.maxY - box.height * 0.35 : box.minY + box.height * 0.35)
+                    h.move(to: CGPoint(x: a.x + jit, y: a.y)); h.addLine(to: b)
+                }
+            }
+            g.stroke(h, with: .color(ink.opacity(0.10 + 0.05 * Double(k))), lineWidth: 0.7)
+        }
+
+        // the four directions: exact through their places, then sweeping out to their names; a bar where each ends
+        let dirs: [(String, Int, Int, Int, CGPoint, CGPoint)] = {
+            let w = L.size.width, h = L.size.height
+            return [("HARMONY", 0, 1, T.harmonyReach, CGPoint(x: L.home.x + w * 0.10, y: 26), CGPoint(x: L.home.x + w * 0.10 + 14, y: 40)),
+                    ("RHYTHM", 1, 0, T.rhythmReach, CGPoint(x: w - 26, y: L.home.y + h * 0.16), CGPoint(x: w - 120, y: L.home.y + h * 0.16 - 26)),
+                    ("MATERIAL", 0, -1, T.materialReach, CGPoint(x: L.home.x + w * 0.16, y: h - 18), CGPoint(x: L.home.x + w * 0.16 + 16, y: h - 40)),
+                    ("TIME", -1, 0, T.timeReach, CGPoint(x: 22, y: L.home.y - h * 0.05), CGPoint(x: 40, y: L.home.y - h * 0.05 - 24))]
+        }()
+        for (k, (name, dx, dy, reach, far, labelAt)) in dirs.enumerated() {
+            let s = seed &+ UInt32(50 + k)
+            let end = L.at(dx * reach, dy * reach)
+            g.fill(Brush.stroke([L.home, end], width: 3.2, seed: s, taper: (0, 0.9), breathe: 0.3, floor: 0.35), with: .color(ink))
+            let nx = CGFloat(-dy), ny = CGFloat(-dx)                         // across the direction (screen y is down)
+            g.fill(Brush.stroke([CGPoint(x: end.x - nx * 11, y: end.y - ny * 11), CGPoint(x: end.x + nx * 11, y: end.y + ny * 11)], width: 4.5, seed: s &+ 1, taper: (0.2, 0.2)),
+                   with: .color(ink))
+            let d = CGPoint(x: CGFloat(dx), y: CGFloat(-dy))
+            let c1 = CGPoint(x: end.x + d.x * u * 1.6, y: end.y + d.y * u * 1.6)
+            let c2 = CGPoint(x: far.x - d.x * u * 0.4 + d.y * u * 1.4, y: far.y - d.y * u * 0.4 + d.x * u * 1.4)
+            g.fill(Brush.stroke(Brush.bezier(CGPoint(x: end.x + d.x * 14, y: end.y + d.y * 14), c1, c2, far, 60), width: 1.6, seed: s &+ 2, taper: (0.1, 0.6), breathe: 0.6),
+                   with: .color(ink.opacity(0.8)))
+            g.draw(Text(name).font(Typeface.text(12, .medium)).tracking(3).foregroundColor(ink), at: labelAt, anchor: .topLeading)
+        }
+
+        // the piece: every section where it stands in its own territory, joined in the order they play
+        if model.form.count > 1, let open = model.territoryOpen {
+            var pts: [CGPoint] = [], at: [(Int, CGPoint)] = []
+            var homeCount = 0
+            for (j, s) in model.form.enumerated() {
+                let (x, y) = j == open ? (sx, sy) : (s.territory?.x ?? 0, s.territory?.y ?? 0)
+                var p = L.at(x, y)
+                if x == 0 && y == 0 && j != open {                          // at Home: round its edge
+                    let a = -2.3 + Double(homeCount) * 0.62
+                    p = CGPoint(x: L.home.x + u * 0.78 * CGFloat(cos(a)), y: L.home.y + u * 0.78 * CGFloat(sin(a)))
+                    homeCount += 1
+                }
+                pts.append(p); at.append((j, p))
+            }
+            g.fill(Brush.stroke(Brush.through(pts, 20), width: 2.4, seed: seed &+ 77, taper: (0.15, 0.2), breathe: 0.7, floor: 0.2), with: .color(ink.opacity(0.62)))
+            for (j, p) in at where j != open {
+                g.fill(Brush.mass(Brush.circle(p, 7.5, 24), wobble: 1.2, seed: seed &+ UInt32(j)), with: .color(ground))
+                g.stroke(Brush.mass(Brush.circle(p, 7.5, 24), wobble: 1.2, seed: seed &+ UInt32(j)), with: .color(ink), lineWidth: 1.3)
+                g.draw(Text("\(j + 1)").font(Typeface.number(11)).foregroundColor(ink), at: CGPoint(x: p.x + 11, y: p.y - 11), anchor: .bottomLeading)
+            }
+        }
+
+        // the gesture: where the hand has been, fading
+        if model.territoryTrail.count > 1 {
+            let pts = model.territoryTrail.map { L.at($0[0], $0[1]) }
+            g.fill(Brush.stroke(Brush.through(pts, 10), width: 1.4, seed: seed &+ 91, taper: (0.9, 0), breathe: 0.4, floor: 0.05), with: .color(ink.opacity(0.4)))
+        }
+
+        // what is in effect: a mass from Home to the place sounding, its edge as a brush leaves it
+        var massPath: Path?
+        if sx != 0 || sy != 0 {
+            let a = L.at(min(0, sx), max(0, sy)), b = L.at(max(0, sx), min(0, sy))
+            let pad = u * 0.34
+            let rect = CGRect(x: min(a.x, b.x) - pad, y: min(a.y, b.y) - pad, width: abs(b.x - a.x) + 2 * pad, height: abs(b.y - a.y) + 2 * pad)
+            let m = Brush.mass(Brush.capsule(rect, pad * 1.1, 4), wobble: u * 0.07, seed: seed &+ UInt32(500 + (sx + 8) * 17 + (sy + 8)))
+            g.fill(m, with: .color(ink.opacity(0.94)))
+            massPath = m
+        }
+        // Home: the theme, a solid disc
+        let homeDisc = Brush.mass(Brush.circle(L.home, u * 0.40, 72), wobble: u * 0.035, seed: seed &+ 5)
+        g.fill(homeDisc, with: .color(ink))
+        g.draw(Text("HOME").font(Typeface.text(9, .semibold)).tracking(2).foregroundColor(ground), at: L.home, anchor: .center)
+
+        // the places: a point each, larger farther out; in ground colour where ink lies under them
+        for (x, y) in T.places where !(x == 0 && y == 0) {
+            let p = L.at(x, y), k = abs(x) + abs(y)
+            let r = 1.6 + CGFloat(k) * 0.55
+            let under = massPath?.contains(p) ?? false
+            g.fill(Brush.mass(Brush.circle(p, r, 14), wobble: 0.35, seed: seed &+ UInt32(k * 31 + x + 50)), with: .color(under ? ground : ink))
+        }
+
+        // the way from Home, in the order the operations are made: material or harmony last as they are taken
+        if tx != 0 || ty != 0 {
+            let corner = ty > 0 ? L.at(tx, 0) : L.at(0, ty)
+            let route = [L.home, corner, L.at(tx, ty)]
+            g.fill(Brush.stroke(route, width: 2.0, seed: seed &+ 13, taper: (0.1, 0.1), breathe: 0.3, floor: 0.5), with: .color(accent))
+        }
+        // where it is: what sounds, a vermilion mark; what was asked for and is on its way, a ring
+        let here = L.at(sx, sy)
+        g.fill(Brush.mass(Brush.circle(here, u * 0.20, 40), wobble: u * 0.025, seed: seed &+ 17), with: .color(accent))
+        if tx != sx || ty != sy {
+            let p = L.at(tx, ty)
+            g.fill(Brush.stroke(Brush.circle(p, u * 0.26, 60) + [Brush.circle(p, u * 0.26, 60)[0]], width: 2.2, seed: seed &+ 19, taper: (0, 0), breathe: 0.4), with: .color(accent))
+        }
+
+        // the line as it sounds, a score along the foot: Home beneath it, faint, so its ancestry shows
+        let box = L.score
+        let now = ComposeModel.realize(t, sx, sy).line
+        let span = CGFloat(max(now.length, t.home.length, 1))
+        let degs = (now.notes + t.home.notes).map { Int($0.degree) }
+        let lo = CGFloat((degs.min() ?? 0) - 1), hi = CGFloat((degs.max() ?? 7) + 1)
+        func y(_ d: Int) -> CGFloat { box.maxY - (CGFloat(d) - lo) / max(1, hi - lo) * box.height }
+        func xx(_ tick: Int) -> CGFloat { box.minX + CGFloat(tick) / span * box.width }
+        var b = 0
+        while b <= Int(span) {                                              // the bar lines
+            g.fill(Brush.stroke([CGPoint(x: xx(b), y: box.minY - 6), CGPoint(x: xx(b), y: box.maxY + 6)], width: 0.9, seed: seed &+ UInt32(b), taper: (0.3, 0.3)),
+                   with: .color(ink.opacity(0.35)))
+            b += max(1, now.bar)
+        }
+        for (k, n) in t.home.notes.enumerated() {
+            g.fill(Brush.stroke([CGPoint(x: xx(n.at), y: y(n.degree)), CGPoint(x: xx(n.at + n.len), y: y(n.degree))], width: 3, seed: seed &+ UInt32(900 + k), taper: (0.05, 0.5)),
+                   with: .color(ink.opacity(0.2)))
+        }
+        for (k, n) in now.notes.enumerated() {
+            let a = CGPoint(x: xx(n.at), y: y(n.degree)), e = CGPoint(x: xx(n.at + n.len), y: y(n.degree))
+            g.fill(Brush.stroke([a, e], width: 2.4, seed: seed &+ UInt32(1300 + k), taper: (0.02, 0.6), breathe: 0.3), with: .color(ink))
+            g.fill(Brush.mass(Brush.circle(a, 3.2, 12), wobble: 0.5, seed: seed &+ UInt32(k)), with: .color(ink))
+        }
+        if seq.state.playing, model.lanes.indices.contains(0), let ph = lanePlayhead(seq, model.lanes[0], at: uptime) {
+            let px = box.minX + CGFloat(ph) * CGFloat(now.length) / span * box.width
+            g.fill(Brush.stroke([CGPoint(x: px, y: box.minY - 12), CGPoint(x: px, y: box.maxY + 12)], width: 1.4, seed: seed &+ 29, taper: (0.4, 0.4)), with: .color(ink.opacity(0.7)))
+        }
+    }
+}
+
+/// On Form: how far a section stands from its Home, as a small diamond with its place marked, and in words.
+struct DepartureGlyph: View {
+    let territory: ComposeModel.Territory?
+    @Environment(\.palette) private var c
+    var body: some View {
+        let x = territory?.x ?? 0, y = territory?.y ?? 0
+        HStack(spacing: 8) {
+            Canvas { g, size in
+                let m = CGPoint(x: size.width / 2, y: size.height / 2), s = size.width / 2 / CGFloat(ComposeModel.Territory.ring)
+                var d = Path()
+                for k in [2, 4] {
+                    let r = CGFloat(k) * s
+                    d.move(to: CGPoint(x: m.x, y: m.y - r)); d.addLine(to: CGPoint(x: m.x + r, y: m.y))
+                    d.addLine(to: CGPoint(x: m.x, y: m.y + r)); d.addLine(to: CGPoint(x: m.x - r, y: m.y)); d.closeSubpath()
+                }
+                g.stroke(d, with: .color(c.quiet), lineWidth: 0.7)
+                g.fill(Path(ellipseIn: CGRect(x: m.x - 2.5, y: m.y - 2.5, width: 5, height: 5)), with: .color(c.ink))
+                if x != 0 || y != 0 {
+                    let p = CGPoint(x: m.x + CGFloat(x) * s, y: m.y - CGFloat(y) * s)
+                    var l = Path(); l.move(to: m); l.addLine(to: p)
+                    g.stroke(l, with: .color(c.ink), lineWidth: 1.2)
+                    g.fill(Path(ellipseIn: CGRect(x: p.x - 3.5, y: p.y - 3.5, width: 7, height: 7)), with: .color(c.ink))
+                }
+            }
+            .frame(width: 30, height: 30)
+            Text(ComposeModel.Territory.label(x, y)).font(Typeface.text(13)).foregroundStyle(c.quiet)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Departure: \(ComposeModel.Territory.label(x, y))")
     }
 }

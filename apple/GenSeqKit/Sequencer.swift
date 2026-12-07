@@ -650,9 +650,9 @@ public final class Sequencer: ObservableObject {
     public func cancelPending(_ v: Int) { gs_host_voice_vary_memory(host, Int32(v), 9, 0, 0) }
     /// The voice plays the phrase from its start at `when` (1 beat, 2 bar …; at once while stopped).
     @discardableResult
-    public func setPhrase(_ v: Int, _ p: Phrase, when: Int32 = 2) -> Bool {
+    public func setPhrase(_ v: Int, _ p: Phrase, when: Int32 = 2, inPlace: Bool = false) -> Bool {
         var c = p.c
-        return gs_host_voice_set_phrase(host, Int32(v), &c, when) == 1
+        return (inPlace ? gs_host_voice_set_phrase_in_place(host, Int32(v), &c, when) : gs_host_voice_set_phrase(host, Int32(v), &c, when)) == 1
     }
     /// The ostinato to a voice, landing as a phrase does (2 the bar, 3 the voice's cycle).
     @discardableResult

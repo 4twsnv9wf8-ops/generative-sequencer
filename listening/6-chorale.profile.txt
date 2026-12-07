@@ -1,0 +1,33 @@
+6-chorale.mid: 887 notes, 5.1 min, 77 bars of 4/4 at 60
+
+channel 1: 308 notes, 71–86
+  1 new · 2 transformed · 3 new · 4 transformed · 5–22 repeats every 4 · 23–24 repeats every 2
+  25–26 repeats every 6 · 27–44 repeats every 4 · 45–46 repeats every 2 · 47 repeats every 6 · 48 transformed
+  49–50 repeats every 4 · 51–52 transformed · 53–54 repeats every 4 · 55–56 repeats every 8
+  57–58 repeats every 4 · 59–60 repeats every 8 · 61–62 repeats every 4 · 63–64 repeats every 8
+  65–66 repeats every 4 · 67–68 repeats every 2 · 69 repeats every 6 · 70 recurs · 71–77 repeats every 4
+
+channel 2: 256 notes, 47–83
+  1 new · 2 transformed · 3 new · 4 transformed · 5–21 repeats every 4 · 22 silent · 23 new · 24–25 transformed
+  26 silent · 27–29 repeats every 4 · 30 silent · 31–33 repeats every 4 · 34 silent · 35–37 repeats every 4
+  38 silent · 39–41 repeats every 4 · 42 silent · 43 repeats every 4 · 44 new · 45–63 transformed
+  64 repeats every 8 · 65–66 transformed · 67–70 recurs · 71–77 repeats every 4
+
+channel 3: 302 notes, 74–88
+  1 new · 2 transformed · 3 new · 4 transformed · 5–21 repeats every 4 · 22 transformed · 23 repeats every 2
+  24–26 repeats every 6 · 27–43 repeats every 4 · 44 silent · 45–64 transformed · 65 repeats every 8
+  66–70 recurs · 71–77 repeats every 4
+
+channel 4: 21 notes, 47–66
+  1–66 silent · 67 new · 68–69 transformed · 70 silent · 71–73 repeats every 4 · 74 silent
+  75–77 repeats every 4
+
+All channels, bars sounding: repeats 68%, recurs 4%, transformed 24%, new 4%
+
+By minute: notes, distinct pitches, channels sounding
+  0:00   180 notes   10 pitches  3 channels
+  1:00   157 notes   14 pitches  3 channels
+  2:00   147 notes   15 pitches  3 channels
+  3:00   180 notes   19 pitches  3 channels
+  4:00   195 notes   21 pitches  4 channels
+  5:00    28 notes   12 pitches  4 channels

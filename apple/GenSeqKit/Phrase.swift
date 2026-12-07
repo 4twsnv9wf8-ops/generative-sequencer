@@ -73,6 +73,29 @@ public struct Phrase: Equatable, Codable, Sendable {
         return Phrase(out)
     }
 
+    // docs/TERRITORY.md: in time and rhythm. Each nil when nothing would change.
+    public enum Step: Int32 { case sequence = 0, ornament, turnedEnding, fragment, newEnding, octave, rhythm }
+    /// One named step of development.
+    public func developed(_ step: Step, seed: UInt32) -> Phrase? {
+        var i = c, out = gs_phrase()
+        return gs_phrase_develop_step(&i, step.rawValue, seed, &out) == 1 ? Phrase(out) : nil
+    }
+    /// Augmentation (num/den above 1) or diminution (below 1), 1/4 … 4; a restated diminution keeps the length.
+    public func scaled(_ num: Int, _ den: Int, restate: Bool = false) -> Phrase? {
+        var i = c, out = gs_phrase()
+        return gs_phrase_scale(&i, Int32(num), Int32(den), restate ? 1 : 0, &out) == 1 ? Phrase(out) : nil
+    }
+    /// Notes on a beat anticipated by an eighth, half of them.
+    public func syncopated(seed: UInt32) -> Phrase? {
+        var i = c, out = gs_phrase()
+        return gs_phrase_syncopate(&i, seed, &out) == 1 ? Phrase(out) : nil
+    }
+    /// The line moved later within its own length, wrapping round.
+    public func displaced(by ticks: Int) -> Phrase? {
+        var i = c, out = gs_phrase()
+        return gs_phrase_displace(&i, Int32(ticks), &out) == 1 ? Phrase(out) : nil
+    }
+
     /// Glass's cells: level 0 as written, above it cells repeated, below it cells shortened.
     public var cellsRange: ClosedRange<Int> {
         var i = c, lo: Int32 = 0, hi: Int32 = 0

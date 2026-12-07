@@ -8,3 +8,6 @@ build-mac/
 xcuserdata/
 *.xcodeproj/project.xcworkspace/
 DerivedData/
+
+# listening examples: audio previews (MIDI, descriptions and passages are kept)
+listening/audio/
