@@ -18,11 +18,16 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(b.waitForExistence(timeout: wait), "no button “\(label)”", file: file, line: line)
         b.tap()
     }
-    /// Directions given on the stage (Performance), then back to Compose.
+    /// Directions given on Perform, then back to the stage the test was on (Line or Arrange).
     private func onStage(_ labels: String..., file: StaticString = #filePath, line: UInt = #line) {
-        tap("Performance", file: file, line: line)
+        let back = button("Line").isSelected ? "Line" : "Arrange"
+        tap("Perform", file: file, line: line)
         for l in labels { tap(l, file: file, line: line) }
-        tap("Compose", file: file, line: line)
+        tap(back, file: file, line: line)
+    }
+    /// To a stage, if not already there.
+    private func to(_ stage: String, file: StaticString = #filePath, line: UInt = #line) {
+        if !button(stage).waitForExistence(timeout: 10) || !button(stage).isSelected { tap(stage, wait: 10, file: file, line: line) }
     }
     private func voiceRow(_ name: String) -> XCUIElement { button("\(name): open the voice") }
     private func stillPlaying(file: StaticString = #filePath, line: UInt = #line) {
@@ -41,10 +46,10 @@ final class NumerusUITests: XCTestCase {
         XCTAssertFalse(button("Add a voice").exists, "the voice catalog is gone")
         XCTAssertFalse(button("Add a form").exists, "the form is gone")
         XCTAssertFalse(button("Customize").exists, "the macro panel is gone")
-        tap("Scenes")
+        tap("Library")
         XCTAssertTrue(app.staticTexts["Your scenes"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(button("New scene").exists, "the new-scene sheet is gone")
-        tap("Performance")
+        tap("Perform")
         stillPlaying()
         tap("Stop")
         XCTAssertTrue(button("Play").waitForExistence(timeout: 3))
@@ -55,9 +60,10 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
+        to("Arrange")
         app.buttons["Add a player"].firstMatch.tap()
         app.buttons["add.Phase pair"].firstMatch.tap()
         XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
@@ -71,22 +77,24 @@ final class NumerusUITests: XCTestCase {
         waitForExpectations(timeout: 5)
         add("Canon")
         XCTAssertTrue(app.buttons["player.Canon"].firstMatch.waitForExistence(timeout: 5))
-        tap("Scenes")
+        tap("Library")
         let row = app.buttons["piece.UI piece"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the piece is not listed")
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-pieces.png"))
         row.tap()
-        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 10), "the piece did not open on Compose")
+        XCTAssertTrue(button("Line").waitForExistence(timeout: 10) && button("Line").isSelected, "the piece did not open on Line")
+        to("Arrange")
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 10), "the piece did not open")
         XCTAssertFalse(app.buttons["player.Canon"].firstMatch.exists, "the piece opened with a player added after it was saved")
         stillPlaying()
-        tap("Scenes")
+        tap("Library")
         row.press(forDuration: 1.2)
         tap("Delete…")
         let confirm = app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 3))
         confirm.tap()
         XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable, "the piece is still listed")
-        tap("Compose")
+        tap("Line")
     }
 
     /// Performance as the stage for the Compose piece: its players, mute and solo there and on Compose, no scene saving.
@@ -94,13 +102,14 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        to("Arrange")
         app.buttons["Add a player"].firstMatch.tap()
         app.buttons["add.Phase pair"].firstMatch.tap()
         XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
         tap("Play")
-        tap("Performance")
+        tap("Perform")
         XCTAssertTrue(app.staticTexts["stage.piece"].firstMatch.waitForExistence(timeout: 5), "no piece on the stage")
         XCTAssertTrue(app.otherElements["stage.Melody"].firstMatch.exists || app.staticTexts["stage.Melody"].firstMatch.exists, "no Melody row")
         XCTAssertFalse(beginning("Save…").exists, "the stage saves scenes")
@@ -152,10 +161,10 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-stage.png"))
         tap("End the solo")
         tap("Unmute Phase")
-        tap("Edit on Compose")
+        tap("Arrange")
         XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
         stillPlaying()
-        tap("Scenes")
+        tap("Library")
         XCTAssertTrue(app.staticTexts["Your pieces"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Your scenes"].firstMatch.exists, "the old scenes are still listed")
     }
@@ -166,7 +175,7 @@ final class NumerusUITests: XCTestCase {
             app.terminate()
             app.launchArguments = ["-freshEnsemble", "--scene", "glass_canon.json"] + (dark ? ["-appearance", "dark"] : [])
             app.launch()
-            tap("Performance", wait: 10)
+            tap("Perform", wait: 10)
             tap("Play")
             XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 5))
             sleep(3)
@@ -176,10 +185,10 @@ final class NumerusUITests: XCTestCase {
             XCTAssertTrue(button("Vary").waitForExistence(timeout: 5))
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-voice-\(mode).png"))
             tap("Done")
-            tap("Scenes")
+            tap("Library")
             XCTAssertTrue(app.staticTexts["Your scenes"].firstMatch.waitForExistence(timeout: 5))
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-scenes-\(mode).png"))
-            tap("Performance")
+            tap("Perform")
             tap("Stop")
         }
     }
@@ -234,7 +243,7 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["UI test scene"].waitForExistence(timeout: 5), "the saved scene is not shown")
 
         // and delete it from the scenes page
-        tap("Scenes")
+        tap("Library")
         let row = beginning("UI test scene")
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the saved scene is not listed")
         row.press(forDuration: 1.2)
@@ -265,13 +274,13 @@ final class NumerusUITests: XCTestCase {
             stillPlaying()
         }
 
-        // 1. the Compose page
+        // 1. Line
         relaunch("glass_canon.json")
-        tap("Compose")
+        tap("Line")
         shot("1-compose")
 
         // 2. the Performance page
-        tap("Performance")
+        tap("Perform")
         shot("2-performance")
 
         // 3. a voice's sheet
@@ -283,9 +292,9 @@ final class NumerusUITests: XCTestCase {
         tap("Done")
 
         // 4. the scenes page
-        tap("Scenes")
+        tap("Library")
         shot("4-scenes")
-        tap("Performance")
+        tap("Perform")
     }
 
     /// Vary from the Performance page lands at the next bar and can be undone; the voice page's settings apply.
@@ -363,7 +372,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
         add("Harmonize")
@@ -382,7 +391,7 @@ final class NumerusUITests: XCTestCase {
         sleep(3)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-harmony.png"))
 
-        tap("Performance")                                                 // the key is set on the stage
+        tap("Perform")                                                 // the key is set on the stage
         let note = app.staticTexts["key.note"].firstMatch
         app.buttons["key"].firstMatch.tap()
         app.buttons["key.pedal.1"].firstMatch.tap()                        // a shared note held below the arrival
@@ -405,7 +414,7 @@ final class NumerusUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Home'")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Aeolian'")).firstMatch.waitForExistence(timeout: 6), "not home")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()   // close the panel: outside it
-        tap("Compose")
+        tap("Line")
         if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
         let generate = app.buttons["lane0.Generate"].firstMatch
         XCTAssertTrue(generate.waitForExistence(timeout: 10), "Compose did not come back")
@@ -417,7 +426,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         let staff = app.otherElements["staff"].firstMatch
         XCTAssertTrue(staff.waitForExistence(timeout: 10), "no staff")
         XCTAssertTrue(staff.label.contains("measure"))
@@ -433,11 +442,12 @@ final class NumerusUITests: XCTestCase {
         sleep(4)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-staff2.png"))
         add("Second melody")
+        app.buttons["player.Melody"].firstMatch.tap()                     // its process is set on Arrange
         app.buttons["lane0.process.Grow cells"].firstMatch.tap()
         onStage("Melody: ahead")
         sleep(5)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-staff3.png"))
-        tap("Performance")
+        tap("Perform")
         tap("Export score")
         sleep(3)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-share.png"))
@@ -447,9 +457,11 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         func p(_ name: String) {
+            to("Arrange")                                                  // the melody's process is set on Arrange
+            if !app.buttons["lane0.process.\(name)"].firstMatch.exists { app.buttons["player.Melody"].firstMatch.tap() }
             let b = app.buttons["lane0.process.\(name)"].firstMatch
             XCTAssertTrue(b.waitForExistence(timeout: 5), "no \(name)")
             b.tap()
@@ -497,9 +509,10 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
+        to("Arrange")
         app.buttons["Add a player"].firstMatch.tap()
         app.buttons["add.Interference"].firstMatch.tap()
         let co = app.buttons["player.Coincidence"].firstMatch
@@ -547,6 +560,7 @@ final class NumerusUITests: XCTestCase {
 
     /// A player added from "+".
     private func add(_ name: String) {
+        to("Arrange")
         let plus = app.buttons["Add a player"].firstMatch
         XCTAssertTrue(plus.waitForExistence(timeout: 5), "no +")
         plus.tap()
@@ -561,8 +575,9 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        to("Arrange")
         XCTAssertTrue(app.buttons["player.T-voice"].firstMatch.waitForExistence(timeout: 5), "no T-voice to begin with")
         tap("Play")
         add("Canon")
@@ -599,7 +614,7 @@ final class NumerusUITests: XCTestCase {
         sleep(8)
         stillPlaying()
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-glass.png"))
-        tap("Performance")
+        tap("Perform")
         tap("Stop recording")
         tap("Export score")
         sleep(3)
@@ -611,12 +626,12 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
         add("Ostinato")
         let status = app.staticTexts["ostinato.status"].firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "the ostinato never came in")
         expectation(for: NSPredicate(format: "label CONTAINS 'next bar'"), evaluatedWith: status)
         waitForExpectations(timeout: 10)
         let period = app.staticTexts["ostinato.period"].firstMatch
@@ -654,7 +669,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
         add("Ostinato")
@@ -693,7 +708,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
@@ -750,6 +765,7 @@ final class NumerusUITests: XCTestCase {
         sleep(2)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-score-growth.png"))
         for _ in 0..<4 { app.swipeDown() }
+        to("Line")
         app.buttons["Controls"].firstMatch.tap()
         XCTAssertTrue(app.buttons["lane0.Generate"].firstMatch.waitForExistence(timeout: 5))
     }
@@ -759,7 +775,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble", "-appearance", "dark"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
@@ -776,7 +792,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
@@ -789,6 +805,7 @@ final class NumerusUITests: XCTestCase {
             }
         }
         for _ in 0..<6 { app.swipeDown() }
+        to("Line")
         app.buttons["Studies"].firstMatch.tap()
         app.buttons["study.ink.3"].firstMatch.tap()
         XCTAssertTrue(app.otherElements["study.panel.0"].firstMatch.waitForExistence(timeout: 5))
@@ -817,7 +834,7 @@ final class NumerusUITests: XCTestCase {
             app.terminate()
             app.launchArguments = ["-freshEnsemble"] + (dark ? ["-appearance", "dark"] : [])
             app.launch()
-            tap("Compose", wait: 10)
+            tap("Line", wait: 10)
             let score = app.buttons["Score"].firstMatch
             XCTAssertTrue(score.waitForExistence(timeout: 10))
             app.buttons["Controls"].firstMatch.tap()
@@ -869,6 +886,7 @@ final class NumerusUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Add a player"].firstMatch.waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["phase.done"].firstMatch.exists, "the phase space did not close")
             tap("Stop")
+            to("Line")
             for _ in 0..<6 { app.swipeDown() }
             app.buttons["Controls"].firstMatch.tap()                    // leave the surface as the other tests expect it
         }
@@ -878,10 +896,10 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         tap("Play")
-        tap("Performance")                                                 // the key is directed on the stage
+        tap("Perform")                                                 // the key is directed on the stage
         let note = app.staticTexts["key.note"].firstMatch
         app.buttons["key"].firstMatch.tap()
         tap("Rehear")                                                      // the melody's notes stay; the key under them changes
@@ -904,7 +922,7 @@ final class NumerusUITests: XCTestCase {
         veiled.tap()
         XCTAssertTrue(veiled.isSelected)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()   // close the panel: outside it
-        tap("Compose")
+        tap("Arrange")
         XCTAssertTrue(app.buttons["Add a player"].firstMatch.waitForExistence(timeout: 5))
         add("Harmonize")                                                   // read veiled: no thirds
         sleep(4)
@@ -915,7 +933,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         let status = app.staticTexts["lane0.status"].firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         lane0("Keep")
@@ -944,6 +962,7 @@ final class NumerusUITests: XCTestCase {
         add("Ostinato")                                                    // its changes lean too
         tap("Another way")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'leaning to yours'")).firstMatch.waitForExistence(timeout: 5))
+        to("Line")
         tap("Standard")
         lane0("Generate")
         expectation(for: NSPredicate(format: "label BEGINSWITH 'New' AND NOT (label CONTAINS 'leaning')"), evaluatedWith: status)
@@ -954,7 +973,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         add("Ostinato")
         tap("Seventh")
@@ -963,7 +982,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = []
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Arrange", wait: 10)
         let tile = app.buttons["player.Ostinato"].firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10), "the ensemble was not kept")
         let seventh = app.buttons["Seventh"].firstMatch
@@ -974,7 +993,77 @@ final class NumerusUITests: XCTestCase {
         stillPlaying()
     }
 
+    /// The stages in order, each saying what it is for, what it needs and hands on; Form waiting; the Library.
+    func testStages() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Line")
+        let purpose = app.staticTexts["stage.purpose"].firstMatch
+        XCTAssertTrue(purpose.waitForExistence(timeout: 10))
+        XCTAssertTrue(purpose.label.hasPrefix("Make the line"), purpose.label)
+        XCTAssertFalse(app.buttons["Add a player"].firstMatch.exists, "players are set on Arrange, not Line")
+        XCTAssertFalse(app.buttons["lane0.process.Grow cells"].firstMatch.exists, "the melody's process is set on Arrange")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-line.png"))
+        tap("Next: Arrange")
+        XCTAssertTrue(button("Arrange").isSelected)
+        XCTAssertTrue(app.staticTexts["stage.needs"].firstMatch.label.hasPrefix("Needs a line"))
+        XCTAssertTrue(app.buttons["Add a player"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["lane0.Generate"].firstMatch.exists, "the line is made on Line, not Arrange")
+        app.buttons["player.Melody"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["Remove Melody"].firstMatch.waitForExistence(timeout: 1), "the melody cannot be removed")
+        XCTAssertTrue(app.buttons["lane0.process.Grow cells"].firstMatch.waitForExistence(timeout: 5), "no process for the melody")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-arrange.png"))
+        tap("Next: Form")
+        XCTAssertTrue(app.staticTexts["form.placeholder"].firstMatch.waitForExistence(timeout: 5))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-form.png"))
+        tap("Next: Perform")
+        XCTAssertTrue(app.staticTexts["stage.piece"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(purpose.label.hasPrefix("Play the piece"), purpose.label)
+        XCTAssertFalse(app.buttons["stage.next"].firstMatch.exists, "Perform is the last stage")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-perform.png"))
+        tap("Library")
+        XCTAssertTrue(app.staticTexts["Your pieces"].firstMatch.waitForExistence(timeout: 5))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-library.png"))
+    }
+
+    /// Edit, on Line: a note removed, one added by a tap in an empty place, one moved up; each lands at once.
+    func testEditLine() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Line")
+        app.buttons["Score"].firstMatch.tap()
+        let field = app.otherElements["score.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        app.buttons["score.mode.Edit"].firstMatch.tap()
+        let count = app.staticTexts["score.move.note"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        func notes() -> Int { Int(count.label.components(separatedBy: " of ").last ?? "") ?? -1 }
+        let status = app.staticTexts["score.status"].firstMatch
+        let n0 = notes()
+        XCTAssertGreaterThan(n0, 1)
+        app.buttons["score.Remove"].firstMatch.tap()
+        expectation(for: NSPredicate(format: "label ENDSWITH %@", "of \(n0 - 1)"), evaluatedWith: count)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(status.label.hasPrefix("a note removed"), status.label)
+        // a tap high in the field, where no note is: a note added (on a note's own beat, that note takes the pitch)
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.06)).tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'a note added'"), evaluatedWith: status)
+        waitForExpectations(timeout: 5)
+        XCTAssertGreaterThanOrEqual(notes(), n0 - 1)
+        app.buttons["score.Higher"].firstMatch.tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'a note a step higher'"), evaluatedWith: status)
+        waitForExpectations(timeout: 5)
+        tap("Play")
+        sleep(2)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-edit.png"))
+        stillPlaying()
+        app.buttons["Controls"].firstMatch.tap()                           // as the other tests expect it
+    }
+
     private func lane0(_ name: String) {
+        to("Line")
         let b = app.buttons["lane0.\(name)"].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 5))
         b.tap()
@@ -984,7 +1073,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
         app.launch()
-        tap("Compose", wait: 10)
+        tap("Line", wait: 10)
         let status = app.staticTexts["lane0.status"].firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         func says(_ text: String, wait: Double = 4) {
@@ -1038,15 +1127,16 @@ final class NumerusUITests: XCTestCase {
         onStage("Phase: return")
         expectation(for: NSPredicate(format: "label == 'In unison'"), evaluatedWith: off)
         waitForExpectations(timeout: 10)
-        tap("Performance")
+        tap("Perform")
         tap("Phase: go")
         XCTAssertTrue(button("Phase: hold").waitForExistence(timeout: 5))
         tap("Phase: hold")
-        tap("Compose")
+        tap("Arrange")
         stillPlaying()
         add("Second melody")
         lane(1, "Generate")
         lane(1, "Develop")
+        to("Line")
         lane(0, "Take from keyboard")
         says("Nothing was played")
         stillPlaying()

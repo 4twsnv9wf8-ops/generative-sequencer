@@ -9,7 +9,7 @@ enum Technique: Int, CaseIterable, Codable {
 
     var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence"][rawValue] }
     var about: String {
-        ["The phrase you make, adopt and develop.",
+        ["The line made on Line, as written or through a process.",
          "Pärt’s tintinnabuli: each note answered by the nearest tone of the triad, below or above it.",
          "A line against its source, by the rules of counterpoint.",
          "Its source again, later and in another octave.",

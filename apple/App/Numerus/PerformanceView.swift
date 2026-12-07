@@ -1,8 +1,8 @@
 import SwiftUI
 import GenSeqKit
 
-/// The performance page: the stage for the piece made on Compose. It is played here, conducted and recorded,
-/// not edited: tempo, harmony, mute and solo, Record. A scene asked for at launch (`--scene`, for tests and
+/// Perform, the fourth stage: the piece made on Line and Arrange is played here, conducted and recorded, not
+/// edited: tempo, meter, key, harmony, mute and solo, Record. A scene asked for at launch (`--scene`, for tests and
 /// development) is still shown as before, with its voices and their sheets.
 struct PerformanceView: View {
     @EnvironmentObject var seq: Sequencer
@@ -17,6 +17,7 @@ struct PerformanceView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if stage { StageHeading(page: .perform).padding(.bottom, 18) }
                 Header(stage: stage)
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18)
@@ -54,30 +55,17 @@ private struct Header: View {
         if stage { stageHeader } else { sceneHeader }
     }
 
-    /// The stage: play, the tempo and the meter (drag either up or down, or − and +), where the music is, the key
-    /// (chosen outright or directed), the chord. Then the piece's name, Record and Export.
+    /// The stage: the tempo and the meter (drag either up or down, or − and +), the key (chosen outright or
+    /// directed), the chord. Then the piece's name, Record and Export. Play and where the music is are in the shell.
     private var stageHeader: some View {
         let s = seq.state
         let rec = s.recording
         return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 30) {
-                Button { s.playing ? seq.stop() : seq.play() } label: {
-                    ZStack {
-                        Rectangle().fill(c.ink)
-                        Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 19)).foregroundStyle(c.ground)
-                    }
-                    .frame(width: 56, height: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(s.playing ? "Stop" : "Play")
                 DragNumber(value: Int(s.bpm.rounded()), range: 30...240, points: 4, unit: s.clockFollowing ? "bpm · clock in" : "bpm",
                            name: "Tempo", spoken: { "\($0) BPM" }, down: "Slower", up: "Faster", disabled: s.clockFollowing) { seq.setTempo(Double($0)) }
                 DragNumber(value: compose.beatsPerBar, range: ComposeModel.meters, points: 28, unit: "/ 4",
                            name: "Meter", spoken: { "\($0) beats in a bar" }, down: "Fewer beats", up: "More beats") { compose.setMeter($0, seq) }
-                Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink)
-                    .frame(minWidth: 110, alignment: .leading)
-                    .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
                 KeyMenu()
                 VStack(alignment: .leading, spacing: 3) {
                     Text("CHORD").font(Typeface.text(10)).tracking(2.2).foregroundStyle(c.quiet)
@@ -91,14 +79,6 @@ private struct Header: View {
                 Text(compose.piece ?? "Untitled piece").font(Typeface.title(34)).foregroundStyle(compose.piece == nil ? c.quiet : c.ink)
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .accessibilityIdentifier("stage.piece")
-                Button { app.page = .compose } label: {
-                    Text("Edit on Compose").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Button { app.page = .scenes } label: {
-                    Text("Another piece…").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
                 Spacer()
                 Button { compose.record(seq) } label: {
                     HStack(spacing: 8) {

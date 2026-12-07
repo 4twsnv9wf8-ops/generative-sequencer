@@ -401,6 +401,12 @@ final class ComposeModel: ObservableObject {
             lanes[l].status = "\(lanes[l].process.kind.name) · in at the next bar line"
             return
         case .harmony: reharmonize(p.id, seq, when: 2)
+        case .ostinato:                     // taken here when the bar line came before the scene change was seen
+            if let v = voices(p, seq).first { sendOst(p, v, seq, when: 2) }
+            if let i = pi(p.id) { players[i].ostStatus = "In at the next bar line" }
+        case .second:
+            if let l = p.lane, lanes[l].voice >= 0, let ph = lanes[l].shown { _ = seq.setPhrase(lanes[l].voice, ph, when: 2) }
+            if let l = p.lane { lanes[l].status = "In at the next bar line" }
         default: break
         }
         propagate(p.id, seq, when: 2)
@@ -530,8 +536,8 @@ final class ComposeModel: ObservableObject {
         apply(p.saved)
         piece = p.name
         ready = false
-        if app.page == .compose { prepare(app) }
-        app.page = .compose
+        if app.page == .line || app.page == .arrange { prepare(app) }
+        app.page = .line
     }
     func renamePiece(_ p: Piece, to name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
@@ -599,6 +605,16 @@ final class ComposeModel: ObservableObject {
         let ok = seq.setPhrase(lanes[i].voice, play, when: 2)
         propagate(lanes[i].player, seq, when: 2)
         lanes[i].status = ok ? (seq.state.playing ? "\(what) · at the next bar line" : what) : "Not taken: try again"
+    }
+
+    /// The line changed by hand (a note added, removed or moved): adopted at once, landing at the next bar line,
+    /// with the line before it kept for Undo. Only the line as written: not while a process plays a stage of it.
+    func editLine(_ i: Int, _ what: String, _ seq: Sequencer, _ change: (inout Phrase) -> Bool) {
+        guard lanes.indices.contains(i), var p = lanes[i].phrase else { return }
+        guard lanes[i].process.kind == .none else { lanes[i].status = "Editing works on the line as written: its process is set on Arrange"; return }
+        guard change(&p) else { return }
+        p.notes.sort { $0.at < $1.at }
+        adopt(i, p, what, seq)
     }
 
     func generate(_ i: Int, _ seq: Sequencer) {
@@ -1330,10 +1346,11 @@ final class ComposeModel: ObservableObject {
     private func save() { if let d = try? JSONEncoder().encode(library) { UserDefaults.standard.set(d, forKey: "composeLibrary") } }
 }
 
+/// The Line and Arrange stages (docs/UNIFIED.md): one page each, from the same ensemble.
 struct ComposeView: View {
+    enum Stage { case line, arrange }
+    var stage: Stage = .line
     @AppStorage("composeSurface") private var surface = "controls"
-    @State private var savingPiece = false
-    @State private var pieceName = ""
     @State private var showVocabulary = false
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var app: AppModel
@@ -1360,75 +1377,63 @@ struct ComposeView: View {
     // intervention.
 
     @ViewBuilder private var inkPage: some View {
-        scoreHeader
+        StageHeading(page: stage == .line ? .line : .arrange)
+        infoLine.padding(.top, 12)
         if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
-        Rectangle().fill(c.rule).frame(height: 1).padding(.top, 16)
-        surfaceTabs.padding(.top, 6)
-        Group {
-            if surface == "controls" { LaneView(index: 0, title: "Melody") }
-            else if surface == "studies" { StudiesView() }
-            else { ScoreSurface() }
+        Rectangle().fill(c.rule).frame(height: 1).padding(.top, 12)
+        if stage == .line {
+            surfaceTabs.padding(.top, 6)
+            Group {
+                if surface == "controls" { LaneView(index: 0, title: "Melody", process: false) }
+                else if surface == "studies" { StudiesView() }
+                else { ScoreSurface() }
+            }
+            .padding(.top, 14)
+            Rectangle().fill(c.rule).frame(height: 1).padding(.top, 34)
+            library.padding(.top, 16)
+        } else {
+            if model.lanes.first?.phrase == nil {
+                HStack(spacing: 14) {
+                    Text("There is no line yet: the players have nothing to play.").font(Typeface.text(16)).foregroundStyle(c.ink)
+                    Button { app.page = .line } label: {
+                        Text("Make one on Line →").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 16)
+                .accessibilityIdentifier("arrange.needs")
+            }
+            PlayerIndex().padding(.top, 16)
+            PlayerPanel(id: model.player(model.selected ?? 0) != nil ? (model.selected ?? 0) : 0).padding(.top, 24)
         }
-        .padding(.top, 14)
-        Rectangle().fill(c.rule).frame(height: 1).padding(.top, 34)
-        PlayerIndex().padding(.top, 16)
-        if let id = model.selected, id != 0, model.player(id) != nil { PlayerPanel(id: id).padding(.top, 24) }
-        Rectangle().fill(c.rule).frame(height: 1).padding(.top, 34)
-        library.padding(.top, 16)
     }
 
-    private var scoreHeader: some View {
+    /// What the piece is now, quietly: its name, length and players; its key, tempo and meter (set on Perform:
+    /// tapping them goes there); and whether it is being recorded.
+    private var infoLine: some View {
         let s = seq.state
-        let rec = s.recording
-        return HStack(alignment: .center, spacing: 34) {
-            Button { s.playing ? seq.stop() : seq.play() } label: {
-                ZStack {
-                    Rectangle().fill(c.ink)
-                    Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 19)).foregroundStyle(c.ground)
-                }
-                .frame(width: 56, height: 56)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(s.playing ? "Stop" : "Play")
-            Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink)
-                .frame(minWidth: 116, alignment: .leading)
-                .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
-            // what the piece is set to; set (and played) on Performance
-            Button { app.page = .performance } label: {
+        let bars = model.lanes.first?.phrase?.bars ?? 0
+        let n = model.players.count
+        return HStack(alignment: .firstTextBaseline, spacing: 22) {
+            Text((model.piece ?? "Untitled piece") + "  ·  \(bars) bar\(bars == 1 ? "" : "s")  ·  \(n) player\(n == 1 ? "" : "s")")
+                .font(Typeface.text(15)).foregroundStyle(c.quiet)
+                .accessibilityIdentifier("compose.piece")
+            Button { app.page = .perform } label: {
                 Text("\(ComposeView.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())  ·  \(Int(s.bpm.rounded())) bpm  ·  \(model.beatsPerBar)/4")
                     .font(Typeface.text(15)).foregroundStyle(c.quiet).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Key, tempo and meter: set on Performance")
+            .accessibilityLabel("Key, tempo and meter: set on Perform")
             .accessibilityIdentifier("compose.setting")
-            if rec != .off {
+            if s.recording != .off {
                 Text("Recording").font(Typeface.text(15, .semibold)).foregroundStyle(c.accent)
             }
             Spacer()
-            Button { pieceName = model.piece ?? "Piece \(model.pieces.count + 1)"; savingPiece = true } label: {
-                Text("Save…").font(Typeface.text(16)).foregroundStyle(c.ink).frame(minWidth: 52, minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Save the piece")
-        }
-        .ask($savingPiece, palette: c) {
-            Ask(title: "Save the piece",
-                message: "The players, their phrases and settings, the key and its motion, and the tempo, as they are now. Open it again from Scenes.",
-                field: $pieceName,
-                choices: model.piece.map { name in
-                    [.init(label: "Replace “\(name)”") { model.savePiece(name, seq); app.message = "Saved “\(name)”" },
-                     .init(label: "Save as a new piece") {
-                         let n = pieceName == name ? "\(name) 2" : pieceName
-                         model.savePiece(n, seq); app.message = "Saved “\(n)”" }]
-                } ?? [.init(label: "Save") { model.savePiece(pieceName, seq); app.message = "Saved “\(pieceName)”" }])
         }
     }
 
     private var surfaceTabs: some View {
-        let bars = model.lanes.first?.phrase?.bars ?? 0
-        let n = model.players.count
-        return HStack(alignment: .center, spacing: 22) {
+        HStack(alignment: .center, spacing: 22) {
             ForEach([("score", "Score"), ("controls", "Controls"), ("studies", "Studies")], id: \.0) { key, name in
                 let on = surface == key || (key == "score" && !["controls", "studies"].contains(surface))
                 Button { surface = key } label: {
@@ -1442,15 +1447,13 @@ struct ComposeView: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
             Spacer()
-            Text((model.piece.map { "\($0)  /  " } ?? "") + "\(bars) bar\(bars == 1 ? "" : "s")  /  \(n) player\(n == 1 ? "" : "s")").font(Typeface.text(13)).foregroundStyle(c.quiet)
-                .accessibilityIdentifier("compose.piece")
         }
     }
 
     private var library: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Text("Library").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                Text("Kept lines").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
                 Spacer()
                 Text("New material leans").font(Typeface.text(12)).foregroundStyle(c.quiet)
                 HStack(spacing: 4) {
@@ -1467,7 +1470,7 @@ struct ComposeView: View {
                 .popover(isPresented: $showVocabulary) { VocabularyPanel().environmentObject(model).padding(20).frame(width: 460) }
             }
             if model.library.isEmpty {
-                Text("Phrases you keep wait here, to come back to.").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                Text("Lines you keep (Keep) wait here, to come back to.").font(Typeface.text(14)).foregroundStyle(c.quiet)
             } else {
                 ScrollView(.horizontal) {
                     HStack(spacing: 12) {
@@ -1552,7 +1555,7 @@ private struct PlayerIndex: View {
                 if let id = model.selected, id != 0, let p = model.player(id) {
                     Text("\(p.name): its settings below").font(Typeface.text(13)).foregroundStyle(c.quiet)
                 } else {
-                    Text("Choose a player to see its form and settings").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    Text("Choose a player to set how it plays").font(Typeface.text(13)).foregroundStyle(c.quiet)
                 }
             }
         }
@@ -1647,6 +1650,7 @@ private struct PlayerPanel: View {
     @Environment(\.inkShell) private var ink
     @State private var focused = false
     let id: Int
+    @EnvironmentObject var app: AppModel
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
@@ -1660,13 +1664,15 @@ private struct PlayerPanel: View {
                     Text(p.name).font(Typeface.title(26)).foregroundStyle(c.ink)
                     Text(p.technique.about).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(2)
                     Spacer()
-                    Button { model.remove(id, seq) } label: {
-                        Label("Remove", systemImage: "xmark").font(Typeface.text(ink ? 15 : 13)).foregroundStyle(c.quiet)
-                            .padding(.horizontal, 10).frame(minHeight: ink ? 44 : 36)
-                            .modifier(Boxed())
+                    if id != 0 {
+                        Button { model.remove(id, seq) } label: {
+                            Label("Remove", systemImage: "xmark").font(Typeface.text(ink ? 15 : 13)).foregroundStyle(c.quiet)
+                                .padding(.horizontal, 10).frame(minHeight: ink ? 44 : 36)
+                                .modifier(Boxed())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(p.name)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(p.name)")
                 }
                 HStack(alignment: .top, spacing: 24) {
                     let srcs = model.sources(for: p)
@@ -1748,7 +1754,7 @@ private struct PlayerPanel: View {
         case .process:
             if let l = p.lane {
                 VStack(alignment: .leading, spacing: 18) {
-                    if surface == "score" { GrowthField(index: l) }
+                    GrowthField(index: l)
                     LaneView(index: l, title: "What it plays", copy: true)
                 }
             }
@@ -1759,7 +1765,17 @@ private struct PlayerPanel: View {
         case .coincide:
             CoincidencePanel(id: id)
         case .melody:
-            EmptyView()
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Text("Its line is made on Line. Here, how it unfolds as it plays.").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                    Button { app.page = .line } label: {
+                        Text("Line →").font(Typeface.text(14, .medium)).foregroundStyle(c.ink).frame(minHeight: 40)
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("arrange.toLine")
+                }
+                ProcessRow(index: 0)
+                if model.lanes.indices.contains(0), model.lanes[0].process.kind != .none { GrowthField(index: 0) }
+            }
         }
     }
 
@@ -1787,6 +1803,7 @@ private struct LaneView: View {
     let index: Int
     let title: String
     var copy = false
+    var process = true
     @AppStorage("composeNotation") private var notation = "staff"
     @State private var cache = StaffCache()
     @EnvironmentObject var seq: Sequencer
@@ -1851,7 +1868,7 @@ private struct LaneView: View {
                 act("Undo", "arrow.uturn.backward") { model.undo(index, seq) }
                 act("Keep", "tray.and.arrow.down") { model.keep(index) }
             } }
-            ProcessRow(index: index)
+            if process { ProcessRow(index: index) }
         }
     }
 
@@ -2810,9 +2827,10 @@ private struct ScoreSurface: View {
     final class Since { var phrase: Phrase?; var cycles = 0 }   // when the phrase heard now began
 
     enum Mode: String, CaseIterable {
-        case draw = "Draw", tap = "Tap", move = "Move", select = "Select"
+        case edit = "Edit", draw = "Draw", tap = "Tap", move = "Move", select = "Select"
         var hint: String {
             switch self {
+            case .edit: return "Tap a note: gone. Tap a space: a note. Drag one: up or down."
             case .draw: return "Draw the shape the line should take."
             case .tap: return "Tap a rhythm; higher taps weigh more."
             case .move: return "Hold a note and move it up or down."
@@ -2856,10 +2874,9 @@ private struct ScoreSurface: View {
             modes(lane).padding(.top, 8)
             Rectangle().fill(c.rule).frame(height: 1).padding(.top, 10)
             rail(i, trying).padding(.top, 4)
-            if mode == .move { moveByButtons(i, lane).padding(.top, 6) }
-            if lane.process.kind != .none { GrowthField(index: i).padding(.top, 22) }
+            if mode == .move || mode == .edit { moveByButtons(i, lane).padding(.top, 6) }
             if details {
-                LaneView(index: i, title: model.laneTitle(i)).padding(.top, 22)
+                LaneView(index: i, title: model.laneTitle(i), process: false).padding(.top, 22)
                     .accessibilityElement(children: .contain).accessibilityIdentifier("score.detailsPanel")
             }
         }
@@ -2974,7 +2991,7 @@ private struct ScoreSurface: View {
             g.fill(Path(ellipseIn: CGRect(x: x - r, y: f.axisY - r, width: 2 * r, height: 2 * r)), with: .color(c.accent))
             g.fill(Path(CGRect(x: x - 0.25, y: 8, width: 0.5, height: h - 16)), with: .color(c.accent.opacity(0.35)))
         }
-        if mode == .move, let p = lane.phrase, lane.process.kind == .none {
+        if mode == .move || mode == .edit, let p = lane.phrase, lane.process.kind == .none {
             let k = picked ?? (p.notes.indices.contains(focus) ? focus : -1)
             if p.notes.indices.contains(k) {
                 let n = p.notes[k]
@@ -3122,7 +3139,7 @@ private struct ScoreSurface: View {
             let a = grid(f.tick(min(v.startLocation.x, v.location.x)), Phrase.tpq, .down)
             let b = grid(f.tick(max(v.startLocation.x, v.location.x)), Phrase.tpq, .up)
             span = a..<min(p.length, max(b, a + Phrase.tpq))
-        case .move:
+        case .move, .edit:
             guard lane.process.kind == .none else { return }
             if picked == nil {
                 func dist(_ k: Int) -> CGFloat {
@@ -3152,6 +3169,15 @@ private struct ScoreSurface: View {
             defer { picked = nil; lift = 0 }
             guard lane.process.kind == .none else { model.lanes[i].status = "Move works on the phrase as written: set its process to As it is"; return }
             if let k = picked, lift != 0 { moveNote(i, p, k, lift) }
+        case .edit:
+            defer { picked = nil; lift = 0 }
+            if moved > 12 {
+                if let k = picked, lift != 0 { editMove(i, p, k, lift) }
+            } else if let k = nearest(p, f, v.location, within: 28) {
+                editRemove(i, p, k)
+            } else {
+                editAdd(i, p, f, v.location)
+            }
         case .draw:
             let pts = stroke
             stroke = []
@@ -3168,6 +3194,60 @@ private struct ScoreSurface: View {
             }
             let name = PhraseGesture.shapeName(curve)
             model.tryOut(i, "\(name) contour", seq) { $0.contour(from: range.lowerBound, to: range.upperBound, curve: curve, seed: $1) }
+        }
+    }
+
+    // --- Edit: the line changed by hand, at once (Undo brings back the line before) ---------------------------------
+
+    private func nearest(_ p: Phrase, _ f: Frame, _ at: CGPoint, within r: CGFloat) -> Int? {
+        func dist(_ k: Int) -> CGFloat {
+            let n = p.notes[k]
+            return hypot(f.x(Double(n.at)) - at.x, f.y(Double(n.degree) + Double(n.alter) * 0.5) - at.y)
+        }
+        guard let k = p.notes.indices.min(by: { dist($0) < dist($1) }), dist(k) < r else { return nil }
+        return k
+    }
+
+    private func editRemove(_ i: Int, _ p: Phrase, _ k: Int) {
+        guard p.notes.indices.contains(k) else { return }
+        guard p.notes.count > 1 else { model.lanes[i].status = "A line keeps at least one note"; return }
+        let at = p.notes[k].at, d = p.notes[k].degree
+        model.editLine(i, "a note removed", seq) { q in
+            guard let j = q.notes.firstIndex(where: { $0.at == at && $0.degree == d }) else { return false }
+            q.notes.remove(at: j)
+            return true
+        }
+        focus = max(0, min(focus, p.notes.count - 2))
+    }
+
+    private func editAdd(_ i: Int, _ p: Phrase, _ f: Frame, _ pt: CGPoint) {
+        let step = Phrase.tpq / 4
+        let t = min(p.length - step, max(0, grid(f.tick(pt.x), step, .down)))
+        let deg = Int((Double(f.lo + f.rows - 1) - Double(pt.y - f.top) / Double(max(1, f.rowH))).rounded())
+        model.editLine(i, "a note added", seq) { q in
+            if let j = q.notes.firstIndex(where: { $0.at == t }) {        // a note already starts here: it takes the new pitch
+                guard q.notes[j].degree != deg || q.notes[j].alter != 0 else { return false }
+                q.notes[j].degree = deg; q.notes[j].alter = 0
+                return true
+            }
+            let next = q.notes.filter { $0.at > t }.map(\.at).min() ?? q.length
+            let vel = q.notes.last(where: { $0.at < t })?.vel ?? 80
+            for j in q.notes.indices where q.notes[j].at < t && q.notes[j].at + q.notes[j].len > t {
+                q.notes[j].len = max(step, t - q.notes[j].at)              // the note sounding there ends where this begins
+            }
+            q.notes.append(.init(degree: deg, at: t, len: max(step, min(Phrase.tpq, next - t)), vel: vel))
+            return true
+        }
+    }
+
+    private func editMove(_ i: Int, _ p: Phrase, _ k: Int, _ by: Int) {
+        guard p.notes.indices.contains(k), by != 0 else { return }
+        let at = p.notes[k].at, d = p.notes[k].degree
+        model.editLine(i, by > 0 ? "a note \(by == 1 ? "a step" : "\(by) steps") higher" : "a note \(by == -1 ? "a step" : "\(-by) steps") lower", seq) { q in
+            guard let j = q.notes.firstIndex(where: { $0.at == at && $0.degree == d }) else { return false }
+            q.notes[j].degree += by
+            q.notes[j].alter = 0
+            return true
         }
     }
 
@@ -3264,8 +3344,11 @@ private struct ScoreSurface: View {
                 .accessibilityIdentifier("score.move.note")
             word("Previous note") { focus = max(0, focus - 1) }
             word("Next note") { focus = min(max(0, n - 1), focus + 1) }
-            word("Higher") { if let p = lane.phrase, lane.process.kind == .none { moveNote(i, p, min(focus, n - 1), 1) } }
-            word("Lower") { if let p = lane.phrase, lane.process.kind == .none { moveNote(i, p, min(focus, n - 1), -1) } }
+            word("Higher") { if let p = lane.phrase, lane.process.kind == .none { mode == .edit ? editMove(i, p, min(focus, n - 1), 1) : moveNote(i, p, min(focus, n - 1), 1) } }
+            word("Lower") { if let p = lane.phrase, lane.process.kind == .none { mode == .edit ? editMove(i, p, min(focus, n - 1), -1) : moveNote(i, p, min(focus, n - 1), -1) } }
+            if mode == .edit {
+                word("Remove") { if let p = lane.phrase { editRemove(i, p, min(focus, n - 1)) } }
+            }
             Spacer()
         }
     }

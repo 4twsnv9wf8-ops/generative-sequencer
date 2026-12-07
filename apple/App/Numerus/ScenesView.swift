@@ -1,8 +1,8 @@
 import SwiftUI
 import GenSeqKit
 
-/// The library: pieces made on Compose, to open again (on Compose), rename or delete. Scenes saved from the old
-/// Performance page are listed only when a scene was asked for at launch (`--scene`, tests and development).
+/// The library: saved pieces, to open again (on Line), rename or delete. Not a stage. Scenes saved from the old
+/// Performance header are listed only when a scene was asked for at launch (`--scene`, tests and development).
 /// (The built-in scenes are not browsed here.)
 struct ScenesView: View {
     @EnvironmentObject var app: AppModel
@@ -20,16 +20,17 @@ struct ScenesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                StageHeading(page: .library).padding(.bottom, 22)
                 heading("Your pieces", "\(compose.pieces.count) piece\(compose.pieces.count == 1 ? "" : "s")", big: true)
                 if compose.pieces.isEmpty {
-                    Text("Save what you make on Compose (Save… beside Export) to find it here.")
+                    Text("Save the piece (Save…, at the top) to find it here.")
                         .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.vertical, 20)
                 }
                 ForEach(compose.pieces) { p in pieceRow(p) }
                 if PerformanceView.launchedScene {
                     heading("Your scenes", "\(mine.count) scene\(mine.count == 1 ? "" : "s")", big: false).padding(.top, 48)
                     if mine.isEmpty {
-                        Text("Save a scene from the Performance page (Save…) to find it here.")
+                        Text("Save a scene from Perform (Save…) to find it here.")
                             .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.vertical, 20)
                     }
                     ForEach(mine) { p in row(p) }
@@ -54,7 +55,7 @@ struct ScenesView: View {
                 cancel: { renamingPiece = nil })
         }
         .ask(Binding(get: { deletingPiece != nil }, set: { if !$0 { deletingPiece = nil } }), palette: c) {
-            Ask(title: "Delete “\(deletingPiece?.name ?? "")”?", message: "The piece is removed from this iPad. What plays on Compose stays as it is.",
+            Ask(title: "Delete “\(deletingPiece?.name ?? "")”?", message: "The piece is removed from this iPad. What plays now stays as it is.",
                 choices: [.init(label: "Delete", destructive: true) { if let p = deletingPiece { compose.deletePiece(p) }; deletingPiece = nil }],
                 cancel: { deletingPiece = nil })
         }
@@ -69,7 +70,7 @@ struct ScenesView: View {
         .padding(.bottom, 14)
     }
 
-    /// A piece made on Compose: tap to open it there.
+    /// A saved piece: tap to open it, on Line.
     private func pieceRow(_ p: ComposeModel.Piece) -> some View {
         let current = compose.piece == p.name
         return Button { compose.open(p, app) } label: {
@@ -77,7 +78,7 @@ struct ScenesView: View {
                 Circle().fill(current ? c.ink : Color.clear).overlay(Circle().strokeBorder(c.ink, lineWidth: 1.2)).frame(width: 9, height: 9)
                 Text(p.name).font(Typeface.title(22)).foregroundStyle(c.ink).lineLimit(1)
                 Spacer()
-                if current { Text("On Compose").font(Typeface.text(13, .medium)).foregroundStyle(c.ink) }
+                if current { Text("Open now").font(Typeface.text(13, .medium)).foregroundStyle(c.ink) }
                 Text("\(p.players) player\(p.players == 1 ? "" : "s")").font(Typeface.text(14)).foregroundStyle(c.quiet).frame(width: 90, alignment: .trailing)
                 Text(p.key).font(Typeface.text(14)).foregroundStyle(c.quiet).frame(width: 130, alignment: .trailing)
                 Text("\(p.tempo)").font(Typeface.number(15)).foregroundStyle(c.ink).frame(width: 44, alignment: .trailing)

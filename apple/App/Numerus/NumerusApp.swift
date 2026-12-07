@@ -48,11 +48,45 @@ struct NumerusApp: App {
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum Page: String, CaseIterable { case compose = "Compose", performance = "Performance", scenes = "Scenes" }
+    /// The stages, in order (docs/DIRECTION.md, "Stages"), and the library, which is not a stage.
+    enum Page: String, CaseIterable {
+        case line = "Line", arrange = "Arrange", form = "Form", perform = "Perform", library = "Library"
+        static let stages: [Page] = [.line, .arrange, .form, .perform]
+        var number: Int? { Page.stages.firstIndex(of: self).map { $0 + 1 } }
+        var next: Page? { number.flatMap { $0 < Page.stages.count ? Page.stages[$0] : nil } }
+        /// What the page is for, in one sentence.
+        var purpose: String {
+            switch self {
+            case .line: return "Make the line: generate it, shape it, develop it, or take it from the keyboard."
+            case .arrange: return "Decide who plays with the line, and how each of them plays."
+            case .form: return "Put arrangements in order as sections, to give the piece its shape."
+            case .perform: return "Play the piece and steer it live."
+            case .library: return "The pieces you have saved. Open one to go on with it."
+            }
+        }
+        /// What the stage needs, and what it hands on.
+        var needs: String? {
+            switch self {
+            case .line: return "Needs nothing: start here"
+            case .arrange: return "Needs a line, from Line"
+            case .form: return "Needs a saved arrangement"
+            case .perform: return "Needs a line; plays what Arrange set"
+            case .library: return nil
+            }
+        }
+        var hands: String? {
+            switch self {
+            case .line: return "Hands on the line, to Arrange"
+            case .arrange: return "Hands on the players and their settings"
+            case .form: return "Hands on the sections, in order, to Perform"
+            case .perform, .library: return nil
+            }
+        }
+    }
 
     @Published var sequencer: Sequencer?
     @Published var startError: String?
-    @Published var page = ProcessInfo.processInfo.arguments.contains("--scene") ? Page.performance : Page.compose   // a scene asked for: its performance page
+    @Published var page = ProcessInfo.processInfo.arguments.contains("--scene") ? Page.perform : Page.line   // a scene asked for: its performance page
     @Published private(set) var currentID: String?
     @Published private(set) var presets = PresetLibrary.user() + PresetLibrary.bundled()
     @Published var message: String?
@@ -91,7 +125,7 @@ final class AppModel: ObservableObject {
         if let p = presets.first(where: { $0.id == last }) ?? presets.first(where: { $0.id.hasSuffix("form_arc.json") }) ?? presets.first {
             open(p, show: false)
         }
-        if Screenshot.wants("new-scene") { page = .scenes }
+        if Screenshot.wants("new-scene") { page = .library }
     }
 
     func reloadLibrary() {
@@ -201,6 +235,6 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(p.id, forKey: "currentScene")
         library?.played(p.id)
         if wasPlaying || ProcessInfo.processInfo.arguments.contains("--autoplay") { seq.play() }   // --autoplay: for screenshots and tests
-        if show { page = .performance }
+        if show { page = .perform }
     }
 }

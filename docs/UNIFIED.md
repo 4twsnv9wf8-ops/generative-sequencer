@@ -43,48 +43,66 @@ Growth, ostinato and harmony are to follow the same pattern.
 
 ## Every page
 
-Performance and Scenes are drawn in ink too, as are the voice sheet, the harmony strip, the key picker and the sheets'
-title bars:
-- **Performance:** its transport matches Compose's (the filled square, tempo − / +, bar : beat, the chord as a
-  numeral over the key, Record as a word), then the piece's name with Save… and Undo.
+Every page is drawn in ink, as are the voice sheet, the harmony strip, the key picker and the sheets' title bars:
 - **Choices** are words with a rule under the chosen one (`InkChoice`), not filled boxes.
 - **Actions** are words in ink. Vermilion stays for what is happening (recording, a variation waiting, the
-  playhead).
-- **Scenes:** each piece has the player index's mark, filled while it plays.
+  playhead, a note just changed).
+- **The Library:** each piece has the player index's mark, filled while it plays.
 
 The Paper and Studio palettes are no longer reached. Light and dark choose the ink palette, light or inverted.
 
-## Pieces
+## Stages
 
-What you make on Compose can be kept under a name. **Save…**, beside Export, keeps the players, their phrases
-and settings, the key and its motion, and the tempo. The piece's name then shows beside the bar and player count.
-Scenes lists **Your pieces** first: tap one to open it on Compose as it was saved. Hold it to rename or delete it.
-Pieces are kept on the iPad (`composePieces`).
+The app is four stages in order, and the Library, which is not a stage. The top bar shows them as
+**1 Line → 2 Arrange → 3 Form → 4 Perform**; then the transport (play or stop, bar : beat: on every page, since the
+piece plays under all of them), the Library, **Save…**, MIDI out and Settings.
 
-## Two pages, no task on both
+Each page opens with its heading: the stage's number and name, what it is for in one sentence, what it needs and
+what it hands on, and the way to the next stage (**Arrange →**).
 
-**Compose writes the piece; Performance plays it.** Nothing is done in both places.
+| Stage | What it is for | Needs | Hands on |
+|---|---|---|---|
+| 1 Line | Make the line: generate it, shape it, develop it, or take it from the keyboard | nothing | the line |
+| 2 Arrange | Decide who plays with the line, and how each of them plays | a line | the players and their settings |
+| 3 Form | Put arrangements in order as sections, to give the piece its shape | a saved arrangement | the sections, in order |
+| 4 Perform | Play the piece and steer it live | a line | |
+| Library | The pieces you have saved; open one to go on with it | | |
 
-| Compose (writing) | Performance (playing) |
-|---|---|
-| Play and stop, where the music is (bar : beat) | Play and stop, where the music is |
-| The material: generate, develop, take, keep; the library | The tempo: drag the number up or down, or − and + |
-| The players: add, follow, channel, octave, their technique's settings (which process, how it drifts, how an ostinato is built) | The meter: drag it, or − and + (2 to 9 beats; it lands at the next bar line, the music from its start) |
-| What the key, tempo and meter are (a quiet line; tap it to go to Performance) | The key: chosen outright (twelve notes, the modes) as the piece's own key, kept with it, and where Home returns; or directed (brighter, darker, a fifth, relative, move, rehear, by itself) |
-| Save… | The chords: next, hold, resolve, a chord |
-| | Each player: Solo, Mute; and its process directed: Back, Hold/Go, Ahead, Reverse, Return; all at once above them |
-| | Record and Export |
+Form is not built yet: what a section holds is being agreed first. Its page says so.
 
-Under each player whose technique is a process (a phasing copy, a phrase growing in cells or building up, an
-ostinato developing) are the conductor's controls of DIRECTION.md §2.2.2, the same words for every process. The
-process moves by itself whichever page is shown (the ensemble's clock runs under both). **Edit on Compose** and
-**Another piece…** lead off the stage. It no longer saves scenes of its own, and Scenes no longer lists them: the
-engine scenes (Satie techniques, form, automation, the voice sheets) are reached only with `--scene` at launch, for
-tests and development, until each is brought to Compose or let go. The phase space (Compose › Phase › Open the
-phase space) keeps its own direct controls: it is a surface to play with the finger, not a duplicate list.
+**Each control lives on one page.** Other pages may show a value quietly; tapping it goes to where it is set (the
+key, tempo and meter line on Line and Arrange goes to Perform).
+
+| Line | Arrange | Perform |
+|---|---|---|
+| The melody's line: material, character, length; generate, more like this, take from keyboard; develop, simplify, answer, hold, undo, keep | The players: add, choose, remove (not the melody), follow, channel, octave | The tempo, dragged or − and + |
+| Score (the touch layer: Edit, Draw, Tap, Move, Select), Controls, Studies | Each player's technique: which process and how it grows (the melody's too), how a copy drifts (the phase ring and phase space), how an ostinato is built, harmony | The meter (2 to 9 beats, at the next bar line, the music from its start) |
+| Staff or roll; the kept lines and what new material leans to | | The key, chosen outright or directed; the chords |
+| | | Each player's Solo and Mute, and its process directed (Back, Hold/Go, Ahead, Reverse, Return) |
+| | | Record and Export |
+
+A process moves by itself whichever page is shown (the ensemble's clock runs under every page). The phase space
+(Arrange › Phase › Open the phase space) keeps its own direct controls: it is a surface to play with the finger,
+not a duplicate list.
+
+**Save…** (top bar) keeps the piece: the players, their lines and settings, the key and its motion, the tempo and
+the meter. The Library lists **Your pieces**: tap one to open it on Line; hold it to rename or delete it. Pieces are
+kept on the iPad (`composePieces`). The engine scenes (Satie techniques, form, automation, the voice sheets) are
+reached only with `--scene` at launch, for tests and development; their own header (play, Save…) then stands in
+for the shell's.
+
+### Editing the line by hand
+
+Line › Score › **Edit**: tap a note to remove it (a line keeps at least one); tap an empty place to add one (on the
+sixteenth under the finger, at the pitch under it, lasting up to a quarter or to the next note; a note already on
+that sixteenth takes the new pitch instead); drag a note up or down by steps. Without dragging: Previous note, Next
+note, Higher, Lower, Remove. Each change is the line itself, adopted at once (at the next bar line while playing),
+with the line before it kept for Undo. Draw, Tap and Move still propose a change to try, then keep or take back.
+Editing works on the line as written: while the melody plays through a process, that is set on Arrange.
 
 ## Not yet
 
 - The page still scrolls as one; the field's gestures take priority over scrolling.
-- Library cards, Touch, Controls and Studies take the palette and type but were not otherwise recomposed.
+- Library cards, Controls and Studies take the palette and type but were not otherwise recomposed.
+- Form, and moving between sections live on Perform.
 - Play/Edit consolidation is not attempted.

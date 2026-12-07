@@ -2,7 +2,8 @@ import SwiftUI
 import GenSeqKit
 import CoreMIDI
 
-/// The window: the wordmark, the two pages, MIDI out and appearance; then the page.
+/// The window: the wordmark, the stages in order, the transport, the library, Save…, MIDI out and appearance;
+/// then the page.
 struct RootView: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.palette) private var outer
@@ -27,9 +28,11 @@ struct RootView: View {
             TopBar()
             Rectangle().fill(c.rule).frame(height: 1)
             switch app.page {
-            case .compose: ComposeView()
-            case .performance: PerformanceView()
-            case .scenes: ScenesView()
+            case .line: ComposeView(stage: .line)
+            case .arrange: ComposeView(stage: .arrange)
+            case .form: FormView()
+            case .perform: PerformanceView()
+            case .library: ScenesView()
             }
         }
         .background(c.ground.ignoresSafeArea())
@@ -53,39 +56,168 @@ private struct TopBar: View {
     @Environment(\.inkShell) private var ink
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
+    /// A scene asked for at launch shows its own header on Perform (play, Save…): the shell then leaves them out.
+    private var legacy: Bool { !(app.current?.id.hasSuffix("compose.json") ?? true) }
+
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("numerus").font(Typeface.text(22, .semibold)).foregroundStyle(c.ink)
-                if !ink { Text("composition instrument").font(Typeface.text(13)).foregroundStyle(c.quiet) }
-            }
-            Spacer()
-            HStack(spacing: 28) {
-                ForEach(AppModel.Page.allCases, id: \.self) { p in
-                    let on = app.page == p
-                    Button { app.page = p } label: {
-                        Text(p.rawValue).font(Typeface.text(16, on ? .medium : .regular)).foregroundStyle(on ? c.ink : c.quiet)
-                            .frame(minHeight: 44)
-                            .overlay(alignment: .bottom) { Rectangle().fill(on ? (ink ? c.ink : c.accent) : Color.clear).frame(height: ink ? 1.5 : 2).offset(y: -4) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+            Text("numerus").font(Typeface.text(22, .semibold)).foregroundStyle(c.ink).fixedSize()
+            Spacer(minLength: 16)
+            // the stages, in order: 1 Line → 2 Arrange → 3 Form → 4 Perform
+            HStack(spacing: 8) {
+                ForEach(AppModel.Page.stages, id: \.self) { p in
+                    if p != .line { Text("→").font(Typeface.text(14)).foregroundStyle(c.quiet).accessibilityHidden(true) }
+                    tab(p)
                 }
             }
-            Spacer()
-            HStack(spacing: 8) {
+            .fixedSize()
+            Spacer(minLength: 16)
+            HStack(spacing: 4) {
+                if let seq = app.sequencer, !(legacy && app.page == .perform) { Transport(seq: seq) }
+                Rectangle().fill(c.rule).frame(width: 1, height: 28)
+                tab(.library)
+                if let seq = app.sequencer, !legacy { SavePiece(seq: seq) }
                 if let seq = app.sequencer { MidiMenu(seq: seq) }
                 Menu {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                 } label: {
-                    Text("Settings").font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 10).frame(minHeight: 44)
+                    Text("Settings").font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 8).frame(minHeight: 44)
                 }
             }
+            .fixedSize()
         }
         .padding(.horizontal, 36)
         .frame(height: 60)
+    }
+
+    private func tab(_ p: AppModel.Page) -> some View {
+        let on = app.page == p
+        return Button { app.page = p } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if let n = p.number { Text("\(n)").font(Typeface.number(13)).foregroundStyle(on ? c.ink : c.quiet) }
+                Text(p.rawValue).font(Typeface.text(16, on ? .medium : .regular)).foregroundStyle(on ? c.ink : c.quiet)
+            }
+            .frame(minHeight: 44)
+            .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : Color.clear).frame(height: 1.5).offset(y: -4) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(p.rawValue)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Play and stop, and where the music is: on every page, since the piece plays under all of them.
+private struct Transport: View {
+    @ObservedObject var seq: Sequencer
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        let s = seq.state
+        HStack(spacing: 12) {
+            Button { s.playing ? seq.stop() : seq.play() } label: {
+                ZStack {
+                    Rectangle().fill(c.ink)
+                    Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 14)).foregroundStyle(c.ground)
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(s.playing ? "Stop" : "Play")
+            Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.number(17)).monospacedDigit().foregroundStyle(c.ink)
+                .frame(minWidth: 58, alignment: .leading)
+                .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
+                .accessibilityIdentifier("transport.position")
+        }
+    }
+}
+
+/// Save the piece: the players, their lines and settings, the key and its motion, the tempo and the meter.
+private struct SavePiece: View {
+    let seq: Sequencer
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var asking = false
+    @State private var name = ""
+
+    var body: some View {
+        Button { name = model.piece ?? "Piece \(model.pieces.count + 1)"; asking = true } label: {
+            Text("Save…").font(Typeface.text(15)).foregroundStyle(c.ink).padding(.horizontal, 6).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Save the piece")
+        .ask($asking, palette: c) {
+            Ask(title: "Save the piece",
+                message: "The players, their lines and settings, the key and its motion, the tempo and the meter, as they are now. Open it again from the Library.",
+                field: $name,
+                choices: model.piece.map { old in
+                    [.init(label: "Replace “\(old)”") { model.savePiece(old, seq); app.message = "Saved “\(old)”" },
+                     .init(label: "Save as a new piece") {
+                         let n = name == old ? "\(old) 2" : name
+                         model.savePiece(n, seq); app.message = "Saved “\(n)”" }]
+                } ?? [.init(label: "Save") { model.savePiece(name, seq); app.message = "Saved “\(name)”" }])
+        }
+    }
+}
+
+/// The top of every page: which stage it is, what it is for, what it needs and what it hands on, and the way on.
+struct StageHeading: View {
+    let page: AppModel.Page
+    @EnvironmentObject var app: AppModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                if let n = page.number { Text("\(n)").font(Typeface.number(20)).foregroundStyle(c.quiet) }
+                Text(page.rawValue).font(Typeface.title(30)).foregroundStyle(c.ink)
+                Text(page.purpose).font(Typeface.text(16)).foregroundStyle(c.ink)
+                    .accessibilityIdentifier("stage.purpose")
+                Spacer()
+                if let next = page.next {
+                    Button { app.page = next } label: {
+                        Text("\(next.rawValue) →").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Next: \(next.rawValue)")
+                    .accessibilityIdentifier("stage.next")
+                }
+            }
+            if page.needs != nil || page.hands != nil {
+                Text([page.needs, page.hands].compactMap { $0 }.joined(separator: "  ·  "))
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    .accessibilityIdentifier("stage.needs")
+            }
+        }
+    }
+}
+
+/// Form: not built yet. What a section holds is being agreed first (docs/DIRECTION.md, "Stages").
+struct FormView: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                StageHeading(page: .form)
+                Rectangle().fill(c.rule).frame(height: 1)
+                Text("Not built yet: what a section holds is being agreed first.")
+                    .font(Typeface.text(17)).foregroundStyle(c.ink)
+                    .accessibilityIdentifier("form.placeholder")
+                Text("A section will be a saved arrangement with a length in bars and a way into the next: a cut at the bar line, or a transition. Until then, save the piece (Save…) and play it on Perform.")
+                    .font(Typeface.text(15)).foregroundStyle(c.quiet).frame(maxWidth: 640, alignment: .leading)
+                Text(model.pieces.isEmpty ? "No saved arrangements yet." : "Saved: \(model.pieces.map(\.name).joined(separator: ", "))")
+                    .font(Typeface.text(15)).foregroundStyle(c.quiet)
+            }
+            .padding(.horizontal, 48).padding(.top, 22).padding(.bottom, 36)
+        }
+        .scrollIndicators(.hidden)
     }
 }
 

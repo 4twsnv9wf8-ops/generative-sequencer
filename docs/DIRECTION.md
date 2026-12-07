@@ -1,12 +1,14 @@
 # Numerus: from generator to instrument
 
 Status: **in progress**. First round of removals done (app surfaces only; see §3.7). First playable drawing
-(the coincidence player and its interference field) built for evaluation: docs/INTERFERENCE.md. The app is being
-reorganized into ordered stages (Line, Arrange, Form, Perform, with the Library of pieces): the live controls (tempo,
-meter, the key chosen outright or directed, solo and mute, the process controls, Record and Export) now live on
-Perform only, and the ensemble's clock runs under every page (docs/UNIFIED.md). The engine, scene format and
-plug-in are unchanged. Checkpoints: `checkpoint-before-collaborative` (before the new direction) and
-`checkpoint-before-pruning` (before the first removals).
+(the coincidence player and its interference field) built for evaluation: docs/INTERFERENCE.md. The app is
+organized as ordered stages, 1 Line → 2 Arrange → 3 Form → 4 Perform, with the Library of pieces beside them. Each
+page states its purpose, what it needs and what it hands on, and each control lives on one page (docs/UNIFIED.md,
+"Stages"). Line makes the line and edits it by hand (Score › Edit); Arrange sets the players and the melody's
+process; Perform holds every live control (tempo, meter, key, chords, solo and mute, directing processes, Record,
+Export); Form waits on agreeing what a section holds. The ensemble's clock runs under every page. The engine, scene
+format and plug-in are unchanged. Checkpoints: `checkpoint-before-collaborative` (before the new direction),
+`checkpoint-before-pruning` (before the first removals), `checkpoint-before-stages` (before the stages).
 
 Sources: the briefs *From generator to instrument* (01–07), *Musical seeds & collaborative architecture*, and the
 notes that followed them (three responsibilities, constrained unpredictability, continuous processes, harmonic
