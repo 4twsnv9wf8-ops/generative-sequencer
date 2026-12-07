@@ -114,13 +114,19 @@ public final class PreviewSynth: @unchecked Sendable {
 
     /// Starts or stops the audio engine (and, on iOS, the audio session, mixing with other apps).
     public func setRunning(_ on: Bool) {
+        // Running in name but stopped in fact (an interruption that never ended, a lost route): start again.
+        if on && running, let e = engine, !e.isRunning { restart(); return }
         guard on != running else { return }
-        if on {
-            if let f = failedAt, Date().timeIntervalSince(f) < 2 { return }
-            running = start()
-            failedAt = running ? nil : Date()
-            if !running { halt() }                           // leave nothing half started (the session active)
-        } else { halt() }
+        if on { restart() } else { halt() }
+    }
+
+    /// From nothing: started, or (failing) left with nothing half started, and not tried again for two seconds.
+    private func restart() {
+        if let f = failedAt, Date().timeIntervalSince(f) < 2 { return }
+        halt()
+        running = start()
+        failedAt = running ? nil : Date()
+        if !running { halt() }                               // leave nothing half started (the session active)
     }
 
     private func start() -> Bool {
@@ -158,15 +164,22 @@ public final class PreviewSynth: @unchecked Sendable {
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             guard let self, self.running else { return }
-            self.halt(); self.running = self.start()                       // a new route: a new sample rate, a new latency
+            self.failedAt = nil
+            self.restart()                                                 // a new route: a new sample rate, a new latency
         })
         #if os(iOS)
         observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             guard let self, self.running,
                   let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
-            try? AVAudioSession.sharedInstance().setActive(true)
-            try? self.engine?.start()
+            // (an interruption that never ends is caught by setRunning, which finds the engine stopped)
+            do { try AVAudioSession.sharedInstance().setActive(true); try self.engine?.start() }
+            catch { self.failedAt = nil; self.restart() }
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.running else { return }
+            self.failedAt = nil
+            self.restart()                                                 // every audio object is gone: build them again
         })
         #endif
         return true

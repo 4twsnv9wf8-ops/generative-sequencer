@@ -384,11 +384,12 @@ public final class Sequencer: ObservableObject {
             switch change(json, section, bars) {
             case .applied: pendingChange = nil; return true
             case .busy:                                             // the last change is still arriving: this one follows it
-                guard Sequencer.checks(json) else { break }
+                guard Sequencer.checks(json) else { lastError = Sequencer.problem(json); return false }   // the queued one stays
                 pendingChange = (json, section ?? pendingChange?.section, bars)
                 sceneJSON = json
                 return true
-            case .refused: break
+            case .refused:                                          // another meter (stop and start again), or a bad scene
+                guard Sequencer.checks(json) else { lastError = Sequencer.problem(json); return false }   // the music goes on
             }
         }
         pendingChange = nil
@@ -440,9 +441,11 @@ public final class Sequencer: ObservableObject {
     }
 
     /// Whether a scene file parses and checks.
-    nonisolated static func checks(_ json: String) -> Bool {
-        if case .success = scene(json, setting: "-", to: nil) { return true }
-        return false
+    nonisolated static func checks(_ json: String) -> Bool { problem(json) == nil }
+    /// Why the engine would refuse this scene, or nil.
+    nonisolated static func problem(_ json: String) -> String? {
+        if case .failure(let e) = scene(json, setting: "-", to: nil) { return e.message }
+        return nil
     }
 
     /// A scene file under another name.
@@ -576,9 +579,14 @@ public final class Sequencer: ObservableObject {
     }
 
     private func load(_ body: (UnsafeMutablePointer<CChar>, Int32) -> Int32) -> Bool {
-        if state.playing { stop(); Thread.sleep(forTimeInterval: 0.02) }   // the render thread takes the stop
+        stop()                                                      // (the state read here can be a poll old)
         var err = [CChar](repeating: 0, count: 512)
-        let ok = err.withUnsafeMutableBufferPointer { body($0.baseAddress!, Int32($0.count)) } == 1
+        var ok = err.withUnsafeMutableBufferPointer { body($0.baseAddress!, Int32($0.count)) } == 1
+        // the render thread takes the stop on its next pass (every 2 ms): wait for it, a quarter second at most
+        for _ in 0..<50 where !ok && String(cString: err).contains("stop the transport") {
+            Thread.sleep(forTimeInterval: 0.005)
+            ok = err.withUnsafeMutableBufferPointer { body($0.baseAddress!, Int32($0.count)) } == 1
+        }
         if ok {
             history = []
             describe()
