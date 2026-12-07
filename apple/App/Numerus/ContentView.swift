@@ -183,7 +183,7 @@ private struct SavePiece: View {
         .accessibilityLabel("Save the piece")
         .ask($asking, palette: c) {
             Ask(title: "Save the piece",
-                message: "The players, their lines and settings, the key and its motion, the tempo and the meter, as they are now, and its sections. Open it again from the Library; on Form, it can become a section.",
+                message: "What plays now (the players, their lines and settings, the key and its motion, the tempo and the meter), the arrangements kept on Arrange, and the sections on Form. Open it again from the Library.",
                 field: $name,
                 choices: model.piece.map { old in
                     [.init(label: "Replace “\(old)”") { model.savePiece(old, seq); app.message = "Saved “\(old)”" },

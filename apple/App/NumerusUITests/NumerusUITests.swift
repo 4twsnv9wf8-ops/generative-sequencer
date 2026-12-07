@@ -1114,20 +1114,26 @@ final class NumerusUITests: XCTestCase {
         app.launch()
         to("Line")
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
-        func save(_ name: String) {
-            app.buttons["Save the piece"].firstMatch.tap()
+        func keep(_ name: String) {
+            to("Arrange")
+            app.buttons["arrangement.keep"].firstMatch.tap()
             let field = app.textFields["ask.field"].firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 5))
             replaceText(field, with: name)
-            let asNew = app.buttons["Save as a new piece"].firstMatch
-            if asNew.waitForExistence(timeout: 1) { asNew.tap() } else { app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap() }
-            expectation(for: NSPredicate(format: "label BEGINSWITH %@", name), evaluatedWith: app.staticTexts["compose.piece"].firstMatch)
-            waitForExpectations(timeout: 5)
+            app.buttons.matching(NSPredicate(format: "label == 'Keep'")).firstMatch.tap()
+            XCTAssertTrue(arrangement(name).waitForExistence(timeout: 5), "“\(name)” not kept")
         }
-        save("Form A")
+        func arrangement(_ name: String) -> XCUIElement { app.descendants(matching: .any)["arrangement.\(name)"].firstMatch }
+        tap("Form")
+        XCTAssertTrue(app.staticTexts["form.needs"].firstMatch.waitForExistence(timeout: 5), "Form does not say it needs an arrangement")
+        keep("Form A")
         add("Phase pair")
         XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
-        save("Form B")
+        keep("Form B")
+        arrangement("Form A").tap()                                        // opened: what plays is Form A again
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForNonExistence(timeout: 5), "Form A opened still has its Phase")
+        arrangement("Form B").tap()
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
         tap("Form")
         app.buttons["form.add.Form A"].firstMatch.tap()
         app.buttons["form.add.Form B"].firstMatch.tap()
@@ -1156,16 +1162,29 @@ final class NumerusUITests: XCTestCase {
         waitForExpectations(timeout: 15)
         stillPlaying()
         tap("Stop")
+        // the piece saved keeps its arrangements and its form; opened again, they are there
+        app.buttons["Save the piece"].firstMatch.tap()
+        let field = app.textFields["ask.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        replaceText(field, with: "Form piece")
+        let asNew = app.buttons["Save as a new piece"].firstMatch
+        if asNew.waitForExistence(timeout: 1) { asNew.tap() } else { app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap() }
+        tap("Library")
+        let row = app.buttons["piece.Form piece"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        to("Arrange")
+        XCTAssertTrue(arrangement("Form A").waitForExistence(timeout: 5), "the piece opened without its arrangements")
+        XCTAssertTrue(arrangement("Form B").exists)
+        tap("Form")
+        XCTAssertTrue(app.buttons["form.section.1"].firstMatch.waitForExistence(timeout: 5), "the piece opened without its form")
         // leave no pieces behind
         tap("Library")
-        for name in ["Form A", "Form B"] {
-            let row = app.buttons["piece.\(name)"].firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 5))
-            row.press(forDuration: 1.2)
-            tap("Delete…")
-            app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch.tap()
-            XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable)
-        }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1.2)
+        tap("Delete…")
+        app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch.tap()
+        XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable)
     }
 
     /// Edit, on Line: a note removed, one added by a tap in an empty place, one moved up; each lands at once.

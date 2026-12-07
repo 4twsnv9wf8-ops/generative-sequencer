@@ -4,9 +4,10 @@ Status: **in progress**. First round of removals done (app surfaces only; see §
 (the coincidence player and its interference field) built for evaluation: docs/INTERFERENCE.md. The app is
 organized as ordered stages, 1 Line → 2 Arrange → 3 Form → 4 Perform, with the Library of pieces beside them. Each
 page states its purpose, what it needs and what it hands on, and each control lives on one page (docs/UNIFIED.md,
-"Stages"). Line makes the line and edits it by hand (Score › Edit); Arrange sets the players and the melody's
-process; Perform holds every live control (tempo, meter, key, chords, solo and mute, directing processes, Record,
-Export, and moving between sections); Form puts saved arrangements in order as sections, each with its key, tempo,
+"Stages"). Line makes the line, the melody's or a second melody's, and edits it by hand (Score › Edit); Arrange sets
+the players (among them Satie and Markov players) and keeps the piece's arrangements; Perform holds every live
+control (tempo, meter, key, chords, solo and mute, directing processes, Record, Export, and moving between
+sections), and every page marks whether anything drifts or all holds; Form puts the piece's arrangements in order as sections, each with its key, tempo,
 meter, length and way into the next (a cut, or a transition over bars) (docs/UNIFIED.md, "Form and sections"). The
 ensemble's clock runs under every page. The engine and scene format are unchanged; the host's scene change takes a
 transition length (`EngineHost::change`, `gs_host_change_json_over`). Checkpoints: `checkpoint-before-collaborative`

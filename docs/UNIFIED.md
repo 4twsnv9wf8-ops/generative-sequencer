@@ -63,8 +63,8 @@ what it hands on, and the way to the next stage (**Arrange →**).
 | Stage | What it is for | Needs | Hands on |
 |---|---|---|---|
 | 1 Line | Make the line: generate it, shape it, develop it, or take it from the keyboard | nothing | the line |
-| 2 Arrange | Decide who plays with the line, and how each of them plays | a line | the players and their settings |
-| 3 Form | Put arrangements in order as sections, to give the piece its shape | a saved arrangement | the sections, in order |
+| 2 Arrange | Decide who plays with the line, and how each of them plays | a line | the players and their settings; kept as the piece's arrangements |
+| 3 Form | Put arrangements in order as sections, to give the piece its shape | an arrangement kept on Arrange | the sections, in order |
 | 4 Perform | Play the piece and steer it live | a line; the sections, if Form has any | |
 | Library | The pieces you have saved; open one to go on with it | | |
 
@@ -73,7 +73,7 @@ key, tempo and meter line on Line and Arrange goes to Perform).
 
 | Line | Arrange | Perform |
 |---|---|---|
-| Whose line (the melody's, or a second melody's own, when there is one); its material, character, length; generate, more like this, take from keyboard; develop, simplify, answer, hold, undo, keep | The players: add, choose, remove (not the melody), follow, channel, octave | The tempo, dragged or − and + |
+| Whose line (the melody's, or a second melody's own, when there is one); its material, character, length; generate, more like this, take from keyboard; develop, simplify, answer, hold, undo, keep | The piece's arrangements: keep what plays as one, open one, rename, replace or remove it. The players: add, choose, remove (not the melody), follow, channel, octave | The tempo, dragged or − and + |
 | Score (the touch layer: Edit, Draw, Tap, Move, Select), Controls, Studies | Each player's technique: which process and how it grows (the melody's and a second melody's too; their lines are made on Line, reached by **Its line →**), how a copy drifts (the phase ring and phase space), how an ostinato is built, harmony, a Satie player's manner, what a Markov player learns from (docs/ENSEMBLE.md) | The meter (2 to 9 beats, at the next bar line, the music from its start) |
 | Staff or roll; the kept lines and what new material leans to | | The key, chosen outright or directed; the chords |
 | | | Each player's Solo and Mute, and its process directed (Back, Hold/Go, Ahead, Reverse, Return) |
@@ -84,9 +84,17 @@ A process moves by itself whichever page is shown (the ensemble's clock runs und
 (Arrange › Phase › Open the phase space) keeps its own direct controls: it is a surface to play with the finger,
 not a duplicate list.
 
-**Save…** (top bar) keeps the piece: the players, their lines and settings, the key and its motion, the tempo and
-the meter (together, an arrangement), and its sections. The Library lists **Your pieces**: tap one to open it on Line; hold it to rename or delete it. Pieces are
-kept on the iPad (`composePieces`). The engine scenes (Satie techniques, form, automation, the voice sheets) are
+**A piece and its arrangements.** A piece is what is worked on and saved; an arrangement belongs to a piece. An
+arrangement is the players, their lines and settings, the key and its motion, the tempo and the meter. On Arrange,
+**Keep as an arrangement…** keeps what plays under a name (the same name replaces it); the piece's arrangements are
+listed beside it: tap one to play it in place of what plays (at the next bar line; a player in both with the same
+line keeps its process); hold one to rename it, replace it with what plays, or remove it (sections made from it
+stay as they are). Form makes sections only from the piece's arrangements.
+
+**Save…** (top bar) keeps the piece: what plays now, its arrangements and its sections. The Library lists **Your
+pieces**: tap one to open it on Line (with its arrangements and form); hold it to rename or delete it. Pieces are
+kept on the iPad (`composePieces`). Pieces saved before arrangements were kept in the piece open with none; a
+section made from such a piece can still be taken again from it. The engine scenes (Satie techniques, form, automation, the voice sheets) are
 reached only with `--scene` at launch, for tests and development; their own header (play, Save…) then stands in
 for the shell's.
 
@@ -101,8 +109,8 @@ Editing works on the line as written: while the melody plays through a process, 
 
 ### Form and sections
 
-A section is a copy of a saved arrangement, taken when it is added, so changing that arrangement later does not
-change the form; **Take again from …** refreshes it from the arrangement as saved now, and **Take what plays now**
+A section is a copy of one of the piece's arrangements, taken when it is added, so changing that arrangement later
+does not change the form; **Take again from …** refreshes it from the arrangement as kept now, and **Take what plays now**
 from what is playing. Each section holds:
 
 1. a name (tap it to rename it);
@@ -146,6 +154,9 @@ where each is directed (Hold or Go, Hold all, Go all).
 ## Not yet
 
 - The page still scrolls as one; the field's gestures take priority over scrolling.
-- Library cards, Controls and Studies take the palette and type but were not otherwise recomposed.
+- Controls and Studies take the palette and type but were not otherwise recomposed. Boxes left on purpose: the
+  ostinato's step grid (each cell is a step), the key picker's popover (a surface over the page), and the engine
+  scenes' voice sheets (development only). The phrase under Controls and the player rolls on Perform are now ruled,
+  not boxed; what is to come in a roll is a rule, not a tinted block.
 - Sections in the exported score and the recording are as played; the form itself is not written into the score.
 - Play/Edit consolidation is not attempted.

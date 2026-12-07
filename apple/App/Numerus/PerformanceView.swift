@@ -519,7 +519,7 @@ private struct Roll: View {
             let start = now - window * lead
             let x = { (b: Double) in CGFloat((b - start) / window) * size.width }
             let px = x(now)
-            ctx.fill(Path(CGRect(x: px, y: 0, width: size.width - px, height: size.height)), with: .color(c.after))
+            ctx.fill(Path(CGRect(x: px, y: size.height - 1, width: size.width - px, height: 1)), with: .color(c.rule))   // what is to come: a rule, not a box
             var b = (start / bpb).rounded(.up) * bpb
             while b < start + window {
                 ctx.fill(Path(CGRect(x: x(b), y: 0, width: 1, height: size.height)), with: .color(c.faint))

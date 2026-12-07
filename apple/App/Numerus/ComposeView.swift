@@ -503,6 +503,7 @@ final class ComposeModel: ObservableObject {
         var scale: String?
         var form: [Section]? = nil       // its sections, in order (Form)
         var formEnd: String? = nil
+        var arrangements: [Arrangement]? = nil   // the piece's arrangements, kept on Arrange
     }
     /// The piece's key as chosen outright: it starts there when opened, and Home returns to it.
     @Published private(set) var homeTonic = 9
@@ -531,7 +532,7 @@ final class ComposeModel: ObservableObject {
         for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
         return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
                      keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale,
-                     form: form, formEnd: formEnd.rawValue)
+                     form: form, formEnd: formEnd.rawValue, arrangements: arrangements)
     }
     private func saveNow() {
         if let d = try? JSONEncoder().encode(snapshot()) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
@@ -546,6 +547,8 @@ final class ComposeModel: ObservableObject {
             form = s.form ?? []
             formEnd = s.formEnd.flatMap(FormEnd.init(rawValue:)) ?? .stay
             sectionPlaying = nil; sectionGoing = nil
+            arrangements = s.arrangements ?? []
+            arrangement = nil
         }
         piece = s.piece
         entering.removeAll()
@@ -577,6 +580,9 @@ final class ComposeModel: ObservableObject {
     }
     @Published var pieces: [Piece] = []
     @Published var piece: String?                     // the piece this ensemble was saved as or opened from
+    // the piece's arrangements (kept on Arrange; Form makes sections from them)
+    @Published var arrangements: [Arrangement] = []
+    @Published var arrangement: String?               // the arrangement last kept or opened (marked on Arrange)
     // the form (Form; played on Perform)
     @Published var form: [Section] = []
     @Published var formEnd = FormEnd.stay
@@ -1477,6 +1483,8 @@ struct ComposeView: View {
                 .padding(.top, 16)
                 .accessibilityIdentifier("arrange.needs")
             }
+            ArrangementsRow().padding(.top, 8)
+            Rectangle().fill(c.rule).frame(height: 1).padding(.top, 4)
             PlayerIndex().padding(.top, 16)
             PlayerPanel(id: model.player(model.selected ?? 0) != nil ? (model.selected ?? 0) : 0).padding(.top, 24)
         }
@@ -2002,7 +2010,7 @@ private struct LaneView: View {
                 else { StaffView(staff: cache.staff(lane.shown, seq.state, lane.voice), playhead: ph, changed: lane.changed) }
             }
                 .frame(height: 150)
-                .overlay(Rectangle().strokeBorder(pending ? c.accent : c.rule, lineWidth: 1))
+                .overlay(alignment: .bottom) { Rectangle().fill(pending ? c.accent : c.rule).frame(height: 1) }   // a rule, vermilion while a change waits
             if !copy { HStack(spacing: 8) {
                 act("Generate", "sparkles") { model.generate(index, seq) }
                 act("More like this", "arrow.triangle.2.circlepath") { model.more(index, seq) }
@@ -2133,7 +2141,7 @@ private struct Roll: View {
                 g.fill(Path(CGRect(x: CGFloat(ph) * size.width, y: 0, width: 2, height: size.height)), with: .color(c.accent))
             }
         }
-        .background(c.surface.opacity(waiting ? 0.9 : 0.5))
+        .background(waiting ? c.surface.opacity(0.6) : Color.clear)          // ground, not a box; tinted only while a change waits
         .accessibilityElement()
         .accessibilityLabel(phrase.map { "\($0.notes.count) notes" } ?? "empty")
     }
@@ -4553,16 +4561,70 @@ extension ComposeModel {
         while form.contains(where: { $0.name == name }) { name = "\(n) \(k)"; k += 1 }
         return name
     }
-    private static func strip(_ s: Saved) -> Saved { var t = s; t.form = nil; t.formEnd = nil; return t }
+    private static func strip(_ s: Saved) -> Saved { var t = s; t.form = nil; t.formEnd = nil; t.arrangements = nil; return t }
 
-    /// A section from a saved arrangement, at the end.
-    func addSection(from p: Piece) {
-        form.append(Section(name: uniqueName(p.name), from: p.name, saved: Self.strip(p.saved)))
+    /// A section from one of the piece's arrangements, at the end.
+    func addSection(from a: Arrangement) {
+        form.append(Section(name: uniqueName(a.name), from: a.name, saved: Self.strip(a.saved)))
     }
-    /// The section taken again from the arrangement it came from (as it is saved now).
+    /// Where a section can be taken again from: the piece's arrangement of that name (or, for a section made before
+    /// arrangements were kept in the piece, a saved piece of that name).
+    func source(of s: Section) -> Saved? {
+        arrangements.first(where: { $0.name == s.from })?.saved ?? pieces.first(where: { $0.name == s.from })?.saved
+    }
+    /// The section taken again from the arrangement it came from (as it is kept now).
     func takeAgain(_ i: Int) {
-        guard form.indices.contains(i), let p = pieces.first(where: { $0.name == form[i].from }) else { return }
-        form[i].saved = Self.strip(p.saved)
+        guard form.indices.contains(i), let s = source(of: form[i]) else { return }
+        form[i].saved = Self.strip(s)
+    }
+
+    // --- arrangements: what plays, kept in the piece under a name ---------------------------------------------
+    /// An arrangement: the players, their lines and settings, the key and its motion, the tempo and the meter.
+    struct Arrangement: Codable, Identifiable, Equatable {
+        var id = UUID()
+        var name: String
+        var date = Date()
+        var saved: Saved
+        static func == (a: Arrangement, b: Arrangement) -> Bool { a.id == b.id && a.name == b.name && a.date == b.date }
+        var players: Int { saved.players.count }
+    }
+    /// What plays now, kept under a name: an arrangement of that name is replaced, else one is added. True if it
+    /// replaced one.
+    @discardableResult func keepArrangement(_ name: String) -> Bool {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return false }
+        let s = Self.strip(snapshotForSection())
+        arrangement = n
+        if let i = arrangements.firstIndex(where: { $0.name == n }) {
+            arrangements[i].saved = s; arrangements[i].date = Date()
+            return true
+        }
+        arrangements.append(Arrangement(name: n, saved: s))
+        return false
+    }
+    func renameArrangement(_ id: UUID, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, let i = arrangements.firstIndex(where: { $0.id == id }), !arrangements.contains(where: { $0.name == n && $0.id != id }) else { return }
+        let old = arrangements[i].name
+        arrangements[i].name = n
+        for k in form.indices where form[k].from == old { form[k].from = n }
+        if arrangement == old { arrangement = n }
+    }
+    func removeArrangement(_ id: UUID) {
+        guard let i = arrangements.firstIndex(where: { $0.id == id }) else { return }
+        if arrangement == arrangements[i].name { arrangement = nil }
+        arrangements.remove(at: i)
+    }
+    /// An arrangement played in place of what plays: at the next bar line while playing, at once when stopped.
+    /// Outside the form: the section playing, if any, is left.
+    func openArrangement(_ a: Arrangement, _ seq: Sequencer) {
+        bring(Self.strip(a.saved), a.name, over: 0, seq, section: nil)
+        arrangement = a.name
+    }
+    var nextArrangementName: String {
+        var k = arrangements.count + 1
+        while arrangements.contains(where: { $0.name == "Arrangement \(k)" }) { k += 1 }
+        return "Arrangement \(k)"
     }
     /// The section made of what plays now (the players and their settings as set on Arrange, the key, tempo, meter).
     func takeNow(_ i: Int) {
@@ -4602,7 +4664,12 @@ extension ComposeModel {
     /// both, with the same line, keeps its process where it was; everything else starts as the section has it.
     func goToSection(_ i: Int, _ seq: Sequencer) {
         guard form.indices.contains(i) else { return }
-        let s = form[i].saved
+        let over = sectionPlaying.flatMap { form.indices.contains($0) ? form[$0].transition : nil } ?? 0
+        bring(form[i].saved, form[i].name, over: over, seq, section: i)
+    }
+    /// An arrangement in place of the one playing (a section's, or one kept on Arrange): at the next bar line over
+    /// `over` bars while playing, at once when stopped. A player in both, with the same line, keeps its process.
+    private func bring(_ s: Saved, _ label: String, over: Int, _ seq: Sequencer, section i: Int?) {
         let oldPlayers = players, oldLanes = lanes, name = piece
         apply(s, keepForm: true)
         piece = name
@@ -4613,10 +4680,10 @@ extension ComposeModel {
             lanes[j].process = oldLanes[l].process                                   // the process goes on where it was
             lanes[j].history = oldLanes[l].history
         }
-        for j in lanes.indices { lanes[j].status = "\(form[i].name)" }
-        let over = sectionPlaying.flatMap { form.indices.contains($0) ? form[$0].transition : nil } ?? 0
+        for j in lanes.indices { lanes[j].status = label }
         if seq.state.playing {
             sectionGoing = i
+            if i == nil { sectionPlaying = nil }
             sectionBar = -1
             meterChanged = true                                                      // on arrival: every line given again
             meterKey = (homeTonic, Self.scaleIndex(homeScale) ?? 0)
@@ -4667,19 +4734,19 @@ struct FormView: View {
             VStack(alignment: .leading, spacing: 0) {
                 StageHeading(page: .form)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18)
-                if model.pieces.isEmpty {
+                if model.arrangements.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("There is no saved arrangement yet. A section is made from one.")
+                        Text("This piece has no arrangement yet. A section is made from one.")
                             .font(Typeface.text(17)).foregroundStyle(c.ink)
                             .accessibilityIdentifier("form.needs")
-                        Text("Set the players on Arrange, then Save… (at the top). Save each arrangement the piece moves through.")
+                        Text("Set the players on Arrange, then Keep as an arrangement… Keep each arrangement the piece moves through.")
                             .font(Typeface.text(15)).foregroundStyle(c.quiet)
                         word("Arrange →", id: "form.toArrange") { app.page = .arrange }
                     }
                     .padding(.top, 22)
                 } else {
                     if model.form.isEmpty {
-                        Text("No sections yet. Add the first from a saved arrangement.")
+                        Text("No sections yet. Add the first from one of the piece’s arrangements.")
                             .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.top, 22)
                     }
                     ForEach(Array(model.form.enumerated()), id: \.element.id) { i, s in
@@ -4711,7 +4778,7 @@ struct FormView: View {
     private var adding: some View {
         HStack(spacing: 6) {
             Text("Add a section from").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.trailing, 8)
-            ForEach(model.pieces) { p in
+            ForEach(model.arrangements) { p in
                 Button { model.addSection(from: p) } label: {
                     Text("+ \(p.name)").font(Typeface.text(15, .medium)).foregroundStyle(c.ink).padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -4771,7 +4838,7 @@ struct FormView: View {
                 Spacer()
             }
             HStack(spacing: 18) {
-                if model.pieces.contains(where: { $0.name == s.from }) {
+                if model.source(of: s) != nil {
                     word("Take again from \(s.from)", id: "form.again.\(i)", quiet: true) { model.takeAgain(i) }
                 }
                 word("Take what plays now", id: "form.now.\(i)", quiet: true) { model.takeNow(i) }
@@ -4901,4 +4968,65 @@ struct MotionMark: View {
 private struct GlyphShape: Shape {
     let draw: (CGRect) -> Path
     func path(in rect: CGRect) -> Path { draw(rect) }
+}
+
+/// On Arrange: the piece's arrangements. Keep what plays as one (a name; the same name replaces it); tap one to
+/// play it in place of what plays (at the next bar line); hold one to rename it, replace it with what plays, or
+/// remove it. Form makes sections from them; Save… keeps them with the piece.
+struct ArrangementsRow: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var keeping = false
+    @State private var holding: ComposeModel.Arrangement?
+    @State private var name = ""
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            Text("Arrangements").font(Typeface.text(13)).foregroundStyle(c.quiet)
+            if model.arrangements.isEmpty {
+                Text("none kept yet").font(Typeface.text(15)).foregroundStyle(c.quiet)
+            }
+            ForEach(model.arrangements) { a in
+                let on = model.arrangement == a.name
+                Text(a.name).font(Typeface.text(15, on ? .semibold : .regular)).foregroundStyle(c.ink)
+                    .frame(minHeight: 44)
+                    .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : Color.clear).frame(height: 1.5).offset(y: -8) }
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.openArrangement(a, seq); app.message = seq.state.playing ? "“\(a.name)” at the next bar line" : "“\(a.name)”" }
+                    .onLongPressGesture(minimumDuration: 0.6) { name = a.name; holding = a }
+                    .accessibilityElement()
+                    .accessibilityLabel(a.name)
+                    .accessibilityHint("Plays it in place of what plays. Hold to rename, replace or remove it.")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityAction(named: "Rename, replace or remove") { name = a.name; holding = a }
+                    .accessibilityIdentifier("arrangement.\(a.name)")
+            }
+            Spacer()
+            Button { name = model.nextArrangementName; keeping = true } label: {
+                Text("Keep as an arrangement…").font(Typeface.text(15, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("arrangement.keep")
+        }
+        .ask($keeping, palette: c) {
+            Ask(title: "Keep as an arrangement",
+                message: "What plays now: the players, their lines and settings, the key and its motion, the tempo and the meter. Form makes sections from the piece’s arrangements. An arrangement of the same name is replaced.",
+                field: $name,
+                choices: [.init(label: "Keep") {
+                    let n = name.trimmingCharacters(in: .whitespaces)
+                    let replaced = model.keepArrangement(n)
+                    app.message = replaced ? "“\(n)” replaced with what plays" : "Kept “\(n)”"
+                }])
+        }
+        .ask(Binding(get: { holding != nil }, set: { if !$0 { holding = nil } }), palette: c) {
+            Ask(title: holding?.name ?? "", message: "\(holding?.players ?? 0) player\(holding?.players == 1 ? "" : "s"). Rename it, replace it with what plays now, or remove it from the piece (its sections on Form stay as they are).",
+                field: $name,
+                choices: [.init(label: "Rename") { if let a = holding { model.renameArrangement(a.id, name) } },
+                          .init(label: "Replace with what plays") { if let a = holding { _ = model.keepArrangement(a.name); app.message = "“\(a.name)” replaced with what plays" } },
+                          .init(label: "Remove", destructive: true) { if let a = holding { model.removeArrangement(a.id) } }])
+        }
+    }
 }
