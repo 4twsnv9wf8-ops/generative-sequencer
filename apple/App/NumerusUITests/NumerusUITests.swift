@@ -645,6 +645,13 @@ final class NumerusUITests: XCTestCase {
         tap("Perform"); shot("perform")
         tap("Library"); shot("library")
         tap("Stop")
+        // New piece: from the Library, after asking, to a bare Line.
+        app.buttons["library.new"].firstMatch.tap()
+        let fresh = app.buttons.matching(NSPredicate(format: "label == 'New piece' AND identifier != 'library.new'")).firstMatch
+        XCTAssertTrue(fresh.waitForExistence(timeout: 5))
+        fresh.tap()
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["line.whose.1"].exists)
     }
 
     /// Drifting or holding, at a glance: the mark by the transport on every page, and each player's on Perform,

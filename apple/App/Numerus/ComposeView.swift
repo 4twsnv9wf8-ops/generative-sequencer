@@ -613,6 +613,21 @@ final class ComposeModel: ObservableObject {
         if app.page == .line || app.page == .arrange { prepare(app) }
         app.page = .line
     }
+    /// A new, untitled piece: the melody (a first line made at once) and a T-voice, in A aeolian at 80, 4/4; no
+    /// arrangements, no sections. Saved pieces are untouched.
+    func newPiece(_ app: AppModel) {
+        let fresh = Saved(players: [Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0),
+                                    Player(id: 1, technique: .tvoice, name: "T-voice", channel: 2, writtenChannel: 2)],
+                          lanes: [Lane(player: 0, voice: V.phrase, kind: .motif)], nextId: 2, selected: 1, keyMoves: false,
+                          keyRate: 8, keyMotion: KeyMotion.Settings(), tempo: 80, keyPedal: 0, piece: nil, beats: 4, tonic: 9,
+                          scale: "aeolian")
+        apply(fresh)
+        piece = nil
+        lineLane = 0
+        ready = false
+        app.page = .line
+        prepare(app)
+    }
     func renamePiece(_ p: Piece, to name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, let i = pieces.firstIndex(where: { $0.id == p.id }) else { return }
