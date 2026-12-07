@@ -20,7 +20,8 @@ struct ScenesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                StageHeading(page: .library).padding(.bottom, 22)
+                StageHeading(page: .library)
+                Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18).padding(.bottom, 22)
                 heading("Your pieces", "\(compose.pieces.count) piece\(compose.pieces.count == 1 ? "" : "s")", big: true)
                 if compose.pieces.isEmpty {
                     Text("Save the piece (Save…, at the top) to find it here.")

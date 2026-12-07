@@ -621,6 +621,32 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-export.png"))
     }
 
+    /// Every page as it is drawn, for looking at (the house style: ink, rules not boxes): /tmp/numerus-page-*.png.
+    func testPagesShots() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        func shot(_ name: String) {
+            sleep(1)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-page-\(name).png"))
+        }
+        to("Line")
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        shot("line-controls")
+        tap("Studies"); shot("line-studies")
+        tap("Score"); shot("line-score")
+        app.buttons["Controls"].firstMatch.tap()
+        add("Ostinato"); shot("arrange-ostinato")
+        add("Phase"); shot("arrange-phase")
+        add("Harmonize"); shot("arrange-harmony")
+        add("Coincidence"); shot("arrange-coincide")
+        tap("Form"); shot("form")
+        tap("Perform"); shot("perform")
+        tap("Library"); shot("library")
+        tap("Stop")
+    }
+
     /// Drifting or holding, at a glance: the mark by the transport on every page, and each player's on Perform,
     /// follow Go and Hold.
     func testMotion() {
