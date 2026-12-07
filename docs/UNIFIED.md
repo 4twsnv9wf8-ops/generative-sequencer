@@ -195,6 +195,28 @@ written again. **Reset** returns every axis to the middle; **Recall** returns ev
 was written (each Return, and a Satie player's original statement). Direction is saved with the piece and with each
 arrangement.
 
+### How it holds up
+
+On Line, under the line: **Try it over 64 bars** plays the ensemble as it is now (the scene with everything set
+live, and each pattern the app has given a voice written out: `gs_host_scene_with_live`) through a host of its own,
+offline and as fast as it renders (`Sequencer.render`), and says what it heard:
+
+- a strip of 64 marks, tall in ink where the ensemble plays a bar it had not played before, short and quiet where
+  it only repeats, with a rule where nothing new comes any more;
+- the whole in a sentence: **Something new to the end** (how many bars differ, how many of the last 16), **Nothing
+  new after bar 24: from there it repeats every 8 bars**, or **The same from the start**;
+- each player: **changes to the end**, **new until bar n, then the same p bars again and again**, **the same p bars
+  throughout**, or **silent**;
+- the pitch classes used and the range;
+- when everything settles into a loop within 16 bars, what to try (a longer or less regular line; on Arrange, a
+  player that changes by itself).
+
+A bar is "the same" when every note in it starts at the same point (to a 96th of a bar) on the same key on the same
+channel. A new line clears the result. Limits: it starts from the beginning, not from where the music is; what the
+app does at bar lines by itself (a process left to grow on Line, a player coming in where its source comes round) is
+not played through, only what the engine does (phase, canon, ostinato development, Markov,
+Satie, relationships, recorded direction).
+
 ## Not yet
 
 - The page still scrolls as one; the field's gestures take priority over scrolling.

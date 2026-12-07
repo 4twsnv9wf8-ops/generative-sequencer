@@ -629,6 +629,8 @@ final class ComposeModel: ObservableObject {
     @Published var sectionBar = 0                     // bars into the section playing
     @Published var passage: Passage?                  // a transition under way (Accumulate, Dissolve, Suspend)
     @Published var heldOut: Set<Int> = []             // players a transition keeps silent for now
+    @Published var wear: Wear?                        // how the line held up when last tried (Line)
+    @Published var wearing = false
     var bridge: (tonic: Int, scale: String)?          // Suspend: the held fifth, in the next section's key
     private var sectionTempo: Double?
     fileprivate func snapshotForSection() -> Saved { snapshot() }
@@ -721,6 +723,7 @@ final class ComposeModel: ObservableObject {
         showing(i) { adoptNow(i, p, what, seq, remember: remember) }
     }
     private func adoptNow(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool) {
+        wear = nil                                                           // what was tried was another line
         if remember, let old = lanes[i].phrase { lanes[i].history.append(old); if lanes[i].history.count > 64 { lanes[i].history.removeFirst() } }
         if lanes[i].phrase != p { livedBars[lanes[i].player] = 0 }
         lanes[i].phrase = p
@@ -1527,6 +1530,8 @@ struct ComposeView: View {
             }
             .padding(.top, 14)
             Rectangle().fill(c.rule).frame(height: 1).padding(.top, 34)
+            WearView().padding(.top, 16)
+            Rectangle().fill(c.rule).frame(height: 1).padding(.top, 20)
             library.padding(.top, 16)
         } else {
             if model.lanes.first?.phrase == nil {
@@ -5432,3 +5437,165 @@ extension ComposeModel {
         if moved { rebuild(seq) }
     }
 }
+
+// MARK: - How the line holds up: the line through its players, many bars ahead (docs/UNIFIED.md, "How it holds up")
+
+/// What an offline render of the ensemble says about the line: where nothing new comes any more, for the whole and
+/// for each player, and what it uses of the pitch space.
+struct Wear: Equatable {
+    struct Part: Equatable, Identifiable {
+        var id: Int                      // the player
+        var name: String
+        var notes: Int
+        var staleFrom: Int?              // the first bar (from 0) from which nothing new comes; nil: new to the end
+        var period: Int?                 // from there, it repeats every so many bars
+        var words: String {
+            if notes == 0 { return "silent" }
+            guard let s = staleFrom else { return "changes to the end" }
+            let p = period ?? 0
+            if p > 0 && s <= p { return "the same \(p) bar\(p == 1 ? "" : "s") throughout" }
+            return p > 0 ? "new until bar \(s), then the same \(p) bar\(p == 1 ? "" : "s") again and again" : "nothing new after bar \(s)"
+        }
+    }
+    var bars: Int
+    var new: [Bool]                      // each bar: something the ensemble had not played before
+    var staleFrom: Int?
+    var period: Int?
+    var parts: [Part]
+    var pitchClasses: Int
+    var low: Int?, high: Int?
+
+    /// Each bar as heard: what starts where in it (a 96th of a bar), and on which key.
+    static func prints(_ notes: [RenderedNote], bars: Int) -> [String] {
+        var at = [[String]](repeating: [], count: bars)
+        for n in notes {
+            let tick = Int((n.bar * 96).rounded())
+            let b = tick / 96
+            if b >= 0 && b < bars { at[b].append("\(n.channel).\(tick % 96).\(n.key)") }
+        }
+        return at.map { $0.sorted().joined(separator: " ") }
+    }
+    /// Which bars bring something new; from which bar nothing new comes (if eight bars or more before the end); and
+    /// then the period it repeats with (up to 16 bars).
+    static func staleness(_ fp: [String]) -> (new: [Bool], from: Int?, period: Int?) {
+        var seen = Set<String>(), new: [Bool] = []
+        for f in fp { new.append(!seen.contains(f)); seen.insert(f) }
+        let last = new.lastIndex(of: true) ?? -1
+        let from = last + 1
+        guard from <= fp.count - 8 else { return (new, nil, nil) }
+        let period = (1...16).first { p in (max(from, p)..<fp.count).allSatisfy { fp[$0] == fp[$0 - p] } }
+        return (new, from, period)
+    }
+    init(_ notes: [RenderedNote], bars: Int, players: [(id: Int, name: String, channel: Int)]) {
+        self.bars = bars
+        let heard = notes.filter { n in players.contains { $0.channel == n.channel } }
+        let all = Self.staleness(Self.prints(heard, bars: bars))
+        new = all.new; staleFrom = all.from; period = all.period
+        parts = players.map { p in
+            let mine = heard.filter { $0.channel == p.channel }
+            let s = Self.staleness(Self.prints(mine, bars: bars))
+            return Part(id: p.id, name: p.name, notes: mine.count, staleFrom: mine.isEmpty ? nil : s.from, period: s.period)
+        }
+        pitchClasses = Set(heard.map { $0.key % 12 }).count
+        low = heard.map(\.key).min(); high = heard.map(\.key).max()
+    }
+    /// The whole, in a sentence.
+    var summary: String {
+        let distinct = new.filter { $0 }.count
+        guard let s = staleFrom else {
+            let late = new.suffix(16).filter { $0 }.count
+            return "Something new to the end: \(distinct) of \(bars) bars different, \(late) of the last 16."
+        }
+        let p = period.map { " it repeats every \($0) bar\($0 == 1 ? "" : "s")" } ?? " it only repeats what it has played"
+        return s <= (period ?? 0) ? "The same from the start:\(p)." : "Nothing new after bar \(s): from there\(p)."
+    }
+    /// What to try, when it wears out early.
+    var advice: String? {
+        guard let s = staleFrom, s <= 16 else { return nil }
+        if parts.allSatisfy({ $0.staleFrom != nil || $0.notes == 0 }) {
+            return "Every player settles into a loop. A longer or less regular line gives them more to work with; on Arrange, a player that changes by itself (a phase that drifts, a Markov player, a process left to go) keeps it moving."
+        }
+        return nil
+    }
+    @MainActor var range: String {
+        guard let lo = low, let hi = high else { return "" }
+        return "\(pitchClasses) of 12 pitch classes, from \(ComposeModel.midiName(lo)) to \(ComposeModel.midiName(hi))."
+    }
+}
+
+extension ComposeModel {
+    static func midiName(_ k: Int) -> String { noteName(((k % 12) + 12) % 12) + "\(k / 12 - 1)" }
+    /// The ensemble as it plays now, played through offline for `bars` bars, and what it says about the line.
+    func tryWear(_ seq: Sequencer, bars: Int = 64) {
+        guard !wearing, case .success(let json) = seq.sceneWithLive(name: "Wear") else { return }
+        wearing = true
+        let who = players.map { (id: $0.id, name: $0.name, channel: $0.channel) }
+        Task.detached(priority: .userInitiated) {
+            let notes = Sequencer.render(json: json, bars: bars) ?? []
+            let w = Wear(notes, bars: bars, players: who)
+            await MainActor.run { self.wear = w; self.wearing = false }
+        }
+    }
+}
+
+/// On Line, under the line: how it holds up through its players, many bars ahead.
+struct WearView: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text("How it holds up").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                Text("the line through its players, 64 bars ahead").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                Spacer()
+                Button { model.tryWear(seq) } label: {
+                    Text(model.wearing ? "Playing it through…" : (model.wear == nil ? "Try it over 64 bars" : "Try it again"))
+                        .font(Typeface.text(16, .medium)).foregroundStyle(model.wearing ? c.quiet : c.ink)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.wearing)
+                .accessibilityIdentifier("line.wear")
+            }
+            if let w = model.wear {
+                strip(w)
+                Text(w.summary).font(Typeface.text(16)).foregroundStyle(c.ink).accessibilityIdentifier("line.wear.summary")
+                ForEach(w.parts) { p in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(p.name).font(Typeface.text(15, .medium)).foregroundStyle(c.ink).frame(width: 150, alignment: .leading)
+                        Text(p.words).font(Typeface.text(15)).foregroundStyle(p.staleFrom == nil && p.notes > 0 ? c.ink : c.quiet)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("line.wear.part.\(p.id)")
+                }
+                if !w.range.isEmpty { Text(w.range).font(Typeface.text(14)).foregroundStyle(c.quiet) }
+                if let a = w.advice {
+                    Text(a).font(Typeface.text(14)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("line.wear.advice")
+                }
+            }
+        }
+    }
+
+    /// Each bar a mark: tall in ink where something new is heard, a short quiet one where it only repeats; a rule
+    /// where nothing new comes any more.
+    private func strip(_ w: Wear) -> some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<w.new.count, id: \.self) { b in
+                Rectangle().fill(w.new[b] ? c.ink : c.rule)
+                    .frame(maxWidth: .infinity).frame(height: w.new[b] ? 16 : 5)
+                    .overlay(alignment: .leading) {
+                        if b == w.staleFrom { Rectangle().fill(c.ink).frame(width: 1.5, height: 24).offset(x: -2) }
+                    }
+            }
+        }
+        .frame(height: 26, alignment: .bottom)
+        .accessibilityElement()
+        .accessibilityLabel("New bars over \(w.bars) bars")
+        .accessibilityValue("\(w.new.filter { $0 }.count) new")
+        .accessibilityIdentifier("line.wear.strip")
+    }
+}
+

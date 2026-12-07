@@ -1233,6 +1233,30 @@ final class NumerusUITests: XCTestCase {
 
     /// Form: two arrangements saved, made sections (the first two bars long, over a bar into the second), played
     /// on Perform from the first; the second comes by itself; a section asked for by a tap lands at the bar line.
+    /// How the line holds up: the ensemble played through offline, 64 bars, and what it says.
+    func testWear() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Line")
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        let go = app.buttons["line.wear"].firstMatch
+        XCTAssertTrue(go.waitForExistence(timeout: 5))
+        go.tap()
+        let summary = app.staticTexts["line.wear.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 20), "no result")
+        XCTAssertFalse(summary.label.isEmpty)
+        let melody = app.descendants(matching: .any)["line.wear.part.0"].firstMatch
+        XCTAssertTrue(melody.exists)
+        XCTAssertFalse(melody.label.contains("silent"), melody.label)       // the line itself was heard
+        XCTAssertTrue(melody.label.contains("the same 2 bars throughout"), melody.label)   // a 2-bar line, let play
+        XCTAssertTrue(summary.label.hasPrefix("The same from the start"), summary.label)
+        XCTAssertTrue(app.staticTexts["line.wear.advice"].firstMatch.exists)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-wear.png"))
+        app.buttons["Generate"].firstMatch.tap()                           // another line: what was tried is gone
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
+    }
+
     /// Section transitions: Accumulate lets the next section's new players in one at a time, Dissolve lets the
     /// players not in the next leave first, Suspend rests over a held fifth before the next arrives.
     func testTransitions() {

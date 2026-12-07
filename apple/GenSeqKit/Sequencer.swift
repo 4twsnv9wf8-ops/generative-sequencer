@@ -59,6 +59,13 @@ final class RenderThread: @unchecked Sendable {
     func stop() { OSAtomicIncrement32(stopFlag) }
 }
 
+/// A note an offline render started (`Sequencer.render`).
+public struct RenderedNote: Sendable, Hashable {
+    public let channel: Int
+    public let key: Int
+    public let bar: Double
+}
+
 /// One voice as the interface shows it.
 public struct VoiceInfo: Identifiable, Hashable, Sendable {
     public let index: Int
@@ -489,6 +496,41 @@ public final class Sequencer: ObservableObject {
         guard let p = gs_scene_renamed(json, name) else { return nil }
         defer { gs_free(p) }
         return String(cString: p)
+    }
+
+    /// A scene played offline, in a host of its own, as fast as it renders: every note it starts, by channel
+    /// (1–16), key and bar (from 0, fractional), over `bars` bars at the scene's tempo and meter. Nil if it does not load.
+    nonisolated public static func render(json: String, bars: Int) -> [RenderedNote]? {
+        let h: OpaquePointer = gs_host_create()
+        defer { gs_host_destroy(h) }
+        var err = [CChar](repeating: 0, count: 256)
+        guard gs_host_load_json(h, json, &err, Int32(err.count)) == 1 else { return nil }
+        final class Box { var notes: [(Int, Int, UInt64)] = [] }
+        let box = Box()
+        let ctx = Unmanaged.passUnretained(box).toOpaque()
+        let sink: gs_sink = { ctx, events, count in
+            guard let ctx, let events, count > 0 else { return }
+            let b = Unmanaged<Box>.fromOpaque(ctx).takeUnretainedValue()
+            for i in 0..<Int(count) {
+                let m = events[i]
+                if m.bytes.0 & 0xF0 == 0x90 && m.bytes.2 > 0 { b.notes.append((Int(m.bytes.0 & 0x0F) + 1, Int(m.bytes.1), m.host_ns)) }
+            }
+        }
+        let t0: UInt64 = 1_000_000
+        var ns = t0
+        gs_host_process(h, ns, sink, ctx)
+        gs_host_play(h)
+        gs_host_process(h, ns, sink, ctx)
+        var snap = gs_snapshot()
+        gs_host_snapshot(h, &snap)
+        let bpm = snap.bpm > 0 ? snap.bpm : 80
+        let barNs = 60e9 / bpm * Double(max(1, Int(snap.beats_per_bar)))
+        let end = t0 + UInt64(barNs * Double(bars))
+        while ns < end { ns += 4_000_000; gs_host_process(h, ns, sink, ctx) }
+        return box.notes.compactMap { n in
+            let bar = Double(n.2 &- t0) / barNs
+            return n.2 >= t0 && bar < Double(bars) ? RenderedNote(channel: n.0, key: n.1, bar: bar) : nil
+        }
     }
 
     /// The scene playing, with what was set live (and patterns that have moved), as a scene file named `name`.
