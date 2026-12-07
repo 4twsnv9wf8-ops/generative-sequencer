@@ -1233,6 +1233,39 @@ final class NumerusUITests: XCTestCase {
 
     /// Form: two arrangements saved, made sections (the first two bars long, over a bar into the second), played
     /// on Perform from the first; the second comes by itself; a section asked for by a tap lands at the bar line.
+    /// A passage kept while playing, opened again from the Library: Play goes on from its bar, not from the start.
+    func testPassage() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Line")
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        to("Perform")
+        tap("Play")
+        let position = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Bar '")).firstMatch
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Bar 4,'"), evaluatedWith: position)
+        waitForExpectations(timeout: 20)
+        app.buttons["passage.keep"].firstMatch.tap()
+        let status = app.staticTexts["passage.status"].firstMatch
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Kept:'"), evaluatedWith: status)
+        waitForExpectations(timeout: 15)
+        let kept = Int(status.label.components(separatedBy: "bar ").last?.components(separatedBy: ".").first ?? "") ?? 0
+        XCTAssertGreaterThanOrEqual(kept, 4, status.label)
+        tap("Stop")
+        tap("Library")
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'passage.Untitled piece, bar \(kept)'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the passage is not in the Library")
+        row.tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Opened:'"), evaluatedWith: status)
+        waitForExpectations(timeout: 10)
+        tap("Play")
+        stillPlaying()
+        sleep(1)
+        let bar = Int(position.label.dropFirst(4).components(separatedBy: ",").first ?? "") ?? 0
+        XCTAssertGreaterThanOrEqual(bar, kept, "it played from bar \(bar), not from the passage's bar \(kept)")
+        tap("Stop")
+    }
+
     /// How the line holds up: the ensemble played through offline, 64 bars, and what it says.
     func testWear() {
         app.terminate()

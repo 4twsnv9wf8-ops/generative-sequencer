@@ -576,6 +576,12 @@ final class ComposeModel: ObservableObject {
         guard let d = UserDefaults.standard.data(forKey: Self.savedKey), let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
         apply(s)
     }
+    /// A passage's piece state, as it was when kept (its own form and arrangements included).
+    fileprivate func applyPassage(_ s: Saved) {
+        apply(s)
+        meterChanged = false
+        piece = s.piece
+    }
     private func apply(_ s: Saved, keepForm: Bool = false) {
         guard s.players.first?.technique == .melody, !s.lanes.isEmpty, s.lanes[0].player == 0 else { return }
         if !keepForm {
@@ -630,6 +636,9 @@ final class ComposeModel: ObservableObject {
     @Published var transit: Transit?                  // a transition under way (Accumulate, Dissolve, Suspend)
     @Published var heldOut: Set<Int> = []             // players a transition keeps silent for now
     @Published var wear: Wear?                        // how the line held up when last tried (Line)
+    @Published var passages: [Passage] = ComposeModel.loadPassages()   // passages kept, newest first (Library)
+    @Published var keeping = false
+    @Published var passageStatus = ""
     @Published var wearing = false
     var bridge: (tonic: Int, scale: String)?          // Suspend: the held fifth, in the next section's key
     private var sectionTempo: Double?
@@ -5641,5 +5650,110 @@ struct WearView: View {
         .accessibilityLabel("The \(w.bars) bars, each new, transformed, returning, repeating or silent")
         .accessibilityValue(w.summary)
         .accessibilityIdentifier("line.wear.strip")
+    }
+}
+
+// MARK: - Passages: a moment kept with its exact state, to hear again (docs/LISTENING.md)
+
+extension ComposeModel {
+    /// A passage kept while playing: the scene as the engine had it, the engine's whole state at a bar line, the
+    /// piece's state in the app, the tempo and the seed. Opened, it plays on from that bar line as it went on then
+    /// (until something is changed by hand: what was done after it was kept is not part of it).
+    struct Passage: Codable, Identifiable, Equatable {
+        var id = UUID()
+        var name: String
+        var notes = ""
+        var date = Date()
+        var piece: String?
+        var bar: Int                     // the bar it starts at, from 0
+        var seed: String
+        var tempo: Double
+        var scene: String
+        var state: String
+        var saved: Saved
+        var section: Int?
+        var sectionBar: Int
+        static func == (a: Passage, b: Passage) -> Bool { a.id == b.id && a.name == b.name && a.notes == b.notes && a.date == b.date }
+    }
+    static var passageFolder: URL {
+        let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Passages", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+    static func loadPassages() -> [Passage] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: passageFolder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }
+            .compactMap { try? JSONDecoder().decode(Passage.self, from: Data(contentsOf: $0)) }
+            .sorted { $0.date > $1.date }
+    }
+    private func write(_ k: Passage) {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let d = try? enc.encode(k) { try? d.write(to: Self.passageFolder.appendingPathComponent("\(k.id.uuidString).json"), options: .atomic) }
+    }
+    /// Keeps what plays from the next bar line: the engine writes its state there; the app's state goes with it.
+    func keepPassage(_ seq: Sequencer) {
+        guard !keeping else { return }
+        guard seq.state.playing else { passageStatus = "Play first: a passage is kept while it plays"; return }
+        guard transit == nil, sectionGoing == nil else { passageStatus = "Not while a section is changing: keep it once the next has arrived"; return }
+        guard let scene = seq.sceneJSON, let token = seq.requestCapture() else { passageStatus = "Nothing to keep"; return }
+        keeping = true
+        passageStatus = "Keeping from the next bar line…"
+        Task { @MainActor in
+            for _ in 0..<400 {
+                try? await Task.sleep(nanoseconds: 25_000_000)
+                guard let got = seq.takeCapture(token) else { continue }
+                let seed = (try? JSONSerialization.jsonObject(with: Data(scene.utf8)) as? [String: Any])?["seed"].map { "\($0)" } ?? ""
+                let name = "\(piece ?? "Untitled piece"), bar \(got.bar + 1)"
+                let k = Passage(name: name, piece: piece, bar: got.bar, seed: seed, tempo: seq.state.bpm, scene: scene, state: got.state,
+                                saved: snapshot(), section: sectionPlaying, sectionBar: sectionBar)
+                write(k)
+                passages.insert(k, at: 0)
+                keeping = false
+                passageStatus = "Kept: \(name). In the Library, under Passages."
+                return
+            }
+            keeping = false
+            passageStatus = "Not kept: the bar line did not come (a section changing, or stopped)"
+        }
+    }
+    /// A passage opened: the piece as it was then, the engine at that bar line; Play goes on from there.
+    func openPassage(_ k: Passage, _ app: AppModel) {
+        guard let seq = app.sequencer else { return }
+        seqRef = seq
+        if seq.state.playing { seq.stop() }
+        if !(app.current?.id.hasSuffix("compose.json") ?? false), let p = app.presets.first(where: { $0.id.hasSuffix("compose.json") }) {
+            app.open(p, show: false)
+        }
+        applyPassage(k.saved)
+        guard seq.loadResumed(json: k.scene, state: k.state) else {
+            passageStatus = "This passage could not be opened: \(seq.lastError ?? "")"
+            ready = false
+            prepare(app)
+            return
+        }
+        ready = true
+        sync(seq)
+        seq.setTempo(k.tempo)
+        sectionPlaying = k.section
+        sectionGoing = nil
+        sectionBar = k.sectionBar
+        passageStatus = "Opened: \(k.name). Play goes on from bar \(k.bar + 1) as it was kept."
+        app.page = .perform
+    }
+    func renamePassage(_ k: Passage, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, let i = passages.firstIndex(where: { $0.id == k.id }) else { return }
+        passages[i].name = n
+        write(passages[i])
+    }
+    func notePassage(_ k: Passage, _ notes: String) {
+        guard let i = passages.firstIndex(where: { $0.id == k.id }) else { return }
+        passages[i].notes = notes
+        write(passages[i])
+    }
+    func deletePassage(_ k: Passage) {
+        try? FileManager.default.removeItem(at: Self.passageFolder.appendingPathComponent("\(k.id.uuidString).json"))
+        passages.removeAll { $0.id == k.id }
     }
 }

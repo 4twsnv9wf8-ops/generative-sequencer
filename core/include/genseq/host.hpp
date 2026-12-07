@@ -67,6 +67,13 @@ public:
 
     // Interface thread: the latest snapshot; true if newer than the last read.
     bool snapshot(gs_snapshot& out);
+    // A passage kept (docs/LISTENING.md): the engine's whole state at the next bar line while playing, written by the
+    // real-time thread as its render reaches that bar line (not during a scene transition). requestCapture: a token,
+    // 0 when not playing; takeCapture: true once that token's state is there, with the bar it was taken at.
+    int requestCapture();
+    bool takeCapture(int token, std::string& state, int64_t& bar);
+    // The scene with an engine state taken from it: Play then goes on from that state, once, instead of the start.
+    bool loadResumed(std::string_view json, std::string_view state, std::string* error);
 
     // Recording (docs/APPLE.md): what was sent, from a bar line, as a MIDI file.
     void record(bool on);
@@ -110,6 +117,12 @@ private:
 
     // real-time thread state
     Engine* eng_ = nullptr;                      // the engine playing: the real-time thread's alone
+    std::atomic<int> capWant_{0}, capDone_{0};   // a capture asked for, and the last one taken
+    int capToken_ = 0;
+    std::string capState_;                       // written by the real-time thread before capDone_ is set
+    int64_t capBar_ = 0;
+    std::atomic<bool> resumeWanted_{false};      // the engine loaded next carries a state to go on from
+    bool resumed_ = false;                       // the engine adopted does: its next Play goes on from it
     bool playing_ = false;
     double bpm_ = 120.0;
     uint64_t anchorNs_ = 0;

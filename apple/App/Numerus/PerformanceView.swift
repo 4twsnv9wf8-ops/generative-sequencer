@@ -103,6 +103,17 @@ private struct Header: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Export score")
+                Button { compose.keepPassage(seq) } label: {
+                    Text(compose.keeping ? "Keeping at the bar line…" : "Keep this passage")
+                        .font(Typeface.text(16)).foregroundStyle(s.playing && !compose.keeping ? c.ink : c.quiet)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!s.playing || compose.keeping)
+                .accessibilityIdentifier("passage.keep")
+            }
+            if !compose.passageStatus.isEmpty {
+                Text(compose.passageStatus).font(Typeface.text(13)).foregroundStyle(c.quiet).accessibilityIdentifier("passage.status")
             }
         }
         .sheet(isPresented: Binding(get: { !exported.isEmpty }, set: { if !$0 { exported = [] } })) {

@@ -15,6 +15,8 @@ struct ScenesView: View {
     @State private var renamingPiece: ComposeModel.Piece?
     @State private var deletingPiece: ComposeModel.Piece?
     @State private var starting = false
+    @State private var renamingPassage: ComposeModel.Passage?
+    @State private var notingPassage: ComposeModel.Passage?
 
     private var mine: [Preset] { app.presets.filter(\.mine) }
 
@@ -37,6 +39,12 @@ struct ScenesView: View {
                 }
                 .padding(.bottom, 10)
                 ForEach(compose.pieces) { p in pieceRow(p) }
+                heading("Passages", "\(compose.passages.count) kept", big: false).padding(.top, 48)
+                Text(compose.passages.isEmpty
+                     ? "Keep this passage, on Perform while it plays, keeps the music from the next bar line with everything it was then: open it here to hear it go on exactly as it went on."
+                     : "Tap a passage to open it on Perform; Play goes on from its bar as it was kept. Hold it to rename it, write notes or delete it. (The files are in Files, On My iPad, Numerus, Passages.)")
+                    .font(Typeface.text(15)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
+                ForEach(compose.passages) { k in passageRow(k) }
                 if PerformanceView.launchedScene {
                     heading("Your scenes", "\(mine.count) scene\(mine.count == 1 ? "" : "s")", big: false).padding(.top, 48)
                     if mine.isEmpty {
@@ -63,6 +71,16 @@ struct ScenesView: View {
             Ask(title: "Rename", field: $newName,
                 choices: [.init(label: "Rename") { if let p = renamingPiece { compose.renamePiece(p, to: newName) }; renamingPiece = nil }],
                 cancel: { renamingPiece = nil })
+        }
+        .ask(Binding(get: { renamingPassage != nil }, set: { if !$0 { renamingPassage = nil } }), palette: c) {
+            Ask(title: "Rename", field: $newName,
+                choices: [.init(label: "Rename") { if let k = renamingPassage { compose.renamePassage(k, newName) }; renamingPassage = nil }],
+                cancel: { renamingPassage = nil })
+        }
+        .ask(Binding(get: { notingPassage != nil }, set: { if !$0 { notingPassage = nil } }), palette: c) {
+            Ask(title: "Notes", message: "What you hear in it (docs/LISTENING.md has the questions).", field: $newName,
+                choices: [.init(label: "Keep") { if let k = notingPassage { compose.notePassage(k, newName) }; notingPassage = nil }],
+                cancel: { notingPassage = nil })
         }
         .ask($starting, palette: c) {
             Ask(title: "Start a new piece?",
@@ -120,6 +138,33 @@ struct ScenesView: View {
         .contextMenu {
             Button { newName = p.name; renamingPiece = p } label: { Label("Rename…", systemImage: "pencil") }
             Button(role: .destructive) { deletingPiece = p } label: { Label("Delete…", systemImage: "trash") }
+        }
+    }
+
+    /// A passage kept: tap to open it on Perform, at its bar.
+    private func passageRow(_ k: ComposeModel.Passage) -> some View {
+        Button { compose.openPassage(k, app) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(k.name).font(Typeface.title(20)).foregroundStyle(c.ink).lineLimit(1)
+                    Text(k.notes.isEmpty ? k.date.formatted(.dateTime.day().month(.abbreviated).hour().minute()) : k.notes)
+                        .font(Typeface.text(13)).foregroundStyle(c.quiet).lineLimit(2)
+                }
+                Spacer()
+                Text("from bar \(k.bar + 1)").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                Text("\(Int(k.tempo.rounded())) bpm").font(Typeface.text(14)).foregroundStyle(c.quiet).frame(width: 70, alignment: .trailing)
+                Text("seed \(k.seed)").font(Typeface.text(13)).foregroundStyle(c.quiet).frame(width: 130, alignment: .trailing)
+            }
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("passage.\(k.name)")
+        .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
+        .contextMenu {
+            Button { newName = k.name; renamingPassage = k } label: { Label("Rename…", systemImage: "pencil") }
+            Button { newName = k.notes; notingPassage = k } label: { Label("Notes…", systemImage: "text.alignleft") }
+            Button(role: .destructive) { compose.deletePassage(k) } label: { Label("Delete", systemImage: "trash") }
         }
     }
 

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
 #include <thread>
 #include "genseq/modulation.hpp"
 #include "genseq/pitch.hpp"
@@ -79,6 +80,37 @@ bool EngineHost::loadJson(std::string_view json, std::string* error, bool keep) 
     return load(sc, error, keep);
 }
 
+int EngineHost::requestCapture() {
+    if (!playReq_.load(std::memory_order_acquire)) return 0;
+    capToken_ = capToken_ % 1'000'000 + 1;
+    capWant_.store(capToken_, std::memory_order_release);
+    return capToken_;
+}
+
+bool EngineHost::takeCapture(int token, std::string& state, int64_t& bar) {
+    if (token == 0 || capDone_.load(std::memory_order_acquire) != token) return false;
+    state = capState_;
+    bar = capBar_;
+    capWant_.store(0, std::memory_order_release);
+    return true;
+}
+
+bool EngineHost::loadResumed(std::string_view json, std::string_view state, std::string* error) {
+    if (playReq_.load(std::memory_order_acquire) || playing_) { if (error) *error = "stop the transport before loading a scene"; return false; }
+    Json j, st; SceneConfig sc;
+    if (!Json::parse(std::string(json), j, error) || !parseScene(j, sc, error)) return false;
+    if (!Json::parse(std::string(state), st, error)) return false;
+    auto e = std::make_unique<Engine>();
+    if (!e->prepare(sc, error) || !loadRuntimeState(*e, st, error)) return false;
+    delete retired_.exchange(nullptr);
+    describe(sc);
+    tempoReq_.store(sc.bpm, std::memory_order_release);
+    inheritWanted_.store(false, std::memory_order_release);
+    resumeWanted_.store(true, std::memory_order_release);
+    delete pending_.exchange(e.release());
+    return true;
+}
+
 bool EngineHost::loadFile(const std::string& path, std::string* error) {
     SceneConfig sc;
     if (!loadSceneFile(path, sc, nullptr, error)) return false;
@@ -112,6 +144,7 @@ void EngineHost::adoptPending() {
     if (retired_.load(std::memory_order_acquire)) return;   // the last one is not freed yet: wait
     Engine* e = pending_.exchange(nullptr, std::memory_order_acq_rel);
     if (!e) return;
+    resumed_ = resumeWanted_.exchange(false, std::memory_order_acq_rel);   // a passage: Play goes on from its state
     const bool same = eng_ && inheritWanted_.exchange(false, std::memory_order_acq_rel);   // the same piece written again
     if (same) e->inherit(*eng_);                         // what its Markov voices heard, kept
     retired_.store(eng_, std::memory_order_release);
@@ -457,11 +490,13 @@ void EngineHost::reapply() {
 }
 
 void EngineHost::startPlaying(uint64_t at, uint64_t nowNs, gs_sink sink, void* ctx) {
-    eng_->start();
+    const bool resumed = resumed_;               // a passage: from the state it was kept with, at its bar line
+    resumed_ = false;
+    if (!resumed) eng_->start();
     reapply();
     if (clkPeriod_ == 0) bpm_ = tempoReq_.load(std::memory_order_acquire);
     anchorNs_ = at;
-    anchorT_ = rendered_ = 0;
+    anchorT_ = rendered_ = resumed ? eng_->now() : 0;
     late_ = 0;
     clockNext_ = 0;
     if (clockOn_.load(std::memory_order_relaxed)) system(0xFA, anchorNs_, nowNs, sink, ctx);
@@ -649,6 +684,19 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
         const uint64_t horizon = nowNs + lookaheadNs_.load(std::memory_order_acquire);
         MusicalTime t1 = musicalAt(horizon) + eng_->outputLatency();
         if (cutAt_ >= 0) t1 = std::min(t1, cutAt_ + eng_->outputLatency());   // the old scene: everything heard before its last bar line
+        // A passage kept: the engine's state at the next bar line, once the render reaches it. Serialising allocates;
+        // it is done once, when asked, and the notes are scheduled a lookahead ahead, so nothing is heard late.
+        if (const int cw = capWant_.load(std::memory_order_acquire); cw != 0 && cw != capDone_.load(std::memory_order_relaxed)
+                && cutAt_ < 0 && !txBegun_ && eng_->transitionPhase() == 0) {
+            const MusicalTime b = eng_->barLength();
+            const MusicalTime at = (eng_->now() + b - 1) / b * b;
+            if (t1 >= at) {
+                if (at > eng_->now()) eng_->render(at, buf_);
+                capState_ = saveRuntimeState(*eng_).dump();
+                capBar_ = at / b;
+                capDone_.store(cw, std::memory_order_release);
+            }
+        }
         if (t1 > rendered_) {
             if (cutAt_ >= 0 && t1 > cutAt_) {            // generated to the bar line, and what it scheduled out: not the next bar
                 if (cutAt_ > eng_->now()) eng_->render(cutAt_, buf_);
@@ -1324,6 +1372,21 @@ int gs_host_command(gs_host* h, int type, int v, int32_t a, int32_t b, int32_t c
     return push(h, {static_cast<genseq::CommandType>(type), static_cast<int8_t>(v), a, b, c});
 }
 int gs_host_snapshot(gs_host* h, gs_snapshot* out) { return h->h.snapshot(*out) ? 1 : 0; }
+int gs_host_capture_request(gs_host* h) { return h ? h->h.requestCapture() : 0; }
+char* gs_host_capture_take(gs_host* h, int token, int64_t* bar) {
+    std::string s; int64_t b = 0;
+    if (!h || !h->h.takeCapture(token, s, b)) return nullptr;
+    if (bar) *bar = b;
+    char* out = static_cast<char*>(std::malloc(s.size() + 1));
+    if (!out) return nullptr;
+    std::memcpy(out, s.c_str(), s.size() + 1);
+    return out;
+}
+int gs_host_load_resumed(gs_host* h, const char* json, const char* state, char* err, int len) {
+    std::string e;
+    if (!h || !json || !state) return report(false, "nothing to load", err, len);
+    return report(h->h.loadResumed(json, state, &e), e, err, len);
+}
 }
 
 char* gs_host_scene_with_live(gs_host* h, const char* json, const char* name, char* err, int err_len) {

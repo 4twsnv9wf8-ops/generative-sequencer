@@ -398,6 +398,12 @@ void gs_free(char* p);
 
 /* The latest snapshot (interface thread). Returns 1 if it is newer than the last one read. */
 int gs_host_snapshot(gs_host* h, gs_snapshot* out);
+/* A passage kept (docs/LISTENING.md). Request: the engine's whole state at the next bar line while playing; returns a
+ * token, 0 when not playing. Take: the state (free with gs_free) once it is there, and the bar (from 0) it was taken
+ * at; NULL until then. Load resumed (stopped): the scene with that state; Play goes on from it, once. */
+int gs_host_capture_request(gs_host* h);
+char* gs_host_capture_take(gs_host* h, int token, int64_t* bar);
+int gs_host_load_resumed(gs_host* h, const char* json, const char* state, char* err, int err_len);
 
 #ifdef __cplusplus
 }

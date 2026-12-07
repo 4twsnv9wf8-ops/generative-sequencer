@@ -76,7 +76,7 @@ what it hands on, and the way to the next stage (**Arrange →**).
 | 2 Arrange | Decide who plays with the line, how each of them plays, and whom each listens to | a line | the players, their settings and relationships; kept as the piece's arrangements |
 | 3 Form | Put arrangements in order as sections, to give the piece its shape | an arrangement kept on Arrange | the sections, in order |
 | 4 Perform | Play the piece and steer it live | a line; the sections, if Form has any | |
-| Library | The pieces you have saved; open one to go on with it | | |
+| Library | The pieces you have saved, and the passages kept on Perform; open one to go on with it | | |
 
 **Each control lives on one page.** Other pages may show a value quietly; tapping it goes to where it is set (the
 key, tempo and meter line on Line and Arrange goes to Perform).
@@ -88,7 +88,7 @@ key, tempo and meter line on Line and Arrange goes to Perform).
 | Staff or roll; the kept lines and what new material leans to | | The key, chosen outright or directed; the chords |
 | | | Each player's Solo and Mute, and its process directed (Back, Hold/Go, Ahead, Reverse, Return) |
 | | | Direction: Activity, Independence, Stability, Pace; recorded as movement |
-| | | Record and Export |
+| | | Record, Export, and Keep this passage (docs/LISTENING.md) |
 | | | The sections: which plays, From the first, Next section, a section by a tap |
 
 A process moves by itself whichever page is shown (the ensemble's clock runs under every page). The phase space

@@ -498,6 +498,27 @@ public final class Sequencer: ObservableObject {
         return String(cString: p)
     }
 
+    /// A passage kept (docs/LISTENING.md): the engine's whole state at the next bar line while playing. A token to
+    /// collect it with, nil when not playing.
+    public func requestCapture() -> Int32? {
+        let t = gs_host_capture_request(host)
+        return t == 0 ? nil : t
+    }
+    /// The state asked for with `token`, and the bar (from 0) it was taken at, once it is there.
+    public func takeCapture(_ token: Int32) -> (state: String, bar: Int)? {
+        var bar: Int64 = 0
+        guard let p = gs_host_capture_take(host, token, &bar) else { return nil }
+        defer { gs_free(p) }
+        return (String(cString: p), Int(bar))
+    }
+    /// The scene with an engine state kept from it: Play goes on from that state (once), not from the start.
+    @discardableResult
+    public func loadResumed(json: String, state: String) -> Bool {
+        let ok = load { err, n in gs_host_load_resumed(host, json, state, err, n) }
+        if ok { sceneJSON = json }
+        return ok
+    }
+
     /// A scene played offline, in a host of its own, as fast as it renders: every note it starts, by channel
     /// (1–16), key and bar (from 0, fractional), over `bars` bars at the scene's tempo and meter. Nil if it does not load.
     nonisolated public static func render(json: String, bars: Int) -> [RenderedNote]? {
