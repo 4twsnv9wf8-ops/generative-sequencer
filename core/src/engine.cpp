@@ -2189,6 +2189,11 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
         const int8_t to = newOf[static_cast<std::size_t>(e.voice)];
         e.voice = static_cast<int8_t>(to >= 0 ? to : kMaxVoices + e.voice);
     });
+    owners_.forEachEntry([&](NoteOwnership::Entry& e) {   // and so do the notes sounding, for their note-offs
+        if (e.voice < 0 || e.voice >= kMaxVoices) return;
+        const int8_t to = newOf[static_cast<std::size_t>(e.voice)];
+        e.voice = static_cast<int8_t>(to >= 0 ? to : kMaxVoices + e.voice);
+    });
     // the voices, by the target's order
     std::array<int, kMaxVoices> topoPos{};
     for (int k = 0; k < nNew; ++k) topoPos[static_cast<std::size_t>(n.topo_[static_cast<std::size_t>(k)])] = k;
@@ -2233,6 +2238,9 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
     *voices_ = table;
     nVoices_ = nNew;
     txOld_ = oldOf;
+    // room for the target's humanised notes to fall early; only ever more while playing, since notes rendered
+    // with less would otherwise fall behind what has already been sent (Stop then Play sets it afresh)
+    latency_ = std::max(latency_, n.latency_);
     for (int i = 0; i < nNew; ++i) {
         Voice& v = (*voices_)[static_cast<std::size_t>(i)];
         v.index = i;

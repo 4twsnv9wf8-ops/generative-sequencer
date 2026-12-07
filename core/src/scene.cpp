@@ -2576,7 +2576,7 @@ Json EngineAccess::save(const Engine& e) {
         const auto& en = e.owners_.entry(p, ch, n);
         if (!en.count) continue;
         Json a = Json::array();
-        for (int64_t val : {static_cast<int64_t>(p), static_cast<int64_t>(ch), static_cast<int64_t>(n), static_cast<int64_t>(en.count), static_cast<int64_t>(en.token)}) a.push(Json::integer(val));
+        for (int64_t val : {static_cast<int64_t>(p), static_cast<int64_t>(ch), static_cast<int64_t>(n), static_cast<int64_t>(en.count), static_cast<int64_t>(en.token), static_cast<int64_t>(en.voice)}) a.push(Json::integer(val));
         own.push(a);
     }
     o.set("owners", own);
@@ -2951,10 +2951,13 @@ bool EngineAccess::load(Engine& e, const Json& o, std::string* err) {
     e.owners_ = NoteOwnership{};
     e.owners_.policy = e.scene_.overlap;
     if (auto* ow = o.get("owners")) for (const auto& a : ow->items()) {
-        if (a.size() != 5 || a[0].asInt() < 0 || a[0].asInt() >= kMaxPortsMidi || a[1].asInt() < 0 || a[1].asInt() > 15 ||
-            a[2].asInt() < 0 || a[2].asInt() > 127) return fail("bad note owner");
+        // [port, channel, note, count, token] and, from December 2026, the voice that sounded it
+        if ((a.size() != 5 && a.size() != 6) || a[0].asInt() < 0 || a[0].asInt() >= kMaxPortsMidi || a[1].asInt() < 0 || a[1].asInt() > 15 ||
+            a[2].asInt() < 0 || a[2].asInt() > 127 || (a.size() == 6 && (a[5].asInt() < -1 || a[5].asInt() >= 2 * kMaxVoices)))
+            return fail("bad note owner");
         auto& en = e.owners_.entry(static_cast<int>(a[0].asInt()), static_cast<int>(a[1].asInt()), static_cast<int>(a[2].asInt()));
         en.count = static_cast<uint16_t>(a[3].asInt()); en.token = static_cast<uint32_t>(a[4].asInt());
+        en.voice = a.size() == 6 ? static_cast<int8_t>(a[5].asInt()) : -1;
     }
     return true;
 }

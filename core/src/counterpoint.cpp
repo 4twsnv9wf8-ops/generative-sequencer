@@ -168,6 +168,10 @@ int counterpointChoose(const CpRules& r, CpState& st, const HarmonicContext& ctx
     }
     if (n == 0) n = scoreAll(r, Strictness::Free, st, ctx, src, nSrc, beat, phraseStart, true, sc);    // nothing satisfies the rules
     if (n == 0) n = scoreAll(r, Strictness::Free, st, ctx, src, nSrc, beat, phraseStart, false, sc);   // nor the leap limit
+    if (n == 0 && phraseStart) {                     // no perfect consonance with every source within reach: an imperfect one
+        n = scoreAll(r, r.strictness, st, ctx, src, nSrc, beat, false, true, sc);
+        if (n == 0) n = scoreAll(r, Strictness::Free, st, ctx, src, nSrc, beat, false, false, sc);
+    }
     // two draws, always
     const bool weighted = static_cast<int>(rng.below(1000)) < r.choicePermille;
     std::array<uint32_t, 128> ws{};

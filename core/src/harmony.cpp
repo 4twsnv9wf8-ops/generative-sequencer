@@ -79,6 +79,7 @@ bool parseChordSymbol(std::string_view s, ChordSymbol& out) {
         return true;
     }
     while (!s.empty() && (s[0] == 'b' || s[0] == '#')) { c.accidental = static_cast<int8_t>(c.accidental + (s[0] == '#' ? 1 : -1)); s.remove_prefix(1); }
+    if (c.accidental < -2 || c.accidental > 2) return false;   // at most a double flat or sharp
     std::size_t k = 0;
     while (k < s.size() && (s[k] == 'I' || s[k] == 'V' || s[k] == 'i' || s[k] == 'v')) ++k;
     if (k == 0) return false;
@@ -128,7 +129,7 @@ void applyChordSymbol(HarmonicContext& h, const ChordSymbol& c) {
     int rootOffset = h.scale.offset(d) + c.accidental;
     if (c.accidental != 0 && n == 7) rootOffset = kMajor[d] + c.accidental;
     bool diatonic = floorMod(rootOffset - h.scale.offset(d), 12) == 0;
-    if (diatonic && c.caseGiven && n == 7) {
+    if (diatonic && c.caseGiven) {   // the scale's own chord only if it is the one written (in any scale: stacked steps are not thirds in all)
         const int wantThird = c.mark == 1 || c.mark == 3 ? 3 : c.mark == 2 ? 4 : (c.upper ? 4 : 3);
         const int wantFifth = c.mark == 1 || c.mark == 3 ? 6 : c.mark == 2 ? 8 : 7;
         const bool noThird = c.shape == ChordShape::Sus2 || c.shape == ChordShape::Sus4 || c.shape == ChordShape::Power || c.shape == ChordShape::Quartal || c.shape == ChordShape::Quartal4;
@@ -282,6 +283,16 @@ HarmonicContext keyContext(int tonic, int scaleIndex) {
     c.scale = ScaleShape::fromSet(lib.at(c.scaleIndex).pcs);
     return c;
 }
+// The scale degree nearest a pitch class above the tonic (the lower one on a tie): what a fifth or a chord's
+// root is in a scale that has no exact one, or more or fewer than seven notes.
+int degreeNear(const HarmonicContext& k, int offset) {
+    int best = 0, bestDist = 99;
+    for (int d = 0; d < k.scale.n; ++d) {
+        const int up = floorMod(offset - k.scale.offset(d), 12), dist = std::min(up, 12 - up);
+        if (dist < bestDist || (dist == bestDist && up <= 6)) { best = d; bestDist = dist; }
+    }
+    return best;
+}
 // The relative key: the same collection from its sixth degree (major-third scales) or third.
 HarmonicContext relativeOf(const HarmonicContext& k) {
     if (k.scale.n != 7) return k;
@@ -309,12 +320,26 @@ void enterItem(const HarmonyConfig& cfg, HarmonyState& st) {
 }
 } // namespace
 
+// Bit 30 marks the layout with room for scales of up to sixteen notes (degree 0 … 15, accidental −8 … 7); an
+// integer without it is in the first layout (degree 0 … 6, accidental −2 … 5), as states saved before were written.
 int32_t packChordSymbol(const ChordSymbol& c) {
-    return static_cast<int32_t>((c.degree & 7) | ((c.accidental + 2) & 7) << 3 | (c.caseGiven ? 1 : 0) << 6 | (c.upper ? 1 : 0) << 7 |
-                                (c.mark & 3) << 8 | (c.maj7 ? 1 : 0) << 10 | (static_cast<int>(c.shape) & 15) << 11 | (c.exact7 ? 1 : 0) << 15);
+    return static_cast<int32_t>(clampv<int>(c.degree, 0, 15) | (clampv<int>(c.accidental, -8, 7) + 8) << 4 | (c.caseGiven ? 1 : 0) << 8 |
+                                (c.upper ? 1 : 0) << 9 | (c.mark & 3) << 10 | (c.maj7 ? 1 : 0) << 12 | (static_cast<int>(c.shape) & 15) << 13 |
+                                (c.exact7 ? 1 : 0) << 17 | 1 << 30);
 }
 ChordSymbol unpackChordSymbol(int32_t v) {
     ChordSymbol c;
+    if ((v >> 30) & 1) {
+        c.degree = static_cast<int8_t>(v & 15);
+        c.accidental = static_cast<int8_t>(((v >> 4) & 15) - 8);
+        c.caseGiven = (v >> 8) & 1;
+        c.upper = (v >> 9) & 1;
+        c.mark = static_cast<uint8_t>((v >> 10) & 3);
+        c.maj7 = (v >> 12) & 1;
+        c.exact7 = (v >> 17) & 1;
+        c.shape = static_cast<ChordShape>(clampv((v >> 13) & 15, 0, static_cast<int>(ChordShape::Quartal4)));
+        return c;
+    }
     c.degree = static_cast<int8_t>(clampv(v & 7, 0, 6));
     c.accidental = static_cast<int8_t>(((v >> 3) & 7) - 2);
     c.caseGiven = (v >> 6) & 1;
@@ -349,7 +374,13 @@ void harmonySelect(const HarmonyConfig& cfg, HarmonyState& st, const ChordSymbol
     st.manualChord = packChordSymbol(c);
     st.resolveNext = false;
     if (cfg.mode == HarmonyConfig::Mode::Weighted || cfg.mode == HarmonyConfig::Mode::CommonTone ||
-        (cfg.mode == HarmonyConfig::Mode::Fifths && !cfg.fifthsKeys)) st.root = c.degree;   // generation continues from here
+        (cfg.mode == HarmonyConfig::Mode::Fifths && !cfg.fifthsKeys)) {   // generation continues from here
+        // From the scale degree nearest the chord's sounding root (the lower on a tie): a symbol's degree is
+        // not always that, since accidentals count from the major scale (A in C minor is written bbVII).
+        HarmonicContext h = keyContext(st.tonic, st.scaleIndex);
+        applyChordSymbol(h, c);
+        st.root = h.scale.n ? degreeNear(h, chordRootPitchClass(h) - h.tonic) : 0;
+    }
 }
 
 HarmonicContext harmonyContext(const HarmonyConfig& cfg, const HarmonyState& st) {
@@ -465,7 +496,7 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
                     x = x * (1000u + static_cast<uint64_t>(cfg.commonTonePermille) * static_cast<uint64_t>(ct)) / 1000u;
                 } else x = static_cast<uint64_t>(ct * ct) * 100u;
                 if (st.tensionPermille >= 0) {            // live tension: toward I, IV and V, or away from them
-                    const bool stable = r == 0 || r == 3 || r == 4;
+                    const bool stable = r == 0 || r == degreeNear(key, 5) || r == degreeNear(key, 7);   // I, IV, V by interval
                     x = x * static_cast<uint64_t>(stable ? 1500 - st.tensionPermille : 500 + st.tensionPermille) / 1000u;
                 }
                 w[static_cast<std::size_t>(r)] = static_cast<uint32_t>(x);
@@ -495,7 +526,11 @@ bool harmonyAdvance(const HarmonyConfig& cfg, HarmonyState& st, Rng& rng) {
         }
         case M::Fifths:
             if (cfg.fifthsKeys) st.tonic = floorMod(st.tonic + (cfg.fifthsUp ? 7 : 5), 12);
-            else st.root = floorMod(st.root + (cfg.fifthsUp ? 4 : 3), n);
+            else if (n == 7) st.root = floorMod(st.root + (cfg.fifthsUp ? 4 : 3), n);   // diatonic fifths (B–F included)
+            else {                                                                        // the nearest to a fifth, and never the same chord
+                const int cur = floorMod(st.root, n), to = degreeNear(key, key.scale.offset(cur) + (cfg.fifthsUp ? 7 : 5));
+                st.root = to == cur ? (cur + 1) % n : to;
+            }
             break;
         case M::Relative:
             st.relative = !st.relative;

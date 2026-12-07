@@ -65,14 +65,14 @@ void NoteOwnership::process(const PendingEvent& e, OutBuffer& out) {
     if (e.kind == 2) {   // note-on
         if (en.count == 0) {
             emit(out, e.time, e.port, on, e.note, e.velocity, e.voice);
-            en.count = 1; en.token = e.token;
+            en.count = 1; en.token = e.token; en.voice = e.voice;
             return;
         }
         switch (pol) {
             case OverlapPolicy::Retrigger:
-                emit(out, e.time, e.port, off, e.note, 0, e.voice);
+                emit(out, e.time, e.port, off, e.note, 0, en.voice);
                 emit(out, e.time, e.port, on, e.note, e.velocity, e.voice);
-                ++en.count; en.token = e.token;
+                ++en.count; en.token = e.token; en.voice = e.voice;
                 break;
             case OverlapPolicy::Merge:
                 ++en.count;
@@ -88,10 +88,10 @@ void NoteOwnership::process(const PendingEvent& e, OutBuffer& out) {
     if (pol == OverlapPolicy::Steal) {
         if (e.token != en.token) return;
         en.count = 0;
-        emit(out, e.time, e.port, off, e.note, 0, e.voice);
+        emit(out, e.time, e.port, off, e.note, 0, en.voice);
         return;
     }
-    if (--en.count == 0) emit(out, e.time, e.port, off, e.note, 0, e.voice);
+    if (--en.count == 0) emit(out, e.time, e.port, off, e.note, 0, en.voice);
 }
 
 void NoteOwnership::releaseNow(uint8_t port, uint8_t ch, uint8_t note, uint32_t token, MusicalTime t, int8_t voice, OutBuffer& out) {
@@ -106,7 +106,7 @@ void NoteOwnership::releaseAll(MusicalTime t, OutBuffer& out) {
             for (int n = 0; n < 128; ++n) {
                 Entry& en = entry(p, c, n);
                 if (en.count) {
-                    emit(out, t, static_cast<uint8_t>(p), static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(n), 0, -1);
+                    emit(out, t, static_cast<uint8_t>(p), static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(n), 0, en.voice);
                     en = {};
                 }
             }

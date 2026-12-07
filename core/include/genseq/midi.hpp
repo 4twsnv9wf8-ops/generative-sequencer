@@ -72,7 +72,9 @@ private:
 // Explicit ownership of sounding notes per (port, channel, note) (§12.2).
 class NoteOwnership {
 public:
-    struct Entry { uint16_t count = 0; uint32_t token = 0; };
+    // voice: whose note-on was sent; its note-off goes out labelled the same, whoever ends it (Stop included).
+    struct Entry { uint16_t count = 0; int8_t voice = -1; uint32_t token = 0; };
+    template <typename F> void forEachEntry(F f) { for (auto& e : table_) if (e.count) f(e); }
     std::array<OverlapPolicy, kMaxPortsMidi> policy{};
     // Processes a pending event; appends resulting MIDI to `out`.
     void process(const PendingEvent& e, OutBuffer& out);

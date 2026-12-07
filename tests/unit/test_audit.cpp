@@ -1,7 +1,9 @@
 // Regressions found in the December 2026 audit: each case is a defect that was there, with the input that showed it.
 #include <algorithm>
 #include <cmath>
+#include "genseq/counterpoint.hpp"
 #include "genseq/engine.hpp"
+#include "genseq/harmony.hpp"
 #include "genseq/host.hpp"
 #include "genseq/scene.hpp"
 #include "test.hpp"
@@ -206,4 +208,117 @@ TEST_CASE("audit: a host jump far into the song catches up a bounded stretch per
     }
     CHECK(compared > 100);
     CHECK_EQ(same, compared);
+}
+
+// ---------------------------------------------------------------------------- wrong music
+
+TEST_CASE("audit: a chord on any degree of a scale of up to sixteen notes keeps its degree when sent as a command") {
+    for (int deg = 0; deg < 12; ++deg)
+        for (int acc = -2; acc <= 2; ++acc) {
+            ChordSymbol c; c.degree = static_cast<int8_t>(deg); c.accidental = static_cast<int8_t>(acc);
+            c.caseGiven = true; c.upper = deg % 2; c.mark = static_cast<uint8_t>(deg % 4); c.maj7 = acc > 0;
+            c.shape = ChordShape::Seventh; c.exact7 = true;
+            const ChordSymbol u = unpackChordSymbol(packChordSymbol(c));
+            CHECK_EQ(static_cast<int>(u.degree), deg);
+            CHECK_EQ(static_cast<int>(u.accidental), acc);
+            CHECK(u.caseGiven == c.caseGiven && u.upper == c.upper && u.mark == c.mark && u.maj7 == c.maj7 && u.exact7 && u.shape == ChordShape::Seventh);
+        }
+    // a value written in the first layout (states saved before) reads as it did: bVII7 with its seventh exact
+    const int32_t old = 6 | (1 << 3) | 1 << 6 | 1 << 7 | static_cast<int>(ChordShape::Seventh) << 11 | 1 << 15;
+    const ChordSymbol o = unpackChordSymbol(old);
+    CHECK(o.degree == 6 && o.accidental == -1 && o.caseGiven && o.upper && o.shape == ChordShape::Seventh && o.exact7);
+    ChordSymbol s;                                   // at most a double flat or sharp is written
+    CHECK(parseChordSymbol("bbVII", s));
+    CHECK(!parseChordSymbol("bbbVII", s));
+    CHECK(!parseChordSymbol("###I", s));
+    // B♭ played in C half–whole diminished is its eighth degree, and sounds as B♭ after the round trip (it was A)
+    const HarmonicContext oct = makeContext(0, "half-whole-dim");
+    const DetectedChord d = detectChord(PitchClassSet::of({10, 2, 5}), 10, oct);
+    CHECK_EQ(static_cast<int>(d.symbol.degree), 7);
+    HarmonicContext h = oct;
+    applyChordSymbol(h, unpackChordSymbol(packChordSymbol(d.symbol)));
+    CHECK_EQ(chordRootPitchClass(h), 10);
+    CHECK((chordPitchClasses(h).mask & PitchClassSet::of({10, 2, 5}).mask) == PitchClassSet::of({10, 2, 5}).mask);
+}
+
+TEST_CASE("audit: after a chord chosen by hand, generation goes on from the degree it sounds on") {
+    const int minor = ScaleLibrary::builtin().indexOf("natural-minor");
+    HarmonyConfig cfg; cfg.mode = HarmonyConfig::Mode::Weighted;
+    HarmonyState st; st.tonic = 0; st.scaleIndex = minor;
+    // A major in C minor: written bbVII (accidentals count from the major scale), sounding on the sixth degree
+    const DetectedChord d = detectChord(PitchClassSet::of({9, 1, 4}), 9, makeContext(0, "natural-minor"));
+    harmonySelect(cfg, st, d.symbol, false);
+    CHECK_EQ(st.root, 5);
+    ChordSymbol v; v.degree = 4;                     // a diatonic choice is unchanged: V is the fifth degree
+    harmonySelect(cfg, st, v, false);
+    CHECK_EQ(st.root, 4);
+}
+
+TEST_CASE("audit: Fifths in a scale without seven notes moves by fifths, not by four scale steps") {
+    const int penta = ScaleLibrary::builtin().indexOf("major-pentatonic");   // C D E G A
+    HarmonyConfig cfg; cfg.mode = HarmonyConfig::Mode::Fifths; cfg.fifthsUp = true;
+    HarmonyState st; Rng rng(1, 1);
+    harmonyStart(cfg, st, 0, penta, rng);
+    st.root = 0;
+    std::vector<int> roots;
+    for (int k = 0; k < 4; ++k) { harmonyAdvance(cfg, st, rng); roots.push_back(chordRootPitchClass(harmonyContext(cfg, st))); }
+    CHECK(roots == std::vector<int>({7, 2, 9, 4}));  // C → G → D → A → E (it was C → A → G → E → D)
+    const int major = ScaleLibrary::builtin().indexOf("major");
+    harmonyStart(cfg, st, 0, major, rng);            // seven notes: the diatonic cycle, B–F included, as before
+    st.root = 0;
+    roots.clear();
+    for (int k = 0; k < 7; ++k) { harmonyAdvance(cfg, st, rng); roots.push_back(chordRootPitchClass(harmonyContext(cfg, st))); }
+    CHECK(roots == std::vector<int>({7, 2, 9, 4, 11, 5, 0}));
+}
+
+TEST_CASE("audit: a counterpoint phrase that cannot open on a perfect consonance opens on an imperfect one, not in silence") {
+    CpRules r; r.low = 62; r.high = 64; r.strictness = Strictness::Strict;   // D or E above a C: no fifth or octave in reach
+    CpState st;
+    Rng rng(3, 3);
+    const int src[1] = {60};
+    const int p = counterpointChoose(r, st, makeContext(0, "major"), src, 1, CpBeat::Inner, true, rng);
+    CHECK(p == 64);                                  // the third (the second is a dissonance)
+}
+
+TEST_CASE("audit: a transition to a scene with humanised timing makes room for its early notes") {
+    const SceneConfig A = parse(kA);
+    const SceneConfig B = parse(R"({ "seed": 4, "tempo": 120, "voices": [
+        { "id": "b", "engine": "steps", "channel": 2, "step": "1/8", "register": "C3", "pattern": { "pitch": [4, 0], "rhythm": "x" },
+          "humanize": { "timing": 20 } } ] })");
+    std::string err;
+    Engine fresh; REQUIRE(fresh.prepare(B, &err));
+    REQUIRE(fresh.outputLatency() > 0);
+    Engine e; REQUIRE(e.prepare(A, &err));
+    e.start();
+    CHECK(e.outputLatency() == 0);
+    renderTo(e, kBar);
+    TransitionConfig tc; tc.bars = 1;
+    REQUIRE(e.prepareTransition(B, tc, &err));
+    static OutBuffer out; out.clear();
+    e.apply(cmdBeginTransition(), out);
+    renderTo(e, 5 * kBar);
+    REQUIRE(e.transitionPhase() == 0);
+    CHECK(e.outputLatency() == fresh.outputLatency());
+}
+
+TEST_CASE("audit: the note-offs Stop sends carry the voice that played each note") {
+    const SceneConfig sc = parse(R"({ "seed": 2, "tempo": 120, "voices": [
+        { "id": "a", "engine": "steps", "channel": 1, "step": "1/1", "register": "C4", "pattern": { "pitch": [0], "rhythm": "x" } },
+        { "id": "b", "engine": "steps", "channel": 2, "step": "1/1", "register": "C3", "pattern": { "pitch": [4], "rhythm": "x" } } ] })");
+    std::string err;
+    Engine e; REQUIRE(e.prepare(sc, &err));
+    e.start();
+    const auto played = renderTo(e, kQuarter);
+    int on = 0;
+    for (const auto& x : played) if ((x.status & 0xF0) == 0x90 && x.d2 > 0) ++on;
+    REQUIRE(on == 2);
+    static OutBuffer out; out.clear();
+    e.stop(out);
+    int off = 0;
+    for (const auto& x : out)
+        if ((x.status & 0xF0) == 0x80 || ((x.status & 0xF0) == 0x90 && x.d2 == 0)) {
+            ++off;
+            CHECK_EQ(static_cast<int>(x.voice), (x.status & 15) == 0 ? 0 : 1);
+        }
+    CHECK(off == 2);
 }

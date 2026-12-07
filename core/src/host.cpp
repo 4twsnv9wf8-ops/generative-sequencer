@@ -516,6 +516,11 @@ void EngineHost::stopPlaying(uint64_t nowNs, gs_sink sink, void* ctx) {
     if (clockOn_.load(std::memory_order_relaxed)) system(0xFC, nowNs, nowNs, sink, ctx);
     flush(sink, ctx);
     buf_.clear();
+    // nothing sounds now: notes rendered ahead but not yet heard never will be, and none stays lit
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < shown_.size(); ++i) if (shown_[i].ns <= nowNs) shown_[k++] = shown_[i];
+    shown_.resize(k);
+    for (auto& s : sounding_) s = {};
 }
 
 // MIDI clock in. Start (and Continue: there is no song position to continue from) plays from the start at the
