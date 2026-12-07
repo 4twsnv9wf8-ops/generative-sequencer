@@ -195,26 +195,30 @@ written again. **Reset** returns every axis to the middle; **Recall** returns ev
 was written (each Return, and a Satie player's original statement). Direction is saved with the piece and with each
 arrangement.
 
-### How it holds up
+### Over 64 bars
 
-On Line, under the line: **Try it over 64 bars** plays the ensemble as it is now (the scene with everything set
-live, and each pattern the app has given a voice written out: `gs_host_scene_with_live`) through a host of its own,
-offline and as fast as it renders (`Sequencer.render`), and says what it heard:
+On Line, under the line: **Play it through** plays the ensemble as it is now (the scene with everything set live,
+and each pattern the app has given a voice written out: `gs_host_scene_with_live`) through a host of its own, offline
+and as fast as it renders (`Sequencer.render`), and describes each of the 64 bars against the bars before it:
 
-- a strip of 64 marks, tall in ink where the ensemble plays a bar it had not played before, short and quiet where
-  it only repeats, with a rule where nothing new comes any more;
-- the whole in a sentence: **Something new to the end** (how many bars differ, how many of the last 16), **Nothing
-  new after bar 24: from there it repeats every 8 bars**, or **The same from the start**;
-- each player: **changes to the end**, **new until bar n, then the same p bars again and again**, **the same p bars
-  throughout**, or **silent**;
-- the pitch classes used and the range;
-- when everything settles into a loop within 16 bars, what to try (a longer or less regular line; on Arrange, a
-  player that changes by itself).
+| Kind | The bar is |
+|---|---|
+| new | unlike any bar before |
+| transformed | not heard before, but made from an earlier bar: the same rhythm with other notes (or moved), or at least half the same notes |
+| returns | a bar heard before, coming back after something else |
+| repeats | the same as the bar one cycle earlier (a cycle of up to 16 bars) |
+| silent | without a note |
 
-A bar is "the same" when every note in it starts at the same point (to a 96th of a bar) on the same key on the same
-channel. A new line clears the result. Limits: it starts from the beginning, not from where the music is; what the
-app does at bar lines by itself (a process left to grow on Line, a player coming in where its source comes round) is
-not played through, only what the engine does (phase, canon, ostinato development, Markov,
+It shows a strip of 64 marks (new tall, transformed shorter, returns outlined, repeats a short quiet dash; no colour
+carries a value), the counts (`64 bars: 1 new, 1 transformed, 62 repeating.`), the runs in order (`1 new · 2
+transformed · 3–64 repeats every 2 bars`), the same for each player, and the pitch classes and range used. It
+describes; it does not judge. Repetition and return are as much music as change, and whether a loop is hypnotic or
+dull is for the ear.
+
+"The same" means every note in the bar starts at the same point (to a 96th of a bar) on the same key on the same
+channel; "made from" is a heuristic. A new line clears the result. Limits: it plays from the start, not from where the
+music is; what the app does at bar lines by itself (a process left to grow on Line, a player coming in where its
+source comes round) is not played through, only what the engine does (phase, canon, ostinato development, Markov,
 Satie, relationships, recorded direction).
 
 ## Not yet

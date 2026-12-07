@@ -59,7 +59,7 @@ one voice more.
 |---|---|---|
 | Cut | the next at the bar line | `EngineHost::change`, no bars |
 | Crossfade | the one gives way to the other over the bars | `EngineHost::change` with bars (same meter only) |
-| Accumulate | the next arrives at once; its players not in the one before are held back and come in one at a time, evenly over the bars, in the arrangement's order | `ComposeModel.heldOut`, `passageTick` |
+| Accumulate | the next arrives at once; its players not in the one before are held back and come in one at a time, evenly over the bars, in the arrangement's order | `ComposeModel.heldOut`, `transitTick` |
 | Dissolve | the players not in the next leave one at a time, evenly over the bars; then the next arrives at the bar line | the same, the other way; begins the bars before the section's end |
 | Suspend | the section is written again with a drone (tonic and fifth, struck every two bars, low, on the melody's channel) in the next section's key; every player rests; after the bars the next arrives | `ComposeModel.bridge`, the scene's key changed with it (`keyKept` false) |
 

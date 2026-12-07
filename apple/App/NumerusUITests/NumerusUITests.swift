@@ -1249,9 +1249,10 @@ final class NumerusUITests: XCTestCase {
         let melody = app.descendants(matching: .any)["line.wear.part.0"].firstMatch
         XCTAssertTrue(melody.exists)
         XCTAssertFalse(melody.label.contains("silent"), melody.label)       // the line itself was heard
-        XCTAssertTrue(melody.label.contains("the same 2 bars throughout"), melody.label)   // a 2-bar line, let play
-        XCTAssertTrue(summary.label.hasPrefix("The same from the start"), summary.label)
-        XCTAssertTrue(app.staticTexts["line.wear.advice"].firstMatch.exists)
+        XCTAssertTrue(melody.label.contains("3–64 repeats every 2 bars"), melody.label)   // a 2-bar line, let play
+        XCTAssertTrue(summary.label.hasPrefix("64 bars:"), summary.label)
+        XCTAssertTrue(summary.label.contains("repeating"), summary.label)
+        XCTAssertFalse(app.staticTexts["line.wear.advice"].firstMatch.exists)   // it describes; it does not advise
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-wear.png"))
         app.buttons["Generate"].firstMatch.tap()                           // another line: what was tried is gone
         XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
