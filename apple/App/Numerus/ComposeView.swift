@@ -336,6 +336,8 @@ final class ComposeModel: ObservableObject {
             restore(seq)
             if let k = meterKey { seq.setKey(tonic: k.tonic, scale: k.scale, .now) }   // and the key it was in
             meterKey = nil
+            if let t = sectionTempo { seq.setTempo(t); sectionTempo = nil }      // a section's own tempo, as it arrives
+            if let g = sectionGoing { sectionPlaying = g; sectionGoing = nil }
             return
         }
         for i in lanes.indices {
@@ -359,6 +361,7 @@ final class ComposeModel: ObservableObject {
     }
     /// At each bar line: players waiting to come in take their phrase where their source's pattern comes round.
     func barTick(_ seq: Sequencer) {
+        formTick(seq)
         if let k = chosen, seq.state.tonic % 12 == k.tonic, Self.scaleIndex(k.scale) == seq.state.scale { chosen = nil }
         keyTick(seq)
         guard seq.state.playing else { return }
@@ -449,6 +452,8 @@ final class ComposeModel: ObservableObject {
         var beats: Int?                  // beats in a bar (nil: 4)
         var tonic: Int?                  // the piece's key, as chosen (nil: A aeolian)
         var scale: String?
+        var form: [Section]? = nil       // its sections, in order (Form)
+        var formEnd: String? = nil
     }
     /// The piece's key as chosen outright: it starts there when opened, and Home returns to it.
     @Published private(set) var homeTonic = 9
@@ -476,7 +481,8 @@ final class ComposeModel: ObservableObject {
         var ls = lanes
         for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
         return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
-                     keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale)
+                     keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale,
+                     form: form, formEnd: formEnd.rawValue)
     }
     private func saveNow() {
         if let d = try? JSONEncoder().encode(snapshot()) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
@@ -485,8 +491,13 @@ final class ComposeModel: ObservableObject {
         guard let d = UserDefaults.standard.data(forKey: Self.savedKey), let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
         apply(s)
     }
-    private func apply(_ s: Saved) {
+    private func apply(_ s: Saved, keepForm: Bool = false) {
         guard s.players.first?.technique == .melody, !s.lanes.isEmpty, s.lanes[0].player == 0 else { return }
+        if !keepForm {
+            form = s.form ?? []
+            formEnd = s.formEnd.flatMap(FormEnd.init(rawValue:)) ?? .stay
+            sectionPlaying = nil; sectionGoing = nil
+        }
         piece = s.piece
         entering.removeAll()
         players = s.players
@@ -517,6 +528,14 @@ final class ComposeModel: ObservableObject {
     }
     @Published var pieces: [Piece] = []
     @Published var piece: String?                     // the piece this ensemble was saved as or opened from
+    // the form (Form; played on Perform)
+    @Published var form: [Section] = []
+    @Published var formEnd = FormEnd.stay
+    @Published var sectionPlaying: Int?               // the section playing (nil: the arrangement as set, outside the form)
+    @Published var sectionGoing: Int?                 // asked for, landing at the next bar line
+    @Published var sectionBar = 0                     // bars into the section playing
+    private var sectionTempo: Double?
+    fileprivate func snapshotForSection() -> Saved { snapshot() }
     private static let piecesKey = "composePieces"
     private func savePieces() { if let d = try? JSONEncoder().encode(pieces) { UserDefaults.standard.set(d, forKey: Self.piecesKey) } }
 
@@ -4379,5 +4398,338 @@ struct InterferenceField: View {
             g.stroke(Path(ellipseIn: CGRect(x: x(m) - r, y: ys[1] - r, width: 2 * r, height: 2 * r)), with: .color(c.accent), lineWidth: 1.2)
             dot(m, ys[2], 4.5, c.ink)
         }
+    }
+}
+
+// MARK: - Form: arrangements in order as sections (docs/UNIFIED.md, "Form")
+
+extension ComposeModel {
+    /// A section: a copy of a saved arrangement (its players, their lines and settings, the key and its motion, the
+    /// tempo and the meter), a length in bars (0: until moved on), and the way into the next one (bars of
+    /// transition; 0, or another meter: a cut at the bar line).
+    struct Section: Codable, Identifiable, Equatable {
+        var id = UUID()
+        var name: String
+        var from: String                 // the saved arrangement it was taken from
+        var saved: Saved
+        var bars = 8
+        var transition = 0
+        static func == (a: Section, b: Section) -> Bool {
+            a.id == b.id && a.name == b.name && a.from == b.from && a.bars == b.bars && a.transition == b.transition
+                && a.saved.players.count == b.saved.players.count && a.saved.tempo == b.saved.tempo && a.saved.beats == b.saved.beats
+                && a.saved.tonic == b.saved.tonic && a.saved.scale == b.saved.scale
+        }
+        var beats: Int { saved.beats ?? 4 }
+        var tempo: Int { Int((saved.tempo ?? 80).rounded()) }
+        @MainActor var key: String { "\(ComposeModel.noteName(saved.tonic ?? 9)) \(Sequencer.scaleName(ComposeModel.scaleIndex(saved.scale ?? "aeolian") ?? 0).lowercased())" }
+        /// What it holds, in a line.
+        @MainActor var summary: String { "\(key)  ·  \(tempo) bpm  ·  \(beats)/4  ·  \(saved.players.count) player\(saved.players.count == 1 ? "" : "s")" }
+    }
+    enum FormEnd: String, Codable { case stay, again }
+
+    static let transitions = [0, 1, 2, 4, 8]
+
+    private func uniqueName(_ n: String) -> String {
+        var name = n, k = 2
+        while form.contains(where: { $0.name == name }) { name = "\(n) \(k)"; k += 1 }
+        return name
+    }
+    private static func strip(_ s: Saved) -> Saved { var t = s; t.form = nil; t.formEnd = nil; return t }
+
+    /// A section from a saved arrangement, at the end.
+    func addSection(from p: Piece) {
+        form.append(Section(name: uniqueName(p.name), from: p.name, saved: Self.strip(p.saved)))
+    }
+    /// The section taken again from the arrangement it came from (as it is saved now).
+    func takeAgain(_ i: Int) {
+        guard form.indices.contains(i), let p = pieces.first(where: { $0.name == form[i].from }) else { return }
+        form[i].saved = Self.strip(p.saved)
+    }
+    /// The section made of what plays now (the players and their settings as set on Arrange, the key, tempo, meter).
+    func takeNow(_ i: Int) {
+        guard form.indices.contains(i) else { return }
+        form[i].saved = Self.strip(snapshotForSection())
+    }
+    func moveSection(_ i: Int, by d: Int) {
+        let j = i + d
+        guard form.indices.contains(i), form.indices.contains(j) else { return }
+        form.swapAt(i, j)
+        if sectionPlaying == i { sectionPlaying = j } else if sectionPlaying == j { sectionPlaying = i }
+    }
+    func removeSection(_ i: Int) {
+        guard form.indices.contains(i) else { return }
+        form.remove(at: i)
+        if let k = sectionPlaying { sectionPlaying = k == i ? nil : (k > i ? k - 1 : k) }
+        sectionGoing = nil
+    }
+    func renameSection(_ i: Int, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard form.indices.contains(i), !n.isEmpty else { return }
+        form[i].name = n
+    }
+    func setSectionBars(_ i: Int, _ n: Int) { if form.indices.contains(i) { form[i].bars = max(0, min(256, n)) } }
+    func setTransition(_ i: Int, _ n: Int) { if form.indices.contains(i) { form[i].transition = max(0, min(8, n)) } }
+    /// Whether going from section `i` to the next can be a transition (the same meter), or only a cut.
+    func cutOnly(_ i: Int) -> Bool {
+        guard form.indices.contains(i) else { return true }
+        let j = i + 1 < form.count ? i + 1 : (formEnd == .again ? 0 : -1)
+        return j < 0 || j == i || form[j].beats != form[i].beats
+    }
+    /// The section after `i`, or nil at the end of a form that stays on its last.
+    func after(_ i: Int) -> Int? { i + 1 < form.count ? i + 1 : (formEnd == .again && !form.isEmpty ? 0 : nil) }
+
+    /// To section `i`: its arrangement in place of the one playing, at the next bar line (over the transition of
+    /// the section playing, when the meter allows); stopped, it is simply set, to play from its start. A player in
+    /// both, with the same line, keeps its process where it was; everything else starts as the section has it.
+    func goToSection(_ i: Int, _ seq: Sequencer) {
+        guard form.indices.contains(i) else { return }
+        let s = form[i].saved
+        let oldPlayers = players, oldLanes = lanes, name = piece
+        apply(s, keepForm: true)
+        piece = name
+        for j in lanes.indices {
+            guard let np = player(lanes[j].player), let op = oldPlayers.first(where: { $0.id == np.id }), op.technique == np.technique,
+                  let l = op.lane ?? (op.id == 0 ? 0 : nil), oldLanes.indices.contains(l),
+                  oldLanes[l].phrase == lanes[j].phrase, oldLanes[l].process.kind == lanes[j].process.kind else { continue }
+            lanes[j].process = oldLanes[l].process                                   // the process goes on where it was
+            lanes[j].history = oldLanes[l].history
+        }
+        for j in lanes.indices { lanes[j].status = "\(form[i].name)" }
+        let over = sectionPlaying.flatMap { form.indices.contains($0) ? form[$0].transition : nil } ?? 0
+        if seq.state.playing {
+            sectionGoing = i
+            sectionBar = -1
+            meterChanged = true                                                      // on arrival: every line given again
+            meterKey = (homeTonic, Self.scaleIndex(homeScale) ?? 0)
+            sectionTempo = s.tempo
+            let json = EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale)
+            _ = seq.replace(json: json, over: over)
+        } else {
+            sectionPlaying = i
+            sectionGoing = nil
+            sectionBar = 0
+            ready = true
+            _ = seq.load(json: EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale))
+            restore(seq)
+            if let t = s.tempo { seq.setTempo(t) }
+        }
+    }
+    /// From the first section, playing.
+    func playForm(_ seq: Sequencer) {
+        guard !form.isEmpty else { return }
+        if seq.state.playing { seq.stop() }
+        goToSection(0, seq)
+        seq.play()
+    }
+    func nextSection(_ seq: Sequencer) {
+        guard let k = sectionGoing ?? sectionPlaying else { if !form.isEmpty { goToSection(0, seq) }; return }
+        if let n = after(k) { goToSection(n, seq) }
+    }
+    /// At each bar line: the section playing counts its bars, and in its last asks for the next, to land on time.
+    func formTick(_ seq: Sequencer) {
+        guard seq.state.playing, let k = sectionPlaying, sectionGoing == nil, form.indices.contains(k) else { return }
+        sectionBar += 1
+        let n = form[k].bars
+        if n > 0 && sectionBar >= n - 1, let next = after(k), next != k { goToSection(next, seq) }
+    }
+}
+
+/// Form, the third stage: saved arrangements in order as sections, each with its length and its way into the next.
+struct FormView: View {
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+    @State private var renaming: Int?
+    @State private var newName = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                StageHeading(page: .form)
+                Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18)
+                if model.pieces.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("There is no saved arrangement yet. A section is made from one.")
+                            .font(Typeface.text(17)).foregroundStyle(c.ink)
+                            .accessibilityIdentifier("form.needs")
+                        Text("Set the players on Arrange, then Save… (at the top). Save each arrangement the piece moves through.")
+                            .font(Typeface.text(15)).foregroundStyle(c.quiet)
+                        word("Arrange →", id: "form.toArrange") { app.page = .arrange }
+                    }
+                    .padding(.top, 22)
+                } else {
+                    if model.form.isEmpty {
+                        Text("No sections yet. Add the first from a saved arrangement.")
+                            .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.top, 22)
+                    }
+                    ForEach(Array(model.form.enumerated()), id: \.element.id) { i, s in
+                        row(i, s)
+                        Rectangle().fill(c.rule).frame(height: 1)
+                    }
+                    adding.padding(.top, 22)
+                    if !model.form.isEmpty {
+                        HStack(spacing: 6) {
+                            Text("After the last section").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.trailing, 8)
+                            Chip(text: "Stay on it", on: model.formEnd == .stay) { model.formEnd = .stay }
+                            Chip(text: "Again from the first", on: model.formEnd == .again) { model.formEnd = .again }
+                            Spacer()
+                            word("Play it on Perform →", id: "form.toPerform") { app.page = .perform }
+                        }
+                        .padding(.top, 18)
+                    }
+                }
+            }
+            .padding(.horizontal, 48).padding(.top, 22).padding(.bottom, 36)
+        }
+        .scrollIndicators(.hidden)
+        .ask(Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), palette: c) {
+            Ask(title: "Rename the section", field: $newName,
+                choices: [.init(label: "Rename") { if let i = renaming { model.renameSection(i, newName) } }])
+        }
+    }
+
+    private var adding: some View {
+        HStack(spacing: 6) {
+            Text("Add a section from").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.trailing, 8)
+            ForEach(model.pieces) { p in
+                Button { model.addSection(from: p) } label: {
+                    Text("+ \(p.name)").font(Typeface.text(15, .medium)).foregroundStyle(c.ink).padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add a section from \(p.name)")
+                .accessibilityIdentifier("form.add.\(p.name)")
+            }
+            Spacer()
+        }
+    }
+
+    private func row(_ i: Int, _ s: ComposeModel.Section) -> some View {
+        let playing = model.sectionPlaying == i
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text("\(i + 1)").font(Typeface.number(17)).foregroundStyle(c.quiet)
+                Button { newName = s.name; renaming = i } label: {
+                    Text(s.name).font(Typeface.title(24)).foregroundStyle(c.ink)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Section \(i + 1): \(s.name)")
+                .accessibilityHint("Rename it")
+                .accessibilityIdentifier("form.section.\(i)")
+                if playing { Text("playing").font(Typeface.text(13, .medium)).foregroundStyle(c.ink) }
+                Text(s.summary).font(Typeface.text(14)).foregroundStyle(c.quiet)
+                Text("from \(s.from)").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                Spacer()
+                word("Earlier", id: "form.earlier.\(i)", quiet: true) { model.moveSection(i, by: -1) }.disabled(i == 0)
+                word("Later", id: "form.later.\(i)", quiet: true) { model.moveSection(i, by: 1) }.disabled(i == model.form.count - 1)
+                word("Remove", id: "form.remove.\(i)", quiet: true) { model.removeSection(i) }
+            }
+            HStack(alignment: .center, spacing: 22) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Length").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                    HStack(spacing: 4) {
+                        step("minus", "Fewer bars in \(s.name)", s.bars > 1) { model.setSectionBars(i, s.bars - (s.bars > 8 ? 4 : 1)) }
+                        Text(s.bars == 0 ? "until moved on" : "\(s.bars) bar\(s.bars == 1 ? "" : "s")").font(Typeface.number(17)).foregroundStyle(c.ink)
+                            .frame(minWidth: 70).accessibilityIdentifier("form.bars.\(i)")
+                        step("plus", "More bars in \(s.name)", true) { model.setSectionBars(i, s.bars == 0 ? 8 : s.bars + (s.bars >= 8 ? 4 : 1)) }
+                        Chip(text: "Until moved on", on: s.bars == 0) { model.setSectionBars(i, s.bars == 0 ? 8 : 0) }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Into the next").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                    HStack(spacing: 4) {
+                        if model.cutOnly(i) {
+                            Text(model.after(i) == nil ? "The end" : "A cut at the bar line (the meter changes)")
+                                .font(Typeface.text(15)).foregroundStyle(c.quiet).frame(minHeight: 44)
+                        } else {
+                            ForEach(ComposeModel.transitions, id: \.self) { b in
+                                Chip(text: b == 0 ? "Cut" : "Over \(b) bar\(b == 1 ? "" : "s")", on: s.transition == b) { model.setTransition(i, b) }
+                                    .accessibilityIdentifier("form.into.\(i).\(b)")
+                            }
+                        }
+                    }
+                }
+                Spacer()
+            }
+            HStack(spacing: 18) {
+                if model.pieces.contains(where: { $0.name == s.from }) {
+                    word("Take again from \(s.from)", id: "form.again.\(i)", quiet: true) { model.takeAgain(i) }
+                }
+                word("Take what plays now", id: "form.now.\(i)", quiet: true) { model.takeNow(i) }
+                Spacer()
+            }
+        }
+        .padding(.vertical, 16)
+    }
+
+    private func step(_ icon: String, _ label: String, _ enabled: Bool, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) { Image(systemName: icon).frame(width: 40, height: 44).contentShape(Rectangle()) }
+            .buttonStyle(.plain).foregroundStyle(c.quiet).disabled(!enabled).accessibilityLabel(label)
+    }
+    private func word(_ text: String, id: String, quiet: Bool = false, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(text).font(Typeface.text(15, quiet ? .regular : .medium)).foregroundStyle(quiet ? c.quiet : c.ink)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// On Perform: the sections in order, the one playing marked, the one asked for in vermilion until it lands.
+/// Tap a section to go to it at the next bar line; Next section; From the first.
+struct SectionStrip: View {
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var app: AppModel
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                Text("Sections").font(Typeface.text(17, .medium)).foregroundStyle(c.ink)
+                Text(where_).font(Typeface.text(14)).foregroundStyle(model.sectionGoing != nil ? c.accent : c.quiet)
+                    .accessibilityIdentifier("sections.where")
+                Spacer()
+                Button { model.playForm(seq) } label: {
+                    Text("From the first").font(Typeface.text(15, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("sections.first")
+                Button { model.nextSection(seq) } label: {
+                    Text("Next section →").font(Typeface.text(15, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("sections.next")
+                .disabled(model.sectionPlaying.map { model.after($0) == nil } ?? false)
+            }
+            HStack(spacing: 18) {
+                ForEach(Array(model.form.enumerated()), id: \.element.id) { i, s in
+                    let on = model.sectionPlaying == i, going = model.sectionGoing == i
+                    Button { model.goToSection(i, seq) } label: {
+                        Text(s.name).font(Typeface.text(16, on ? .semibold : .regular))
+                            .foregroundStyle(going ? c.accent : (on ? c.ink : c.quiet))
+                            .frame(minHeight: 44)
+                            .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : (going ? c.accent : .clear)).frame(height: 1.5).offset(y: -4) }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("sections.\(i)")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityValue(on ? "playing" : (going ? "next, at the bar line" : ""))
+                }
+                Spacer()
+                Button { app.page = .form } label: {
+                    Text("Set on Form").font(Typeface.text(13)).foregroundStyle(c.quiet).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var where_: String {
+        if let g = model.sectionGoing, model.form.indices.contains(g) { return "To \(model.form[g].name) at the bar line" }
+        guard let k = model.sectionPlaying, model.form.indices.contains(k) else { return "Not in the form: the arrangement as set" }
+        let s = model.form[k]
+        let bar = max(1, model.sectionBar + 1)
+        return s.bars == 0 ? "\(s.name): bar \(bar), until moved on" : "\(s.name): bar \(min(bar, s.bars)) of \(s.bars)"
     }
 }

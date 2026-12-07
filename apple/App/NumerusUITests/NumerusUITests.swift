@@ -1015,8 +1015,8 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["lane0.process.Grow cells"].firstMatch.waitForExistence(timeout: 5), "no process for the melody")
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-arrange.png"))
         tap("Next: Form")
-        XCTAssertTrue(app.staticTexts["form.placeholder"].firstMatch.waitForExistence(timeout: 5))
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-form.png"))
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Put arrangements in order'"), evaluatedWith: purpose)
+        waitForExpectations(timeout: 5)
         tap("Next: Perform")
         XCTAssertTrue(app.staticTexts["stage.piece"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(purpose.label.hasPrefix("Play the piece"), purpose.label)
@@ -1025,6 +1025,68 @@ final class NumerusUITests: XCTestCase {
         tap("Library")
         XCTAssertTrue(app.staticTexts["Your pieces"].firstMatch.waitForExistence(timeout: 5))
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-library.png"))
+    }
+
+    /// Form: two arrangements saved, made sections (the first two bars long, over a bar into the second), played
+    /// on Perform from the first; the second comes by itself; a section asked for by a tap lands at the bar line.
+    func testForm() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Line")
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        func save(_ name: String) {
+            app.buttons["Save the piece"].firstMatch.tap()
+            let field = app.textFields["ask.field"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            replaceText(field, with: name)
+            let asNew = app.buttons["Save as a new piece"].firstMatch
+            if asNew.waitForExistence(timeout: 1) { asNew.tap() } else { app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap() }
+            expectation(for: NSPredicate(format: "label BEGINSWITH %@", name), evaluatedWith: app.staticTexts["compose.piece"].firstMatch)
+            waitForExpectations(timeout: 5)
+        }
+        save("Form A")
+        add("Phase pair")
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
+        save("Form B")
+        tap("Form")
+        app.buttons["form.add.Form A"].firstMatch.tap()
+        app.buttons["form.add.Form B"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["form.section.1"].firstMatch.waitForExistence(timeout: 5))
+        let bars = app.staticTexts["form.bars.0"].firstMatch
+        for _ in 0..<6 { app.buttons["Fewer bars in Form A"].firstMatch.tap() }
+        XCTAssertEqual(bars.label, "2 bars")
+        app.buttons["form.into.0.1"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["form.into.0.1"].firstMatch.isSelected)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-form.png"))
+        app.buttons["form.toPerform"].firstMatch.tap()
+        let at = app.staticTexts["sections.where"].firstMatch
+        XCTAssertTrue(at.waitForExistence(timeout: 5))
+        app.buttons["sections.first"].firstMatch.tap()
+        stillPlaying()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Form A: bar'"), evaluatedWith: at)
+        waitForExpectations(timeout: 10)
+        XCTAssertFalse(app.otherElements["stage.Phase"].firstMatch.exists || app.staticTexts["stage.Phase"].firstMatch.exists, "Form A has no Phase")
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Form B: bar'"), evaluatedWith: at)
+        waitForExpectations(timeout: 30)                                   // it moved on by itself
+        XCTAssertTrue(app.staticTexts["conduct.Phase"].firstMatch.waitForExistence(timeout: 10), "Form B's Phase is not on the stage")
+        sleep(2)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-sections.png"))
+        app.buttons["sections.0"].firstMatch.tap()                         // back to the first, at the bar line
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Form A: bar'"), evaluatedWith: at)
+        waitForExpectations(timeout: 15)
+        stillPlaying()
+        tap("Stop")
+        // leave no pieces behind
+        tap("Library")
+        for name in ["Form A", "Form B"] {
+            let row = app.buttons["piece.\(name)"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.press(forDuration: 1.2)
+            tap("Delete…")
+            app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch.tap()
+            XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable)
+        }
     }
 
     /// Edit, on Line: a note removed, one added by a tap in an empty place, one moved up; each lands at once.

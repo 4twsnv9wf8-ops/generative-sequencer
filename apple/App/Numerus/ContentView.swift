@@ -152,7 +152,7 @@ private struct SavePiece: View {
         .accessibilityLabel("Save the piece")
         .ask($asking, palette: c) {
             Ask(title: "Save the piece",
-                message: "The players, their lines and settings, the key and its motion, the tempo and the meter, as they are now. Open it again from the Library.",
+                message: "The players, their lines and settings, the key and its motion, the tempo and the meter, as they are now, and its sections. Open it again from the Library; on Form, it can become a section.",
                 field: $name,
                 choices: model.piece.map { old in
                     [.init(label: "Replace “\(old)”") { model.savePiece(old, seq); app.message = "Saved “\(old)”" },
@@ -196,30 +196,6 @@ struct StageHeading: View {
     }
 }
 
-/// Form: not built yet. What a section holds is being agreed first (docs/DIRECTION.md, "Stages").
-struct FormView: View {
-    @EnvironmentObject var app: AppModel
-    @EnvironmentObject var model: ComposeModel
-    @Environment(\.palette) private var c
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                StageHeading(page: .form)
-                Rectangle().fill(c.rule).frame(height: 1)
-                Text("Not built yet: what a section holds is being agreed first.")
-                    .font(Typeface.text(17)).foregroundStyle(c.ink)
-                    .accessibilityIdentifier("form.placeholder")
-                Text("A section will be a saved arrangement with a length in bars and a way into the next: a cut at the bar line, or a transition. Until then, save the piece (Save…) and play it on Perform.")
-                    .font(Typeface.text(15)).foregroundStyle(c.quiet).frame(maxWidth: 640, alignment: .leading)
-                Text(model.pieces.isEmpty ? "No saved arrangements yet." : "Saved: \(model.pieces.map(\.name).joined(separator: ", "))")
-                    .font(Typeface.text(15)).foregroundStyle(c.quiet)
-            }
-            .padding(.horizontal, 48).padding(.top, 22).padding(.bottom, 36)
-        }
-        .scrollIndicators(.hidden)
-    }
-}
 
 /// Where the notes go: the app's own virtual source always, and any destinations chosen here.
 ///

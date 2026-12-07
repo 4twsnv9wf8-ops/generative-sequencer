@@ -45,7 +45,7 @@ void EngineHost::describe(const SceneConfig& scene) {
     for (const auto& f : scene.form.sections) { sections_.push_back(f.name); sectionBars_.push_back(f.bars); }
 }
 
-bool EngineHost::change(const SceneConfig& scene, int formSection, std::string* error) {
+bool EngineHost::change(const SceneConfig& scene, int formSection, std::string* error, int bars) {
     Engine* e = live_.load(std::memory_order_acquire);
     if (cutWanted_.load(std::memory_order_acquire)) { if (error) *error = "the last change is still arriving"; return false; }
     if (!playReq_.load(std::memory_order_acquire) || !e || pending_.load(std::memory_order_acquire)) return load(scene, error);
@@ -62,8 +62,8 @@ bool EngineHost::change(const SceneConfig& scene, int formSection, std::string* 
     }
     TransitionConfig tc;
     tc.quantize = static_cast<int32_t>(HarmonyQuantize::Bar);
-    tc.bars = 0;                                     // at once, at the bar line
-    tc.switchPermille = 0;
+    tc.bars = bars < 0 ? 0 : (bars > 256 ? 256 : bars);   // 0: at once, at the bar line
+    tc.switchPermille = tc.bars > 0 ? 500 : 0;              // over bars: the structure changes halfway
     tc.formSection = formSection;
     if (!e->prepareTransition(scene, tc, error)) return false;
     changing_.store(true, std::memory_order_release);
@@ -1353,6 +1353,11 @@ int gs_host_change_json(gs_host* h, const char* json, int form_section, char* er
     genseq::Json j; genseq::SceneConfig sc; std::string e;
     if (!json || !genseq::Json::parse(json, j, &e) || !genseq::parseScene(j, sc, &e)) return report(false, e, err, len);
     return report(h->h.change(sc, form_section, &e), e, err, len);
+}
+int gs_host_change_json_over(gs_host* h, const char* json, int form_section, int bars, char* err, int len) {
+    genseq::Json j; genseq::SceneConfig sc; std::string e;
+    if (!json || !genseq::Json::parse(json, j, &e) || !genseq::parseScene(j, sc, &e)) return report(false, e, err, len);
+    return report(h->h.change(sc, form_section, &e, bars), e, err, len);
 }
 
 int gs_host_record(gs_host* h, int on) { if (!h) return 0; h->h.record(on != 0); return 1; }

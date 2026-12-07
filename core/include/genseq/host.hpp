@@ -26,8 +26,10 @@ public:
     bool loadFile(const std::string& path, std::string* error);
     // An edited scene in place of the one playing, without stopping: it takes over at the next bar line
     // (voices written as before play straight on; the form stays in its section, or goes to `formSection`).
-    // Stopped, it is a load. Refused if the meter changes or a change is still arriving.
-    bool change(const SceneConfig& scene, int formSection, std::string* error);
+    // Stopped, it is a load. Refused if a change is still arriving. With `bars` > 0 it is a transition over that
+    // many bars from the next bar line (voices leaving fade out, voices arriving fade in, the structure changing
+    // halfway); another meter is always a cut at the bar line, the music from its start.
+    bool change(const SceneConfig& scene, int formSection, std::string* error, int bars = 0);
     const std::string& sceneName() const { return name_; }
     int voiceCount() const { return static_cast<int>(ids_.size()); }
     const std::string& voiceName(int i) const { return names_[static_cast<std::size_t>(i)]; }

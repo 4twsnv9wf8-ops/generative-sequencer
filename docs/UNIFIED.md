@@ -65,10 +65,8 @@ what it hands on, and the way to the next stage (**Arrange →**).
 | 1 Line | Make the line: generate it, shape it, develop it, or take it from the keyboard | nothing | the line |
 | 2 Arrange | Decide who plays with the line, and how each of them plays | a line | the players and their settings |
 | 3 Form | Put arrangements in order as sections, to give the piece its shape | a saved arrangement | the sections, in order |
-| 4 Perform | Play the piece and steer it live | a line | |
+| 4 Perform | Play the piece and steer it live | a line; the sections, if Form has any | |
 | Library | The pieces you have saved; open one to go on with it | | |
-
-Form is not built yet: what a section holds is being agreed first. Its page says so.
 
 **Each control lives on one page.** Other pages may show a value quietly; tapping it goes to where it is set (the
 key, tempo and meter line on Line and Arrange goes to Perform).
@@ -80,13 +78,14 @@ key, tempo and meter line on Line and Arrange goes to Perform).
 | Staff or roll; the kept lines and what new material leans to | | The key, chosen outright or directed; the chords |
 | | | Each player's Solo and Mute, and its process directed (Back, Hold/Go, Ahead, Reverse, Return) |
 | | | Record and Export |
+| | | The sections: which plays, From the first, Next section, a section by a tap |
 
 A process moves by itself whichever page is shown (the ensemble's clock runs under every page). The phase space
 (Arrange › Phase › Open the phase space) keeps its own direct controls: it is a surface to play with the finger,
 not a duplicate list.
 
 **Save…** (top bar) keeps the piece: the players, their lines and settings, the key and its motion, the tempo and
-the meter. The Library lists **Your pieces**: tap one to open it on Line; hold it to rename or delete it. Pieces are
+the meter (together, an arrangement), and its sections. The Library lists **Your pieces**: tap one to open it on Line; hold it to rename or delete it. Pieces are
 kept on the iPad (`composePieces`). The engine scenes (Satie techniques, form, automation, the voice sheets) are
 reached only with `--scene` at launch, for tests and development; their own header (play, Save…) then stands in
 for the shell's.
@@ -100,9 +99,35 @@ note, Higher, Lower, Remove. Each change is the line itself, adopted at once (at
 with the line before it kept for Undo. Draw, Tap and Move still propose a change to try, then keep or take back.
 Editing works on the line as written: while the melody plays through a process, that is set on Arrange.
 
+### Form and sections
+
+A section is a copy of a saved arrangement, taken when it is added, so changing that arrangement later does not
+change the form; **Take again from …** refreshes it from the arrangement as saved now, and **Take what plays now**
+from what is playing. Each section holds:
+
+1. a name (tap it to rename it);
+2. its arrangement: the players, their lines and every setting;
+3. its key and the key's motion, its tempo and its meter;
+4. its length in bars, or **Until moved on** (it plays until Next section, or a section, is tapped on Perform);
+5. its way into the next: a **Cut** at the bar line, or a transition **Over 1, 2, 4 or 8 bars** (players leaving
+   fade out, players arriving fade in, the structure changes halfway). When the next section has another meter it
+   can only be a cut: the engine starts again from the music's start (`EngineHost::change`, `bars`);
+6. what carries across: a player in both sections with the same line keeps its process where it was; a voice
+   written the same in both plays straight on (the engine pairs voices by id); everything else starts as the
+   section has it. Solo, mute and Record stay on Perform and are not part of a section.
+
+After the last section the form **Stays on it** or goes **Again from the first**. The sections are kept with the
+piece (Save…).
+
+On Perform, the **Sections** strip shows them in order, the one playing underlined and where it is (`Verse: bar 3 of
+8`); the one asked for is in vermilion until it lands at the bar line. **From the first** plays the form from its
+start; **Next section →** and a tap on a section move on at the next bar line, through the way out of the section
+playing. A section counts its bars and, in its last, asks for the next so that it lands on time. Editing on Line or
+Arrange while a section plays changes what plays, not the section (until **Take what plays now**).
+
 ## Not yet
 
 - The page still scrolls as one; the field's gestures take priority over scrolling.
 - Library cards, Controls and Studies take the palette and type but were not otherwise recomposed.
-- Form, and moving between sections live on Perform.
+- Sections in the exported score and the recording are as played; the form itself is not written into the score.
 - Play/Edit consolidation is not attempted.

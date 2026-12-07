@@ -6,9 +6,12 @@ organized as ordered stages, 1 Line → 2 Arrange → 3 Form → 4 Perform, with
 page states its purpose, what it needs and what it hands on, and each control lives on one page (docs/UNIFIED.md,
 "Stages"). Line makes the line and edits it by hand (Score › Edit); Arrange sets the players and the melody's
 process; Perform holds every live control (tempo, meter, key, chords, solo and mute, directing processes, Record,
-Export); Form waits on agreeing what a section holds. The ensemble's clock runs under every page. The engine, scene
-format and plug-in are unchanged. Checkpoints: `checkpoint-before-collaborative` (before the new direction),
-`checkpoint-before-pruning` (before the first removals), `checkpoint-before-stages` (before the stages).
+Export, and moving between sections); Form puts saved arrangements in order as sections, each with its key, tempo,
+meter, length and way into the next (a cut, or a transition over bars) (docs/UNIFIED.md, "Form and sections"). The
+ensemble's clock runs under every page. The engine and scene format are unchanged; the host's scene change takes a
+transition length (`EngineHost::change`, `gs_host_change_json_over`). Checkpoints: `checkpoint-before-collaborative`
+(before the new direction), `checkpoint-before-pruning` (before the first removals), `checkpoint-before-stages`
+(before the stages), `checkpoint-before-form` (before Form).
 
 Sources: the briefs *From generator to instrument* (01–07), *Musical seeds & collaborative architecture*, and the
 notes that followed them (three responsibilities, constrained unpredictability, continuous processes, harmonic

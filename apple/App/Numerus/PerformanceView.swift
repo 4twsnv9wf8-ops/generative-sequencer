@@ -21,6 +21,10 @@ struct PerformanceView: View {
                 Header(stage: stage)
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18)
+                if stage && !compose.form.isEmpty {
+                    SectionStrip().padding(.top, 14)
+                    Rectangle().fill(c.rule).frame(height: 1).padding(.top, 14)
+                }
                 HarmonyStrip(showsKey: !stage).padding(.top, 18)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 22)
                 if stage { PlayerRolls().padding(.top, 14) } else { VoiceRolls().padding(.top, 14) }

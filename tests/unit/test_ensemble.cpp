@@ -116,3 +116,27 @@ TEST_CASE("ensemble: where a pattern began is reported as heard, so a playhead m
     CHECK(wraps <= 6);
     gs_host_destroy(h);
 }
+
+TEST_CASE("ensemble: a change over bars is a transition: busy until it ends, then the new scene plays on") {
+    // Form's way into the next section: from the next bar line, over two bars (the structure halfway).
+    gs_host* h = gs_host_create();
+    char err[256];
+    REQUIRE(gs_host_load_json(h, kBase, err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, nullptr, nullptr); };
+    auto snap = [&] { gs_snapshot s{}; gs_host_snapshot(h, &s); return s; };
+    gs_host_play(h);
+    run(0.5);
+    const uint32_t gen = snap().scene_generation;
+    REQUIRE(gs_host_change_json_over(h, kEdited, -1, 2, err, 256) == 1);
+    run(4.0);                                                     // past the bar line: the transition under way
+    CHECK(gs_host_change_json_over(h, kBase, -1, 0, err, 256) == 0);
+    CHECK(std::string(err).find("still arriving") != std::string::npos);
+    run(8.0);                                                     // two bars at 80 bpm, and more
+    gs_snapshot s = snap();
+    CHECK(s.scene_generation != gen);
+    CHECK(s.voice_count == 4);
+    CHECK(s.playing == 1);
+    CHECK(gs_host_change_json_over(h, kBase, -1, 0, err, 256) == 1);   // ended: another change is taken
+    gs_host_destroy(h);
+}

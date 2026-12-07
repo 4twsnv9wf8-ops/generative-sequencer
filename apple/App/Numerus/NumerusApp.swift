@@ -70,7 +70,7 @@ final class AppModel: ObservableObject {
             case .line: return "Needs nothing: start here"
             case .arrange: return "Needs a line, from Line"
             case .form: return "Needs a saved arrangement"
-            case .perform: return "Needs a line; plays what Arrange set"
+            case .perform: return "Needs a line; plays what Arrange set, or the sections in Form's order"
             case .library: return nil
             }
         }
