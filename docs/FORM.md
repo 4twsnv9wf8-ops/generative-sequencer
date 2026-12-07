@@ -47,3 +47,44 @@ Moving a macro by hand (on screen or on a controller) takes it away from the for
 - **Form strip.** A thin strip across the top of the home page shows the sections as blocks proportional to their length. The playing section is filled, with a playhead in it.
 - **Section details.** Tapping a block shows its targets as ghost marks on the macro knobs. Holding it arms "go to here" for the next bar line.
 - **Hand overrides.** A macro the hand has taken shows a small hand mark until the next section.
+
+## Transitions
+
+The way from one section of a Compose form into the next, over its bars of transition (Form, "Into the next"). Each
+is one simple idea, built from what already exists: the engine's crossfade, a player held silent (the engine's
+per-voice mute, not the player's own Mute, so Perform's Mute stays the performer's), and a scene written again with
+one voice more.
+
+| Way | What happens | How |
+|---|---|---|
+| Cut | the next at the bar line | `EngineHost::change`, no bars |
+| Crossfade | the one gives way to the other over the bars | `EngineHost::change` with bars (same meter only) |
+| Accumulate | the next arrives at once; its players not in the one before are held back and come in one at a time, evenly over the bars, in the arrangement's order | `ComposeModel.heldOut`, `passageTick` |
+| Dissolve | the players not in the next leave one at a time, evenly over the bars; then the next arrives at the bar line | the same, the other way; begins the bars before the section's end |
+| Suspend | the section is written again with a drone (tonic and fifth, struck every two bars, low, on the melody's channel) in the next section's key; every player rests; after the bars the next arrives | `ComposeModel.bridge`, the scene's key changed with it (`keyKept` false) |
+
+A player is "the same" in both when it has the same id and technique (an arrangement's players keep their ids within
+a piece). In Accumulate and Dissolve the melody is never held back or let go. A transition is left as soon as another section is asked for, or
+on Stop. Engine test: `tests/unit/test_transitions.cpp` (the bridge sounds the next key's tonic and fifth while the
+player already there goes on without a gap). UI test: `testTransitions`.
+
+### Not built: Transform and Overlap (design note)
+
+**Transform** — the next section's players reached by changing the ones playing, rather than by replacing them.
+Each player in both sections whose technique is the same but whose settings differ would move its settings toward
+the next's over the bars: numeric settings (density, octave, a phase's rate, an ostinato's development) interpolated
+at each bar line; categorical ones (a process's kind, a Satie manner) changed at a set point, the most disruptive
+last. Players only in one are handled as in Accumulate and Dissolve. What is needed first: a per-setting
+interpolation table, since every write today is a scene rebuild (cheap, and with step 1 a player keeps its state
+through one, but a rebuild per bar per player must be shown not to click or reset anything); and a rule for lines,
+which are material: a line is never interpolated, so a player whose line differs between sections cannot be
+transformed, only replaced.
+
+**Overlap** — the next section starts while the one playing goes on, for the bars, then the first stops. Two full
+arrangements at once is two engines' worth of players in one scene: the ids collide (the same player in both), the
+channels collide, and the key and meter can differ. Rules it would need: only between sections of the same meter;
+the next section's key wins at once (the first's players are transposed into it, or the overlap is refused across
+keys); players in both are not doubled, they simply carry on; the first's own players keep their channels and the
+next's take free ones; and the density of each side is halved for the overlap so the sum is not twice as thick.
+Both are left until the four simple ways have been lived with.
+

@@ -130,9 +130,13 @@ from what is playing. Each section holds:
 2. its arrangement: the players, their lines and every setting;
 3. its key and the key's motion, its tempo and its meter;
 4. its length in bars, or **Until moved on** (it plays until Next section, or a section, is tapped on Perform);
-5. its way into the next: a **Cut** at the bar line, or a transition **Over 1, 2, 4 or 8 bars** (players leaving
-   fade out, players arriving fade in, the structure changes halfway). When the next section has another meter it
-   can only be a cut: the engine starts again from the music's start (`EngineHost::change`, `bars`);
+5. its way into the next: a **Cut** at the bar line, or **Over 1, 2, 4 or 8 bars** in one of four ways (docs/FORM.md,
+   "Transitions"): **Crossfade** (players leaving fade out, players arriving fade in, the structure changes halfway;
+   only between sections of the same meter, since another meter starts the engine again from the music's start),
+   **Accumulate** (the next arrives and its new players come in one at a time over the bars), **Dissolve** (the
+   players not in the next leave one at a time over the bars, then it arrives) or **Suspend** (everything rests over
+   a held fifth in the next section's key for the bars, then it arrives). Dissolve and Suspend begin that many bars
+   before the section's end, so the next lands on time;
 6. what carries across: a player in both sections with the same line keeps its process where it was; a voice
    written the same in both plays straight on (the engine pairs voices by id); everything else starts as the
    section has it. Solo, mute and Record stay on Perform and are not part of a section.
@@ -141,7 +145,9 @@ After the last section the form **Stays on it** or goes **Again from the first**
 piece (Save…).
 
 On Perform, the **Sections** strip shows them in order, the one playing underlined and where it is (`Verse: bar 3 of
-8`); the one asked for is in vermilion until it lands at the bar line. **From the first** plays the form from its
+8`); the one asked for is in vermilion until it lands at the bar line. A transition under way says so
+(`Full: bar 2 of 8, accumulating: 1 still to come in`, `To Quiet: dissolving, 2 still to leave`, `To Full: suspended,
+3 bars`). Asking for another section, or Stop, ends it: every player sounds again as it is set. **From the first** plays the form from its
 start; **Next section →** and a tap on a section move on at the next bar line, through the way out of the section
 playing. A section counts its bars and, in its last, asks for the next so that it lands on time. Editing on Line or
 Arrange while a section plays changes what plays, not the section (until **Take what plays now**).

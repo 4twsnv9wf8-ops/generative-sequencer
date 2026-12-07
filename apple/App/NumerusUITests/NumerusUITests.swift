@@ -1233,6 +1233,71 @@ final class NumerusUITests: XCTestCase {
 
     /// Form: two arrangements saved, made sections (the first two bars long, over a bar into the second), played
     /// on Perform from the first; the second comes by itself; a section asked for by a tap lands at the bar line.
+    /// Section transitions: Accumulate lets the next section's new players in one at a time, Dissolve lets the
+    /// players not in the next leave first, Suspend rests over a held fifth before the next arrives.
+    func testTransitions() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Line")
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        func keep(_ name: String) {
+            to("Arrange")
+            app.buttons["arrangement.keep"].firstMatch.tap()
+            let field = app.textFields["ask.field"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            replaceText(field, with: name)
+            app.buttons.matching(NSPredicate(format: "label == 'Keep'")).firstMatch.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["arrangement.\(name)"].firstMatch.waitForExistence(timeout: 5), "“\(name)” not kept")
+        }
+        keep("Quiet")
+        add("Phase pair")
+        XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5))
+        keep("Full")
+        tap("Form")
+        app.buttons["form.add.Quiet"].firstMatch.tap()
+        app.buttons["form.add.Full"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["form.section.1"].firstMatch.waitForExistence(timeout: 5))
+        for _ in 0..<6 { app.buttons["Fewer bars in Quiet"].firstMatch.tap() }
+        app.buttons["form.into.0.2"].firstMatch.tap()
+        app.buttons["form.way.0.accumulate"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["form.way.0.accumulate"].firstMatch.isSelected)
+        XCTAssertTrue(app.staticTexts["form.way.0.meaning"].firstMatch.label.hasPrefix("Accumulate"), app.staticTexts["form.way.0.meaning"].firstMatch.label)
+        app.buttons["Again from the first"].firstMatch.tap()
+        app.buttons["form.into.1.2"].firstMatch.tap()
+        app.buttons["form.way.1.dissolve"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["form.way.1.dissolve"].firstMatch.isSelected)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-transitions.png"))
+        app.buttons["form.toPerform"].firstMatch.tap()
+        let at = app.staticTexts["sections.where"].firstMatch
+        XCTAssertTrue(at.waitForExistence(timeout: 5))
+        app.buttons["sections.first"].firstMatch.tap()
+        stillPlaying()
+        expectation(for: NSPredicate(format: "label CONTAINS 'still to come in'"), evaluatedWith: at)    // Full, its Phase held back
+        waitForExpectations(timeout: 20)
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Full: bar' AND NOT (label CONTAINS 'still to come in')"), evaluatedWith: at)
+        waitForExpectations(timeout: 20)                                   // and let in
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'To Quiet: dissolving'"), evaluatedWith: at)
+        waitForExpectations(timeout: 40)                                   // the Phase leaves before Quiet comes again
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Quiet: bar'"), evaluatedWith: at)
+        waitForExpectations(timeout: 20)
+        stillPlaying()
+        tap("Stop")
+        tap("Form")
+        app.buttons["form.way.0.suspend"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["form.way.0.suspend"].firstMatch.isSelected)
+        app.buttons["form.toPerform"].firstMatch.tap()
+        XCTAssertTrue(at.waitForExistence(timeout: 5))
+        app.buttons["sections.first"].firstMatch.tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'To Full: suspended,'"), evaluatedWith: at)
+        waitForExpectations(timeout: 20)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-suspended.png"))
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Full: bar'"), evaluatedWith: at)
+        waitForExpectations(timeout: 20)
+        stillPlaying()
+        tap("Stop")
+    }
+
     func testForm() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]

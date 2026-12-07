@@ -149,10 +149,11 @@ enum EnsembleScene {
     ]
 
     static func json(_ players: [Player], beats: Int = 4, tonic: Int = 9, scale: String = "aeolian", lines: [Int: Phrase] = [:],
-                     relations: [Relation] = [], automation: [[String: Any]] = []) -> String {
+                     relations: [Relation] = [], automation: [[String: Any]] = [], extra: [[String: Any]] = []) -> String {
         var voices = fixed
         let others = against(players)
         for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id]) }
+        voices += extra
         var scene: [String: Any] = ["schemaVersion": 1, "name": "Compose", "seed": "0x5eed0100", "tempo": 80,
                                     "tonic": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((tonic % 12) + 12) % 12], "scale": scale, "beatsPerBar": beats, "voices": voices]
         // an external delay the ostinatos are played through: the engine predicts its echoes

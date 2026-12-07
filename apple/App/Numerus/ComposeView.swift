@@ -241,6 +241,13 @@ final class ComposeModel: ObservableObject {
     func ensembleJSON() -> String {
         var lines: [Int: Phrase] = [:]
         for p in players where p.technique == .satie || (p.technique == .markov && !p.fromKeys) { lines[p.id] = written(p.source) }
+        if let b = bridge {                                                  // Suspend: a held drone in the next section's key
+            let ch = players.first(where: { $0.technique == .melody })?.channel ?? 1
+            let drone: [String: Any] = ["id": "bridge", "name": "Bridge", "engine": "drone", "port": 0, "channel": ch, "register": "A2",
+                                        "range": ["E2", "E3"], "velocity": [52, 52], "drone": ["mode": "tonic-fifth", "retriggerBars": 2, "followHarmony": false]]
+            return EnsembleScene.json(players, beats: beatsPerBar, tonic: b.tonic, scale: b.scale, lines: lines, relations: relations,
+                                      automation: direction.automation, extra: [drone])
+        }
         return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations, automation: direction.automation)
     }
     /// Who listens to whom (docs/ENSEMBLE.md, "Relationships"): one way only.
@@ -357,7 +364,7 @@ final class ComposeModel: ObservableObject {
         solo = solo == id ? nil : id
         applyLive(seq)
     }
-    func audible(_ p: Player) -> Bool { !p.muted && (solo == nil || solo == p.id) }
+    func audible(_ p: Player) -> Bool { !p.muted && !heldOut.contains(p.id) && (solo == nil || solo == p.id) }
 
     private func applyLive(_ seq: Sequencer) {
         let s = seq.state.voices
@@ -405,6 +412,11 @@ final class ComposeModel: ObservableObject {
             guard let p = player(lanes[i].player) else { continue }
             lanes[i].voice = voice(p.voiceIds[0], seq) ?? -1
         }
+        if var w = passage, w.way == .suspend, !w.arrived {                 // the bridge has arrived: everything but it rests
+            w.arrived = true
+            passage = w
+            heldOut = Set(players.map(\.id))
+        }
         applyLive(seq)
         refollow(seq)
         for (id, _) in entering {
@@ -422,6 +434,7 @@ final class ComposeModel: ObservableObject {
     }
     /// At each bar line: players waiting to come in take their phrase where their source's pattern comes round.
     func barTick(_ seq: Sequencer) {
+        passageTick(seq)
         formTick(seq)
         directionTick(seq)
         if let k = chosen, seq.state.tonic % 12 == k.tonic, Self.scaleIndex(k.scale) == seq.state.scale { chosen = nil }
@@ -614,6 +627,9 @@ final class ComposeModel: ObservableObject {
     @Published var sectionPlaying: Int?               // the section playing (nil: the arrangement as set, outside the form)
     @Published var sectionGoing: Int?                 // asked for, landing at the next bar line
     @Published var sectionBar = 0                     // bars into the section playing
+    @Published var passage: Passage?                  // a transition under way (Accumulate, Dissolve, Suspend)
+    @Published var heldOut: Set<Int> = []             // players a transition keeps silent for now
+    var bridge: (tonic: Int, scale: String)?          // Suspend: the held fifth, in the next section's key
     private var sectionTempo: Double?
     fileprivate func snapshotForSection() -> Saved { snapshot() }
     private static let piecesKey = "composePieces"
@@ -1656,6 +1672,7 @@ struct ComposeDriver: View {
             .accessibilityHidden(true)
             .onChange(of: seq.state.voices.map(\.cycles)) { _, _ in if on { model.tick(seq) } }
             .onChange(of: seq.state.bar) { _, _ in if on { model.barTick(seq) } }
+            .onChange(of: seq.state.playing) { _, p in if on && !p { model.endPassage(seq) } }
             .onChange(of: seq.state.voices.map(\.varPending)) { _, _ in if on { model.tick(seq) } }
             .onChange(of: seq.state.sceneGeneration) { _, _ in if on { model.sync(seq) } }
             .onChange(of: seq.voices.map(\.id)) { _, _ in if on { model.sync(seq) } }
@@ -4603,8 +4620,9 @@ extension ComposeModel {
         var saved: Saved
         var bars = 8
         var transition = 0
+        var way: Way?                    // how the bars of transition are used (nil: a crossfade)
         static func == (a: Section, b: Section) -> Bool {
-            a.id == b.id && a.name == b.name && a.from == b.from && a.bars == b.bars && a.transition == b.transition
+            a.id == b.id && a.name == b.name && a.from == b.from && a.bars == b.bars && a.transition == b.transition && a.way == b.way
                 && a.saved.players.count == b.saved.players.count && a.saved.tempo == b.saved.tempo && a.saved.beats == b.saved.beats
                 && a.saved.tonic == b.saved.tonic && a.saved.scale == b.saved.scale
         }
@@ -4615,6 +4633,31 @@ extension ComposeModel {
         @MainActor var summary: String { "\(key)  ·  \(tempo) bpm  ·  \(beats)/4  ·  \(saved.players.count) player\(saved.players.count == 1 ? "" : "s")" }
     }
     enum FormEnd: String, Codable { case stay, again }
+    /// The way from one section into the next (docs/FORM.md, "Transitions"), over the section's bars of transition.
+    enum Way: String, Codable, CaseIterable {
+        case crossfade, accumulate, dissolve, suspend
+        var name: String {
+            switch self { case .crossfade: "Crossfade"; case .accumulate: "Accumulate"; case .dissolve: "Dissolve"; case .suspend: "Suspend" }
+        }
+        /// What it does, in a line.
+        var meaning: String {
+            switch self {
+            case .crossfade: "the one gives way to the other"
+            case .accumulate: "the next arrives, its new players coming in one at a time"
+            case .dissolve: "the players not in the next leave one at a time, then it arrives"
+            case .suspend: "everything rests over a held fifth in the next key, then it arrives"
+            }
+        }
+    }
+    /// A transition under way: who is still to come in (Accumulate) or to leave (Dissolve), and the bars to the next.
+    struct Passage: Equatable {
+        var way: Way
+        var target: Int
+        var queue: [Int]
+        var every: Int
+        var wait: Int
+        var arrived = false
+    }
 
     static let transitions = [0, 1, 2, 4, 8]
 
@@ -4711,7 +4754,23 @@ extension ComposeModel {
         form[i].name = n
     }
     func setSectionBars(_ i: Int, _ n: Int) { if form.indices.contains(i) { form[i].bars = max(0, min(256, n)) } }
-    func setTransition(_ i: Int, _ n: Int) { if form.indices.contains(i) { form[i].transition = max(0, min(8, n)) } }
+    func setTransition(_ i: Int, _ n: Int) {
+        guard form.indices.contains(i) else { return }
+        form[i].transition = max(0, min(8, n))
+        if n == 0 { form[i].way = nil }
+    }
+    func setWay(_ i: Int, _ w: Way) {
+        guard form.indices.contains(i) else { return }
+        form[i].way = w == .crossfade ? nil : w
+        if form[i].transition == 0 { form[i].transition = 4 }
+        if w == .crossfade && cutOnly(i) { form[i].transition = 0 }
+    }
+    /// The way into the next as it will be taken: a crossfade only where the meter allows; nil, a cut.
+    func way(_ i: Int) -> Way? {
+        guard form.indices.contains(i), form[i].transition > 0 else { return nil }
+        let w = form[i].way ?? .crossfade
+        return w == .crossfade && cutOnly(i) ? nil : w
+    }
     /// Whether going from section `i` to the next can be a transition (the same meter), or only a cut.
     func cutOnly(_ i: Int) -> Bool {
         guard form.indices.contains(i) else { return true }
@@ -4726,13 +4785,93 @@ extension ComposeModel {
     /// both, with the same line, keeps its process where it was; everything else starts as the section has it.
     func goToSection(_ i: Int, _ seq: Sequencer) {
         guard form.indices.contains(i) else { return }
-        let over = sectionPlaying.flatMap { form.indices.contains($0) ? form[$0].transition : nil } ?? 0
-        bring(form[i].saved, form[i].name, over: over, seq, section: i)
+        endPassage(seq)
+        let k = sectionPlaying.flatMap { form.indices.contains($0) ? $0 : nil }
+        let n = k.map { form[$0].transition } ?? 0
+        let w = k.flatMap { way($0) }
+        guard seq.state.playing, let w, w != .crossfade else {
+            bring(form[i].saved, form[i].name, over: w == .crossfade ? n : 0, seq, section: i)
+            return
+        }
+        let target = form[i].saved.players
+        func same(_ a: Player, _ b: Player) -> Bool { a.id == b.id && a.technique == b.technique }
+        switch w {
+        case .accumulate:                                       // the next at once, its new players held back
+            let before = players
+            bring(form[i].saved, form[i].name, over: 0, seq, section: i)
+            let new = players.filter { p in p.technique != .melody && !before.contains { same($0, p) } }.map(\.id)
+            guard !new.isEmpty else { return }
+            heldOut = Set(new)
+            let every = max(1, n / new.count)
+            passage = Passage(way: .accumulate, target: i, queue: new, every: every, wait: every)
+        case .dissolve:                                         // those not in the next leave first, one at a time
+            let leaving = players.filter { p in p.technique != .melody && !target.contains { same($0, p) } }.map(\.id)
+            guard !leaving.isEmpty else { bring(form[i].saved, form[i].name, over: 0, seq, section: i); return }
+            sectionGoing = i
+            passage = Passage(way: .dissolve, target: i, queue: leaving, every: max(1, n / leaving.count), wait: 0)
+        case .suspend:                                          // a held fifth in the next key, everything else resting
+            let t = form[i].saved
+            bridge = (t.tonic ?? 9, t.scale ?? "aeolian")
+            sectionGoing = i
+            passage = Passage(way: .suspend, target: i, queue: [], every: n, wait: n)
+            _ = seq.replace(json: ensembleJSON())
+        case .crossfade: break
+        }
+    }
+    /// A transition left before it is done (another section asked for, or stopped): every player as it is set.
+    func endPassage(_ seq: Sequencer) {
+        guard passage != nil || bridge != nil || !heldOut.isEmpty else { return }
+        passage = nil
+        heldOut = []
+        if bridge != nil {
+            bridge = nil
+            if seq.state.playing { _ = seq.replace(json: ensembleJSON()) }
+        }
+        applyLive(seq)
+    }
+    /// At each bar line: the transition under way takes its next step.
+    func passageTick(_ seq: Sequencer) {
+        guard var w = passage else { return }
+        guard seq.state.playing else { endPassage(seq); return }
+        switch w.way {
+        case .accumulate:
+            guard sectionGoing == nil else { return }               // counted from the arrival
+            w.wait -= 1
+            if w.wait > 0 { passage = w; return }
+            if !w.queue.isEmpty { heldOut.remove(w.queue.removeFirst()); applyLive(seq) }
+            w.wait = w.every
+            passage = w.queue.isEmpty ? nil : w
+        case .dissolve:
+            w.wait -= 1
+            if w.wait > 0 { passage = w; return }
+            if !w.queue.isEmpty {
+                heldOut.insert(w.queue.removeFirst()); applyLive(seq)
+                w.wait = w.every
+                passage = w
+            } else if form.indices.contains(w.target) {
+                passage = nil
+                bring(form[w.target].saved, form[w.target].name, over: 0, seq, section: w.target)
+            } else { endPassage(seq) }
+        case .suspend:
+            guard w.arrived else { return }
+            w.wait -= 1
+            if w.wait > 0 { passage = w; return }
+            passage = nil
+            bridge = nil
+            if form.indices.contains(w.target) { bring(form[w.target].saved, form[w.target].name, over: 0, seq, section: w.target) }
+            else { endPassage(seq) }
+        case .crossfade: passage = nil
+        }
+    }
+    /// Bars before a section's end at which its way into the next must begin, to arrive on time.
+    func lead(_ k: Int) -> Int {
+        switch way(k) { case .dissolve?, .suspend?: form[k].transition + 1; default: 0 }
     }
     /// An arrangement in place of the one playing (a section's, or one kept on Arrange): at the next bar line over
     /// `over` bars while playing, at once when stopped. A player in both, with the same line, keeps its process.
     private func bring(_ s: Saved, _ label: String, over: Int, _ seq: Sequencer, section i: Int?) {
         let oldPlayers = players, oldLanes = lanes, name = piece
+        heldOut = []                                                             // a transition's rests end with the arrival
         apply(s, keepForm: true)
         piece = name
         for j in lanes.indices {
@@ -4778,7 +4917,7 @@ extension ComposeModel {
         guard seq.state.playing, let k = sectionPlaying, sectionGoing == nil, form.indices.contains(k) else { return }
         sectionBar += 1
         let n = form[k].bars
-        if n > 0 && sectionBar >= n - 1, let next = after(k), next != k { goToSection(next, seq) }
+        if n > 0 && sectionBar >= max(0, n - 1 - lead(k)), let next = after(k), next != k { goToSection(next, seq) }
     }
 }
 
@@ -4886,15 +5025,27 @@ struct FormView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Into the next").font(Typeface.text(12)).foregroundStyle(c.quiet)
                     HStack(spacing: 4) {
-                        if model.cutOnly(i) {
-                            Text(model.after(i) == nil ? "The end" : "A cut at the bar line (the meter changes)")
-                                .font(Typeface.text(15)).foregroundStyle(c.quiet).frame(minHeight: 44)
+                        if model.after(i) == nil {
+                            Text("The end").font(Typeface.text(15)).foregroundStyle(c.quiet).frame(minHeight: 44)
                         } else {
                             ForEach(ComposeModel.transitions, id: \.self) { b in
                                 Chip(text: b == 0 ? "Cut" : "Over \(b) bar\(b == 1 ? "" : "s")", on: s.transition == b) { model.setTransition(i, b) }
                                     .accessibilityIdentifier("form.into.\(i).\(b)")
                             }
                         }
+                    }
+                    if model.after(i) != nil && s.transition > 0 {
+                        HStack(spacing: 4) {
+                            ForEach(ComposeModel.Way.allCases, id: \.self) { w in
+                                if !(w == .crossfade && model.cutOnly(i)) {
+                                    Chip(text: w.name, on: (s.way ?? .crossfade) == w) { model.setWay(i, w) }
+                                        .accessibilityIdentifier("form.way.\(i).\(w.rawValue)")
+                                }
+                            }
+                        }
+                        Text(model.way(i).map { "\($0.name): \($0.meaning)" } ?? "A cut at the bar line (the meter changes; a crossfade needs the same meter)")
+                            .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("form.way.\(i).meaning")
                     }
                 }
                 Spacer()
@@ -4974,11 +5125,22 @@ struct SectionStrip: View {
     }
 
     private var where_: String {
-        if let g = model.sectionGoing, model.form.indices.contains(g) { return "To \(model.form[g].name) at the bar line" }
+        if let g = model.sectionGoing, model.form.indices.contains(g) {
+            let to = model.form[g].name
+            switch model.passage {
+            case let w? where w.way == .dissolve:
+                return w.queue.isEmpty ? "To \(to): dissolving, at the bar line" : "To \(to): dissolving, \(w.queue.count) still to leave"
+            case let w? where w.way == .suspend:
+                return w.arrived ? "To \(to): suspended, \(max(1, w.wait)) bar\(w.wait == 1 ? "" : "s")" : "To \(to): suspended from the bar line"
+            default: return "To \(to) at the bar line"
+            }
+        }
         guard let k = model.sectionPlaying, model.form.indices.contains(k) else { return "Not in the form: the arrangement as set" }
         let s = model.form[k]
         let bar = max(1, model.sectionBar + 1)
-        return s.bars == 0 ? "\(s.name): bar \(bar), until moved on" : "\(s.name): bar \(min(bar, s.bars)) of \(s.bars)"
+        let at = s.bars == 0 ? "\(s.name): bar \(bar), until moved on" : "\(s.name): bar \(min(bar, s.bars)) of \(s.bars)"
+        if let w = model.passage, w.way == .accumulate, !w.queue.isEmpty { return at + ", accumulating: \(w.queue.count) still to come in" }
+        return at
     }
 }
 
