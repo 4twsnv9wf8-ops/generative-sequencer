@@ -40,7 +40,10 @@ const char* kScene = R"({ "schemaVersion": 1, "seed": "0x5eed0100", "tempo": 120
       "motif": { "develop": 0.5, "generate": 6, "finalHold": 8, "form": "A A' A A'", "silence": [12, 24] } },
     { "id": "p6", "name": "Markov", "engine": "markov", "port": 0, "channel": 6, "step": "1/8", "register": "A4", "range": ["E3", "A5"],
       "velocity": [56, 72],
-      "markov": { "order": 2, "rhythmOrder": 1, "change": 0.25, "novelty": 0.08, "length": 16, "from": "phrase", "listen": true } } ] })";
+      "markov": { "order": 2, "rhythmOrder": 1, "change": 0.25, "novelty": 0.08, "length": 16, "from": "phrase", "listen": true } },
+    { "id": "p7", "name": "Markov 2", "engine": "markov", "port": 0, "channel": 7, "step": "1/8", "register": "A4", "range": ["E3", "A5"],
+      "markov": { "order": 2, "rhythmOrder": 1, "change": 1.0, "novelty": 0.0, "length": 16, "from": "keys", "listen": true,
+                  "learn": [ { "notes": [0, 2, 4, null, 2, 0, 4, 2], "durations": [1, 1, 2, 1, 1, 2, 1, 3] } ] } } ] })";
 } // namespace
 
 TEST_CASE("players: Satie in three manners and Markov learning from the melody load and sound") {
@@ -73,5 +76,12 @@ TEST_CASE("players: Satie in three manners and Markov learning from the melody l
     for (const auto& [k, c] : mk) { all += c; if (mel.count(k)) inside += c; }
     CHECK(all > 0);
     CHECK(inside * 10 >= all * 7);
+    // seeded with a line (as the app seeds it with its source's line as written), with nothing to listen to (the
+    // keyboard silent): it plays from the start, only the line's own degrees (0, 2, 4 in A aeolian: A, C, E)
+    CHECK(n[7] > 8);
+    int seeded = 0, other = 0;
+    for (const auto& o : got) if (o.ch == 7) { const int pc = o.key % 12; if (pc == 9 || pc == 0 || pc == 4) ++seeded; else ++other; }
+    CHECK(seeded > 0);
+    CHECK(other == 0);
     gs_host_destroy(h);
 }

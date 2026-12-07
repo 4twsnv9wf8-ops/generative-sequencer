@@ -290,6 +290,11 @@ enum EnsembleScene {
                                      "novelty": [0.0, 0.08, 0.25][min(2, max(0, p.novelty))], "length": 16,
                                      "from": p.fromKeys ? "keys" : src, "listen": true]
             if p.change == 0 { mk["length"] = 8 }
+            // its source's line as written, learned before it starts, so it plays in that manner from the first bar
+            // (then it goes on learning from what its source sounds); in eighths, its own step
+            if let line, let x = motif(line, stretch: 1) {
+                mk["learn"] = [["notes": x.notes, "durations": x.durations.map { max(1, min(8, ($0 + 1) / 2)) }]]
+            }
             return [["id": "p\(p.id)", "name": p.name, "engine": "markov", "port": 0, "channel": ch, "step": "1/8",
                      "register": "A4", "range": ["E3", "A5"], "velocity": [56, 72], "markov": mk]]
         case .coincide:

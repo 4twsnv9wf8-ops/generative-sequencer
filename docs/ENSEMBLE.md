@@ -320,8 +320,11 @@ default (Sometimes, Often, Never).
 **Markov** learns which note follows which, and how long notes and rests last, from what its source sounds as it
 plays (`"from"`, `"listen": true`), and plays a line of its own in that manner, in eighths. Settings: **Learns from**
 its source or the keyboard; **Looks back** one note or two (`order`); **Its line** Loops (`change` 0, an 8-event
-loop), Slowly (0.25) or Always new (1); **Strays** Never, A little, Often (`novelty` 0, 0.08, 0.25). What it has
-learned is lost when the scene is written again (a setting changed); it learns again within a few bars.
+loop), Slowly (0.25) or Always new (1); **Strays** Never, A little, Often (`novelty` 0, 0.08, 0.25). When its
+source holds a line (the melody, a second melody, a process or a phasing copy), that line as written is learned
+before it starts (`learn`, in eighths), so it plays in that manner from the first bar, then goes on learning from
+what its source sounds. What it learned by listening is lost when the scene is written again (a setting changed);
+the written line is learned again at once.
 
 Tested: `tests/unit/test_players.cpp` (each manner and Markov load and sound; Markov's notes are the melody's pitch
 classes), `testSatieMarkov` (added, set while playing, no error, a new line taken).

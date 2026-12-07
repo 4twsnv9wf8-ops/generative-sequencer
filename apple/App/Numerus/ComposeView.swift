@@ -240,7 +240,7 @@ final class ComposeModel: ObservableObject {
     /// takes as its motif.
     func ensembleJSON() -> String {
         var lines: [Int: Phrase] = [:]
-        for p in players where p.technique == .satie { lines[p.id] = written(p.source) }
+        for p in players where p.technique == .satie || (p.technique == .markov && !p.fromKeys) { lines[p.id] = written(p.source) }
         return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines)
     }
     /// The players a new one may follow: those before it, and for one that takes a phrase, those that play one.
