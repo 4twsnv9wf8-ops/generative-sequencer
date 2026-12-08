@@ -508,7 +508,7 @@ final class NumerusUITests: XCTestCase {
         tap("Stop")
         // New piece: from the Library, after asking, to a bare Line.
         app.buttons["library.new"].firstMatch.tap()
-        let fresh = app.buttons.matching(NSPredicate(format: "label == 'New piece' AND identifier != 'library.new'")).firstMatch
+        let fresh = app.buttons.matching(NSPredicate(format: "label == 'From a line'")).firstMatch
         XCTAssertTrue(fresh.waitForExistence(timeout: 5))
         fresh.tap()
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
