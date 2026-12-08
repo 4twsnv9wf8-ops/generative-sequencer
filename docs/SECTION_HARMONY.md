@@ -13,7 +13,7 @@ Example: A has four chords; B has another progression; C is reduced to a pedal; 
 the Pulse, phasing and the other processes go on independently throughout.
 
 What this review does not cover: a new harmonic engine, or harmonic transformation (development, simplification,
-expansion, departure and return). That is recorded in §9 as a direction only.
+expansion, departure and return). That is recorded in §13 as a direction only.
 
 ## 2. What exists today
 
@@ -141,7 +141,7 @@ tests it yet.
   both, two harmonies sound: the written one (Chords player, Ostinato) and the melody's reading (Harmonize). This is
   true today, and section ownership does not change it. "None" gives a section in which Harmonize leads.
 - **Not proposed now: Harmonize voicing the written chords.** Making Harmonize voice the written chords against the
-  melody is a new harmonize mode, and belongs with §11. The Harmonize panel should say "reads the melody, not the
+  melody is a new harmonize mode, and belongs with §13. The Harmonize panel should say "reads the melody, not the
   written chords" when a section has written chords.
 - **T-voice, counter-line, canon and Satie** follow the global harmony context as now, which is the written chords
   where they exist.
