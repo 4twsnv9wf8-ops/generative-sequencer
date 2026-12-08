@@ -417,6 +417,7 @@ struct VoiceConfig {
     MusicalTime microOffset = 0;                    // ≥ 0
     bool mono = true;
     bool muted = false;
+    bool steady = false;                            // a pulse kept exactly (docs/PULSE.md): see the strictness guard
     MutationConfig mutation;
     ExplicitLayers explicitLayers;
     StepsConfig steps;

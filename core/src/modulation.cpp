@@ -112,6 +112,20 @@ int modSourceValue(const ModSource& s, MusicalTime t, uint64_t seed, MusicalTime
             const int64_t u = ph, sm = u * u * (3 * 65536 - 2 * u) / (65536LL * 65536);   // smoothstep, 0 … 65536
             return static_cast<int>(a + (b - a) * sm / 65536);
         }
+        case ModShape::Drawn: {
+            const int n = s.drawnCount;
+            if (n == 0) return 0;
+            if (n == 1) return s.drawnValue[0];
+            // the segment holding ph: from point i to point i+1, the last joined round to the first
+            int i = n - 1;
+            for (int k = 0; k < n; ++k) { if (s.drawnAt[static_cast<std::size_t>(k)] > ph) break; i = k; }
+            const int j = (i + 1) % n;
+            int64_t a = s.drawnAt[static_cast<std::size_t>(i)], b = s.drawnAt[static_cast<std::size_t>(j)], x = ph;
+            if (j <= i) { b += 65536; if (x < a) x += 65536; }     // wrapping past the end of the period
+            const int va = s.drawnValue[static_cast<std::size_t>(i)], vb = s.drawnValue[static_cast<std::size_t>(j)];
+            if (b == a) return va;
+            return static_cast<int>(va + (vb - va) * (x - a) / (b - a));
+        }
         case ModShape::Envelope: break;
     }
     return 0;

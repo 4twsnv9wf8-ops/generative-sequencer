@@ -27,15 +27,22 @@ enum class ModShape : uint8_t {
     Sine, Triangle, RampUp, RampDown, Square,   // periodic, bipolar
     Stepped,                                    // a new random value each period (sample and hold)
     Smooth,                                     // random values joined smoothly
-    Envelope                                    // attack, hold, decay from a trigger; unipolar
+    Envelope,                                   // attack, hold, decay from a trigger; unipolar
+    Drawn                                       // breakpoints over the period, joined by straight lines (docs/PULSE.md)
 };
 enum class EnvTrigger : uint8_t { Notes, Phrase, Period };
+constexpr int kMaxDrawnPoints = 32;
 
 struct ModSource {
     std::string id;
     ModShape shape = ModShape::Sine;
     MusicalTime period = 0;          // LFO and random period; Period-triggered envelope interval
     MusicalTime phase = 0;           // offset into the period
+    // drawn: points in order of place, each at a place in the period (1/65536 of it, 0 … 65535) with a value
+    // (−1000 … 1000); from the last back round to the first. Fixed storage: nothing allocated while playing.
+    std::array<uint16_t, kMaxDrawnPoints> drawnAt{};
+    std::array<int16_t, kMaxDrawnPoints> drawnValue{};
+    uint8_t drawnCount = 0;
     uint64_t stream = 0;             // random sources: stream identity
     // envelope
     EnvTrigger trigger = EnvTrigger::Notes;

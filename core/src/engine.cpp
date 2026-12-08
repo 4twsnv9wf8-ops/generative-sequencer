@@ -108,6 +108,15 @@ namespace {
 // Whether a parameter reaches a voice: 0 no (nothing to act on), 1 yes, 2 refused by the strictness guard.
 int modApplies(const VoiceConfig& c, ParamId p, const char*& why) {
     const bool transformer = isTransformer(c);
+    if (c.steady) {                                  // a steady pulse: breath (velocity, gate) reaches it, nothing that moves its time
+        switch (p) {
+            case ParamId::Density: case ParamId::Swing: case ParamId::RatchetProb: case ParamId::Humanize:
+            case ParamId::MutationProb: case ParamId::DelayAware:
+                why = "a steady voice keeps its pulse";
+                return 2;
+            default: break;
+        }
+    }
     switch (p) {
         case ParamId::Velocity: case ParamId::Gate: return 1;
         case ParamId::Density: case ParamId::Swing: case ParamId::RatchetProb: return transformer ? 0 : 1;

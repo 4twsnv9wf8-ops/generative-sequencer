@@ -1,0 +1,175 @@
+// Pulse (docs/PULSE.md): the drawn breath (ModShape::Drawn) and steady voices.
+#include <algorithm>
+#include <map>
+#include <set>
+#include <tuple>
+#include "genseq/engine.hpp"
+#include "genseq/scene.hpp"
+#include "test.hpp"
+
+using namespace genseq;
+
+namespace {
+
+constexpr MusicalTime kBar = kQuarter * 4;
+
+SceneConfig parse(const std::string& text, std::string* err = nullptr) {
+    Json j; SceneConfig sc; std::string e;
+    if (!Json::parse(text, j, &e) || !parseScene(j, sc, &e)) { if (err) *err = e; else std::printf("  parse: %s\n", e.c_str()); }
+    return sc;
+}
+bool loads(const std::string& text, std::string* err) {
+    Json j; SceneConfig sc;
+    if (!Json::parse(text, j, err) || !parseScene(j, sc, err)) return false;
+    Engine e; return e.prepare(sc, err);
+}
+std::vector<OutEvent> renderRange(Engine& e, MusicalTime end, MusicalTime window = noteValue(1, 96)) {
+    std::vector<OutEvent> all;
+    static OutBuffer buf;
+    for (MusicalTime t = e.now(); t < end;) {
+        t = std::min(end, t + window);
+        buf.clear();
+        e.render(t, buf);
+        all.insert(all.end(), buf.begin(), buf.end());
+    }
+    return all;
+}
+struct Note { MusicalTime on; int ch, pitch, vel; };
+std::vector<Note> notesOf(const std::string& text, int bars, Engine* keep = nullptr) {
+    SceneConfig sc = parse(text);
+    Engine local; Engine& e = keep ? *keep : local;
+    std::string err;
+    if (!e.prepare(sc, &err)) { std::printf("  prepare: %s\n", err.c_str()); return {}; }
+    std::vector<Note> out;
+    for (const auto& x : renderRange(e, bars * kBar))
+        if ((x.status & 0xF0) == 0x90 && x.d2 > 0) out.push_back({x.time - e.outputLatency(), x.status & 15, x.d1, x.d2});
+    return out;
+}
+// A single-tone pulse on `step`, with whatever else is written.
+std::string pulse(const char* id, const char* step, int channel, const std::string& extra) {
+    return std::string(R"({ "id": ")") + id + R"(", "engine": "steps", "step": ")" + step + R"(", "channel": )" + std::to_string(channel) +
+           R"(, "register": "C4", "velocity": [80, 80], "gate": 0.4, "pattern": { "pitch": [0], "rhythm": "x", "velocity": [80] })" + extra + " }";
+}
+std::string scene(const std::string& voices, const std::string& extra = "") {
+    return std::string(R"({ "seed": 7, "tempo": 120, "voices": [ )") + voices + " ]" + extra + " }";
+}
+
+} // namespace
+
+TEST_CASE("pulse: a drawn shape joins its points with straight lines, round from the last to the first") {
+    ModSource s; s.shape = ModShape::Drawn; s.period = 4 * kBar;
+    s.drawnCount = 2; s.drawnAt = {0, 32768}; s.drawnValue = {-1000, 1000};
+    CHECK_EQ(modSourceValue(s, 0, 1, -1), -1000);
+    CHECK_EQ(modSourceValue(s, kBar, 1, -1), 0);
+    CHECK_EQ(modSourceValue(s, 2 * kBar, 1, -1), 1000);
+    CHECK_EQ(modSourceValue(s, 3 * kBar, 1, -1), 0);                // back down, from the last point to the first
+    CHECK_EQ(modSourceValue(s, 4 * kBar, 1, -1), -1000);             // and round again: a function of time
+    CHECK_EQ(modSourceValue(s, 9 * kBar, 1, -1), modSourceValue(s, kBar, 7, -1));   // no seed in it
+    // the first point not at the start: before it, the line from the last point round to it
+    s.drawnAt = {16384, 49152}; s.drawnValue = {0, 1000};
+    CHECK_EQ(modSourceValue(s, 0, 1, -1), 500);
+    CHECK_EQ(modSourceValue(s, kBar, 1, -1), 0);
+    CHECK_EQ(modSourceValue(s, 2 * kBar, 1, -1), 500);
+    CHECK_EQ(modSourceValue(s, 3 * kBar, 1, -1), 1000);
+    s.drawnCount = 1; s.drawnValue = {300};
+    CHECK_EQ(modSourceValue(s, kBar / 3, 1, -1), 300);               // one point: a constant
+}
+
+TEST_CASE("pulse: a drawn breath on velocity swells and fades in time with its points; the pulse never moves") {
+    const std::string breath = R"(, "modulation": { "sources": [ { "id": "breath", "shape": "drawn", "period": "2 bars",
+        "points": [[0, -1], [0.25, 1], [0.5, -1]] } ], "routes": [ { "from": "breath", "to": "velocity", "voice": "p", "depth": 0.3 } ] })";
+    const auto plain = notesOf(scene(pulse("p", "1/8", 1, R"(, "steady": true)")), 4);
+    const auto breathed = notesOf(scene(pulse("p", "1/8", 1, R"(, "steady": true)"), breath), 4);
+    REQUIRE(plain.size() == breathed.size());
+    REQUIRE(plain.size() == 32u);
+    bool sameTimes = true;
+    for (std::size_t i = 0; i < plain.size(); ++i) sameTimes &= plain[i].on == breathed[i].on && plain[i].on == static_cast<MusicalTime>(i) * kQuarter / 2;
+    CHECK(sameTimes);
+    // per bar pair: quiet at the start, loudest a quarter of the way in (half a bar), quiet again from halfway
+    std::printf("  velocities over one breath:");
+    for (int i = 0; i < 16; ++i) std::printf(" %d", breathed[static_cast<std::size_t>(i)].vel);
+    std::printf("\n");
+    CHECK(breathed[4].vel > breathed[0].vel + 30);                   // the swell
+    CHECK(breathed[4].vel > breathed[8].vel + 30);                   // and the fade
+    CHECK_EQ(breathed[8].vel, breathed[15].vel);                     // the second half held quiet: the last two points are both −1
+    CHECK_EQ(breathed[0].vel, breathed[16].vel);                     // the next breath the same
+}
+
+TEST_CASE("pulse: a steady voice keeps its pulse whatever humanising, ratchets, swing and mutation are written") {
+    const auto plain = notesOf(scene(pulse("p", "1/16", 1, "")), 8);
+    const std::string loose = R"(, "humanize": { "timing": 20, "velocity": 10 }, "ratchet": { "probability": 0.5 }, "swing": 0.66,
+        "mutation": { "every": "cycle", "probability": 1 })";
+    const auto moved = notesOf(scene(pulse("p", "1/16", 1, loose)), 8);
+    const auto kept = notesOf(scene(pulse("p", "1/16", 1, loose + R"(, "steady": true)")), 8);
+    CHECK(moved.size() != plain.size() || moved[1].on != plain[1].on || moved[3].vel != plain[3].vel);   // the writing does something
+    REQUIRE(kept.size() == plain.size());
+    bool same = true;
+    for (std::size_t i = 0; i < kept.size(); ++i) same &= kept[i].on == plain[i].on && kept[i].pitch == plain[i].pitch && kept[i].vel == plain[i].vel;
+    CHECK(same);
+}
+
+TEST_CASE("pulse: the guard keeps density, swing and humanising off a steady voice, and lets the breath reach it") {
+    const std::string voices = pulse("p", "1/8", 1, R"(, "steady": true)") + "," + pulse("q", "1/8", 2, "");
+    const std::string routes = R"(, "modulation": { "sources": [ { "id": "r", "shape": "random", "period": "1/8" } ],
+        "routes": [ { "from": "r", "to": "density", "depth": 0.6 }, { "from": "r", "to": "swing", "voice": "p", "depth": 1 },
+                    { "from": "r", "to": "velocity", "voice": "p", "depth": 0.2 } ] }, "macros": { "density": 0.05, "motion": 1 })";
+    SceneConfig sc = parse(scene(voices, routes));
+    Engine e; std::string err; REQUIRE(e.prepare(sc, &err));
+    int keeps = 0;
+    for (const auto& l : e.guardLog()) { std::printf("  guard: %s\n", l.c_str()); keeps += l.find("a steady voice keeps its pulse") != std::string::npos; }
+    CHECK_EQ(keeps, 2);                                              // the written routes; the macros' own are refused silently
+    const auto n = notesOf(scene(voices, routes), 8);
+    std::map<int, int> count; std::set<int> velP; bool onGrid = true;
+    for (const auto& x : n) {
+        ++count[x.ch];
+        if (x.ch == 0) { velP.insert(x.vel); onGrid &= x.on % (kQuarter / 2) == 0; }
+    }
+    std::printf("  notes in 8 bars: steady %d, other %d\n", count[0], count[1]);
+    CHECK_EQ(count[0], 64);                                          // every pulse, though density is all but off
+    CHECK(count[1] < 32);                                            // the other voice thinned
+    CHECK(onGrid);
+    CHECK(velP.size() > 3);                                          // velocity still moves it
+}
+
+TEST_CASE("pulse: divisions of the beat stay exact and meet where their grids coincide") {
+    // eighths against triplet eighths, sixteenths against quintuplets, septuplets: 6,720 ticks divide by all of them
+    for (auto [a, b, per, meets] : {std::tuple<const char*, const char*, int, int>{"1/8", "1/12", 3, 1}, {"1/16", "1/20", 5, 1}, {"1/16", "1/28", 7, 1}, {"1/8", "1/16t", 6, 2}}) {
+        const auto n = notesOf(scene(pulse("x", a, 1, R"(, "steady": true)") + "," + pulse("y", b, 2, R"(, "steady": true)")), 16);
+        std::vector<MusicalTime> onY;
+        for (const auto& x : n) if (x.ch == 1) onY.push_back(x.on);
+        REQUIRE(onY.size() == static_cast<std::size_t>(per * 4 * 16));
+        bool exact = true;
+        for (std::size_t i = 0; i < onY.size(); ++i) exact &= onY[i] * per == static_cast<MusicalTime>(i) * kQuarter;
+        CHECK(exact);                                                // the 64th beat's pulses as exact as the first's
+        std::set<MusicalTime> onX;
+        for (const auto& x : n) if (x.ch == 0) onX.insert(x.on);
+        int meet = 0;
+        for (MusicalTime t : onY) meet += onX.count(t) > 0;
+        CHECK_EQ(meet, meets * 4 * 16);                              // where their grids coincide, never between
+    }
+}
+
+TEST_CASE("pulse: a drawn breath and a steady voice survive save and resume") {
+    const std::string text = scene(pulse("p", "1/12", 1, R"(, "steady": true)"), R"(, "modulation": { "sources": [ { "id": "b", "shape": "drawn",
+        "period": "24/12", "points": [[0, -0.5], [0.3, 1], [0.7, 0]] } ], "routes": [ { "from": "b", "to": "velocity", "depth": 0.3 }, { "from": "b", "to": "gate", "depth": 0.2 } ] })");
+    SceneConfig sc = parse(text);
+    Engine a; std::string err; REQUIRE(a.prepare(sc, &err));
+    renderRange(a, 5 * kBar + kQuarter / 3);
+    Json st = saveRuntimeState(a), re; REQUIRE(Json::parse(st.dump(), re, &err));
+    const auto tail = renderRange(a, 20 * kBar);
+    Engine b; REQUIRE(b.prepare(sc, &err)); REQUIRE(loadRuntimeState(b, re, &err));
+    CHECK(!tail.empty() && tail == renderRange(b, 20 * kBar));
+}
+
+TEST_CASE("pulse: drawn shapes that cannot be read are reported") {
+    std::string err;
+    const std::string v = pulse("p", "1/8", 1, "");
+    auto with = [&](const char* src) { return scene(v, std::string(R"(, "modulation": { "sources": [ )") + src + " ] }"); };
+    CHECK(!loads(with(R"({ "id": "b", "shape": "drawn" })"), &err));
+    CHECK(err.find("needs points") != std::string::npos);
+    CHECK(!loads(with(R"({ "id": "b", "shape": "drawn", "points": [[0.5, 0], [0.2, 1]] })"), &err));
+    CHECK(err.find("in order") != std::string::npos);
+    CHECK(!loads(with(R"({ "id": "b", "shape": "drawn", "points": [[0, 2]] })"), &err));
+    CHECK(!loads(with(R"({ "id": "b", "shape": "drawn", "points": [[1, 0]] })"), &err));
+    CHECK(loads(with(R"({ "id": "b", "shape": "drawn", "points": [[0, 0], [0.5, 1]] })"), &err));
+}

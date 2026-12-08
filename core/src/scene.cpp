@@ -402,6 +402,16 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
             mc.wVelocity = static_cast<uint16_t>(geti(*w, "velocity", mc.wVelocity));
         }
     }
+    // A steady voice (docs/PULSE.md) keeps its pulse exactly: no humanising, generated ratchets, swing,
+    // mutation or delay-aware thinning, whatever is written; modulation of them is refused by the guard.
+    v.steady = getb(j, "steady", false);
+    if (v.steady) {
+        v.human = HumanizeConfig{};
+        v.ratchet.prob = 0;
+        v.swingPermille = 500;
+        v.mutation.every = MutationBoundary::Never;
+        v.aware = DelayAwareConfig{};
+    }
     if (auto* p = j.get("pattern")) {
         auto& e = v.explicitLayers;
         if (auto* x = p->get("pitch")) {
@@ -1690,7 +1700,27 @@ bool parseModulation(const Json* m, const Json* macros, SceneConfig& sc, std::st
                 else if (sh == "random" || sh == "stepped" || sh == "sample-hold") s.shape = ModShape::Stepped;
                 else if (sh == "smooth") s.shape = ModShape::Smooth;
                 else if (sh == "envelope") s.shape = ModShape::Envelope;
-                else return fail(where + ": shape is sine, triangle, ramp, ramp-down, square, random, smooth or envelope");
+                else if (sh == "drawn") s.shape = ModShape::Drawn;
+                else return fail(where + ": shape is sine, triangle, ramp, ramp-down, square, random, smooth, envelope or drawn");
+                if (s.shape == ModShape::Drawn) {
+                    // "points": [[at, value], …]: at a fraction of the period (0 … <1, rising), value −1 … 1
+                    auto* pts = x.get("points");
+                    if (!pts || !pts->isArray() || pts->size() == 0) return fail(where + ": a drawn shape needs points [[at, value], …]");
+                    if (pts->size() > static_cast<std::size_t>(kMaxDrawnPoints)) return fail(where + ": at most 32 points");
+                    int last = -1;
+                    for (const auto& p : pts->items()) {
+                        if (!p.isArray() || p.size() != 2 || !p[0].isNumber() || !p[1].isNumber()) return fail(where + ": each point is [at, value]");
+                        const double at = p[0].asDouble(), val = p[1].asDouble();
+                        if (at < 0 || at >= 1) return fail(where + ": a point's place is 0 … below 1 (a fraction of the period)");
+                        if (val < -1 || val > 1) return fail(where + ": a point's value is -1 … 1");
+                        const int a16 = static_cast<int>(at * 65536.0);
+                        if (a16 <= last) return fail(where + ": points in order of place, none at the same place");
+                        last = a16;
+                        s.drawnAt[s.drawnCount] = static_cast<uint16_t>(a16);
+                        s.drawnValue[s.drawnCount] = static_cast<int16_t>(permille(val));
+                        ++s.drawnCount;
+                    }
+                }
                 if (s.shape != ModShape::Envelope) {
                     if (auto* pd = x.get("period")) { if (!span(*pd, s.period) || s.period <= 0) return fail(where + ": period such as \"4 bars\" or \"1/8\""); }
                     else s.period = 4 * bar;
