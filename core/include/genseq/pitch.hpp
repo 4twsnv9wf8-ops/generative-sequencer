@@ -143,6 +143,14 @@ int realizeIn(const PitchRef& r, const HarmonicContext& ctx, int registerBase);
 int nearestScalePitch(int m, const HarmonicContext& ctx, int prevDirection);
 // Degree index (relative to tonicMidi) of an in-scale MIDI pitch, or INT16_MIN.
 int degreeOfPitch(int midi, const HarmonicContext& ctx, int registerBase);
+// Phrases (Line, the ostinato, Harmonize's parts) are written in seven degrees. In a scale of another size they are
+// read in the seven-note mode on the same tonic that shares most of its notes (on a tie, one whose third the scale
+// has; then the first of Ionian, Aeolian, Dorian, Lydian, Mixolydian, Phrygian, Locrian), then played at the
+// scale's nearest note. A seven-note scale is its own frame.
+ScaleShape phraseFrame(const ScaleShape& s);
+int phraseFrameIndex(int scaleIndex);                 // the library index of a scale's frame
+int realizePhrase(const PitchRef& r, const HarmonicContext& ctx, int registerBase);
+int phraseDegreeIn(int scaleIndex, int degree);        // a phrase's degree as the degree it plays at, in that scale (tonic chord)
 
 // ---------------------------------------------------------------------------
 // Weighted pitch choice with melodic constraints (§5.6, §7).

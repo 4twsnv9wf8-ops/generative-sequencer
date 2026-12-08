@@ -247,7 +247,7 @@ struct StudiesView: View {
         let degs = (p.notes + (prev?.notes ?? [])).map(\.degree)
         let lo = (degs.min() ?? 0) - 2, hi = (degs.max() ?? 7) + 2
         let rows = max(9, hi - lo)
-        let n = max(1, Sequencer.scaleSteps(seq.state.scale).count)
+        let n = 7                                                          // phrases are in seven degrees
         let mid = Double(lo + hi) / 2
         let axis = Int((mid / Double(n)).rounded()) * n
         let x0 = W * 0.05, x1 = W * 0.60

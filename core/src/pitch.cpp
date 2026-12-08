@@ -243,6 +243,59 @@ int realizeIn(const PitchRef& r, const HarmonicContext& ctx, int registerBase) {
     return -1;
 }
 
+namespace {
+constexpr std::array<const char*, 7> kFrameModes{"ionian", "aeolian", "dorian", "lydian", "mixolydian", "phrygian", "locrian"};
+uint16_t maskOf(const ScaleShape& s) {
+    uint16_t m = 0;
+    for (int i = 0; i < s.n; ++i) m = static_cast<uint16_t>(m | (1u << floorMod(s.offs[static_cast<std::size_t>(i)], 12)));
+    return m;
+}
+int frameMode(uint16_t mask) {                         // the library index of the mode sharing most of the notes
+    const auto& lib = ScaleLibrary::builtin();
+    int best = -1, most = -1;
+    for (const char* k : kFrameModes) {
+        const int i = lib.indexOf(k);
+        if (i < 0) continue;
+        const uint16_t m = lib.at(i).pcs.mask;
+        const bool third = (m & (1u << 4)) ? (mask & (1u << 4)) != 0 : (mask & (1u << 3)) != 0;   // its third is the scale's
+        const int c = 2 * __builtin_popcount(static_cast<unsigned>(m & mask)) + (third ? 1 : 0);
+        if (c > most) { most = c; best = i; }
+    }
+    return best;
+}
+} // namespace
+
+ScaleShape phraseFrame(const ScaleShape& s) {
+    if (s.n == 7 || s.n == 0) return s;
+    const int i = frameMode(maskOf(s));
+    return i < 0 ? s : ScaleShape::fromSet(ScaleLibrary::builtin().at(i).pcs);
+}
+int phraseFrameIndex(int scaleIndex) {
+    const auto& lib = ScaleLibrary::builtin();
+    if (scaleIndex < 0 || scaleIndex >= lib.size() || lib.at(scaleIndex).pcs.count() == 7) return scaleIndex;
+    const int i = frameMode(lib.at(scaleIndex).pcs.mask);
+    return i < 0 ? scaleIndex : i;
+}
+int realizePhrase(const PitchRef& r, const HarmonicContext& ctx, int registerBase) {
+    if (r.kind != PitchRef::Kind::ScaleDegree || ctx.scale.n == 7 || ctx.scale.n == 0) return realizeIn(r, ctx, registerBase);
+    HarmonicContext f = ctx;
+    f.scale = phraseFrame(ctx.scale);
+    return nearestScalePitch(realizeIn(r, f, registerBase), ctx, 0);
+}
+int phraseDegreeIn(int scaleIndex, int degree) {
+    const auto& lib = ScaleLibrary::builtin();
+    if (scaleIndex < 0 || scaleIndex >= lib.size() || lib.at(scaleIndex).pcs.count() == 7) return degree;
+    HarmonicContext c;
+    c.scaleIndex = static_cast<int16_t>(scaleIndex);
+    c.scale = ScaleShape::fromSet(lib.at(scaleIndex).pcs);
+    if (c.scale.n == 0) return degree;
+    PitchRef r;
+    r.kind = PitchRef::Kind::ScaleDegree;
+    r.degree = static_cast<int16_t>(degree);
+    const int d = degreeOfPitch(realizePhrase(r, c, 60), c, 60);
+    return d == INT16_MIN ? degree : d;
+}
+
 int degreeOfPitch(int midi, const HarmonicContext& ctx, int registerBase) {
     int rel = midi - tonicMidi(registerBase, ctx.tonic);
     int oct = floorDivInt(rel, 12), pc = floorMod(rel, 12);

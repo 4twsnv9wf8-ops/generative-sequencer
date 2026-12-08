@@ -160,6 +160,16 @@ enum EnsembleScene {
                      relations: [Relation] = [], automation: [[String: Any]] = [], extra: [[String: Any]] = []) -> String {
         var voices = fixed
         let others = against(players)
+        // phrases are in seven degrees; the scene's players read the key's own, so in a scale of another size each
+        // note goes as the melody plays it: at the scale's nearest note (docs/SCALES.md)
+        var lines = lines
+        if let i = ComposeModel.scaleIndex(scale), Sequencer.scaleSteps(i).count != 7 {
+            for (k, ph) in lines {
+                var q = ph
+                for j in q.notes.indices { q.notes[j].degree = Sequencer.phraseDegree(q.notes[j].degree, in: i) }
+                lines[k] = q
+            }
+        }
         for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id]) }
         voices += extra
         let silent = Set(players.filter(\.muted).flatMap(\.voiceIds))       // muted from the first note, not once set live

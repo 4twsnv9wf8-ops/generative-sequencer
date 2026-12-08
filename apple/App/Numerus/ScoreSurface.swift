@@ -153,7 +153,7 @@ struct ScoreSurface: View {
         let lo0 = (degrees.min() ?? 0) - 2, hi0 = (degrees.max() ?? 7) + 2
         let rows = max(10, hi0 - lo0 + 1)
         let lo = lo0 - (rows - (hi0 - lo0 + 1)) / 2
-        let n = max(1, Sequencer.scaleSteps(seq.state.scale).count)
+        let n = 7                                                          // phrases are in seven degrees
         let mid = Double(lo) + Double(rows - 1) / 2
         let axis = min(lo + rows - 1, max(lo, Int((mid / Double(n)).rounded()) * n))
         let top: CGFloat = 22, bottom: CGFloat = 34

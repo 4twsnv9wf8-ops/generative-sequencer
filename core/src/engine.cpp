@@ -913,6 +913,7 @@ bool Engine::stagePhrase(int voice, const Pattern& p) {
     VarSnap& in = v.var.incoming;
     in.p = p;
     in.p.authored = v.ctx;
+    in.p.authored.scale = phraseFrame(v.ctx.scale);  // written in seven degrees: played at the nearest note (pitch.hpp)
     in.reg = v.reg; in.ov = v.var.ov; in.step = v.stepIndex;
     return true;
 }

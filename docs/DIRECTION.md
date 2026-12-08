@@ -504,7 +504,8 @@ The prototype is judged by the brief's own measures:
 
 - **Compose** is the app's first page; it plays `presets/compose.json` (A aeolian, 80 bpm). Performance and Scenes
   are unchanged.
-- Phrases live in the core (`phrase.hpp`). A phrase is a monophonic line on a sixteenth grid, in scale degrees.
+- Phrases live in the core (`phrase.hpp`). A phrase is a monophonic line on a sixteenth grid, in seven scale degrees
+  (in a scale of another size, read as docs/SCALES.md describes).
   Its `shape` (rhythm cell, contour, repetition plan) is kept apart from its `surface` (the pitches drawn within it).
   The functions are pure and deterministic: generate (Motif, Ostinato or Bass line; Contemplative, Driving, Sparse or
   Tender; 1, 2 or 4 bars), more like this (a new surface on the same shape), develop (one named step that keeps the

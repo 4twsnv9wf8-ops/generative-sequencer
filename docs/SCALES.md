@@ -102,3 +102,18 @@ Where sources disagree, the convention used is noted. Those choices can be chang
 
 Any 12-bit pitch-class set can be added at run time (`ScaleLibrary::addCustom`). The tonic is always included.
 
+## Phrases in scales that do not have seven notes
+
+Phrases (Line, the ostinato, Harmonize's parts, the pedal through an arrival) are written in seven degrees: the
+tonic is degree 0 and 7, the fifth 4, and the phrase code's endings, answers and octaves count in sevens. In a
+scale of another size (the pentatonics, whole tone, the octatonic scales, Messiaen's modes) a phrase is read in the
+seven-note mode on the same tonic that shares most of its notes, preferring one whose third the scale has
+(`phraseFrame`, `pitch.hpp`): major pentatonic in Ionian, minor pentatonic in Aeolian, whole tone in Lydian. Each
+note then plays at the scale's nearest note. In a seven-note scale nothing changes.
+
+The staff, MIDI export and the Harmonize chord names follow the same reading. A take from the keyboard in such a
+scale comes back in seven degrees. Players that take their source's line as a motif
+(Satie, Markov learning it, Pulse sounding it) get each of its notes as the degree of the scale it plays at, read
+over the tonic chord, so they follow the melody's reading. Engine scenes, written in the scale's own degrees, are
+not affected.
+

@@ -831,7 +831,16 @@ bool phraseFromPattern(const Pattern& p, int barTicks, Phrase& out) {
         const PitchRef& r = s.notes[0];
         if (r.kind != PitchRef::Kind::ScaleDegree) continue;
         PhraseNote x;
-        x.degree = static_cast<int16_t>(r.degree + 7 * r.octave);
+        const int sn = p.authored.scale.n;
+        if (sn == 7 || sn == 0) x.degree = static_cast<int16_t>(r.degree + 7 * r.octave);
+        else {                                         // played in a scale of another size: its note in seven degrees
+            HarmonicContext f = p.authored;
+            f.scale = phraseFrame(p.authored.scale);
+            PitchRef at = r; at.alteration = 0;
+            const int m = nearestScalePitch(realizeIn(at, p.authored, 60), f, 0);
+            const int d = degreeOfPitch(m, f, 60);
+            x.degree = static_cast<int16_t>(d == INT16_MIN ? r.degree : d);
+        }
         x.alter = r.alteration;
         x.at = i * S;
         int len = 1;

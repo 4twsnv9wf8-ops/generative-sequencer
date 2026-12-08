@@ -133,7 +133,7 @@ void notateNotes(const std::vector<PhraseNote>& notes, int length, int bar, cons
         if (end <= at) end = std::min(length, at + U);
         if (at >= length || end <= at || (!spans.empty() && at < spans.back().end)) continue;
         PitchRef r; r.degree = notes[i].degree; r.alteration = notes[i].alter;
-        midi[i] = static_cast<int16_t>(realizeIn(r, ctx, registerBase));
+        midi[i] = static_cast<int16_t>(realizePhrase(r, ctx, registerBase));
         sum += midi[i]; ++counted;
         const int from = spans.empty() ? 0 : spans.back().end;
         if (at > from) spans.push_back({from, at, true, -1});
@@ -524,7 +524,7 @@ std::vector<uint8_t> scoreMidiFile(const std::vector<NotePart>& parts, const Not
         if (part.phrase)
             for (const PhraseNote& n : looped(*part.phrase, total)) {
                 PitchRef r; r.degree = n.degree; r.alteration = n.alter;
-                const int m = realizeIn(r, ctx, part.registerBase);
+                const int m = realizePhrase(r, ctx, part.registerBase);
                 const int len = std::max(U, n.len * std::max<int>(n.gate, 20) / 1000);
                 evs.push_back({n.at, true, m, std::max<int>(1, n.vel)});
                 evs.push_back({std::min(total, n.at + len), false, m, 0});

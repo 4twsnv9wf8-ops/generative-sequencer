@@ -932,6 +932,8 @@ uint16_t gs_scale_pcs(int i) {
     const auto& lib = genseq::ScaleLibrary::builtin();
     return i >= 0 && i < lib.size() ? lib.at(i).pcs.mask : 0;
 }
+int gs_scale_phrase_frame(int i) { return genseq::phraseFrameIndex(i); }
+int gs_scale_phrase_degree(int i, int degree) { return genseq::phraseDegreeIn(i, degree); }
 int gs_scale_canonical(int i) {
     const auto& lib = genseq::ScaleLibrary::builtin();
     if (i < 0 || i >= lib.size() || lib.at(i).aliasOf.empty()) return i;

@@ -304,6 +304,11 @@ public final class Sequencer: ObservableObject {
     /// The scales for a picker (aliases left out), by family: (index, name, family 0 … 7).
     /// The scale's steps in semitones above the tonic.
     nonisolated public static func scaleSteps(_ i: Int) -> [Int] { let m = gs_scale_pcs(Int32(i)); return (0..<12).filter { (m >> $0) & 1 == 1 } }
+    /// The seven-note mode phrases are read in, in this scale: phrases are written in seven degrees, and in a scale of
+    /// another size play at its nearest note (core pitch.hpp). A seven-note scale is its own.
+    nonisolated public static func phraseFrame(_ i: Int) -> Int { Int(gs_scale_phrase_frame(Int32(i))) }
+    /// A phrase's degree (in seven) as the degree of this scale it plays at.
+    nonisolated public static func phraseDegree(_ d: Int, in i: Int) -> Int { Int(gs_scale_phrase_degree(Int32(i), Int32(d))) }
     nonisolated public static func scaleKey(_ i: Int) -> String { String(cString: gs_scale_key(Int32(i))) }
     nonisolated public static func canonicalScale(_ i: Int) -> Int { Int(gs_scale_canonical(Int32(i))) }
     nonisolated public static let scales: [(index: Int, name: String, family: Int)] = (0..<Int(gs_scale_count())).compactMap { i in

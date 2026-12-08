@@ -835,8 +835,7 @@ final class ComposeModel: ObservableObject {
         let l = lanes[i]
         guard let (made, leant) = leaning({ $0 }, { Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar)) }) else { return }
         var p = made
-        let n = max(1, Sequencer.scaleSteps(seq.state.scale).count)
-        if keyOpen || keyMotion.ambiguity >= 50, let last = p.notes.indices.last, ((p.notes[last].degree % n) + n) % n == 0 { p.notes[last].degree += 1 }   // no home to close on
+        if keyOpen || keyMotion.ambiguity >= 50, let last = p.notes.indices.last, ((p.notes[last].degree % 7) + 7) % 7 == 0 { p.notes[last].degree += 1 }   // no home to close on (phrases are in seven degrees)
         adopt(i, p, "New \(l.kind.name.lowercased()), \(l.character.name.lowercased())" + (leant ? ", leaning to yours" : ""), seq)
     }
     func more(_ i: Int, _ seq: Sequencer) {
@@ -1169,7 +1168,7 @@ final class ComposeModel: ObservableObject {
     func ostinatoPhrase(_ p: Player, _ seq: Sequencer) -> Phrase {
         let o = p.ostinatoNow
         let bar = max(1, seq.state.beatsPerBar) * Phrase.tpq
-        return o.phrase(steps: min(max(o.period, 1), 32), bar: bar, scaleSize: max(1, Sequencer.scaleSteps(seq.state.scale).count))
+        return o.phrase(steps: min(max(o.period, 1), 32), bar: bar, scaleSize: 7)
     }
 
     // --- Interference (docs/INTERFERENCE.md) -----------------------------------------------------------------
@@ -1231,7 +1230,7 @@ final class ComposeModel: ObservableObject {
         guard let i = pi(id), players[i].technique == .harmony, let m = plays(players[i].source) else { return }
         let hs = players[i].harmony
         let slot = hs.halfBar ? max(Phrase.tpq, m.bar / 2) : m.bar
-        guard let h = m.harmonized(scale: scaleAhead ?? seq.state.scale, style: hs.style, texture: hs.texture, slotLen: slot, seed: hs.seed,
+        guard let h = m.harmonized(scale: Sequencer.phraseFrame(scaleAhead ?? seq.state.scale), style: hs.style, texture: hs.texture, slotLen: slot, seed: hs.seed,
                                    veiled: keyMotion.ambiguity >= 50) else { return }
         players[i].reading = h
         let vs = voices(players[i], seq)
@@ -1260,7 +1259,7 @@ final class ComposeModel: ObservableObject {
     /// The chords as Roman numerals in the key that sounds now.
     func chordNames(_ id: Int, _ seq: Sequencer) -> String {
         guard let r = player(id)?.reading else { return "" }
-        let steps = Sequencer.scaleSteps(seq.state.scale)
+        let steps = Sequencer.scaleSteps(Sequencer.phraseFrame(seq.state.scale))   // the reading is in seven degrees
         let n = steps.count
         guard n > 0 else { return "" }
         let numerals = ["I", "II", "III", "IV", "V", "VI", "VII"]
@@ -1301,12 +1300,12 @@ final class ComposeModel: ObservableObject {
     // --- the key -------------------------------------------------------------------------------------------
     static let modes = ["lydian", "ionian", "mixolydian", "dorian", "aeolian", "phrygian", "locrian"]   // bright to dark
     static let modeOffset = ["ionian": 0, "dorian": 2, "phrygian": 4, "lydian": 5, "mixolydian": 7, "aeolian": 9, "locrian": 11]
-    private static let indexByKey: [String: Int] = {
+    nonisolated private static let indexByKey: [String: Int] = {
         var d: [String: Int] = [:]
         for i in 0..<512 { let k = Sequencer.scaleKey(i); if k.isEmpty { if i > 0 { break } else { continue } }; if d[k] == nil { d[k] = i } }
         return d
     }()
-    static func scaleIndex(_ key: String) -> Int? { indexByKey[key] }
+    nonisolated static func scaleIndex(_ key: String) -> Int? { indexByKey[key] }
     /// Which diatonic mode sounds now, if one does.
     static func mode(_ scale: Int) -> String? {
         let pcs = Sequencer.scaleSteps(scale)
@@ -1334,13 +1333,15 @@ final class ComposeModel: ObservableObject {
         let pc: Int?
         if keyPedal == 1 { pc = ([from.tonic, to.tonic, fifth] + toPcs).first { fromPcs.contains($0) && toPcs.contains($0) } }
         else { pc = fifth }
-        guard let pc, let k = toPcs.firstIndex(of: pc) else { return }
+        guard let pc, toPcs.contains(pc) else { return }
+        let framePcs = Sequencer.scaleSteps(Sequencer.phraseFrame(to.scale)).map { (to.tonic + $0) % 12 }   // the phrase in seven degrees
+        let k = framePcs.firstIndex(of: pc) ?? 0
         let bar = max(1, seq.state.beatsPerBar) * Phrase.tpq
         var ph = Phrase()
         ph.kind = .bass
         ph.bar = bar
         ph.length = 2 * bar
-        ph.notes = [Phrase.Note(degree: k - n, at: 0, len: 2 * bar, vel: 72, gate: 980)]
+        ph.notes = [Phrase.Note(degree: k - 7, at: 0, len: 2 * bar, vel: 72, gate: 980)]
         var held = false
         for p in players where p.technique == .harmony && entering[p.id] == nil {
             let vs = voices(p, seq)
@@ -1527,7 +1528,7 @@ final class ComposeModel: ObservableObject {
                 }
             } else if p.technique == .ostinato, let v = vs.first, s.voices.indices.contains(v) {
                 let o = p.ostinatoNow
-                let ph = o.phrase(steps: min(o.period, 128), bar: max(1, s.beatsPerBar) * Phrase.tpq, scaleSize: max(1, Sequencer.scaleSteps(s.scale).count))
+                let ph = o.phrase(steps: min(o.period, 128), bar: max(1, s.beatsPerBar) * Phrase.tpq, scaleSize: 7)
                 parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))
             } else if let ph = plays(p.id), let v = vs.first, s.voices.indices.contains(v) {
                 parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))

@@ -160,6 +160,8 @@ const char* gs_scale_name(int scale);                       /* the display name 
 int gs_scale_count(void);
 const char* gs_scale_key(int scale);   /* its name in scene files: "natural-minor" */
 uint16_t gs_scale_pcs(int scale);   /* its pitch classes above the tonic (bit n: n semitones) */
+int gs_scale_phrase_frame(int scale);  /* the seven-note mode phrases are read in, in this scale (pitch.hpp) */
+int gs_scale_phrase_degree(int scale, int degree);  /* a phrase's degree as the scale's degree it plays at */
 int gs_scale_canonical(int scale);  /* an alias's scale (aeolian → natural minor), else the scale itself */
 int gs_scale_category(int scale);   /* 0 traditional, 1 diatonic modes, 2 melodic minor, 3 harmonic minor, 4 pentatonic, 5 symmetric, 6 Messiaen, 7 custom; −1: an alias, not for a picker */
 int gs_host_form_section_count(const gs_host* h);             /* 0: the scene has no form */

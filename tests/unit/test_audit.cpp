@@ -5,6 +5,7 @@
 #include "genseq/engine.hpp"
 #include "genseq/harmony.hpp"
 #include "genseq/host.hpp"
+#include "genseq/phrase.hpp"
 #include "genseq/scene.hpp"
 #include "test.hpp"
 
@@ -321,4 +322,42 @@ TEST_CASE("audit: the note-offs Stop sends carry the voice that played each note
             CHECK_EQ(static_cast<int>(x.voice), (x.status & 15) == 0 ? 0 : 1);
         }
     CHECK(off == 2);
+}
+
+TEST_CASE("audit: phrases are written in seven degrees; in a scale of another size they play at its nearest note") {
+    const auto& lib = ScaleLibrary::builtin();
+    CHECK(phraseFrameIndex(lib.indexOf("major-pentatonic")) == lib.indexOf("ionian"));
+    CHECK(phraseFrameIndex(lib.indexOf("minor-pentatonic")) == lib.indexOf("aeolian"));
+    CHECK(phraseFrameIndex(lib.indexOf("whole-tone")) == lib.indexOf("lydian"));
+    CHECK(phraseFrameIndex(lib.indexOf("dorian")) == lib.indexOf("dorian"));
+    const HarmonicContext pent = makeContext(0, "major-pentatonic"), major = makeContext(0, "major");
+    auto at = [](int d) { PitchRef r; r.degree = static_cast<int16_t>(d); return r; };
+    CHECK(realizePhrase(at(0), pent, 60) == 60);
+    CHECK(realizePhrase(at(2), pent, 60) == 64);          // the third
+    CHECK(realizePhrase(at(4), pent, 60) == 67);          // the fifth (raw, degree 4 of five notes is A)
+    CHECK(realizePhrase(at(7), pent, 60) == 72);          // the tonic an octave up (raw, E above it)
+    CHECK(realizePhrase(at(-3), pent, 60) == 55);         // the fifth below
+    for (int d = -9; d <= 16; ++d) CHECK(realizePhrase(at(d), major, 60) == realizeIn(at(d), major, 60));   // seven: as before
+    // the same reading as a degree of the scale, for the scene's motif players: E is degree 2 of five, the C above 5
+    const int pi = lib.indexOf("major-pentatonic");
+    CHECK(phraseDegreeIn(pi, 2) == 2);
+    CHECK(phraseDegreeIn(pi, 4) == 3);
+    CHECK(phraseDegreeIn(pi, 7) == 5);
+    CHECK(phraseDegreeIn(pi, -3) == -2);
+    for (int d = -9; d <= 16; ++d) CHECK(phraseDegreeIn(lib.indexOf("ionian"), d) == d);
+    // a take played in the pentatonic comes back in seven degrees: G is degree 4, the C above degree 7
+    Phrase a;
+    for (int k = 0; k < 2; ++k) { PhraseNote x; x.degree = static_cast<int16_t>(k == 0 ? 4 : 7); x.at = k * kPhrase16 * 4; x.len = kPhrase16 * 4; a.notes.push_back(x); }
+    a.length = 8 * kPhrase16;
+    Pattern pat;
+    phraseToPattern(a, pat);
+    pat.authored = pent;
+    // the pattern's degrees as the pentatonic voice recorded them: G is its degree 3, the C above its degree 5
+    for (std::size_t i = 0; i < pat.pitch.length; ++i)
+        for (auto& r : pat.pitch.at(static_cast<int>(i)).notes) { const int m = realizeIn(r, major, 60); r.degree = static_cast<int16_t>(degreeOfPitch(m, pent, 60)); r.octave = 0; }
+    Phrase back;
+    REQUIRE(phraseFromPattern(pat, 4 * kPhraseTPQ, back));
+    REQUIRE(back.notes.size() == 2);
+    CHECK(back.notes[0].degree == 4);
+    CHECK(back.notes[1].degree == 7);
 }
