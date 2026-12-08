@@ -105,7 +105,8 @@ stay as they are). Form makes sections only from the piece's arrangements.
 pieces**: tap one to open it on Line (with its arrangements and form); hold it to rename or delete it. Each row
 says how many arrangements and sections it holds, when it was saved and its tempo. **New piece** (after asking,
 since what plays is not kept unless saved) starts over on Line with a melody and a T-voice, A aeolian at 80. Pieces are
-kept on the iPad (`composePieces`). Pieces saved before arrangements were kept in the piece open with none; a
+kept on the iPad, one file each in Numerus/Pieces (Files, On My iPad), newest first; those kept before as one
+`composePieces` setting are moved into files the first time the app opens, and the setting is removed. Pieces saved before arrangements were kept in the piece open with none; a
 section made from such a piece can still be taken again from it. The engine scenes are no
 longer opened on their own: the scene interface (`--scene`, the voice sheets, saving scenes) was retired in audit
 tier 4. The bundled scenes remain for the renderer, the self-test and the plug-in.

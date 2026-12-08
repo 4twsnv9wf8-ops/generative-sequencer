@@ -12,7 +12,8 @@ On Form, each section row has three new things:
   loops on its bar count (a section "until moved on" simply goes on).
 - **The departure glyph**: two nested diamonds (two and four steps out), Home as a dot, and the section's
   place marked, with its label beside it (`Home`, `H2 · R1`). It says how far the section has been taken.
-- **Hear it in context**: plays from the section before, so the way in and the way out are heard.
+- **Hear it in context**: plays from the section before, so the way in and the way out are heard. For the first
+  section, that is the last one when the form plays again; otherwise it starts from itself.
 
 ## Home and the four directions
 

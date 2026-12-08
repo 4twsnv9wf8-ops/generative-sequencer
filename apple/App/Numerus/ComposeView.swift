@@ -4,8 +4,7 @@ import GenSeqKit
 
 /// The Line and Arrange stages (docs/UNIFIED.md): one page each, from the same ensemble.
 struct ComposeView: View {
-    enum Stage { case line, arrange }
-    var stage: Stage = .line
+    var stage: AppModel.Page = .line          // .line or .arrange
     @AppStorage("composeSurface") private var surface = "controls"
     @State private var showVocabulary = false
     @EnvironmentObject var seq: Sequencer
@@ -33,7 +32,7 @@ struct ComposeView: View {
     // intervention.
 
     @ViewBuilder private var inkPage: some View {
-        StageHeading(page: stage == .line ? .line : .arrange)
+        StageHeading(page: stage)
         infoLine.padding(.top, 12)
         if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8).accessibilityIdentifier("compose.error") }
         Rectangle().fill(c.rule).frame(height: 1).padding(.top, 12)

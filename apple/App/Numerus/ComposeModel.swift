@@ -19,7 +19,7 @@ final class ComposeModel: ObservableObject {
              "Reich: the pattern built up in its own cycle, one note in place of a rest at a time, and taken away again."][rawValue]
         }
     }
-    struct Process: Codable {
+    struct Process: Codable, Equatable {
         var kind = ProcessKind.none
         var level = 0
         var auto = false
@@ -30,6 +30,11 @@ final class ComposeModel: ObservableObject {
         var stagedAt = 0                   // the voice's cycle count when the last stage was handed over
         var stage: Phrase?                 // what plays, when it is not the phrase as written
         private enum CodingKeys: String, CodingKey { case kind, level, auto, direction, repeats, turnBack, seed, stage }
+        /// Equal when what is saved is equal (not the cycle count a stage was handed over at).
+        static func == (a: Process, b: Process) -> Bool {
+            a.kind == b.kind && a.level == b.level && a.auto == b.auto && a.direction == b.direction && a.repeats == b.repeats
+                && a.turnBack == b.turnBack && a.seed == b.seed && a.stage == b.stage
+        }
 
         func range(_ p: Phrase) -> ClosedRange<Int> {
             switch kind {
@@ -58,7 +63,7 @@ final class ComposeModel: ObservableObject {
         }
     }
 
-    struct Lane: Codable {
+    struct Lane: Codable, Equatable {
         var player: Int                    // the player whose phrase this is
         var voice = -1                     // its voice in the scene now (−1: not there yet)
         var kind: Phrase.Kind
@@ -72,6 +77,11 @@ final class ComposeModel: ObservableObject {
         /// What the voice plays: the phrase, or the stage of its process.
         var shown: Phrase? { process.kind == .none ? phrase : (process.stage ?? phrase) }
         private enum CodingKeys: String, CodingKey { case player, kind, character, bars, phrase, history, process }
+        /// Equal when what is saved is equal (not the live voice, status or marks of change).
+        static func == (a: Lane, b: Lane) -> Bool {
+            a.player == b.player && a.kind == b.kind && a.character == b.character && a.bars == b.bars && a.phrase == b.phrase
+                && a.history == b.history && a.process == b.process
+        }
     }
 
     struct Kept: Codable, Identifiable, Equatable {
@@ -523,7 +533,7 @@ final class ComposeModel: ObservableObject {
     // --- kept between launches --------------------------------------------------------------------------------
     /// The ensemble as it was left: its players and their settings, the phrases (with some of their history), the
     /// key's motion and the tempo. Written within two seconds of a change; read when the app starts.
-    struct Saved: Codable {
+    struct Saved: Codable, Equatable {
         var players: [Player]
         var lanes: [Lane]
         var nextId: Int
@@ -639,7 +649,6 @@ final class ComposeModel: ObservableObject {
         var tempo: Int
         var players: Int
         var saved: Saved
-        static func == (a: Piece, b: Piece) -> Bool { a.id == b.id && a.name == b.name && a.date == b.date }
     }
     @Published var pieces: [Piece] = []
     @Published var piece: String?                     // the piece this ensemble was saved as or opened from
@@ -681,8 +690,29 @@ final class ComposeModel: ObservableObject {
     var bridge: (tonic: Int, scale: String)?          // Suspend: the held fifth, in the next section's key
     private var sectionTempo: Double?
     fileprivate func snapshotForSection() -> Saved { snapshot() }
+    // Pieces are kept one file each, in Documents/Pieces (named by id): a piece saved writes only its own file.
+    // Before, they were one blob in UserDefaults under "composePieces"; it is moved into files once and removed.
     private static let piecesKey = "composePieces"
-    private func savePieces() { if let d = try? JSONEncoder().encode(pieces) { UserDefaults.standard.set(d, forKey: Self.piecesKey) } }
+    static var pieceFolder: URL {
+        let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Pieces", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+    private static func pieceFile(_ id: UUID) -> URL { pieceFolder.appendingPathComponent("\(id.uuidString).json") }
+    private static func writePiece(_ p: Piece) -> Bool {
+        guard let d = try? JSONEncoder().encode(p) else { return false }
+        return (try? d.write(to: pieceFile(p.id), options: .atomic)) != nil
+    }
+    private static func loadPieces() -> [Piece] {
+        if let d = UserDefaults.standard.data(forKey: piecesKey), let old = try? JSONDecoder().decode([Piece].self, from: d) {
+            if old.allSatisfy(writePiece) { UserDefaults.standard.removeObject(forKey: piecesKey) }
+        }
+        let files = (try? FileManager.default.contentsOfDirectory(at: pieceFolder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }
+            .compactMap { try? JSONDecoder().decode(Piece.self, from: Data(contentsOf: $0)) }
+            .sorted { $0.date > $1.date }
+    }
+    private func savePiece(_ p: Piece) { _ = Self.writePiece(p) }
 
     /// The ensemble as it is now, under a name: a piece of that name is replaced, else a new one is added.
     func savePiece(_ name: String, _ seq: Sequencer) {
@@ -690,10 +720,11 @@ final class ComposeModel: ObservableObject {
         guard !n.isEmpty else { return }
         piece = n
         let s = seq.state
-        let p = Piece(name: n, date: Date(), key: "\(Self.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())",
+        var p = Piece(name: n, date: Date(), key: "\(Self.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())",
                       tempo: Int(s.bpm.rounded()), players: players.count, saved: snapshot())
-        if let i = pieces.firstIndex(where: { $0.name == n }) { pieces[i] = p } else { pieces.insert(p, at: 0) }
-        savePieces()
+        if let i = pieces.firstIndex(where: { $0.name == n }) { p.id = pieces[i].id; pieces.remove(at: i) }   // same file
+        pieces.insert(p, at: 0)
+        savePiece(p)
     }
     /// A piece opened: its players, phrases, key motion and tempo, played from the next load of the scene.
     func open(_ p: Piece, _ app: AppModel) {
@@ -723,16 +754,16 @@ final class ComposeModel: ObservableObject {
         guard !n.isEmpty, let i = pieces.firstIndex(where: { $0.id == p.id }) else { return }
         if piece == pieces[i].name { piece = n }
         pieces[i].name = n
-        savePieces()
+        savePiece(pieces[i])
     }
     func deletePiece(_ p: Piece) {
         pieces.removeAll { $0.id == p.id }
-        savePieces()
+        try? FileManager.default.removeItem(at: Self.pieceFile(p.id))
     }
     static func noteName(_ pc: Int) -> String { ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((pc % 12) + 12) % 12] }
 
     init() {
-        if let d = UserDefaults.standard.data(forKey: Self.piecesKey), let k = try? JSONDecoder().decode([Piece].self, from: d) { pieces = k }
+        pieces = Self.loadPieces()
         if let d = UserDefaults.standard.data(forKey: "composeLibrary"), let k = try? JSONDecoder().decode([Kept].self, from: d) { library = k }
         if let d = UserDefaults.standard.data(forKey: "composeLived"), let k = try? JSONDecoder().decode([Kept].self, from: d) { lived = k }
         if !ProcessInfo.processInfo.arguments.contains("-freshEnsemble") { load() }
@@ -1573,11 +1604,6 @@ extension ComposeModel {
         var transition = 0
         var way: Way?                    // how the bars of transition are used (nil: a crossfade)
         var territory: Territory?        // its place in its musical territory (docs/TERRITORY.md); nil: never entered
-        static func == (a: Section, b: Section) -> Bool {
-            a.id == b.id && a.name == b.name && a.from == b.from && a.bars == b.bars && a.transition == b.transition && a.way == b.way
-                && a.saved.players.count == b.saved.players.count && a.saved.tempo == b.saved.tempo && a.saved.beats == b.saved.beats
-                && a.saved.tonic == b.saved.tonic && a.saved.scale == b.saved.scale && a.territory == b.territory
-        }
         var beats: Int { saved.beats ?? 4 }
         var tempo: Int { Int((saved.tempo ?? 80).rounded()) }
         @MainActor var key: String { "\(ComposeModel.noteName(saved.tonic ?? 9)) \(Sequencer.scaleName(ComposeModel.scaleIndex(saved.scale ?? "aeolian") ?? 0).lowercased())" }
@@ -1643,7 +1669,6 @@ extension ComposeModel {
         var name: String
         var date = Date()
         var saved: Saved
-        static func == (a: Arrangement, b: Arrangement) -> Bool { a.id == b.id && a.name == b.name && a.date == b.date }
         var players: Int { saved.players.count }
     }
     /// What plays now, kept under a name: an arrangement of that name is replaced, else one is added. True if it
@@ -2182,7 +2207,6 @@ extension ComposeModel {
         var saved: Saved
         var section: Int?
         var sectionBar: Int
-        static func == (a: Passage, b: Passage) -> Bool { a.id == b.id && a.name == b.name && a.notes == b.notes && a.date == b.date }
     }
     static var passageFolder: URL {
         let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Passages", isDirectory: true)
@@ -2540,10 +2564,11 @@ extension ComposeModel {
         let v = lanes[0].voice
         if v >= 0, seq.state.voices.indices.contains(v), !seq.state.voices[v].varPending { territorySounding = territorySent }
     }
-    /// The section played from the one before it, so that its way in and its way out are heard.
+    /// The section played from the one before it, so that its way in and its way out are heard. Section 1 of a
+    /// form that goes round again comes after the last; of one that does not, nothing comes before it.
     func hearInContext(_ i: Int, _ seq: Sequencer) {
         guard form.indices.contains(i) else { return }
-        let from = max(0, i - 1)
+        let from = i > 0 ? i - 1 : (formEnd == .again && form.count > 1 ? form.count - 1 : 0)
         contextAsk &+= 1
         guard seq.state.playing else { goToSection(from, seq); seq.play(); return }
         // Stop is a request to the real-time thread: the section is brought in, and played, only once the

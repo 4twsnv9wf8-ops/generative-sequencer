@@ -162,7 +162,7 @@ struct StudiesView: View {
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
     @AppStorage("studyKind") private var study = 0
-    @AppStorage("studyInk") private var ink = 3
+    @AppStorage("studyInk") private var ink = 0              // one hand at a time; all three on asking
     @AppStorage("studyInverted") private var inverted = false
     @State private var heard = StudyHeard()
 
@@ -183,14 +183,17 @@ struct StudiesView: View {
                 Chip(text: inverted ? "Inverted" : "Light", on: inverted, height: 44) { inverted.toggle() }
                     .accessibilityIdentifier("study.ground")
             }
-            TimelineView(.animation(paused: !seq.state.playing)) { _ in
+            // What was heard is gathered after each frame is drawn, not while it is drawn (a frame behind).
+            TimelineView(.animation(paused: !seq.state.playing)) { ctx in
                 let now = ProcessInfo.processInfo.systemUptime
-                let _ = heard.listen(seq, model, now, window: window)
-                if ink == 3 {
-                    VStack(spacing: 3) { ForEach(0..<3, id: \.self) { k in panel(k, height: 272, now) } }
-                } else {
-                    panel(ink, height: 640, now)
+                Group {
+                    if ink == 3 {
+                        VStack(spacing: 3) { ForEach(0..<3, id: \.self) { k in panel(k, height: 272, now) } }
+                    } else {
+                        panel(ink, height: 640, now)
+                    }
                 }
+                .onChange(of: ctx.date) { heard.listen(seq, model, ProcessInfo.processInfo.systemUptime, window: window) }
             }
         }
     }

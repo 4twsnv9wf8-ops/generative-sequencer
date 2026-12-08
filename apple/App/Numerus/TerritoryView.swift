@@ -288,10 +288,12 @@ struct TerritoryView: View {
     }
     private func lift(_ L: TerritoryLayout) {
         if !feel.usedTwo, let p = feel.pen.last, let to = feel.magnet(L, p) { send(to) }   // a tap
-        feel.lifted = ProcessInfo.processInfo.systemUptime
+        let at = ProcessInfo.processInfo.systemUptime
+        feel.lifted = at
         feel.two = false
         feel.ringShown = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { if feel.lifted != nil { moving = false } }
+        // the fade ends this stroke only: a later stroke, lifted since, keeps its own full fade
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { if feel.lifted == at { moving = false } }
     }
     /// Two fingers: spreading goes out a terrace at a time, pinching comes back towards Home; turning walks round
     /// the terrace, through the places where two directions meet.
