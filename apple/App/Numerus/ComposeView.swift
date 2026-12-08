@@ -602,6 +602,7 @@ final class ComposeModel: ObservableObject {
             transit = nil; heldOut = []; bridge = nil
             wear = nil
             territoryOpen = nil; territoryEntry = nil; territoryUndo = []; loopSection = nil
+            pulseOpen = nil; pulseEntry = nil; pulseUndo = []; pulseLands = [:]
             lineLane = 0
             livedBars = [:]
             lineChanging = []
@@ -650,6 +651,12 @@ final class ComposeModel: ObservableObject {
     /// The territory open (docs/TERRITORY.md): its section, as the section was when entered (for Back), the places
     /// left (for Undo), the place last asked for and the one sounding. While it is open the section loops.
     @Published var territoryOpen: Int?
+    // the Pulse surface (PulseView): the player whose rings are open, its layers as they were, each edit's undo,
+    // and for a layer whose breath was drawn, the beat at which it lands
+    @Published var pulseOpen: Int?
+    var pulseEntry: [PulseLayer]?
+    @Published var pulseUndo: [[PulseLayer]] = []
+    var pulseLands: [Int: Double] = [:]
     var contextAsk = 0                   // the latest "Hear it in context", so an earlier one waiting to restart gives way
     var territoryEntry: Section?
     @Published var territoryUndo: [[Int]] = []
@@ -2819,6 +2826,7 @@ private struct PulsePanel: View {
                 }
                 .fixedSize()
                 Text(summary(ls)).font(Typeface.text(14)).foregroundStyle(c.quiet).accessibilityIdentifier("pulse.summary")
+                Chip(text: "The rings", on: false) { model.pulseRings(id) }.fixedSize()
                 row("Division") {
                     ForEach(Pulse.divisions.indices, id: \.self) { i in
                         Chip(text: Pulse.divisions[i].name, on: l.division == i) { edit(k) { $0.division = i } }
@@ -2873,14 +2881,23 @@ private struct PulsePanel: View {
                                 Chip(text: ["Light", "Medium", "Deep"][i], on: l.depth == i) { edit(k) { $0.depth = i } }
                             }
                         }
-                        row("It moves") {
-                            Chip(text: "Loudness", on: !l.onGate) { edit(k) { $0.onGate = false } }
-                            Chip(text: "Length", on: l.onGate) { edit(k) { $0.onGate = true } }
+                    }
+                    row("It moves") {
+                        ForEach(Pulse.destinations.indices, id: \.self) { i in
+                            Chip(text: Pulse.destinations[i], on: l.destination == i) { edit(k) { $0.moves = i; $0.onGate = i == 1 } }
                         }
                     }
                 }
                 if ls.count > 1 {
                     row("Begins later by (pulses)") {
+                        if k > 0, case let cells = Pulse.figures[min(Pulse.figures.count - 1, max(0, ls[0].figure))].cells, let off = Pulse.interlock(cells) {
+                            let n = cells.count
+                            // the Six Pianos texture: layer 1's figure, on its pulse, begun where it fills layer 1's rests
+                            let on = l.division == ls[0].division && l.figure == ls[0].figure && l.offset == (ls[0].offset + off) % n
+                            Chip(text: "Interlock with layer 1", on: on) {
+                                edit(k) { $0.division = ls[0].division; $0.figure = ls[0].figure; $0.offset = (ls[0].offset + off) % n }
+                            }
+                        }
                         ForEach(0..<8, id: \.self) { n in
                             Chip(text: "\(n)", on: l.offset == n) { edit(k) { $0.offset = n } }
                         }
@@ -2890,6 +2907,9 @@ private struct PulsePanel: View {
                     Chip(text: "Held", on: p.heldThrough) { set { $0.pulseHeld = true } }
                     Chip(text: "This arrangement only", on: !p.heldThrough) { set { $0.pulseHeld = false } }
                 }
+            }
+            .fullScreenCover(isPresented: Binding(get: { model.pulseOpen == id }, set: { if !$0 && model.pulseOpen == id { model.pulseBack(seq) } })) {
+                PulseView().environmentObject(seq).environmentObject(model)
             }
         }
     }
@@ -6138,6 +6158,40 @@ extension ComposeModel {
         territorySent = [x, y]
     }
     func territoryHome(_ seq: Sequencer) { territoryMove(0, 0, seq) }
+    // --- the Pulse surface ---------------------------------------------------------------------------------------
+    func pulseRings(_ id: Int) {
+        guard let p = player(id), p.technique == .pulse else { return }
+        pulseEntry = p.layers; pulseUndo = []; pulseLands = [:]
+        pulseOpen = id
+    }
+    /// An edit to the layers from the rings: written at the next bar line, and one Undo. `landing`: a layer whose
+    /// drawn breath shows in vermilion until it sounds.
+    func pulseEdit(_ seq: Sequencer, landing: Int? = nil, _ f: (inout [PulseLayer]) -> Void) {
+        guard let id = pulseOpen, let p = player(id) else { return }
+        var x = p.layers
+        f(&x)
+        guard x != p.layers else { return }
+        pulseUndo.append(p.layers)
+        if let k = landing, seq.state.playing {
+            let bpb = Double(max(1, seq.state.beatsPerBar))
+            pulseLands[k] = (floor(seq.state.positionBeats / bpb) + 1) * bpb
+        }
+        set(id, seq) { $0.pulseLayers = x }
+    }
+    func pulseLanding(_ k: Int, _ pos: Double) -> Bool { pulseLands[k].map { pos < $0 } ?? false }
+    func pulseUndoEdit(_ seq: Sequencer) {
+        guard let id = pulseOpen, let before = pulseUndo.popLast() else { return }
+        pulseLands = [:]
+        set(id, seq) { $0.pulseLayers = before }
+    }
+    /// Back to Arrange with the layers as they were when the rings were opened.
+    func pulseBack(_ seq: Sequencer) {
+        if let id = pulseOpen, let e = pulseEntry, player(id)?.layers != e { set(id, seq) { $0.pulseLayers = e } }
+        pulseClose()
+    }
+    func pulseKeep() { pulseClose() }
+    private func pulseClose() { pulseOpen = nil; pulseEntry = nil; pulseUndo = []; pulseLands = [:] }
+
     func territoryUndoMove(_ seq: Sequencer) {
         guard let p = territoryUndo.popLast() else { return }
         territoryMove(p[0], p[1], seq, remember: false)

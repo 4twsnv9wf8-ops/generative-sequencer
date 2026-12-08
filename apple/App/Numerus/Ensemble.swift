@@ -174,12 +174,15 @@ enum EnsembleScene {
             scene["delay"] = ["time": "\(d.delayTime)/16", "feedback": 0.45, "level": 0.65, "voices": sent.map { "p\($0.id)" }]
         }
         var mod = modulation(relations, players, written: Set(voices.compactMap { $0["id"] as? String })) ?? ["sources": [Any](), "routes": [Any]()]
+        var cc: [Any] = []
         for p in players where p.technique == .pulse {
             let b = Pulse.breaths(p)
             mod["sources"] = (mod["sources"] as? [Any] ?? []) + b.sources
             mod["routes"] = (mod["routes"] as? [Any] ?? []) + b.routes
+            cc += b.cc
         }
-        if !((mod["routes"] as? [Any]) ?? []).isEmpty { scene["modulation"] = mod }
+        if !((mod["routes"] as? [Any]) ?? []).isEmpty || !cc.isEmpty { scene["modulation"] = mod }
+        if !cc.isEmpty { scene["cc"] = cc }
         if !automation.isEmpty { scene["automation"] = automation }
         guard let d = try? JSONSerialization.data(withJSONObject: scene, options: [.sortedKeys]) else { return "{}" }
         return String(decoding: d, as: UTF8.self)
@@ -403,6 +406,8 @@ struct PulseLayer: Codable, Equatable {
     var onGate = false                   // the breath lengthens and shortens the notes, else it swells and fades them
     var offset = 0                       // its figure begun this many pulses later (interlock)
     var drawn: [[Double]]?               // a breath drawn by hand: [[at, value], …], in place of the shape
+    var moves: Int?                      // where the breath goes (Pulse.destinations); none written: as onGate says
+    var destination: Int { moves ?? (onGate ? 1 : 0) }
 }
 
 enum Pulse {
@@ -470,18 +475,41 @@ enum Pulse {
     }
 
     /// Each layer's breath: a drawn source of its own length, routed to that layer's voice alone.
-    static func breaths(_ p: Player) -> (sources: [Any], routes: [Any]) {
-        var s: [Any] = [], r: [Any] = []
+    /// Where a breath goes: on the notes (their loudness or length), or to the synth as a controller on the
+    /// layer's own channel, so a sound can swell between and under its attacks.
+    static let destinations = ["Loudness", "Length", "Expression (CC 11)", "Breath (CC 2)", "Volume (CC 7)", "Pressure"]
+    static let controllers = [2: 11, 3: 2, 4: 7]
+    /// The offset (1 … 7 pulses) at which a figure best fills its own rests: the fewest notes together, then the
+    /// smallest. Nil for a figure without rests.
+    static func interlock(_ cells: [Int]) -> Int? {
+        let n = cells.count
+        guard n > 1, cells.contains(0) else { return nil }
+        return (1..<min(8, n)).min { a, b in
+            let oa = (0..<n).filter { cells[$0] != 0 && cells[(($0 - a) % n + n) % n] != 0 }.count
+            let ob = (0..<n).filter { cells[$0] != 0 && cells[(($0 - b) % n + n) % n] != 0 }.count
+            return oa != ob ? oa < ob : a < b
+        }
+    }
+    static func breaths(_ p: Player) -> (sources: [Any], routes: [Any], cc: [Any]) {
+        var s: [Any] = [], r: [Any] = [], cc: [Any] = []
         for (k, l) in p.layers.enumerated() {
             let pts = l.drawn ?? breathShapes[min(breathShapes.count - 1, max(0, l.breath))].points
             guard !pts.isEmpty else { continue }
             let d = divisions[min(divisions.count - 1, max(0, l.division))]
             s.append(["id": breathId(p.id, k), "shape": "drawn", "period": duration(max(2, l.breathPulses), d), "points": pts])
             let deep = min(2, max(0, l.depth))
-            r.append(["from": breathId(p.id, k), "to": l.onGate ? "gate" : "velocity", "voice": voiceId(p.id, k),
-                      "depth": l.onGate ? [0.05, 0.1, 0.16][deep] : [0.12, 0.22, 0.32][deep]])
+            switch l.destination {
+            case 0, 1:
+                r.append(["from": breathId(p.id, k), "to": l.destination == 1 ? "gate" : "velocity", "voice": voiceId(p.id, k),
+                          "depth": l.destination == 1 ? [0.05, 0.1, 0.16][deep] : [0.12, 0.22, 0.32][deep]])
+            default:                                                             // a controller, thinned to 30 a second
+                let range = [[80, 120], [55, 124], [30, 127]][deep]
+                var lane: [String: Any] = ["from": breathId(p.id, k), "voice": voiceId(p.id, k), "range": range, "rate": 30]
+                if let n = controllers[l.destination] { lane["cc"] = n } else { lane["type"] = "pressure" }
+                cc.append(lane)
+            }
         }
-        return (s, r)
+        return (s, r, cc)
     }
 }
 

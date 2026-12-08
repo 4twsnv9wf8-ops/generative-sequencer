@@ -619,6 +619,73 @@ final class NumerusUITests: XCTestCase {
         tap("Stop")
     }
 
+    /// The Pulse surface: a tap on a ring moves it to the next division; a stroke round it draws its breath; Undo
+    /// takes the stroke back; Keep keeps what was drawn; Back lets go of what was tried.
+    func testPulseRings() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Pulse")
+        XCTAssertTrue(app.staticTexts["pulse.summary"].firstMatch.waitForExistence(timeout: 5), "no Pulse settings")
+        tap("The rings")
+        let ring = app.descendants(matching: .any)["pulse.ring.0"].firstMatch
+        let centre = app.descendants(matching: .any)["pulse.centre"].firstMatch
+        let layer = app.staticTexts["pulse.layer.0"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 5), "no rings")
+        XCTAssertTrue(layer.label.contains("eighths"), layer.label)
+        ring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        expectation(for: NSPredicate(format: "label CONTAINS 'triplet eighths'"), evaluatedWith: layer)
+        waitForExpectations(timeout: 3)
+        // a stroke from the top of the ring a sixth of the way round it, bowing out
+        func stroke() {
+            let o = app.coordinate(withNormalizedOffset: .zero)
+            let c = CGPoint(x: centre.frame.midX, y: centre.frame.midY)
+            let r = c.y - ring.frame.midY
+            func at(_ f: Double, _ out: Double) -> XCUICoordinate {
+                let a = f * 2 * .pi - .pi / 2, rr = Double(r) * (1 + out)
+                return o.withOffset(CGVector(dx: Double(c.x) + rr * cos(a), dy: Double(c.y) + rr * sin(a)))
+            }
+            at(0.02, -0.06).press(forDuration: 0.05, thenDragTo: at(0.18, 0.06), withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        stroke()
+        expectation(for: NSPredicate(format: "label CONTAINS 'drawn'"), evaluatedWith: layer)
+        waitForExpectations(timeout: 3)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-pulse-rings.png"))
+        app.buttons["pulse.undo"].firstMatch.tap()
+        expectation(for: NSPredicate(format: "NOT (label CONTAINS 'drawn')"), evaluatedWith: layer)
+        waitForExpectations(timeout: 3)
+        stroke()
+        expectation(for: NSPredicate(format: "label CONTAINS 'drawn'"), evaluatedWith: layer)
+        waitForExpectations(timeout: 3)
+        app.buttons["pulse.keep"].firstMatch.tap()
+        XCTAssertTrue(button("Drawn").waitForExistence(timeout: 5), "the drawn breath was not kept")
+        XCTAssertTrue(button("Triplet eighths").isSelected)
+        // Back: what was tried is let go
+        tap("The rings")
+        XCTAssertTrue(ring.waitForExistence(timeout: 5))
+        ring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        expectation(for: NSPredicate(format: "label CONTAINS 'sixteenths'"), evaluatedWith: layer)
+        waitForExpectations(timeout: 3)
+        app.buttons["pulse.back"].firstMatch.tap()
+        XCTAssertTrue(button("Triplet eighths").waitForExistence(timeout: 5))
+        XCTAssertTrue(button("Triplet eighths").isSelected, "Back kept the division tried")
+        // the breath on a controller; a second layer interlocked with the first
+        tap("Expression (CC 11)")
+        XCTAssertTrue(button("Expression (CC 11)").isSelected)
+        tap("Two and a rest")
+        tap("Add a layer")
+        XCTAssertTrue(button("Layer 2").waitForExistence(timeout: 3))
+        tap("Interlock with layer 1")
+        XCTAssertTrue(button("Interlock with layer 1").isSelected)
+        XCTAssertTrue(button("1").isSelected, "not begun where it fills the rests")
+        sleep(3)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused the drawn breath: \(app.staticTexts["compose.error"].firstMatch.label)")
+    }
+
     /// A held Pulse belongs to the piece: an arrangement kept without it brings it along; switched to this
     /// arrangement only, it goes with the arrangement.
     func testPulseHeld() {

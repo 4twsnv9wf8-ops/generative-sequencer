@@ -250,3 +250,34 @@ TEST_CASE("pulse: held through the piece: the same Pulse in the next section pla
         CHECK(got == want);                                            // and the Pulse, breath and all, never noticed
     }
 }
+
+TEST_CASE("pulse: a breath on a controller: CC 11 on the layer's channel, swelling and fading, thinned, while the notes stay as written") {
+    // EnsembleScene's Pulse with "It moves: Expression (CC 11)": the drawn source, no route, a cc lane on the voice
+    const std::string text = scene(R"({ "id": "p60", "engine": "isorhythm", "step": "1/8", "steady": true, "mono": true, "gate": 0.45,
+        "channel": 15, "register": "A3", "range": ["A0", "C8"], "velocity": [84, 84], "chordFollow": "key",
+        "isorhythm": { "color": [0], "talea": [1] } })",
+        R"(, "modulation": { "sources": [ { "id": "b60l0", "shape": "drawn", "period": "32/8", "points": [[0, -1], [0.5, 1]] } ] },
+        "cc": [ { "from": "b60l0", "voice": "p60", "cc": 11, "range": [55, 124], "rate": 30 } ])");
+    SceneConfig sc = parse(text);
+    Engine e; std::string err;
+    REQUIRE(e.prepare(sc, &err));
+    e.start();
+    const auto ev = renderRange(e, 8 * kBar);
+    std::vector<std::pair<MusicalTime, int>> cc;
+    std::set<int> vels;
+    int notes = 0;
+    for (const auto& x : ev) {
+        if ((x.status & 0xF0) == 0xB0 && x.d1 == 11) { CHECK_EQ(x.status & 15, 14); cc.push_back({x.time, x.d2}); }
+        if ((x.status & 0xF0) == 0x90 && x.d2 > 0) { ++notes; vels.insert(x.d2); }
+    }
+    CHECK_EQ(notes, 64);                                              // every eighth, as written
+    CHECK(vels.size() == 1);                                         // the breath is not on the attacks
+    REQUIRE(cc.size() > 20u);
+    int lo = 127, hi = 0;
+    for (auto [t, v] : cc) { lo = std::min(lo, v); hi = std::max(hi, v); }
+    std::printf("  CC 11: %zu values over 8 bars, %d … %d\n", cc.size(), lo, hi);
+    CHECK(lo <= 60);
+    CHECK(hi >= 118);
+    // 30 a second at most: 8 bars at 120 are 16 seconds
+    CHECK(cc.size() <= 16u * 30u + 2u);
+}

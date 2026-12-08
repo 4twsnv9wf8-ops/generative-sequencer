@@ -1,4 +1,4 @@
-# Pulse (agreed design; steps 1–3 built)
+# Pulse (built)
 
 Pulse is a player technique inspired by Reich (*Music for 18 Musicians*, *Six Pianos*, *Music for Mallet Instruments, Voices and Organ*). Its job is to hold a persistent rhythmic presence while other players, phrases and harmonies change around it. Two kinds of time run together:
 - a mechanically regular pulse;
@@ -87,10 +87,22 @@ A full-screen surface in the ink language:
 - pinch to change a layer's breath length, turn to offset (interlock), tap to change its division;
 - Back, Undo, Keep, as on the Territory.
 
+As built (`PulseView.swift`, opened by "The rings" on the Pulse panel):
+- A turn of each ring is one bar; its marks are the layer's pulses in the bar, a dot where the figure rests, heavier on an accent. A mark's length is the breath at the moment that pulse sounds, so the lengths change from bar to bar as the breath moves. A hand shows where the bar is.
+- Round the outside of each ring, a hairline draws the breath's whole shape (a whole turn is the whole breath), with a point where the breath is now.
+- A stroke that starts on a ring shapes its breath: its place round the ring is the place in the breath, and how far in or out of the ring it goes is the breath's value. It is gathered into at most 32 points. The stroke and the shape show in vermilion until the next bar line, where the edit is written, like every edit. **Deviation from the design:** it lands at the next bar line, not at the start of the next breath. The breath keeps its phase, so the new shape takes over mid-breath without a jump in time.
+- A tap on a ring moves it to the next division. Two fingers on a ring: spreading lengthens the breath (a step of the breath lengths per 1.35×), pinching shortens it; turning begins the layer later or sooner, a pulse per pulse-width of the ring.
+- Back restores the layers as they were when the rings were opened; Undo takes back one edit; Keep keeps them.
+
+## CC breath and interlock (as built)
+
+- **It moves:** Loudness, Length, Expression (CC 11), Breath (CC 2), Volume (CC 7) or Pressure. For a controller the layer's breath source has no route; a `cc` lane on the layer's voice (its port and channel, silent while muted) sends it at most 30 times a second, over 80–120, 55–124 or 30–127 for Light, Medium and Deep. The notes keep their written velocity. A core test checks CC 11 on the channel, its swing, the rate and the untouched attacks.
+- **Interlock with layer 1** (layers 2 and 3): the layer takes layer 1's division and figure, begun at the offset where the figure best fills its own rests (the fewest notes together, then the smallest offset). With a figure that has no rests, it is not offered.
+
 ## Order of work
 
 1. `ModShape::Drawn` and the `steady` flag, with tests. **Built.**
 2. The Pulse player compiled to existing engines, one layer, then three, with divisions. **Built.**
 3. Held through the piece. **Built.**
-4. The surface.
-5. CC breath and interlock.
+4. The surface. **Built.**
+5. CC breath and interlock. **Built.**
