@@ -145,6 +145,13 @@ struct Player: Identifiable, Equatable, Codable {
     }
 }
 
+/// What an arrangement (and so its sections) has in place of the piece's chords (docs/SECTION_HARMONY.md). Nil, where
+/// this is held, means the piece's chords: every piece, arrangement, section and passage made before reads so.
+enum OwnChords: Codable, Equatable {
+    case own([ChordSpan])      // its own progression, in its own key: a replacement, or a copy of the piece's changed
+    case keyOnly               // no written chords: the key alone
+}
+
 /// One chord of the progression written on Line (docs/STARTING_POINTS.md §4, §10): the chord, as the engine reads it
 /// ("1" … "7" the scale's own, "bVII", "V7" …), its length, and, if the musician says, its shape, inversion and
 /// bass; what is not said, voice leading decides. Numerals are relative to the key, so a key move moves them.

@@ -1,0 +1,4311 @@
+{
+  "date" : "1970-01-01T00:00:00Z",
+  "id" : "00000000-0000-0000-0000-000000000000",
+  "key" : "A aeolian",
+  "name" : "Sections",
+  "players" : 5,
+  "saved" : {
+    "arrangements" : [
+      {
+        "date" : "2026-12-08T22:50:49Z",
+        "id" : "7BDF9952-9E3B-4740-B185-FE5F82525258",
+        "name" : "A",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 8,
+              "character" : 0,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 0,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 83
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3120,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 76
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6960,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 73
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 79
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8640,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 240,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8880,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9840,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10320,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11040,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 84
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14640,
+                    "degree" : -1,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 75
+                  }
+                ],
+                "shape" : 765231709,
+                "surface" : 261233303
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 1,
+              "muted" : false,
+              "name" : "Chords",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 13,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "Ostinato",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 8,
+              "tint" : 0,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 15,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 60,
+              "muted" : false,
+              "name" : "Pulse",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "pulseLayers" : [
+                {
+                  "accent" : 4,
+                  "breath" : 1,
+                  "breathPulses" : 32,
+                  "depth" : 1,
+                  "division" : 0,
+                  "figure" : 0,
+                  "octave" : 0,
+                  "offset" : 0,
+                  "onGate" : false,
+                  "pitches" : 2,
+                  "voicing" : 0
+                }
+              ],
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 12,
+              "tint" : 0,
+              "writtenChannel" : 15
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "Phase",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 4,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 3,
+          "tempo" : 80,
+          "tonic" : 9
+        }
+      },
+      {
+        "date" : "2026-12-08T22:50:49Z",
+        "id" : "3D900700-4F1F-465D-BA48-181AD7E8D494",
+        "name" : "B",
+        "saved" : {
+          "beats" : 4,
+          "chords" : {
+            "own" : {
+              "_0" : [
+                {
+                  "beats" : 8,
+                  "id" : "8BBF583F-113D-4956-B5AD-4420575A67AB",
+                  "symbol" : "1"
+                },
+                {
+                  "beats" : 8,
+                  "id" : "83B14369-A42C-4BA6-B4D5-2904105D0B61",
+                  "symbol" : "7"
+                }
+              ]
+            }
+          },
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 8,
+              "character" : 0,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 0,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 83
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3120,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 76
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6960,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 73
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 79
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8640,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 240,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8880,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9840,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10320,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11040,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 84
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14640,
+                    "degree" : -1,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 75
+                  }
+                ],
+                "shape" : 765231709,
+                "surface" : 261233303
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 1,
+              "muted" : false,
+              "name" : "Chords",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 13,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "Ostinato",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 8,
+              "tint" : 0,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 15,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 60,
+              "muted" : false,
+              "name" : "Pulse",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "pulseLayers" : [
+                {
+                  "accent" : 4,
+                  "breath" : 1,
+                  "breathPulses" : 32,
+                  "depth" : 1,
+                  "division" : 0,
+                  "figure" : 0,
+                  "octave" : 0,
+                  "offset" : 0,
+                  "onGate" : false,
+                  "pitches" : 2,
+                  "voicing" : 0
+                }
+              ],
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 12,
+              "tint" : 0,
+              "writtenChannel" : 15
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "Phase",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 4,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 3,
+          "tempo" : 80,
+          "tonic" : 9
+        }
+      },
+      {
+        "date" : "2026-12-08T22:50:49Z",
+        "id" : "00C2418B-B6BD-49E5-82D9-1088A5E43DEF",
+        "name" : "C",
+        "saved" : {
+          "beats" : 4,
+          "chords" : {
+            "own" : {
+              "_0" : [
+                {
+                  "bass" : 0,
+                  "beats" : 16,
+                  "id" : "04A2C8A3-31C6-41A8-823F-527CEB2E580D",
+                  "symbol" : "1"
+                }
+              ]
+            }
+          },
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 8,
+              "character" : 0,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 0,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 83
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3120,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 76
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6960,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 73
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 79
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8640,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 240,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8880,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9840,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10320,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11040,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 84
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14640,
+                    "degree" : -1,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 75
+                  }
+                ],
+                "shape" : 765231709,
+                "surface" : 261233303
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 1,
+              "muted" : false,
+              "name" : "Chords",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 13,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "Ostinato",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 8,
+              "tint" : 0,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 15,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 60,
+              "muted" : false,
+              "name" : "Pulse",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "pulseLayers" : [
+                {
+                  "accent" : 4,
+                  "breath" : 1,
+                  "breathPulses" : 32,
+                  "depth" : 1,
+                  "division" : 0,
+                  "figure" : 0,
+                  "octave" : 0,
+                  "offset" : 0,
+                  "onGate" : false,
+                  "pitches" : 2,
+                  "voicing" : 0
+                }
+              ],
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 12,
+              "tint" : 0,
+              "writtenChannel" : 15
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "Phase",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 4,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 3,
+          "tempo" : 80,
+          "tonic" : 9
+        }
+      }
+    ],
+    "beats" : 4,
+    "direction" : {
+      "at" : [
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ],
+      "lanes" : [
+
+      ]
+    },
+    "form" : [
+      {
+        "bars" : 8,
+        "from" : "A",
+        "id" : "CFAD6F4D-813F-4562-8F90-75C398B990A4",
+        "name" : "A",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 8,
+              "character" : 0,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 0,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 83
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3120,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 76
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6960,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 73
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 79
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8640,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 240,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8880,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9840,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10320,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11040,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 84
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14640,
+                    "degree" : -1,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 75
+                  }
+                ],
+                "shape" : 765231709,
+                "surface" : 261233303
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 1,
+              "muted" : false,
+              "name" : "Chords",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 13,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "Ostinato",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 8,
+              "tint" : 0,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 15,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 60,
+              "muted" : false,
+              "name" : "Pulse",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "pulseLayers" : [
+                {
+                  "accent" : 4,
+                  "breath" : 1,
+                  "breathPulses" : 32,
+                  "depth" : 1,
+                  "division" : 0,
+                  "figure" : 0,
+                  "octave" : 0,
+                  "offset" : 0,
+                  "onGate" : false,
+                  "pitches" : 2,
+                  "voicing" : 0
+                }
+              ],
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 12,
+              "tint" : 0,
+              "writtenChannel" : 15
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "Phase",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 4,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 3,
+          "tempo" : 80,
+          "tonic" : 9
+        },
+        "transition" : 0
+      },
+      {
+        "bars" : 8,
+        "from" : "B",
+        "id" : "D3E57C7F-6E12-4188-99CC-777ADF791FC7",
+        "name" : "B",
+        "saved" : {
+          "beats" : 4,
+          "chords" : {
+            "own" : {
+              "_0" : [
+                {
+                  "beats" : 8,
+                  "id" : "8BBF583F-113D-4956-B5AD-4420575A67AB",
+                  "symbol" : "1"
+                },
+                {
+                  "beats" : 8,
+                  "id" : "83B14369-A42C-4BA6-B4D5-2904105D0B61",
+                  "symbol" : "7"
+                }
+              ]
+            }
+          },
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 8,
+              "character" : 0,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 0,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 83
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3120,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 76
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6960,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 73
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 79
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8640,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 240,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8880,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9840,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10320,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11040,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 84
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14640,
+                    "degree" : -1,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 75
+                  }
+                ],
+                "shape" : 765231709,
+                "surface" : 261233303
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 1,
+              "muted" : false,
+              "name" : "Chords",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 13,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "Ostinato",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 8,
+              "tint" : 0,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 15,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 60,
+              "muted" : false,
+              "name" : "Pulse",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "pulseLayers" : [
+                {
+                  "accent" : 4,
+                  "breath" : 1,
+                  "breathPulses" : 32,
+                  "depth" : 1,
+                  "division" : 0,
+                  "figure" : 0,
+                  "octave" : 0,
+                  "offset" : 0,
+                  "onGate" : false,
+                  "pitches" : 2,
+                  "voicing" : 0
+                }
+              ],
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 12,
+              "tint" : 0,
+              "writtenChannel" : 15
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "Phase",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 4,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 3,
+          "tempo" : 80,
+          "tonic" : 9
+        },
+        "transition" : 0
+      },
+      {
+        "bars" : 8,
+        "from" : "C",
+        "id" : "2DFD99C0-96B8-460F-A3BF-297212F7300D",
+        "name" : "C",
+        "saved" : {
+          "beats" : 4,
+          "chords" : {
+            "own" : {
+              "_0" : [
+                {
+                  "bass" : 0,
+                  "beats" : 16,
+                  "id" : "04A2C8A3-31C6-41A8-823F-527CEB2E580D",
+                  "symbol" : "1"
+                }
+              ]
+            }
+          },
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 8,
+              "character" : 0,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 0,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 83
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3120,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 76
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6960,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 73
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 79
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8640,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 240,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8880,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9840,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10320,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11040,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 84
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14640,
+                    "degree" : -1,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 75
+                  }
+                ],
+                "shape" : 765231709,
+                "surface" : 261233303
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 1,
+              "muted" : false,
+              "name" : "Chords",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 13,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "Ostinato",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 8,
+              "tint" : 0,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 15,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 60,
+              "muted" : false,
+              "name" : "Pulse",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "pulseLayers" : [
+                {
+                  "accent" : 4,
+                  "breath" : 1,
+                  "breathPulses" : 32,
+                  "depth" : 1,
+                  "division" : 0,
+                  "figure" : 0,
+                  "octave" : 0,
+                  "offset" : 0,
+                  "onGate" : false,
+                  "pitches" : 2,
+                  "voicing" : 0
+                }
+              ],
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 12,
+              "tint" : 0,
+              "writtenChannel" : 15
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "Phase",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 4,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 3,
+          "tempo" : 80,
+          "tonic" : 9
+        },
+        "transition" : 0
+      },
+      {
+        "bars" : 8,
+        "from" : "A",
+        "id" : "53F7638F-E6F3-4F16-BECA-14871EDA7F32",
+        "name" : "A 2",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 8,
+              "character" : 0,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 0,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 83
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3120,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 76
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6960,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 73
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 79
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8640,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 240,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8880,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 78
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9840,
+                    "degree" : 10,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 67
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10320,
+                    "degree" : 7,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11040,
+                    "degree" : 5,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 77
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 4,
+                    "gate" : 950,
+                    "len" : 960,
+                    "vel" : 84
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 950,
+                    "len" : 480,
+                    "vel" : 74
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14640,
+                    "degree" : -1,
+                    "gate" : 950,
+                    "len" : 720,
+                    "vel" : 75
+                  }
+                ],
+                "shape" : 765231709,
+                "surface" : 261233303
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 1,
+              "muted" : false,
+              "name" : "Chords",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 13,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "Ostinato",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 8,
+              "tint" : 0,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 15,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 60,
+              "muted" : false,
+              "name" : "Pulse",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "pulseLayers" : [
+                {
+                  "accent" : 4,
+                  "breath" : 1,
+                  "breathPulses" : 32,
+                  "depth" : 1,
+                  "division" : 0,
+                  "figure" : 0,
+                  "octave" : 0,
+                  "offset" : 0,
+                  "onGate" : false,
+                  "pitches" : 2,
+                  "voicing" : 0
+                }
+              ],
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 12,
+              "tint" : 0,
+              "writtenChannel" : 15
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "Phase",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 4,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 3,
+          "tempo" : 80,
+          "tonic" : 9
+        },
+        "transition" : 0
+      }
+    ],
+    "formEnd" : "stay",
+    "keyMotion" : {
+      "ambiguity" : 0,
+      "distance" : 0,
+      "pull" : 50,
+      "rehear" : 0
+    },
+    "keyMoves" : false,
+    "keyPedal" : 0,
+    "keyRate" : 8,
+    "lanes" : [
+      {
+        "bars" : 8,
+        "character" : 0,
+        "history" : [
+
+        ],
+        "kind" : 0,
+        "phrase" : {
+          "bar" : 1920,
+          "character" : 0,
+          "kind" : 0,
+          "length" : 15360,
+          "notes" : [
+            {
+              "alter" : 0,
+              "at" : 0,
+              "degree" : 4,
+              "gate" : 950,
+              "len" : 960,
+              "vel" : 83
+            },
+            {
+              "alter" : 0,
+              "at" : 1920,
+              "degree" : 2,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 77
+            },
+            {
+              "alter" : 0,
+              "at" : 3120,
+              "degree" : 2,
+              "gate" : 950,
+              "len" : 720,
+              "vel" : 78
+            },
+            {
+              "alter" : 0,
+              "at" : 3840,
+              "degree" : 5,
+              "gate" : 950,
+              "len" : 960,
+              "vel" : 76
+            },
+            {
+              "alter" : 0,
+              "at" : 5760,
+              "degree" : 2,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 72
+            },
+            {
+              "alter" : 0,
+              "at" : 6960,
+              "degree" : 5,
+              "gate" : 950,
+              "len" : 720,
+              "vel" : 73
+            },
+            {
+              "alter" : 0,
+              "at" : 7680,
+              "degree" : 5,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 79
+            },
+            {
+              "alter" : 0,
+              "at" : 8160,
+              "degree" : 7,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 67
+            },
+            {
+              "alter" : 0,
+              "at" : 8640,
+              "degree" : 10,
+              "gate" : 950,
+              "len" : 240,
+              "vel" : 74
+            },
+            {
+              "alter" : 0,
+              "at" : 8880,
+              "degree" : 10,
+              "gate" : 950,
+              "len" : 960,
+              "vel" : 78
+            },
+            {
+              "alter" : 0,
+              "at" : 9840,
+              "degree" : 10,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 67
+            },
+            {
+              "alter" : 0,
+              "at" : 10320,
+              "degree" : 7,
+              "gate" : 950,
+              "len" : 720,
+              "vel" : 71
+            },
+            {
+              "alter" : 0,
+              "at" : 11040,
+              "degree" : 5,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 77
+            },
+            {
+              "alter" : 0,
+              "at" : 11520,
+              "degree" : 4,
+              "gate" : 950,
+              "len" : 960,
+              "vel" : 84
+            },
+            {
+              "alter" : 0,
+              "at" : 13440,
+              "degree" : 1,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 74
+            },
+            {
+              "alter" : 0,
+              "at" : 14640,
+              "degree" : -1,
+              "gate" : 950,
+              "len" : 720,
+              "vel" : 75
+            }
+          ],
+          "shape" : 765231709,
+          "surface" : 261233303
+        },
+        "player" : 0,
+        "process" : {
+          "auto" : false,
+          "direction" : 1,
+          "kind" : 0,
+          "level" : 0,
+          "repeats" : 2,
+          "seed" : 0,
+          "turnBack" : true
+        }
+      }
+    ],
+    "nextId" : 4,
+    "piece" : "Sections",
+    "players" : [
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 1,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 0,
+        "lane" : 0,
+        "muted" : false,
+        "name" : "Melody",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 0,
+        "tint" : 0,
+        "writtenChannel" : 1
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 2,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 1,
+        "muted" : false,
+        "name" : "Chords",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 13,
+        "tint" : 0,
+        "writtenChannel" : 2
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 3,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 2,
+        "muted" : false,
+        "name" : "Ostinato",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 8,
+        "tint" : 0,
+        "writtenChannel" : 3
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 15,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 60,
+        "muted" : false,
+        "name" : "Pulse",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "pulseLayers" : [
+          {
+            "accent" : 4,
+            "breath" : 1,
+            "breathPulses" : 32,
+            "depth" : 1,
+            "division" : 0,
+            "figure" : 0,
+            "octave" : 0,
+            "offset" : 0,
+            "onGate" : false,
+            "pitches" : 2,
+            "voicing" : 0
+          }
+        ],
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 12,
+        "tint" : 0,
+        "writtenChannel" : 15
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 4,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 3,
+        "muted" : false,
+        "name" : "Phase",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 4,
+        "tint" : 0,
+        "writtenChannel" : 4
+      }
+    ],
+    "progression" : [
+      {
+        "beats" : 8,
+        "id" : "93829077-EBA5-4BD6-A939-A2312E568BCF",
+        "symbol" : "1"
+      },
+      {
+        "beats" : 8,
+        "id" : "1ACD56ED-3EA3-4C8C-9190-1A5B32005A83",
+        "symbol" : "6"
+      },
+      {
+        "beats" : 8,
+        "id" : "2558BCB6-C6D5-4035-A458-C8524F0E242F",
+        "symbol" : "4"
+      },
+      {
+        "beats" : 8,
+        "id" : "9AFBCA9E-B26F-4933-9618-20EE9BF2FFD1",
+        "symbol" : "5"
+      }
+    ],
+    "relations" : [
+
+    ],
+    "scale" : "aeolian",
+    "selected" : 3,
+    "tempo" : 80,
+    "tonic" : 9
+  },
+  "tempo" : 80
+}

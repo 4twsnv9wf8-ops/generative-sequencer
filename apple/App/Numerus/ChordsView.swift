@@ -14,7 +14,8 @@ struct ChordsSurface: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let p = model.progression, !p.isEmpty {
+            if showsOwner { owner }
+            if let p = model.chords, !p.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .bottom, spacing: 0) {
                         ForEach(Array(p.enumerated()), id: \.element.id) { i, ch in card(i, ch) }
@@ -29,17 +30,62 @@ struct ChordsSurface: View {
                 HStack(spacing: 22) {
                     word("Undo", "chords.undo", enabled: !model.progressionUndo.isEmpty) { model.undoChords(seq); chosen = nil }
                     word("Begin again from…", "chords.again") { starting.toggle() }
-                    word("No chords", "chords.clear") { model.setChords(nil, seq); chosen = nil }
                     Spacer()
                 }
                 if starting { startingList }
+            } else if model.chordsOwner == .keyOnly {
+                HStack(spacing: 22) {
+                    word("Undo", "chords.undo", enabled: !model.progressionUndo.isEmpty) { model.undoChords(seq); chosen = nil }
+                    Spacer()
+                }
             } else {
                 Text("No chords written. Begin from one of these, then change any chord, its length, its inversion or its bass.")
                     .font(Typeface.text(16)).foregroundStyle(c.ink).fixedSize(horizontal: false, vertical: true)
                 startingList
             }
         }
-        .onChange(of: model.progression?.count) { _, n in if let i = chosen, i >= (n ?? 0) { chosen = nil } }
+        .onChange(of: model.chords?.count) { _, n in if let i = chosen, i >= (n ?? 0) { chosen = nil } }
+        .onChange(of: model.chordsOwner) { _, _ in chosen = nil; starting = false }
+    }
+
+    /// Whose chords are heard and edited (docs/SECTION_HARMONY.md): shown once there is anything to choose between.
+    private var showsOwner: Bool {
+        model.progression != nil || model.ownChords != nil || !model.arrangements.isEmpty || !model.form.isEmpty
+    }
+
+    /// Whose chords: the piece's (its reference harmony, shared), what plays has of its own, or none. What an edit
+    /// changes is said in full, in ink, under the choice.
+    private var owner: some View {
+        let o = model.chordsOwner
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Chip(text: "The piece’s chords", on: o == .piece) { model.usePieceChords(seq) }
+                    .accessibilityIdentifier("chords.owner.piece")
+                Chip(text: "Own chords here", on: o == .own) { model.useOwnChords(seq) }
+                    .accessibilityIdentifier("chords.owner.own")
+                Chip(text: "No chords here", on: o == .keyOnly) { model.useKeyOnly(seq) }
+                    .accessibilityIdentifier("chords.owner.none")
+            }
+            Text(ownerNote(o)).font(Typeface.text(15, o == .piece ? .semibold : .regular)).foregroundStyle(c.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("chords.owner.note")
+        }
+    }
+
+    private func ownerNote(_ o: ComposeModel.ChordsOwner) -> String {
+        let here = model.playsFrom.map { "“\($0)”" } ?? "what plays now"
+        let keep = "Keep as an arrangement… on Arrange, or Take what plays now on Form, keeps them."
+        switch o {
+        case .piece:
+            let t = model.takingPieceChords
+            let names = (t.sections + t.arrangements.filter { !t.sections.contains($0) }).map { "“\($0)”" }
+            return "You are editing the piece’s chords, its reference harmony. An edit is heard in every section and arrangement that takes them"
+                + (names.isEmpty ? "." : ": \(names.joined(separator: ", ")).")
+        case .own:
+            return "Own chords for \(here). The piece’s chords are untouched. \(keep)"
+        case .keyOnly:
+            return "No written chords for \(here): the key alone. The piece’s chords are untouched. \(keep)"
+        }
     }
 
     /// One chord: its name, large, and its length; what was said of its voicing under it, quietly.
@@ -138,7 +184,7 @@ struct ChordsSurface: View {
             }
             HStack(spacing: 22) {
                 word("← Earlier", "chords.earlier", enabled: i > 0) { model.moveChord(i, by: -1, seq); chosen = i - 1 }
-                word("Later →", "chords.later", enabled: i + 1 < (model.progression?.count ?? 0)) { model.moveChord(i, by: 1, seq); chosen = i + 1 }
+                word("Later →", "chords.later", enabled: i + 1 < (model.chords?.count ?? 0)) { model.moveChord(i, by: 1, seq); chosen = i + 1 }
                 word("Remove", "chords.remove") { model.removeChord(i, seq); chosen = nil }
                 Spacer()
             }
@@ -184,7 +230,7 @@ struct ChordsPanel: View {
         if let p = model.player(id) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 14) {
-                    Text(model.hasChords ? "Voices the \(model.progression?.count ?? 0) chords written on Line." : "No chords written yet: it is silent.")
+                    Text(model.hasChords ? "Voices the \(model.chords?.count ?? 0) chords \(model.chordsOwner == .own ? "of its own here" : "written on Line")." : "No chords here: it is silent.")
                         .font(Typeface.text(14)).foregroundStyle(c.quiet).accessibilityIdentifier("chords.about")
                     Button { surface = "chords"; app.page = .line } label: {
                         Text(model.hasChords ? "The chords →" : "Write them on Line →").font(Typeface.text(14, .medium)).foregroundStyle(c.ink)

@@ -368,6 +368,12 @@ struct HarmonyPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(model.chordNames(id, seq)).font(Typeface.text(22)).foregroundStyle(c.ink)
                 .accessibilityIdentifier("harmony.chords")
+            // it reads the melody and makes chords of its own: with written chords here, said, so two harmonies are not an accident
+            Text(model.hasChords
+                 ? "Its own chords, read from the melody: it does not follow the chords written on Line. With them here, two harmonies sound together: these, and the written chords that the Chords player voices and an Ostinato follows."
+                 : "Its own chords, read from the melody. No chords are written here: an Ostinato that follows the chords follows these.")
+                .font(Typeface.text(14)).foregroundStyle(model.hasChords ? c.ink : c.quiet).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("harmony.reads")
             HStack(alignment: .top, spacing: 24) {
                 Labelled("Style") {
                     ForEach(ComposeModel.HarmonySettings.styles.indices, id: \.self) { i in

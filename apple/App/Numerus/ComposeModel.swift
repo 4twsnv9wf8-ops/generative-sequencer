@@ -255,17 +255,30 @@ final class ComposeModel: ObservableObject {
             let drone: [String: Any] = ["id": "bridge", "name": "Bridge", "engine": "drone", "port": 0, "channel": ch, "register": "A2",
                                         "range": ["E2", "E3"], "velocity": [52, 52], "drone": ["mode": "tonic-fifth", "retriggerBars": 2, "followHarmony": false]]
             return EnsembleScene.json(players, beats: beatsPerBar, tonic: b.tonic, scale: b.scale, lines: lines, relations: relations,
-                                      automation: direction.automation, extra: [drone], progression: progression)
+                                      automation: direction.automation, extra: [drone], progression: chords)
         }
         return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations,
-                                  automation: direction.automation, progression: progression)
+                                  automation: direction.automation, progression: chords)
     }
     /// Who listens to whom (docs/ENSEMBLE.md, "Relationships"): one way only.
     @Published var relations: [Relation] = []
-    /// The chords written on Line (docs/STARTING_POINTS.md): the scene's harmonic timeline, one for the piece. Nil:
-    /// none written, and the scene has no harmony block, as before.
+    /// The piece's chords (docs/STARTING_POINTS.md, docs/SECTION_HARMONY.md): its reference progression, written on
+    /// Line. Nil: none written. What sounds is `chords`: these, unless what plays has chords of its own.
     @Published private(set) var progression: [ChordSpan]?
-    private(set) var progressionUndo: [[ChordSpan]?] = []
+    /// What plays has, in place of the piece's chords, its own or none (nil: the piece's). Kept with an arrangement
+    /// and so with its sections, as its key is.
+    @Published private(set) var ownChords: OwnChords?
+    /// Each chord edit and each choice of whose chords, to undo: the piece's chords and what plays had, before it.
+    struct ChordsBefore: Equatable { var piece: [ChordSpan]?; var own: OwnChords? }
+    private(set) var progressionUndo: [ChordsBefore] = []
+    /// The chords that sound: the piece's, or what plays has of its own (none: the key alone).
+    var chords: [ChordSpan]? {
+        switch ownChords {
+        case nil: progression
+        case .own(let p)?: p.isEmpty ? nil : p
+        case .keyOnly?: nil
+        }
+    }
     /// The direction axes and a recorded movement (Perform; docs/UNIFIED.md, "Direction").
     @Published var direction = Direction()
     @Published var directionRec: DirectionRecording?
@@ -568,7 +581,8 @@ final class ComposeModel: ObservableObject {
         var arrangements: [Arrangement]? = nil   // the piece's arrangements, kept on Arrange
         var relations: [Relation]? = nil  // who listens to whom (Arrange)
         var direction: Direction? = nil   // where the direction axes stand, and a movement recorded on Perform
-        var progression: [ChordSpan]? = nil   // the chords written on Line
+        var progression: [ChordSpan]? = nil   // the piece's chords, written on Line (read when a piece or passage is opened)
+        var chords: OwnChords? = nil          // what plays has in place of them (nil: the piece's), kept with an arrangement
     }
     /// The piece's key as chosen outright: it starts there when opened, and Home returns to it.
     @Published private(set) var homeTonic = 9
@@ -598,7 +612,7 @@ final class ComposeModel: ObservableObject {
         return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
                      keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale,
                      form: form, formEnd: formEnd.rawValue, arrangements: arrangements, relations: relations, direction: direction,
-                     progression: progression)
+                     progression: progression, chords: ownChords)
     }
     /// The piece as last written: autosave runs at most every 2 s while anything published changes (the bar, the
     /// tick fields), but writes only when the piece itself has changed.
@@ -640,8 +654,9 @@ final class ComposeModel: ObservableObject {
             livedBars = [:]
             lineChanging = []
             progression = s.progression                       // the piece's; a section or arrangement brought in keeps it
-            progressionUndo = []
         }
+        ownChords = s.chords                                  // what plays has of its own: an arrangement's, a section's
+        progressionUndo = []
         piece = s.piece
         entering.removeAll()
         players = s.players
@@ -778,7 +793,7 @@ final class ComposeModel: ObservableObject {
         prepare(app)
     }
     // --- the chords written on Line ------------------------------------------------------------------------------
-    var hasChords: Bool { !(progression ?? []).isEmpty }
+    var hasChords: Bool { !(chords ?? []).isEmpty }
     /// A progression to begin from (docs/STARTING_POINTS.md §4): degrees of the key, so they read in any key.
     struct Starting { let name: String; let about: String; let items: [(String, Int, Int?)]   // symbol, bars, bass
         func chords(_ beats: Int) -> [ChordSpan] { items.map { ChordSpan(symbol: $0.0, beats: $0.1 * beats, bass: $0.2) } }
@@ -791,40 +806,86 @@ final class ComposeModel: ObservableObject {
         Starting(name: "Common tones", about: "Each chord keeps two notes of the last.", items: [("1", 2, nil), ("3", 2, nil), ("6", 2, nil), ("4", 2, nil)]),
         Starting(name: "One chord", about: "A single chord, held.", items: [("1", 4, nil)]),
     ]
-    /// The chords as written, changed: heard from the next bar line (the players already playing carry on; the
-    /// progression starts again from its first chord). Undoable.
+    /// The chords as written, changed: heard from the next bar line (the players already playing carry on). What is
+    /// changed is what sounds: the piece's chords while what plays takes them (every section that takes them
+    /// changes too), else what plays has of its own. Undoable.
     func setChords(_ p: [ChordSpan]?, _ seq: Sequencer) {
         let new = (p ?? []).isEmpty ? nil : p
-        guard new != progression else { return }
-        progressionUndo.append(progression)
-        if progressionUndo.count > 32 { progressionUndo.removeFirst() }
-        progression = new
+        guard new != chords else { return }
+        remember()
+        switch ownChords {
+        case nil: progression = new
+        case .own?, .keyOnly?: ownChords = .own(new ?? [])                  // a progression begun here is its own
+        }
         rebuild(seq)
+    }
+    private func remember() {
+        progressionUndo.append(ChordsBefore(piece: progression, own: ownChords))
+        if progressionUndo.count > 32 { progressionUndo.removeFirst() }
     }
     func undoChords(_ seq: Sequencer) {
         guard let last = progressionUndo.popLast() else { return }
-        progression = last
+        progression = last.piece
+        ownChords = last.own
         rebuild(seq)
     }
+    /// Whose chords what plays takes (docs/SECTION_HARMONY.md). Each is heard from the next bar line and undoable;
+    /// none of them changes the piece's chords.
+    enum ChordsOwner: Equatable { case piece, own, keyOnly }
+    var chordsOwner: ChordsOwner {
+        switch ownChords { case nil: .piece; case .own?: .own; case .keyOnly?: .keyOnly }
+    }
+    /// The piece's chords again: what plays takes them, and its own are left (Undo brings them back).
+    func usePieceChords(_ seq: Sequencer) {
+        guard ownChords != nil else { return }
+        remember(); ownChords = nil; rebuild(seq)
+    }
+    /// Chords of its own for what plays, at once: a copy of those sounding, to change without touching the piece's.
+    func useOwnChords(_ seq: Sequencer) {
+        guard chordsOwner != .own else { return }
+        remember(); ownChords = .own(chords ?? progression ?? []); rebuild(seq)
+    }
+    /// No written chords for what plays: the key alone.
+    func useKeyOnly(_ seq: Sequencer) {
+        guard chordsOwner != .keyOnly else { return }
+        remember(); ownChords = .keyOnly; rebuild(seq)
+    }
+    /// The sections and arrangements that take the piece's chords (an edit of them is heard in each).
+    var takingPieceChords: (sections: [String], arrangements: [String]) {
+        (form.filter { $0.saved.chords == nil }.map(\.name), arrangements.filter { $0.saved.chords == nil }.map(\.name))
+    }
+    /// A section's or arrangement's chords, in words (nil: the piece has none and it has none of its own).
+    func chordsWords(_ o: OwnChords?) -> String? {
+        switch o {
+        case nil: progression == nil ? nil : "the piece’s chords"
+        case .own(let p)?: p.isEmpty ? "no chords" : "its own chords (\(p.count))"
+        case .keyOnly?: "no chords"
+        }
+    }
+    /// Where what plays came from, for saying whose own chords these are.
+    var playsFrom: String? {
+        if let k = sectionPlaying, form.indices.contains(k) { return form[k].name }
+        return arrangement
+    }
     func editChord(_ i: Int, _ seq: Sequencer, _ change: (inout ChordSpan) -> Void) {
-        guard var p = progression, p.indices.contains(i) else { return }
+        guard var p = chords, p.indices.contains(i) else { return }
         change(&p[i])
         p[i].beats = min(max(1, p[i].beats), 16 * beatsPerBar)
         setChords(p, seq)
     }
     func addChord(_ symbol: String, after i: Int?, _ seq: Sequencer) {
-        var p = progression ?? []
+        var p = chords ?? []
         let c = ChordSpan(symbol: symbol, beats: 2 * beatsPerBar)
         if let i, p.indices.contains(i) { p.insert(c, at: i + 1) } else { p.append(c) }
         setChords(p, seq)
     }
     func removeChord(_ i: Int, _ seq: Sequencer) {
-        guard var p = progression, p.indices.contains(i) else { return }
+        guard var p = chords, p.indices.contains(i) else { return }
         p.remove(at: i)
         setChords(p, seq)
     }
     func moveChord(_ i: Int, by d: Int, _ seq: Sequencer) {
-        guard var p = progression, p.indices.contains(i), p.indices.contains(i + d) else { return }
+        guard var p = chords, p.indices.contains(i), p.indices.contains(i + d) else { return }
         p.swapAt(i, i + d)
         setChords(p, seq)
     }
@@ -834,7 +895,7 @@ final class ComposeModel: ObservableObject {
     /// each note moved to the nearest tone (root, third or fifth, down on a tie) of the chord sounding under it.
     /// Chosen on request only; it replaces the melody's line, undoable as any new line is.
     func deriveFromChords(_ seq: Sequencer) {
-        guard let prog = progression, !prog.isEmpty else { return }
+        guard let prog = chords, !prog.isEmpty else { return }
         let total = prog.reduce(0) { $0 + max(1, $1.beats) }
         let bars = min(8, max(1, (total + beatsPerBar - 1) / beatsPerBar))
         var p = Phrase.generate(lanes[0].kind, lanes[0].character, bars: bars, beatsPerBar: beatsPerBar)
@@ -901,7 +962,7 @@ final class ComposeModel: ObservableObject {
             applyDirection(seq)
             if let t = savedTempo { seq.setTempo(t); savedTempo = nil }
             if was { seq.play() }
-            if lanes[0].phrase == nil && progression == nil && !players.contains(where: { $0.technique == .pulse }) {   // a Line piece
+            if lanes[0].phrase == nil && progression == nil && chords == nil && !players.contains(where: { $0.technique == .pulse }) {   // a Line piece
                 generate(0, seq)
                 lanes[0].status = "A first phrase. Play, then shape it."
             }
@@ -1756,7 +1817,7 @@ extension ComposeModel {
         while form.contains(where: { $0.name == name }) { name = "\(n) \(k)"; k += 1 }
         return name
     }
-    private static func strip(_ s: Saved) -> Saved { var t = s; t.form = nil; t.formEnd = nil; t.arrangements = nil; return t }
+    private static func strip(_ s: Saved) -> Saved { var t = s; t.form = nil; t.formEnd = nil; t.arrangements = nil; t.progression = nil; return t }
 
     /// A section from one of the piece's arrangements, at the end.
     func addSection(from a: Arrangement) {

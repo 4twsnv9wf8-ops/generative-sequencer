@@ -296,6 +296,9 @@ enum Fixtures {
                 pieces.append((String(f.lastPathComponent.dropLast(".piece.json".count)), p))
             }
         } else {
+            // -fixtureOnly <name>: only that one is built (the others, kept, are not made again)
+            let only = Listening.arg("-fixtureOnly")
+            if only == nil {
             for e in Listening.all {
                 guard model.buildExample(e, app) else { print("FIXTURES FAIL \(e.slug) not built"); failures += 1; continue }
                 pieces.append((e.slug, model.fixturePiece(e.name, seq)))
@@ -317,6 +320,23 @@ enum Fixtures {
             model.editChord(1, seq) { $0.inversion = 1 }
             model.editChord(2, seq) { $0.bass = 0; $0.shape = "seventh" }
             pieces.append(("9-chords", model.fixturePiece("Chords", seq)))
+            }
+            if only == nil || only == "10-sections" {      // harmony by section (docs/SECTION_HARMONY.md): A, B own, C a pedal, A again
+                model.newPiece(app, from: .chords)
+                model.add(.ostinato, seq)
+                model.add(.pulse, seq) { $0.pulseLayers = [{ var l = PulseLayer(); l.pitches = 2; return l }()] }
+                model.deriveFromChords(seq)
+                model.add(.phase, seq)
+                model.keepArrangement("A")
+                model.useOwnChords(seq)
+                model.setChords(ComposeModel.startingProgressions[1].chords(4), seq)
+                model.keepArrangement("B")
+                model.setChords([ChordSpan(symbol: "1", beats: 16, bass: 0)], seq)
+                model.keepArrangement("C")
+                model.usePieceChords(seq)
+                for n in ["A", "B", "C", "A"] { if let a = model.arrangements.first(where: { $0.name == n }) { model.addSection(from: a) } }
+                pieces.append(("10-sections", model.fixturePiece("Sections", seq)))
+            }
             for (name, p) in pieces {
                 if let d = try? enc.encode(p) { try? d.write(to: dir.appendingPathComponent("\(name).piece.json")) }
             }

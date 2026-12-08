@@ -839,6 +839,72 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-chords-arrange.png"))
     }
 
+    /// Harmony by section (docs/SECTION_HARMONY.md): the piece's chords, edited as the piece's (said so); own chords
+    /// for an arrangement, at once; kept with it and back with it; the piece's chords untouched and back in one tap.
+    func testSectionChords() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Library", wait: 10)
+        app.buttons["library.new"].firstMatch.tap()
+        tap("From chords")
+        XCTAssertTrue(button("Line").waitForExistence(timeout: 10))
+        addTeardownBlock { [app] in
+            guard let app else { return }
+            if !app.buttons["Line"].firstMatch.isSelected { app.buttons["Line"].firstMatch.tap() }
+            if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
+        }
+        func keep(_ name: String) {
+            to("Arrange")
+            app.buttons["arrangement.keep"].firstMatch.tap()
+            let field = app.textFields["ask.field"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            replaceText(field, with: name)
+            app.buttons.matching(NSPredicate(format: "label == 'Keep'")).firstMatch.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["arrangement.\(name)"].firstMatch.waitForExistence(timeout: 5))
+        }
+        func chords() { to("Line"); tap("Chords") }
+        let note = app.staticTexts["chords.owner.note"].firstMatch
+        keep("A")
+        chords()
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        XCTAssertTrue(note.label.contains("editing the piece’s chords") && note.label.contains("“A”"), "an edit of the piece's chords is not said to reach A: \(note.label)")
+        tap("Play")
+        app.buttons["chords.owner.own"].firstMatch.tap()                 // own chords, at once: a copy, nothing heard changes
+        expectation(for: NSPredicate(format: "label CONTAINS 'Own chords for “A”'"), evaluatedWith: note)
+        waitForExpectations(timeout: 3)
+        XCTAssertTrue(app.buttons["chords.chord.3"].firstMatch.exists, "own chords did not start as the piece's")
+        app.buttons["chords.chord.3"].firstMatch.tap()
+        app.buttons["chords.remove"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["chords.chord.3"].firstMatch.waitForNonExistence(timeout: 3))
+        keep("B")
+        chords()
+        app.buttons["chords.owner.piece"].firstMatch.tap()               // the piece's again: untouched, four chords
+        XCTAssertTrue(app.buttons["chords.chord.3"].firstMatch.waitForExistence(timeout: 3), "the piece's chords were changed by B's")
+        app.buttons["chords.owner.none"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["chords.chord.0"].firstMatch.waitForNonExistence(timeout: 3))
+        expectation(for: NSPredicate(format: "label CONTAINS 'No written chords'"), evaluatedWith: note)
+        waitForExpectations(timeout: 3)
+        keep("C")
+        tap("Form")
+        for n in ["A", "B", "C"] { app.buttons["form.add.\(n)"].firstMatch.tap() }
+        XCTAssertTrue(app.staticTexts["form.chords.0"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["form.chords.0"].firstMatch.label, "the piece’s chords")
+        XCTAssertEqual(app.staticTexts["form.chords.1"].firstMatch.label, "its own chords (3)")
+        XCTAssertEqual(app.staticTexts["form.chords.2"].firstMatch.label, "no chords")
+        to("Arrange")
+        app.descendants(matching: .any)["arrangement.B"].firstMatch.tap()   // B brought back: its own three
+        chords()
+        XCTAssertTrue(app.buttons["chords.chord.2"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["chords.chord.3"].firstMatch.exists, "B came back without its own chords")
+        XCTAssertTrue(app.buttons["chords.owner.own"].firstMatch.isSelected)
+        sleep(2)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused: \(app.staticTexts["compose.error"].firstMatch.label)")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-section-chords.png"))
+        tap("Stop")
+    }
+
     func testSatieMarkov() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]

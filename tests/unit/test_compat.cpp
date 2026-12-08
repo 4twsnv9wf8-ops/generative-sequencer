@@ -7,6 +7,7 @@
 // plays fails here. Set GENSEQ_UPDATE_GOLDEN=1 to accept a change, and say why in docs/STARTING_POINTS.md.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -185,4 +186,161 @@ TEST_CASE("compatibility: the app's pieces play as they did (set GENSEQ_UPDATE_G
         for (auto& [n, x] : now) f << n << " " << x << "\n";
         std::printf("  ensemble hashes written (%zu)\n", now.size());
     }
+}
+
+// Harmony by section (docs/SECTION_HARMONY.md), on the app's own scenes: 10-sections holds A (the piece's chords,
+// i VI iv v, two bars each), B (its own: i VII) and C (one chord, the tonic below). A section change is played as the
+// app plays one: the next section's scene handed over while playing, landing at the bar line, then the calls the app
+// makes on arrival (its tape after the load). A chord edit is played as the app plays one: the scene alone.
+namespace {
+constexpr uint64_t kT0 = 1000000;
+std::vector<std::string> tapeOf(const std::string& name) {
+    std::ifstream f(std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/ensemble/" + name + ".tape");
+    std::vector<std::string> v;
+    for (std::string l; std::getline(f, l);) if (!l.empty()) v.push_back(l);
+    return v;
+}
+struct Note { uint64_t ns; int key; bool on; };
+struct Player {
+    gs_host* h = gs_host_create();
+    std::vector<gs_midi> out;
+    uint64_t ns = kT0;
+    double bar = 0;
+    explicit Player(const std::vector<std::string>& tape) {
+        std::string why;
+        for (const auto& l : tape) {
+            if (!apply(h, l, why)) std::printf("  tape line: %s %s\n", l.substr(0, 12).c_str(), why.c_str());
+            if (l.rfind("load", 0) == 0) gs_host_process(h, kT0, sink, &out);
+        }
+        out.clear();
+        gs_host_process(h, ns, sink, &out);
+        gs_host_play(h);
+        gs_host_process(h, ns, sink, &out);
+        gs_snapshot s{};
+        gs_host_snapshot(h, &s);
+        bar = 60e9 / (s.bpm > 0 ? s.bpm : 80) * std::max(1, static_cast<int>(s.beats_per_bar));
+    }
+    ~Player() { gs_host_destroy(h); }
+    Player(const Player&) = delete;
+    Player& operator=(const Player&) = delete;
+    uint64_t at(double bars) const { return kT0 + static_cast<uint64_t>(bar * bars); }
+    void to(double bars) { const uint64_t end = at(bars); while (ns < end) { ns += 4000000; gs_host_process(h, ns, sink, &out); } }
+    void hand(const std::string& json) {
+        char err[256] = {};
+        CHECK(gs_host_change_json(h, json.c_str(), -1, err, sizeof err) == 1);
+        to(std::floor(static_cast<double>(ns - kT0) / bar) + 1.05);    // landed at the next bar line
+    }
+    // a section, as the app brings one: its scene, then (once it has landed) every call it makes on arrival
+    void section(const std::vector<std::string>& tape) {
+        hand(tape[0].substr(5));
+        std::string why;
+        for (std::size_t i = 1; i < tape.size(); ++i) CHECK(apply(h, tape[i], why));
+    }
+    // a chord edit, as the app makes one (rebuild): the scene alone
+    void edit(const std::vector<std::string>& tape) { hand(tape[0].substr(5)); }
+    std::vector<Note> notes(int ch, double from, double to_, bool offs = false) const {
+        std::vector<Note> v;
+        for (const auto& m : out) {
+            const int st = m.bytes[0] & 0xF0;
+            const bool on = st == 0x90 && m.bytes[2] > 0, off = st == 0x80 || (st == 0x90 && m.bytes[2] == 0);
+            if ((on || (offs && off)) && (m.bytes[0] & 0x0F) + 1 == ch && m.host_ns >= at(from) && m.host_ns < at(to_))
+                v.push_back({m.host_ns, m.bytes[1], on});
+        }
+        return v;
+    }
+    int lowest(int ch, int b) const {
+        int lo = 128;
+        for (const auto& n : notes(ch, b, b + 1)) lo = std::min(lo, n.key);
+        return lo;
+    }
+};
+std::vector<uint64_t> times(const std::vector<Note>& v) { std::vector<uint64_t> t; for (auto& n : v) t.push_back(n.ns); return t; }
+// channels in the 10-sections scene: 1 melody, 2 Chords, 3 Ostinato, 4 Phase, 15 Pulse
+}  // namespace
+
+TEST_CASE("section harmony: a section with other chords brings them from its first chord, at the bar line") {
+    const auto A = tapeOf("10-sections-1"), B = tapeOf("10-sections-2");
+    REQUIRE(A.size() > 1 && B.size() > 1);
+    Player same(A), moved(A);
+    same.to(12);
+    moved.to(3.5);
+    moved.section(B);                                                  // B from bar 4
+    moved.to(12);
+    // the Chords player strikes each chord at its start (two bars each); its lowest note is the root
+    CHECK_EQ(same.lowest(2, 4) % 12, 2);                               // A goes on: iv (D)
+    CHECK_EQ(moved.lowest(2, 4) % 12, 9);                              // B: i (A), from its start
+    CHECK_EQ(moved.lowest(2, 6) % 12, 7);                              // then VII (G)
+    CHECK_EQ(moved.lowest(2, 8) % 12, 9);                              // and round again
+    CHECK_EQ(moved.lowest(2, 10) % 12, 7);
+}
+
+TEST_CASE("section harmony: tones the chords share are held through the boundary, not struck again") {
+    const auto A = tapeOf("10-sections-1"), B = tapeOf("10-sections-2");
+    Player p(A);
+    p.to(3.5);
+    p.section(B);                                                      // VI (F A C), then B's i (A C E) at bar 4
+    p.to(6);
+    // A4 and C5 sound from bar 0 (i), through VI, into B's i: no release, no new strike, around the boundary
+    bool struckBefore57 = false, struckBefore60 = false;
+    for (auto& n : p.notes(2, 0, 1)) { struckBefore57 |= n.key == 57; struckBefore60 |= n.key == 60; }
+    CHECK(struckBefore57);
+    CHECK(struckBefore60);
+    for (auto& n : p.notes(2, 1, 6, true)) CHECK(n.key != 57 && n.key != 60);
+    // what changes is struck: the bass A and the E
+    std::vector<int> at4;
+    for (auto& n : p.notes(2, 4, 5)) at4.push_back(n.key % 12);
+    CHECK(std::find(at4.begin(), at4.end(), 4) != at4.end());
+}
+
+TEST_CASE("section harmony: other chords at a section change start no process again (against the same change without them)") {
+    // the section change itself re-sends each line on arrival (a separate matter, docs/SECTION_HARMONY.md); here
+    // the same change with A's chords is the measure: other chords change only what follows the chords
+    const auto A = tapeOf("10-sections-1"), B = tapeOf("10-sections-2");
+    Player kept(A), moved(A);
+    kept.to(3.5); kept.section(A); kept.to(12);
+    moved.to(3.5); moved.section(B); moved.to(12);
+    for (int ch : {1, 3, 4, 15}) {
+        CHECK(!kept.notes(ch, 4, 12).empty());
+        CHECK(times(kept.notes(ch, 4, 12)) == times(moved.notes(ch, 4, 12)));   // the same rhythm, note for note
+    }
+    // and what follows the chords follows them: the Pulse and the Ostinato on B's VII (G), not A's v (E)
+    CHECK_EQ(moved.notes(15, 6, 7)[0].key % 12, 7);
+    CHECK_EQ(kept.notes(15, 6, 7)[0].key % 12, 4);
+}
+
+TEST_CASE("section harmony: a chord edit while playing leaves every line where it was") {
+    // the app's chord edit hands over the scene alone: the melody, the phasing voice, the Ostinato and the Pulse go
+    // on exactly; only the chords and what follows them change
+    const auto A = tapeOf("10-sections-1"), B = tapeOf("10-sections-2");
+    Player same(A), edited(A);
+    same.to(12);
+    edited.to(3.5); edited.edit(B); edited.to(12);
+    for (int ch : {1, 3, 4, 15}) {
+        CHECK(!same.notes(ch, 4, 12).empty());
+        CHECK(times(same.notes(ch, 4, 12)) == times(edited.notes(ch, 4, 12)));
+    }
+    std::vector<int> before, after;                                    // the line itself: the same degrees (the melody)
+    for (auto& n : same.notes(1, 0, 4)) before.push_back(n.key);
+    for (auto& n : edited.notes(1, 0, 4)) after.push_back(n.key);
+    CHECK(before == after);
+}
+
+TEST_CASE("section harmony: a section of one chord over the tonic holds it; A comes back from its first chord") {
+    const auto A = tapeOf("10-sections-1"), C = tapeOf("10-sections-3"), A2 = tapeOf("10-sections-4");
+    REQUIRE(A.size() > 1 && C.size() > 1 && A2.size() > 1);
+    CHECK(A == A2);                                                    // A again is A: the piece's chords, unchanged
+    Player p(A);
+    p.to(5.5);
+    p.section(C);                                                      // C from bar 6: one chord, four bars
+    p.to(13.5);
+    for (int b = 6; b < 14; ++b) {                                     // nothing but the tonic below, all through C
+        for (auto& n : p.notes(2, b, b + 1)) CHECK(n.key % 12 == 9 || n.key % 12 == 0 || n.key % 12 == 4);
+        for (auto& n : p.notes(15, b, b + 1)) CHECK_EQ(n.key % 12, 9);  // the Pulse on its root
+    }
+    p.section(A2);                                                     // A again from bar 14
+    p.to(20);
+    CHECK_EQ(p.lowest(2, 14), 128);                                    // i, from the start: C's chord already, so held, not struck
+    CHECK_EQ(p.lowest(2, 16) % 12, 5);                                 // VI (F)
+    CHECK_EQ(p.lowest(2, 18) % 12, 2);                                 // iv (D)
+    CHECK(!p.notes(1, 6, 20).empty());                                 // the melody went on throughout
 }

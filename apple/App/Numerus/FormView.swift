@@ -89,6 +89,9 @@ struct FormView: View {
                 .accessibilityIdentifier("form.section.\(i)")
                 if playing { Text("playing").font(Typeface.text(13, .medium)).foregroundStyle(c.ink) }
                 Text(s.summary).font(Typeface.text(14)).foregroundStyle(c.quiet)
+                if let w = model.chordsWords(s.saved.chords) {
+                    Text(w).font(Typeface.text(14)).foregroundStyle(c.quiet).accessibilityIdentifier("form.chords.\(i)")
+                }
                 Text("from \(s.from)").font(Typeface.text(13)).foregroundStyle(c.quiet)
                 Spacer()
                 word("Earlier", id: "form.earlier.\(i)", quiet: true) { model.moveSection(i, by: -1) }.disabled(i == 0)
@@ -343,7 +346,7 @@ struct ArrangementsRow: View {
                 }])
         }
         .ask(Binding(get: { holding != nil }, set: { if !$0 { holding = nil } }), palette: c) {
-            Ask(title: holding?.name ?? "", message: "\(holding?.players ?? 0) player\(holding?.players == 1 ? "" : "s"). Rename it, replace it with what plays now, or remove it from the piece (its sections on Form stay as they are).",
+            Ask(title: holding?.name ?? "", message: "\(holding?.players ?? 0) player\(holding?.players == 1 ? "" : "s")\(holding.flatMap { model.chordsWords($0.saved.chords) }.map { ", \($0)" } ?? ""). Rename it, replace it with what plays now, or remove it from the piece (its sections on Form stay as they are).",
                 field: $name,
                 choices: [.init(label: "Rename") {
                               guard let a = holding else { return }

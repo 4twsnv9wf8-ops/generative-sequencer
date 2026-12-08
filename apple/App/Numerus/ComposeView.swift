@@ -90,7 +90,7 @@ struct ComposeView: View {
     private var infoLine: some View {
         let s = seq.state
         let bars = model.lanes.first?.phrase?.bars ?? 0
-        let n = model.players.count, k = model.progression?.count ?? 0
+        let n = model.players.count, k = model.chords?.count ?? 0
         let length = bars == 0 && k > 0 ? "\(k) chord\(k == 1 ? "" : "s")" : "\(bars) bar\(bars == 1 ? "" : "s")"
         return HStack(alignment: .firstTextBaseline, spacing: 22) {
             Text((model.piece ?? "Untitled piece") + "  ·  \(length)  ·  \(n) player\(n == 1 ? "" : "s")")
