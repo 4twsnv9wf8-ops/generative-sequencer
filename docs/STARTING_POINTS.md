@@ -178,11 +178,8 @@ Without a progression, today's behaviour stays exactly as it is.
   another degree, would be a small addition to Plays (a degree), using the existing `isorhythm` colour list and
   `chordFollow: fixed`. Not proposed for the first step.
 - **Interval or harmony:** Voicing already gives the fifth or a triad.
-- **Several pulse players [09]:** the architecture allows **one** Pulse player with up to three layers.
-  - The single reserved id is what lets the Pulse play untouched through every section change.
-  - Interlock, independent divisions, accents and breaths are all per layer.
-  - Several Pulse *players* would mean several reserved ids, or giving up continuity for all but one. See
-    decision D4.
+- **Several pulse players [09]:** up to four Pulse players, each held through the piece by its own reserved id
+  (§10, D4).
 - **A chord progression stays optional.** With one, "The harmony" follows it. Without, it follows Perform's
   chord picks, as now.
 
@@ -205,28 +202,48 @@ Without a progression, today's behaviour stays exactly as it is.
 
 ---
 
-## 10. Unresolved decisions (yours)
+## 10. Decisions (approved)
 
-- **D1. Hearing chords alone.** Either a progression on its own is silent until a player voices it (purer: you add
-  the Chords player), or a new Chords piece starts with the Chords player in it (immediate: you hear what you
-  write). Recommended: the latter, the way a new piece starts with a T-voice today.
-- **D2. Harmonize when chords are written.** (a) Harmonize hidden while a progression exists; (b) Harmonize
-  offered but labelled "a reading of the line, not your chords"; (c) Harmonize becomes "voice the written chords
-  under the line". Recommended: (b) for the prototype; (c) overlaps the new Chords player.
-- **D3. Key motion and Territory over written chords.** Do they transpose the progression with them, or stay
-  off while one exists? Recommended: they transpose it (the progression is in degrees, so a key move carries it),
-  and Territory's Harmony direction changes mode only.
-- **D4. Several Pulse players.** Keep one player with three layers (recommended: it already covers the brief's
-  list), or allow several, losing held continuity for the second and later ones.
-- **D5. Progression scope.** One per piece (simplest), or one per section (closer to how form works, and needed
-  for a piece that changes harmony between sections). Recommended: per piece now, with sections free to set a key
-  as today; per section later.
-- **D6. Degrees or absolute chords.** Store the progression in Roman numerals relative to the key (it moves with
-  the key) or as absolute chords (stays put). Recommended: numerals, with borrowed chords as Perform already names
-  them.
-- **D7. The name of the first stage.** Stays "Line" [11]. The Chords surface sits inside it.
+D1, D2, D3, D5, D6 and D7 as recommended:
+- **D1:** a new Chords piece starts with a Chords player, so what is written is heard.
+- **D2:** Harmonize stays, labelled as a reading of the line, not your chords.
+- **D3:** key moves transpose a written progression; Territory's Harmony direction changes mode only.
+- **D5:** one progression per piece for now.
+- **D6:** stored as numerals relative to the key.
+- **D7:** the stage stays "Line".
 
----
+**D4, revised: several Pulse players.** Reich writes for six or more pulsing parts, and a breath is a separate
+choice from a pulse: three pulses and three breaths is two players. So:
+- **Up to four Pulse players**, each with up to three layers.
+- Each holds one of four reserved ids (60–63), so every held Pulse plays untouched through section changes, as
+  the one Pulse does now.
+- Bringing in an arrangement keeps each held Pulse by its id: it replaces that arrangement's player with the same
+  id, or is added. An arrangement's own Pulses with other ids stay as they are.
+- Channels are taken from the top (15 down), as now.
+- **The voice budget is the limit.** A scene holds 16 voices and the ensemble uses 3 of its own, so six Pulse
+  layers leave seven for everything else. The app counts voices before adding a player or a layer, and says when
+  there is no room instead of letting the scene fail. Raising the engine's limit (`kMaxVoices`) is possible, but
+  it is a core-wide change to real-time memory, and is left for later.
+- **Later, not now:** a layer that only breathes (a held tone that swells, with no pulse).
+
+**Chords: a collaboration, decided per chord.** The musician says as much or as little as they want about each
+chord; the algorithm decides the rest, by voice leading.
+- **Per chord:**
+  - the chord (numeral, quality, shape: seventh, sus, add9…);
+  - its length;
+  - optionally its **inversion**: root, first, second, third, or **Let it choose**, the default, where voice
+    leading picks;
+  - optionally a **bass note** other than the chord's (a pedal, or a slash chord).
+- **For the Chords player:** voices (1–8), spacing (close, open, spread), register, and how strongly common tones
+  are kept. These are the `chords` engine's existing settings.
+- **Another voicing:** asks the algorithm for a different voice leading of the same chords, as Another reading
+  does for Harmonize.
+- **What exists and what does not:**
+  - The `chords` engine has inversion and bass settings, but **per voice**, for every chord alike.
+  - Per-chord inversion and bass are a backward-compatible core extension: two optional fields on a progression
+    item (`inversion`, `bass`), carried with the chord to the `chords` engine, where they override the voice's
+    setting for that chord only.
+  - A scene without them behaves exactly as before.
 
 ## 11. Files, structures and engine paths [03, 15]
 
@@ -314,7 +331,8 @@ prototype has shown which harmonic relationships matter.
 - a harmonic Home in Musical Territory, and a rhythmic one;
 - upper-voice, common-tone and voice-leading paths as sources for other players;
 - a fixed pitch or pedal on any degree for Pulse;
-- several Pulse players (D4);
+- a breath-only Pulse layer;
+- raising the engine's 16-voice limit;
 - per-section progressions (D5);
 - renaming Line to Material, after use, in a separate commit [11].
 
@@ -322,13 +340,14 @@ prototype has shown which harmonic relationships matter.
 
 ## 15. First implementation, after approval [16]
 
-Chords first. On approval of D1 to D6:
+Chords first, then several Pulse players:
 1. Golden fixtures and tests (§12), committed before anything changes.
 2. `progression` in the piece, compiled to the scene. Starting progressions. The Chords surface on Line.
 3. The Chords player (chords engine). Pulse and Ostinato following the timeline when a progression exists.
 4. Line-dependent players: "Its line:" with Follows / Derived from Chords / Write one.
 5. Arrange, Form and Perform without a line.
-6. Full core and UI suites, compatibility tests, docs, install, report, then stop for hands-on evaluation.
+6. Several Pulse players (D4, revised), with the voice count checked.
+7. Full core and UI suites, compatibility tests, docs, install, report, then stop for hands-on evaluation.
 
 Seven-note behaviour stays as it is. In a scale of another size, chords are built on the scale's own degrees
 (the engine does that today), and a derived line follows `docs/SCALES.md`.
