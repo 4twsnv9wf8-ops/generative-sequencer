@@ -1,0 +1,443 @@
+{
+  "date" : "1970-01-01T00:00:00Z",
+  "id" : "00000000-0000-0000-0000-000000000000",
+  "key" : "A aeolian",
+  "name" : "Harmonized",
+  "players" : 5,
+  "saved" : {
+    "arrangements" : [
+
+    ],
+    "beats" : 4,
+    "direction" : {
+      "at" : [
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ],
+      "lanes" : [
+
+      ]
+    },
+    "form" : [
+
+    ],
+    "formEnd" : "stay",
+    "keyMotion" : {
+      "ambiguity" : 0,
+      "distance" : 0,
+      "pull" : 50,
+      "rehear" : 0
+    },
+    "keyMoves" : false,
+    "keyPedal" : 0,
+    "keyRate" : 8,
+    "lanes" : [
+      {
+        "bars" : 2,
+        "character" : 0,
+        "history" : [
+
+        ],
+        "kind" : 0,
+        "phrase" : {
+          "bar" : 1920,
+          "character" : 0,
+          "kind" : 0,
+          "length" : 3840,
+          "notes" : [
+            {
+              "alter" : 0,
+              "at" : 0,
+              "degree" : 2,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 75
+            },
+            {
+              "alter" : 0,
+              "at" : 480,
+              "degree" : 5,
+              "gate" : 950,
+              "len" : 720,
+              "vel" : 75
+            },
+            {
+              "alter" : 0,
+              "at" : 1200,
+              "degree" : 2,
+              "gate" : 950,
+              "len" : 720,
+              "vel" : 75
+            },
+            {
+              "alter" : 0,
+              "at" : 1920,
+              "degree" : 2,
+              "gate" : 950,
+              "len" : 480,
+              "vel" : 75
+            },
+            {
+              "alter" : 0,
+              "at" : 2400,
+              "degree" : 1,
+              "gate" : 950,
+              "len" : 720,
+              "vel" : 71
+            },
+            {
+              "alter" : 0,
+              "at" : 3120,
+              "degree" : 0,
+              "gate" : 950,
+              "len" : 720,
+              "vel" : 68
+            }
+          ],
+          "shape" : 7,
+          "surface" : 8
+        },
+        "player" : 0,
+        "process" : {
+          "auto" : false,
+          "direction" : 1,
+          "kind" : 0,
+          "level" : 0,
+          "repeats" : 2,
+          "seed" : 0,
+          "turnBack" : true
+        }
+      }
+    ],
+    "nextId" : 5,
+    "piece" : "Harmonized",
+    "players" : [
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 1,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 0,
+        "lane" : 0,
+        "muted" : false,
+        "name" : "Melody",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 0,
+        "tint" : 0,
+        "writtenChannel" : 1
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 2,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 1,
+        "muted" : false,
+        "name" : "T-voice",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 1,
+        "tint" : 0,
+        "writtenChannel" : 2
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 3,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 2,
+        "muted" : false,
+        "name" : "Harmonize",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 5,
+        "tint" : 0,
+        "writtenChannel" : 3
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 4,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 3,
+        "muted" : false,
+        "name" : "Ostinato",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 8,
+        "tint" : 0,
+        "writtenChannel" : 4
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 5,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 4,
+        "muted" : false,
+        "name" : "Canon",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 3,
+        "tint" : 0,
+        "writtenChannel" : 5
+      }
+    ],
+    "relations" : [
+
+    ],
+    "scale" : "aeolian",
+    "selected" : 4,
+    "tempo" : 80,
+    "tonic" : 9
+  },
+  "tempo" : 80
+}

@@ -353,6 +353,19 @@ public final class Sequencer: ObservableObject {
 
     /// The scene file playing, as it loads (a variant merged over its base): what Save as rewrites.
     public private(set) var sceneJSON: String?
+    /// Compatibility fixtures (docs/STARTING_POINTS.md §12): while set, every call that gives the engine material or
+    /// a setting is written here as a line, so a test can play the same calls offline (tests/golden/ensemble).
+    public var tape: [String]?
+    /// A phrase as a tape line: count, length, bar, kind, character, shape, surface, then each note's degree, alter,
+    /// vel, gate, at, len.
+    nonisolated public static func taped(_ c: gs_phrase) -> String {
+        var s = "\(c.count) \(c.length) \(c.bar) \(c.kind) \(c.character) \(c.shape) \(c.surface)"
+        withUnsafeBytes(of: c.notes) { raw in
+            let n = raw.bindMemory(to: gs_phrase_note.self)
+            for i in 0..<Int(c.count) { let x = n[i]; s += " \(x.degree) \(x.alter) \(x.vel) \(x.gate) \(x.at) \(x.len)" }
+        }
+        return s
+    }
 
     @discardableResult
     public func load(url: URL) -> Bool {
@@ -368,6 +381,7 @@ public final class Sequencer: ObservableObject {
     @discardableResult
     /// `keeping`: the same piece written again, so what its Markov players learned by listening stays.
     public func load(json: String, keeping: Bool = false) -> Bool {
+        tape?.append("\(keeping ? "reload" : "load") \(json)")
         let ok = load { err, n in keeping ? gs_host_reload_json(host, json, err, n) : gs_host_load_json(host, json, err, n) }
         if ok { sceneJSON = json }
         return ok
@@ -608,16 +622,17 @@ public final class Sequencer: ObservableObject {
 
     public func play() { gs_host_play(host) }
     public func stop() { gs_host_stop(host) }
-    public func setTempo(_ bpm: Double) { gs_host_set_tempo(host, bpm) }
-    public func setMacro(_ k: Int, _ value: Double) { gs_host_set_macro(host, Int32(k), value) }
+    public func setTempo(_ bpm: Double) { tape?.append("tempo \(bpm)"); gs_host_set_tempo(host, bpm) }
+    public func setMacro(_ k: Int, _ value: Double) { tape?.append("macro \(k) \(value)"); gs_host_set_macro(host, Int32(k), value) }
     /// Sets a macro's modulator (nil: every macro). Depth 0 or beats 0 turns it off.
     public func setLFO(macro: Int?, _ lfo: EngineState.MacroLFO) {
+        tape?.append("lfo \(macro ?? -1) \(lfo.shape.rawValue) \(lfo.beats) \(lfo.depth)")
         gs_host_macro_lfo(host, Int32(macro ?? -1), Int32(lfo.shape.rawValue), lfo.beats, lfo.depth)
     }
     public func recordAutomation(macro: Int?, bars: Int) { gs_host_auto_record(host, Int32(macro ?? -1), Int32(bars)) }
-    public func automation(macro: Int?, _ op: AutomationOp) { gs_host_auto_lane(host, Int32(macro ?? -1), op.rawValue) }
+    public func automation(macro: Int?, _ op: AutomationOp) { tape?.append("autolane \(macro ?? -1) \(op.rawValue)"); gs_host_auto_lane(host, Int32(macro ?? -1), op.rawValue) }
     public func goToSection(_ s: Int?) { gs_host_form_goto(host, Int32(s ?? -1)) }
-    public func setMuted(voice: Int, _ muted: Bool) { gs_host_mute(host, Int32(voice), muted ? 1 : 0) }
+    public func setMuted(voice: Int, _ muted: Bool) { tape?.append("mute \(voice) \(muted ? 1 : 0)"); gs_host_mute(host, Int32(voice), muted ? 1 : 0) }
 
     // MARK: A voice, live
     public enum VoiceValue: Int32 { case density = 0, octave = 1, velocity = 2, length = 3, swing = 4, channel = 5 }
@@ -629,6 +644,7 @@ public final class Sequencer: ObservableObject {
         case .density, .length, .swing: Int32((value * 1000).rounded())
         case .octave, .velocity, .channel: Int32(value.rounded())
         }
+        tape?.append("voice \(v) \(what.rawValue) \(raw)")
         gs_host_voice_set(host, Int32(v), what.rawValue, raw)
     }
     /// What a Vary press does to a voice (docs/VARIATION.md): kept per voice for this session.
@@ -660,6 +676,7 @@ public final class Sequencer: ObservableObject {
     /// target: glide to an offset (value in thousandths of a step ahead), then stay there.
     public enum PhaseOp: Int32 { case go = 0, hold, forward, back, returnToUnison, mode, transition, holdTime, reverse, target }
     public func phase(_ v: Int, _ op: PhaseOp, _ value: Int = 0) {
+        tape?.append("phase \(v) \(op.rawValue) \(value)")
         gs_host_voice_phase(host, Int32(v), op.rawValue, Int32(value))
     }
     public func cancelPending(_ v: Int) { gs_host_voice_vary_memory(host, Int32(v), 9, 0, 0) }
@@ -667,6 +684,7 @@ public final class Sequencer: ObservableObject {
     @discardableResult
     public func setPhrase(_ v: Int, _ p: Phrase, when: Int32 = 2, inPlace: Bool = false) -> Bool {
         var c = p.c
+        tape?.append("phrase \(v) \(when) \(inPlace ? 1 : 0) " + Self.taped(c))
         return (inPlace ? gs_host_voice_set_phrase_in_place(host, Int32(v), &c, when) : gs_host_voice_set_phrase(host, Int32(v), &c, when)) == 1
     }
     /// The ostinato to a voice, landing as a phrase does (2 the bar, 3 the voice's cycle).
@@ -674,18 +692,21 @@ public final class Sequencer: ObservableObject {
     public func setOstinato(_ v: Int, _ o: Ostinato, when: Int32 = 2, following chordVoice: Int = -1) -> Bool {
         var c = o.c
         c.chord_voice = Int32(chordVoice)
+        tape?.append("ostinato \(v) \(when) " + withUnsafeBytes(of: c) { $0.map { String(format: "%02x", $0) }.joined() })
         return gs_host_voice_set_ostinato(host, Int32(v), &c, when) == 1
     }
     /// The voice follows the chords another voice holds (−1: the key alone), without starting again.
     @discardableResult
     public func follow(_ v: Int, chordsOf chordVoice: Int) -> Bool {
-        gs_host_voice_chords(host, Int32(v), Int32(chordVoice), 0, nil, 0, 0) == 1
+        tape?.append("chords \(v) \(chordVoice) 0 0 0")
+        return gs_host_voice_chords(host, Int32(v), Int32(chordVoice), 0, nil, 0, 0) == 1
     }
     /// The chords a voice holds for others to follow: a root (scale degree) every `slot` of its steps, landing with
     /// the phrase it waits to play, if any.
     @discardableResult
     public func hold(_ v: Int, chordRoots roots: [Int], slot: Int) -> Bool {
         let r = roots.prefix(64).map { Int8(clamping: $0) }
+        tape?.append("chords \(v) -1 \(slot) 1 \(r.count)" + r.map { " \($0)" }.joined())
         return r.withUnsafeBufferPointer { gs_host_voice_chords(host, Int32(v), -1, Int32(slot), $0.baseAddress, Int32($0.count), 1) == 1 }
     }
     /// What the voice plays now, read as a phrase.
@@ -693,9 +714,9 @@ public final class Sequencer: ObservableObject {
         var out = gs_phrase()
         return gs_host_voice_get_phrase(host, Int32(v), &out) == 1 ? Phrase(out) : nil
     }
-    public func pattern(_ v: Int, _ op: PatternOp) { gs_host_voice_pattern(host, Int32(v), op.rawValue) }
-    public func lock(_ v: Int, layer: Int, _ on: Bool) { gs_host_voice_lock(host, Int32(v), Int32(layer), on ? 1 : 0) }
-    public func follow(_ v: Int, _ mode: Int) { gs_host_voice_follow(host, Int32(v), Int32(mode)) }
+    public func pattern(_ v: Int, _ op: PatternOp) { tape?.append("pattern \(v) \(op.rawValue)"); gs_host_voice_pattern(host, Int32(v), op.rawValue) }
+    public func lock(_ v: Int, layer: Int, _ on: Bool) { tape?.append("lock \(v) \(layer) \(on ? 1 : 0)"); gs_host_voice_lock(host, Int32(v), Int32(layer), on ? 1 : 0) }
+    public func follow(_ v: Int, _ mode: Int) { tape?.append("follow \(v) \(mode)"); gs_host_voice_follow(host, Int32(v), Int32(mode)) }
     /// bars > 0: loop the last bars it played; 0 release; −1 play the kept take again.
     /// Recording: on from the next bar line (or from play); off keeps it until the next one.
     public func record(_ on: Bool) { gs_host_record(host, on ? 1 : 0) }
@@ -711,24 +732,24 @@ public final class Sequencer: ObservableObject {
     public func turingKnob(_ v: Int, _ x: Double) { gs_host_voice_turing(host, Int32(v), 0, Int32((x * 1000).rounded())) }
     public func turingRotate(_ v: Int, by n: Int) { gs_host_voice_turing(host, Int32(v), 1, Int32(n)) }
     public func turingInvert(_ v: Int) { gs_host_voice_turing(host, Int32(v), 2, 0) }
-    public func pulses(_ v: Int, _ n: Int) { gs_host_voice_pulses(host, Int32(v), Int32(n)) }
-    public func motifLock(_ v: Int, _ on: Bool) { gs_host_voice_motif_lock(host, Int32(v), on ? 1 : 0) }
-    public func markov(_ v: Int, _ op: MarkovOp, _ b: Int = 0, _ c: Int = 0) { gs_host_voice_markov(host, Int32(v), op.rawValue, Int32(b), Int32(c)) }
+    public func pulses(_ v: Int, _ n: Int) { tape?.append("pulses \(v) \(n)"); gs_host_voice_pulses(host, Int32(v), Int32(n)) }
+    public func motifLock(_ v: Int, _ on: Bool) { tape?.append("motiflock \(v) \(on ? 1 : 0)"); gs_host_voice_motif_lock(host, Int32(v), on ? 1 : 0) }
+    public func markov(_ v: Int, _ op: MarkovOp, _ b: Int = 0, _ c: Int = 0) { tape?.append("markov \(v) \(op.rawValue) \(b) \(c)"); gs_host_voice_markov(host, Int32(v), op.rawValue, Int32(b), Int32(c)) }
     /// Scene-wide live controls: nil returns each to the scene's own (the budget: nil is none).
-    public func setGravity(_ v: Double?) { gs_host_set_gravity(host, v ?? -1) }
-    public func setChromaticism(_ v: Double?) { gs_host_set_chromaticism(host, v ?? -1) }
-    public func setHarmonyTension(_ v: Double?) { gs_host_set_harmony_tension(host, v ?? -1) }
-    public func setHarmonyRate(_ r: Double) { gs_host_set_harmony_rate(host, r) }
-    public func setTensionBudget(_ v: Double?) { gs_host_set_tension_budget(host, v ?? -2) }
+    public func setGravity(_ v: Double?) { tape?.append("gravity \(v ?? -1)"); gs_host_set_gravity(host, v ?? -1) }
+    public func setChromaticism(_ v: Double?) { tape?.append("chromaticism \(v ?? -1)"); gs_host_set_chromaticism(host, v ?? -1) }
+    public func setHarmonyTension(_ v: Double?) { tape?.append("tension \(v ?? -1)"); gs_host_set_harmony_tension(host, v ?? -1) }
+    public func setHarmonyRate(_ r: Double) { tape?.append("rate \(r)"); gs_host_set_harmony_rate(host, r) }
+    public func setTensionBudget(_ v: Double?) { tape?.append("budget \(v ?? -2)"); gs_host_set_tension_budget(host, v ?? -2) }
 
     /// When a harmonic change takes effect.
     public enum Quantize: Int32, CaseIterable, Sendable { case now = 0, bar = 1, beat = 2, chord = 3, phrase = 4 }
     public enum HarmonyOp: Int32 { case next = 0, hold = 1, resume = 2, resolve = 3 }
     /// nil, nil: back to the scene's key.
-    public func setKey(tonic: Int?, scale: Int?, _ q: Quantize) { gs_host_set_key(host, Int32(tonic ?? -1), Int32(scale ?? -1), q.rawValue) }
-    public func harmony(_ op: HarmonyOp, _ q: Quantize) { gs_host_harmony(host, op.rawValue, q.rawValue) }
+    public func setKey(tonic: Int?, scale: Int?, _ q: Quantize) { tape?.append("key \(tonic ?? -1) \(scale ?? -1) \(q.rawValue)"); gs_host_set_key(host, Int32(tonic ?? -1), Int32(scale ?? -1), q.rawValue) }
+    public func harmony(_ op: HarmonyOp, _ q: Quantize) { tape?.append("harmony \(op.rawValue) \(q.rawValue)"); gs_host_harmony(host, op.rawValue, q.rawValue) }
     @discardableResult
-    public func selectChord(_ symbol: String, _ q: Quantize) -> Bool { gs_host_harmony_select(host, symbol, q.rawValue) == 1 }
+    public func selectChord(_ symbol: String, _ q: Quantize) -> Bool { tape?.append("select \(q.rawValue) \(symbol)"); return gs_host_harmony_select(host, symbol, q.rawValue) == 1 }
 
     public enum AutomationOp: Int32 { case stop = 0, play = 1, clear = 2 }
 

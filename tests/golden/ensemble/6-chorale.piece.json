@@ -1,0 +1,3944 @@
+{
+  "date" : "1970-01-01T00:00:00Z",
+  "id" : "00000000-0000-0000-0000-000000000000",
+  "key" : "A aeolian",
+  "name" : "Chorale",
+  "players" : 4,
+  "saved" : {
+    "arrangements" : [
+      {
+        "date" : "2026-12-08T21:19:54Z",
+        "id" : "DE00DC7A-2545-4A58-AEB1-7429DA02A417",
+        "name" : "Tintinnabuli",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 4,
+              "character" : 2,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 2,
+                "kind" : 0,
+                "length" : 7680,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 480,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2400,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2760,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3600,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4320,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4800,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5280,
+                    "degree" : 9,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6240,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6600,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7440,
+                    "degree" : 0,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  }
+                ],
+                "shape" : 21,
+                "surface" : 22
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "piece" : "Chorale",
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "T-voice",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "T-voice 2",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 1,
+              "writtenChannel" : 3
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 2,
+          "tempo" : 80,
+          "tonic" : 11
+        }
+      },
+      {
+        "date" : "2026-12-08T21:19:54Z",
+        "id" : "98493CB6-85EE-4021-97DB-7966417CE4E5",
+        "name" : "Chorale",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 4,
+              "character" : 2,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 2,
+                "kind" : 0,
+                "length" : 7680,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 480,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2400,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2760,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3600,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4320,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4800,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5280,
+                    "degree" : 9,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6240,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6600,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7440,
+                    "degree" : 0,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  }
+                ],
+                "shape" : 21,
+                "surface" : 22
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 6,
+          "piece" : "Chorale",
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 4,
+              "muted" : false,
+              "name" : "Harmonize",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 5,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 5,
+              "muted" : false,
+              "name" : "T-voice",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 1,
+              "writtenChannel" : 3
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 4,
+          "tempo" : 80,
+          "tonic" : 11
+        }
+      },
+      {
+        "date" : "2026-12-08T21:19:54Z",
+        "id" : "17091646-1CE1-428D-B5AE-4CD150F319A3",
+        "name" : "Counterpoint",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 4,
+              "character" : 2,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 2,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 480,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2400,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2760,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3600,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4320,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4800,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5280,
+                    "degree" : 9,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6240,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6600,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7440,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8520,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9360,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9600,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10080,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10440,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11280,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 3,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 12000,
+                    "degree" : 5,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 12480,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 12960,
+                    "degree" : 8,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13920,
+                    "degree" : 3,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14280,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 15120,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  }
+                ],
+                "shape" : 21,
+                "surface" : 22
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 8,
+          "piece" : "Chorale",
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 6,
+              "muted" : false,
+              "name" : "Counter-line",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 2,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 4,
+              "canonOctave" : 2,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 7,
+              "muted" : false,
+              "name" : "Canon",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 6,
+              "strictness" : 1,
+              "technique" : 3,
+              "tint" : 0,
+              "writtenChannel" : 3
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 6,
+          "tempo" : 80,
+          "tonic" : 11
+        }
+      },
+      {
+        "date" : "2026-12-08T21:19:54Z",
+        "id" : "6BA4FBA5-AD66-42C6-A57C-F0FA48DFC0B7",
+        "name" : "Tintinnabuli again",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 4,
+              "character" : 2,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 2,
+                "kind" : 0,
+                "length" : 7680,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 480,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2400,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2760,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3600,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4320,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4800,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5280,
+                    "degree" : 9,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6240,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6600,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7440,
+                    "degree" : 0,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  }
+                ],
+                "shape" : 21,
+                "surface" : 22
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 11,
+          "piece" : "Chorale",
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 8,
+              "muted" : false,
+              "name" : "T-voice",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 9,
+              "muted" : false,
+              "name" : "T-voice 2",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 1,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 10,
+              "muted" : false,
+              "name" : "Harmonize",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 5,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 8,
+          "tempo" : 80,
+          "tonic" : 11
+        }
+      }
+    ],
+    "beats" : 4,
+    "direction" : {
+      "at" : [
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ],
+      "lanes" : [
+
+      ]
+    },
+    "form" : [
+      {
+        "bars" : 20,
+        "from" : "Tintinnabuli",
+        "id" : "0575A7CF-87C0-4BDF-B1E8-182BF5B1F693",
+        "name" : "Tintinnabuli",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 4,
+              "character" : 2,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 2,
+                "kind" : 0,
+                "length" : 7680,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 480,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2400,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2760,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3600,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4320,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4800,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5280,
+                    "degree" : 9,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6240,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6600,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7440,
+                    "degree" : 0,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  }
+                ],
+                "shape" : 21,
+                "surface" : 22
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 4,
+          "piece" : "Chorale",
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 2,
+              "muted" : false,
+              "name" : "T-voice",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 3,
+              "muted" : false,
+              "name" : "T-voice 2",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 1,
+              "writtenChannel" : 3
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 2,
+          "tempo" : 60,
+          "tonic" : 11
+        },
+        "transition" : 2
+      },
+      {
+        "bars" : 20,
+        "from" : "Chorale",
+        "id" : "0CDC4BFC-1E3E-4127-98E1-B9D41E5B0FCF",
+        "name" : "Chorale",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 4,
+              "character" : 2,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 2,
+                "kind" : 0,
+                "length" : 7680,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 480,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2400,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2760,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3600,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4320,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4800,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5280,
+                    "degree" : 9,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6240,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6600,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7440,
+                    "degree" : 0,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  }
+                ],
+                "shape" : 21,
+                "surface" : 22
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 6,
+          "piece" : "Chorale",
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 4,
+              "muted" : false,
+              "name" : "Harmonize",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 5,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 5,
+              "muted" : false,
+              "name" : "T-voice",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 1,
+              "writtenChannel" : 3
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 4,
+          "tempo" : 60,
+          "tonic" : 11
+        },
+        "transition" : 2
+      },
+      {
+        "bars" : 20,
+        "from" : "Counterpoint",
+        "id" : "1432A7F3-AC4A-47AC-B674-734F20363F01",
+        "name" : "Counterpoint",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 4,
+              "character" : 2,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 2,
+                "kind" : 0,
+                "length" : 15360,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 480,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2400,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2760,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3600,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4320,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4800,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5280,
+                    "degree" : 9,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6240,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6600,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7440,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8160,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 8520,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9360,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 9600,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10080,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 10440,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11280,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 11520,
+                    "degree" : 3,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 12000,
+                    "degree" : 5,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 12480,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 12960,
+                    "degree" : 8,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13440,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 13920,
+                    "degree" : 3,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 14280,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 15120,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  }
+                ],
+                "shape" : 21,
+                "surface" : 22
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 8,
+          "piece" : "Chorale",
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 6,
+              "muted" : false,
+              "name" : "Counter-line",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 2,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 4,
+              "canonOctave" : 2,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 7,
+              "muted" : false,
+              "name" : "Canon",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 6,
+              "strictness" : 1,
+              "technique" : 3,
+              "tint" : 0,
+              "writtenChannel" : 3
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 6,
+          "tempo" : 60,
+          "tonic" : 11
+        },
+        "transition" : 2
+      },
+      {
+        "bars" : 16,
+        "from" : "Tintinnabuli again",
+        "id" : "4AF76B75-8B9E-4C82-A320-FE4CF00141B6",
+        "name" : "Tintinnabuli again",
+        "saved" : {
+          "beats" : 4,
+          "direction" : {
+            "at" : [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ],
+            "lanes" : [
+
+            ]
+          },
+          "keyMotion" : {
+            "ambiguity" : 0,
+            "distance" : 0,
+            "pull" : 50,
+            "rehear" : 0
+          },
+          "keyMoves" : false,
+          "keyPedal" : 0,
+          "keyRate" : 8,
+          "lanes" : [
+            {
+              "bars" : 4,
+              "character" : 2,
+              "history" : [
+
+              ],
+              "kind" : 0,
+              "phrase" : {
+                "bar" : 1920,
+                "character" : 2,
+                "kind" : 0,
+                "length" : 7680,
+                "notes" : [
+                  {
+                    "alter" : 0,
+                    "at" : 0,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 480,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 64
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1680,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 66
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 1920,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2400,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 2760,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 58
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3600,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 56
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 3840,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4320,
+                    "degree" : 6,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 65
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 4800,
+                    "degree" : 7,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 71
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5280,
+                    "degree" : 9,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 69
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 5760,
+                    "degree" : 2,
+                    "gate" : 820,
+                    "len" : 480,
+                    "vel" : 70
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6240,
+                    "degree" : 4,
+                    "gate" : 820,
+                    "len" : 360,
+                    "vel" : 72
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 6600,
+                    "degree" : 1,
+                    "gate" : 820,
+                    "len" : 120,
+                    "vel" : 52
+                  },
+                  {
+                    "alter" : 0,
+                    "at" : 7440,
+                    "degree" : 0,
+                    "gate" : 820,
+                    "len" : 240,
+                    "vel" : 70
+                  }
+                ],
+                "shape" : 21,
+                "surface" : 22
+              },
+              "player" : 0,
+              "process" : {
+                "auto" : false,
+                "direction" : 1,
+                "kind" : 0,
+                "level" : 0,
+                "repeats" : 2,
+                "seed" : 0,
+                "turnBack" : true
+              }
+            }
+          ],
+          "nextId" : 11,
+          "piece" : "Chorale",
+          "players" : [
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 1,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 0,
+              "lane" : 0,
+              "muted" : false,
+              "name" : "Melody",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 0,
+              "tint" : 0,
+              "writtenChannel" : 1
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 2,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 8,
+              "muted" : false,
+              "name" : "T-voice",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 0,
+              "writtenChannel" : 2
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 3,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 9,
+              "muted" : false,
+              "name" : "T-voice 2",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 1,
+              "tint" : 1,
+              "writtenChannel" : 3
+            },
+            {
+              "canonBeats" : 2,
+              "canonOctave" : -1,
+              "channel" : 4,
+              "counterAbove" : false,
+              "delayMIDI" : false,
+              "delayRepeats" : 2,
+              "delayTime" : 0,
+              "harmony" : {
+                "halfBar" : false,
+                "seed" : 0,
+                "style" : 0,
+                "texture" : 0
+              },
+              "id" : 10,
+              "muted" : false,
+              "name" : "Harmonize",
+              "octave" : 0,
+              "ost" : {
+                "accents" : [
+                  1,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "avoidEchoes" : true,
+                "delayRepeats" : 0,
+                "delaySteps" : 0,
+                "drawn" : 0,
+                "gate" : 450,
+                "octaves" : [
+
+                ],
+                "order" : [
+
+                ],
+                "pedal" : 0,
+                "pedalEvery" : 0,
+                "pulses" : 7,
+                "rotation" : 0,
+                "steps" : 16,
+                "syncopation" : 0,
+                "velHigh" : 104,
+                "velLow" : 72,
+                "vocab" : [
+                  0,
+                  2,
+                  4
+                ]
+              },
+              "ostAuto" : false,
+              "ostDirection" : 1,
+              "ostRepeats" : 4,
+              "ostSeed" : 1,
+              "ostStage" : 0,
+              "pedalHeld" : false,
+              "source" : 0,
+              "strictness" : 1,
+              "technique" : 5,
+              "tint" : 0,
+              "writtenChannel" : 4
+            }
+          ],
+          "relations" : [
+
+          ],
+          "scale" : "aeolian",
+          "selected" : 8,
+          "tempo" : 60,
+          "tonic" : 11
+        },
+        "transition" : 0
+      }
+    ],
+    "formEnd" : "stay",
+    "keyMotion" : {
+      "ambiguity" : 0,
+      "distance" : 0,
+      "pull" : 50,
+      "rehear" : 0
+    },
+    "keyMoves" : false,
+    "keyPedal" : 0,
+    "keyRate" : 8,
+    "lanes" : [
+      {
+        "bars" : 4,
+        "character" : 2,
+        "history" : [
+
+        ],
+        "kind" : 0,
+        "phrase" : {
+          "bar" : 1920,
+          "character" : 2,
+          "kind" : 0,
+          "length" : 7680,
+          "notes" : [
+            {
+              "alter" : 0,
+              "at" : 0,
+              "degree" : 2,
+              "gate" : 820,
+              "len" : 480,
+              "vel" : 70
+            },
+            {
+              "alter" : 0,
+              "at" : 480,
+              "degree" : 4,
+              "gate" : 820,
+              "len" : 360,
+              "vel" : 70
+            },
+            {
+              "alter" : 0,
+              "at" : 840,
+              "degree" : 4,
+              "gate" : 820,
+              "len" : 120,
+              "vel" : 64
+            },
+            {
+              "alter" : 0,
+              "at" : 1680,
+              "degree" : 2,
+              "gate" : 820,
+              "len" : 240,
+              "vel" : 66
+            },
+            {
+              "alter" : 0,
+              "at" : 1920,
+              "degree" : 2,
+              "gate" : 820,
+              "len" : 480,
+              "vel" : 65
+            },
+            {
+              "alter" : 0,
+              "at" : 2400,
+              "degree" : 4,
+              "gate" : 820,
+              "len" : 360,
+              "vel" : 69
+            },
+            {
+              "alter" : 0,
+              "at" : 2760,
+              "degree" : 4,
+              "gate" : 820,
+              "len" : 120,
+              "vel" : 58
+            },
+            {
+              "alter" : 0,
+              "at" : 3600,
+              "degree" : 4,
+              "gate" : 820,
+              "len" : 240,
+              "vel" : 56
+            },
+            {
+              "alter" : 0,
+              "at" : 3840,
+              "degree" : 4,
+              "gate" : 820,
+              "len" : 480,
+              "vel" : 71
+            },
+            {
+              "alter" : 0,
+              "at" : 4320,
+              "degree" : 6,
+              "gate" : 820,
+              "len" : 360,
+              "vel" : 65
+            },
+            {
+              "alter" : 0,
+              "at" : 4800,
+              "degree" : 7,
+              "gate" : 820,
+              "len" : 480,
+              "vel" : 71
+            },
+            {
+              "alter" : 0,
+              "at" : 5280,
+              "degree" : 9,
+              "gate" : 820,
+              "len" : 480,
+              "vel" : 69
+            },
+            {
+              "alter" : 0,
+              "at" : 5760,
+              "degree" : 2,
+              "gate" : 820,
+              "len" : 480,
+              "vel" : 70
+            },
+            {
+              "alter" : 0,
+              "at" : 6240,
+              "degree" : 4,
+              "gate" : 820,
+              "len" : 360,
+              "vel" : 72
+            },
+            {
+              "alter" : 0,
+              "at" : 6600,
+              "degree" : 1,
+              "gate" : 820,
+              "len" : 120,
+              "vel" : 52
+            },
+            {
+              "alter" : 0,
+              "at" : 7440,
+              "degree" : 0,
+              "gate" : 820,
+              "len" : 240,
+              "vel" : 70
+            }
+          ],
+          "shape" : 21,
+          "surface" : 22
+        },
+        "player" : 0,
+        "process" : {
+          "auto" : false,
+          "direction" : 1,
+          "kind" : 0,
+          "level" : 0,
+          "repeats" : 2,
+          "seed" : 0,
+          "turnBack" : true
+        }
+      }
+    ],
+    "nextId" : 11,
+    "piece" : "Chorale",
+    "players" : [
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 1,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 0,
+        "lane" : 0,
+        "muted" : false,
+        "name" : "Melody",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 0,
+        "tint" : 0,
+        "writtenChannel" : 1
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 2,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 8,
+        "muted" : false,
+        "name" : "T-voice",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 1,
+        "tint" : 0,
+        "writtenChannel" : 2
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 3,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 9,
+        "muted" : false,
+        "name" : "T-voice 2",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 1,
+        "tint" : 1,
+        "writtenChannel" : 3
+      },
+      {
+        "canonBeats" : 2,
+        "canonOctave" : -1,
+        "channel" : 4,
+        "counterAbove" : false,
+        "delayMIDI" : false,
+        "delayRepeats" : 2,
+        "delayTime" : 0,
+        "harmony" : {
+          "halfBar" : false,
+          "seed" : 0,
+          "style" : 0,
+          "texture" : 0
+        },
+        "id" : 10,
+        "muted" : false,
+        "name" : "Harmonize",
+        "octave" : 0,
+        "ost" : {
+          "accents" : [
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "avoidEchoes" : true,
+          "delayRepeats" : 0,
+          "delaySteps" : 0,
+          "drawn" : 0,
+          "gate" : 450,
+          "octaves" : [
+
+          ],
+          "order" : [
+
+          ],
+          "pedal" : 0,
+          "pedalEvery" : 0,
+          "pulses" : 7,
+          "rotation" : 0,
+          "steps" : 16,
+          "syncopation" : 0,
+          "velHigh" : 104,
+          "velLow" : 72,
+          "vocab" : [
+            0,
+            2,
+            4
+          ]
+        },
+        "ostAuto" : false,
+        "ostDirection" : 1,
+        "ostRepeats" : 4,
+        "ostSeed" : 1,
+        "ostStage" : 0,
+        "pedalHeld" : false,
+        "source" : 0,
+        "strictness" : 1,
+        "technique" : 5,
+        "tint" : 0,
+        "writtenChannel" : 4
+      }
+    ],
+    "relations" : [
+
+    ],
+    "scale" : "aeolian",
+    "selected" : 8,
+    "tempo" : 80,
+    "tonic" : 11
+  },
+  "tempo" : 80
+}

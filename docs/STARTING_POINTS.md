@@ -287,6 +287,16 @@ Pulse; drone; key motion; the save format's optional-field pattern; the bar-line
 - **Seeds:** Compose scenes use a fixed seed (`0x5eed0100`), and phrases are stored, so identity is achievable.
   Generate and Another way use fresh seeds by design and are outside the comparison.
 - **Any difference is listed in this document**, not accepted silently.
+- **In place (commit after `chords-checkpoint`):**
+  - `tests/golden/ensemble/`: eight pieces kept from the app (the six listening examples, a Pulse piece, a
+    harmonized piece with an ostinato and a canon), and for each piece and section a *tape*: every call the app made
+    to the engine after loading the scene fresh (`Sequencer.tape`, written by the debug `-fixtures` harness in
+    `Listening.swift`). 26 tapes.
+  - *Performance identity:* `genseq-tests compatibility` (`tests/unit/test_compat.cpp`) replays each tape in a host
+    of its own, plays 64 bars and compares a hash of every MIDI message with `tests/golden/ensemble.txt`.
+  - *Scene identity and structure:* `tools/check-fixtures.sh` opens the kept pieces in a debug build in the
+    simulator, writes the tapes again and compares them byte for byte; each piece must also decode and encode back to
+    the same file.
 
 ---
 

@@ -400,7 +400,7 @@ final class ComposeModel: ObservableObject {
         else { _ = seq.load(json: json, keeping: true); restore(seq) }
     }
     /// After a load: every voice is given what it plays again, and what was set live.
-    private func restore(_ seq: Sequencer) {
+    func restore(_ seq: Sequencer) {
         sync(seq)
         entering.removeAll()
         for i in lanes.indices where lanes[i].player == 0 || player(lanes[i].player)?.technique == .second {

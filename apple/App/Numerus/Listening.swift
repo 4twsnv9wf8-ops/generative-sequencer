@@ -260,4 +260,105 @@ extension ComposeModel {
     }
 }
 
+
+// MARK: - Compatibility fixtures (docs/STARTING_POINTS.md §12)
+
+/// `-fixtures <dir> [-fixturePieces <dir>]`, for the simulator: pieces (the listening examples, built here, and two
+/// small ensembles) are written to <dir> as `<name>.piece.json`, unless `-fixturePieces` names a folder of them kept
+/// from before, which are opened instead. For each piece, and each of its sections, the scene is loaded as a fresh
+/// engine would be and every call the app then makes to the engine is written to `<name>-<section>.tape`
+/// (Sequencer.tape). The core test replays the tapes (tests/golden/ensemble); comparing tapes made before and after
+/// a change is the scene-identity check. A piece's encoding round-trips: "FIXTURES FAIL" if not.
+@MainActor
+enum Fixtures {
+    static var wanted: Bool { ProcessInfo.processInfo.arguments.contains("-fixtures") }
+
+    static func run(_ app: AppModel, _ model: ComposeModel) async {
+        try? await Task.sleep(for: .seconds(2))
+        guard let seq = app.sequencer, let out = Listening.arg("-fixtures") else { print("FIXTURES FAIL no sequencer or folder"); return }
+        let dir = URL(fileURLWithPath: out, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        var failures = 0, tapes = 0
+        if seq.state.playing { seq.stop() }
+
+        var pieces: [(String, ComposeModel.Piece)] = []
+        if let from = Listening.arg("-fixturePieces") {
+            let files = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: from), includingPropertiesForKeys: nil)) ?? []
+            for f in files.filter({ $0.lastPathComponent.hasSuffix(".piece.json") }).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                guard let d = try? Data(contentsOf: f), let p = try? dec.decode(ComposeModel.Piece.self, from: d) else {
+                    print("FIXTURES FAIL \(f.lastPathComponent) does not decode"); failures += 1; continue
+                }
+                pieces.append((String(f.lastPathComponent.dropLast(".piece.json".count)), p))
+            }
+        } else {
+            for e in Listening.all {
+                guard model.buildExample(e, app) else { print("FIXTURES FAIL \(e.slug) not built"); failures += 1; continue }
+                pieces.append((e.slug, model.fixturePiece(e.name, seq)))
+            }
+            let theme = Phrase.generate(.motif, .contemplative, bars: 2, beatsPerBar: 4, shape: 7, surface: 8)
+            model.newPiece(app)
+            model.adoptNow(0, theme, "Fixture", seq, remember: false)
+            model.add(.pulse, seq)
+            pieces.append(("7-pulse", model.fixturePiece("Pulse", seq)))
+            model.newPiece(app)
+            model.adoptNow(0, theme, "Fixture", seq, remember: false)
+            model.add(.harmony, seq)
+            model.add(.ostinato, seq)
+            model.add(.canon, seq)
+            pieces.append(("8-harmonized", model.fixturePiece("Harmonized", seq)))
+            for (name, p) in pieces {
+                if let d = try? enc.encode(p) { try? d.write(to: dir.appendingPathComponent("\(name).piece.json")) }
+            }
+        }
+
+        for (name, p) in pieces {
+            // the structure round-trips: arrangements, sections, sources, relations, direction
+            if let d = try? enc.encode(p), let back = try? dec.decode(ComposeModel.Piece.self, from: d) {
+                let again = try? enc.encode(back)
+                if again != d { print("FIXTURES FAIL \(name) encodes differently when read back"); failures += 1 }
+                if back != p {
+                    let a = p.saved, b = back.saved
+                    let parts = [("players", a.players == b.players), ("lanes", a.lanes == b.lanes), ("form", a.form == b.form),
+                                 ("arrangements", a.arrangements == b.arrangements), ("relations", a.relations == b.relations),
+                                 ("direction", a.direction == b.direction), ("keyMotion", a.keyMotion == b.keyMotion)]
+                    print("FIXTURES NOTE \(name) reads back unequal in: \(parts.filter { !$0.1 }.map(\.0).joined(separator: ", "))")
+                    if let i = a.lanes.indices.first(where: { a.lanes[$0] != b.lanes[$0] }) { print("  lane \(i):\n  \(a.lanes[i])\n  \(b.lanes[i])") }
+                }
+            } else { print("FIXTURES FAIL \(name) does not encode"); failures += 1 }
+            app.page = .line
+            model.open(p, app)
+            model.prepare(app)
+            let sections = model.form.isEmpty ? [nil] : model.form.indices.map { Optional($0) }
+            for k in sections {
+                if let k { model.goToSection(k, seq) }
+                seq.tape = []
+                _ = seq.load(json: model.ensembleJSON())
+                model.restore(seq)
+                let t = (seq.tape ?? []).joined(separator: "\n") + "\n"
+                seq.tape = nil
+                let file = "\(name)-\(k.map { "\($0 + 1)" } ?? "0").tape"
+                do { try t.write(to: dir.appendingPathComponent(file), atomically: true, encoding: .utf8); tapes += 1 }
+                catch { print("FIXTURES FAIL \(file) not written"); failures += 1 }
+            }
+        }
+        print("FIXTURES DONE \(pieces.count) pieces, \(tapes) tapes, \(failures) failures")
+    }
+}
+
+extension ComposeModel {
+    /// The piece as it stands, as a saved piece is (a fixed date, so the files compare).
+    fileprivate func fixturePiece(_ name: String, _ seq: Sequencer) -> Piece {
+        savePiece(name, seq)
+        var p = pieces.first { $0.name == name }!
+        p.date = Date(timeIntervalSince1970: 0)
+        p.id = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+        return p
+    }
+}
+
 #endif
