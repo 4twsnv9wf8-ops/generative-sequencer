@@ -14,7 +14,8 @@ What is ready in the repository, what only the developer account can do, and a d
 - **iPad:** iPad only (device family 2), every orientation, iOS 17 or later.
 - **Archive:** `xcodebuild archive` in Release succeeds. The archive holds the app, the plug-in and both manifests.
 - **Screenshots:** `docs/appstore/screenshots` holds five shots at 2048 × 2732 with no alpha channel, a size App Store Connect takes for the 13-inch iPad display.
-  - The pages: Performance, a voice, the form editor, the voice catalog, the scenes.
+  - The pages now shot: Line, Arrange, Form, Perform, Library (`1-line` … `5-library`). The shots in the folder
+    are of the retired scene interface and must be taken again before an upload.
   - To take them again (status bar at 9:41):
     ```
     xcrun simctl status_bar <sim> override --time 9:41 --batteryState charged --batteryLevel 100

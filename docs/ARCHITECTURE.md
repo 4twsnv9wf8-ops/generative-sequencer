@@ -1,6 +1,6 @@
 # Numerus: a generative MIDI composition instrument — Architecture
 
-Version 0.2 · December 2026 · Status: approved; Phases 1–5 implemented (see README.md, docs/PHASE2.md and docs/PHASE3.md)
+Version 0.2 · December 2026 · Status: approved; Phases 1–5 and the Apple layer implemented, Ableton Link not yet (see README.md, docs/PHASE2.md, docs/PHASE3.md and docs/APPLE.md)
 
 This document describes how the instrument's engine will be built. It covers every item in Part One §8 of the specification. Wherever an engineering decision changes what you will hear or how the instrument will behave, the reason is given in plain language. Section 18 lists contradictions and gaps in the specification. Section 20 lists decisions that need your answer.
 
@@ -28,7 +28,7 @@ This document describes how the instrument's engine will be built. It covers eve
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│  SwiftUI app / AUv3 view (later)                                      │
+│  SwiftUI app / AUv3 view                                              │
 │     reads Snapshots ◄──────────────┐        sends Commands ──┐        │
 └────────────────────────────────────┼─────────────────────────┼────────┘
                                      │  lock-free queues        │
@@ -65,6 +65,9 @@ The layers, each kept strictly separate, as specification §43 requires:
 ---
 
 ## 2. Proposed directory structure
+
+As built, `core/src` is flat (one file per module), long runs are in `tests/unit/test_longrun.cpp`, and the Apple
+layer is in `apple/` (docs/APPLE.md).
 
 ```
 generative-sequencer/
@@ -108,8 +111,8 @@ generative-sequencer/
 ```
 
 Third-party dependencies, all permissively licensed, used only outside the real-time path:
-- **doctest** (MIT) for tests.
-- A JSON library for scene files: **nlohmann/json** (MIT), or a small hand-written reader if the embedded target needs one.
+- A small built-in test harness (`tests/unit/test.hpp`).
+- A small hand-written JSON reader and writer (`json.hpp`).
 - Nothing else in the core.
 - Ableton Link is used only in the platform layer. Its licence is a risk (§19).
 
@@ -405,7 +408,7 @@ PatternMemory
 
 ### 6.3 Chords inside a voice
 
-`PitchRef` steps can be stacks (`FixedVector<PitchRef, 6>`) when the voice is in polyphonic mode. Monophonic voices use a single reference. The realizer and the note-ownership table handle stacks note by note.
+`PitchRef` steps can be stacks of up to 8 (`kMaxChord`) when the voice is in polyphonic mode. Monophonic voices use a single reference. The realizer and the note-ownership table handle stacks note by note.
 
 ### 6.4 Voice range policy
 
@@ -741,7 +744,7 @@ Continuous parameters are evaluated once per **control quantum**, 1/96 of a quar
 
 ### 10.3 The modulation matrix
 
-The matrix holds up to 64 slots of the form `{source, destination, depth, curve, scope(voice set)}`. Modulation is computed **before** the strictness guard.
+The matrix holds up to 96 routes, macro mappings included, of the form `{source, destination, depth, curve, scope(voice set)}`. Modulation is computed **before** the strictness guard.
 
 ### 10.4 Strictness guard
 
@@ -753,7 +756,7 @@ This satisfies the requirement that macros "should never silently invalidate str
 
 ### 10.5 Macros
 
-The seven macros are Memory, Density, Complexity, Evolution, Tension, Space and Motion. Each macro is a list of `{param, curve, depth, voiceScope}` entries. Factory mappings are defined per template, and users can edit them.
+The nine macros are Memory, Density, Complexity, Evolution, Tension, Space, Motion, Phrase length and Resolution. Each macro is a list of `{param, curve, depth, voiceScope}` entries. Factory mappings are defined per template, and users can edit them.
 
 **Space** has a particular role: besides lowering density, it feeds the delay-aware occupancy model (Phase 4) as its weighting.
 
@@ -869,7 +872,7 @@ A real-time thread, using Mach time-constraint scheduling, wakes every **2 ms**.
 ```
 loop:
     now = hostTime()
-    horizon = now + lookahead            // default 15 ms, user range 5–50 ms
+    horizon = now + lookahead            // default 15 ms, user range 2–100 ms
     window = [renderedUntil, toMusical(horizon))
     engine.render(window)
     for each event: hostTs = toHost(event.when + perfOffset); MIDISendEventList(..., hostTs)
@@ -919,7 +922,7 @@ It is written at most every 1/60 of a second. As the visualization requirement i
 
 ### 13.5 Swift bridge
 
-`EngineHost` is a small, non-template C++ class with value-type commands and snapshot structs, designed to be imported directly through Swift's C++ interop. If interop proves fragile in AUv3 extensions, the fallback is a plain C API with the same functions; the facade is designed so that both can wrap it. SwiftUI code never includes any other engine header.
+`EngineHost` is a small, non-template C++ class with value-type commands and snapshot structs. As built, it is wrapped by a plain C API (`host_c.h`), the only engine header Swift sees; SwiftUI code reaches it only through GenSeqKit.
 
 ---
 
@@ -974,9 +977,9 @@ The same writer serves the offline command-line tool.
 ## 15. Hardware portability
 
 - **C++20:** use concepts, `std::span`, designated initializers and `constexpr`. Avoid modules, coroutines and `<format>`, and avoid `<ranges>` in the real-time code. That subset compiles with the GCC versions supplied for ARM microcontrollers.
-- **Real-time code:** no exceptions and no RTTI; errors are returned as `Result<T>`. The core builds with `-fno-exceptions -fno-rtti`, and only the JSON and file input/output (which are not real-time) use the standard library more freely.
+- **Real-time code:** no exceptions and no RTTI; errors are returned as `false` with a message. The core builds with `-fno-exceptions -fno-rtti`, and only the JSON and file input/output (which are not real-time) use the standard library more freely.
 - **Memory:** no heap allocation after `prepare()`. Fixed capacities are compile-time constants: `kMaxVoices`, `kMaxSteps = 128`, `kMaxHistory`, and so on. The iPad build uses generous values; a hardware build can reduce them.
-- **Isolation:** JSON, file input/output and the MIDI file writer live in separate modules (`scene/`, `midi/smf*`). A hardware build can replace them with a binary format.
+- **Isolation:** JSON, file input/output and the MIDI file writer live in separate files (`json.cpp`, `scene.cpp`, the SMF code in `midi.cpp`). A hardware build can replace them with a binary format.
 - **Hardware performance:** the integer-only decision path means a Cortex-M7-class processor (Daisy Seed, Teensy 4) can run 8 voices. RP2040-class hardware would need lower limits. This should be confirmed by profiling during Phase 6, not designed for now (§43).
 
 ---
@@ -1024,6 +1027,8 @@ Each milestone ends with tests passing and `.mid` renders you can listen to.
 **Status (v0.5.2):** Phase 5 is done: controller output (5a), live MIDI input with CC learn (5b) and scene transitions (5c). Next is the Apple layer (Phase 6), which needs a Mac.
 
 **Status (v0.6.0):** The Satie addendum and the items moved out of Phase 4 are done: Markov chains (`docs/MARKOV.md`), cellular automata (`docs/CELLULAR.md`), recording into pattern memory and learning from live input (`docs/LIVE_CONTROL.md`), preset variants, long-form development (`docs/FORM.md`) and macro automation (`docs/AUTOMATION.md`). Everything planned for the engine before the Apple layer is done; the Apple layer needs a Mac.
+
+**Status (Apple layer):** Core MIDI, MIDI clock in and out, the AUv3 MIDI processor and the iPad app are done (`docs/APPLE.md`); Ableton Link waits on its licence.
 
 Phase 1 reserves the interfaces needed by Phases 2–5: `Transformer`, `Process`, `ParamDesc.applyAt`, the delay `OccupancyMap` hook and `InputEvent`. Later phases therefore only add modules and never restructure the engine.
 

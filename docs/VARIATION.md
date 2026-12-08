@@ -160,10 +160,8 @@ A canon in pattern mode is derived again when its source's variation lands.
   - freezing;
   - Turing pitch alone and rhythm alone;
   - the Euclidean rhythm left alone.
-- **App:**
-  - On the Performance page, Vary and Keep on each eligible voice row, and the landing marker in the roll.
-  - On the voice page, the Variation section.
-  - UI test: `testVariation`.
+- **App:** none now. The Performance page's voice rows and the voice page that offered Vary and Keep belonged to
+  the scene interface, which was retired (audit tier 4). The engine and its C API keep variation.
 
 ## Later
 

@@ -1,24 +1,19 @@
 import SwiftUI
 import GenSeqKit
 
-/// The library: saved pieces, to open again (on Line), rename or delete. Not a stage. Scenes saved from the old
-/// Performance header are listed only when a scene was asked for at launch (`--scene`, tests and development).
+/// The library: saved pieces, to open again (on Line), rename or delete, and kept passages. Not a stage.
 /// (The built-in scenes are not browsed here.)
 struct ScenesView: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var c
 
-    @State private var renaming: Preset?
     @State private var newName = ""
-    @State private var deleting: Preset?
     @State private var renamingPiece: ComposeModel.Piece?
     @State private var deletingPiece: ComposeModel.Piece?
     @State private var starting = false
     @State private var renamingPassage: ComposeModel.Passage?
     @State private var notingPassage: ComposeModel.Passage?
-
-    private var mine: [Preset] { app.presets.filter(\.mine) }
 
     var body: some View {
         ScrollView {
@@ -45,28 +40,10 @@ struct ScenesView: View {
                      : "Tap a passage to open it on Perform; Play goes on from its bar as it was kept. Hold it to rename it, write notes or delete it. (The files are in Files, On My iPad, Numerus, Passages.)")
                     .font(Typeface.text(15)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
                 ForEach(compose.passages) { k in passageRow(k) }
-                if PerformanceView.launchedScene {
-                    heading("Your scenes", "\(mine.count) scene\(mine.count == 1 ? "" : "s")", big: false).padding(.top, 48)
-                    if mine.isEmpty {
-                        Text("Save a scene from Perform (Save…) to find it here.")
-                            .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.vertical, 20)
-                    }
-                    ForEach(mine) { p in row(p) }
-                }
             }
             .padding(.horizontal, 48).padding(.vertical, 28)
         }
         .scrollIndicators(.hidden)
-        .ask(Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), palette: c) {
-            Ask(title: "Rename", field: $newName,
-                choices: [.init(label: "Rename") { if let p = renaming { app.rename(p, to: newName) }; renaming = nil }],
-                cancel: { renaming = nil })
-        }
-        .ask(Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), palette: c) {
-            Ask(title: "Delete “\(deleting?.title ?? "")”?", message: "Your scene is removed from this iPad.",
-                choices: [.init(label: "Delete", destructive: true) { if let p = deleting { app.delete(p) }; deleting = nil }],
-                cancel: { deleting = nil })
-        }
         .ask(Binding(get: { renamingPiece != nil }, set: { if !$0 { renamingPiece = nil } }), palette: c) {
             Ask(title: "Rename", field: $newName,
                 choices: [.init(label: "Rename") { if let p = renamingPiece { compose.renamePiece(p, to: newName) }; renamingPiece = nil }],
@@ -165,28 +142,6 @@ struct ScenesView: View {
             Button { newName = k.name; renamingPassage = k } label: { Label("Rename…", systemImage: "pencil") }
             Button { newName = k.notes; notingPassage = k } label: { Label("Notes…", systemImage: "text.alignleft") }
             Button(role: .destructive) { compose.deletePassage(k) } label: { Label("Delete", systemImage: "trash") }
-        }
-    }
-
-    private func row(_ p: Preset) -> some View {
-        let playing = app.currentID == p.id
-        return Button { app.open(p) } label: {
-            HStack(spacing: 14) {
-                Circle().fill(playing ? c.ink : Color.clear).overlay(Circle().strokeBorder(c.ink, lineWidth: 1.2)).frame(width: 9, height: 9)
-                Text(p.title).font(Typeface.title(22)).foregroundStyle(c.ink).lineLimit(1)
-                Spacer()
-                if playing { Text("Playing").font(Typeface.text(13, .medium)).foregroundStyle(c.accent) }
-                Text(p.key).font(Typeface.text(14)).foregroundStyle(c.quiet).frame(width: 130, alignment: .trailing)
-                Text(p.tempo.map { "\($0)" } ?? "").font(Typeface.number(15)).foregroundStyle(c.ink).frame(width: 44, alignment: .trailing)
-            }
-            .frame(minHeight: 64)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
-        .contextMenu {
-            Button { newName = p.title; renaming = p } label: { Label("Rename…", systemImage: "pencil") }
-            Button(role: .destructive) { deleting = p } label: { Label("Delete…", systemImage: "trash") }
         }
     }
 }

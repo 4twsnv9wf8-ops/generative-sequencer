@@ -1,14 +1,12 @@
 import SwiftUI
 import GenSeqKit
 
-/// Key, mode and the chords, played live. Every change waits for the moment chosen at the right
-/// (the next bar by default), so it lands in time.
+/// The chords, played live (the key is in Perform's header). Every change waits for the moment chosen at the
+/// right (the next bar by default), so it lands in time.
 struct HarmonyStrip: View {
-    var showsKey = true                  // the stage shows the piece's key in its header instead
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @AppStorage("harmonyQuantize") private var quantizeRaw = Int(Sequencer.Quantize.bar.rawValue)
-    @State private var pickKey = false
     @State private var pending: String?
 
     private var q: Sequencer.Quantize { Sequencer.Quantize(rawValue: Int32(quantizeRaw)) ?? .bar }
@@ -30,20 +28,6 @@ struct HarmonyStrip: View {
                 .equatable()
             }
             HStack(spacing: 8) {
-                if showsKey {
-                    Button { pickKey = true } label: {
-                        HStack(spacing: 8) {
-                            Text(KeyName.of(s.tonic, s.scale)).font(Typeface.text(16, .medium))
-                            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
-                        }
-                        .foregroundStyle(c.ink).frame(minWidth: 150, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $pickKey) {
-                        KeyPicker(quantize: q) { pending = $0 }.environmentObject(seq).themed(c)
-                    }
-                    .accessibilityLabel("Key: \(KeyName.of(s.tonic, s.scale))")
-                }
                 if s.harmonyMoves {
                     action("Next chord") { seq.harmony(.next, q); note("Next chord") }
                     action(s.harmonyHold ? "Resume" : "Hold", on: s.harmonyHold) {
@@ -99,13 +83,6 @@ struct HarmonyStrip: View {
     }
 }
 
-enum KeyName {
-    static let pcNames = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
-    static func of(_ tonic: Int, _ scale: Int) -> String {
-        "\(pcNames[((tonic % 12) + 12) % 12]) \(Sequencer.scaleName(scale).lowercased())"
-    }
-}
-
 /// Chords to play by hand: the scale's own triads, and a few borrowed from outside it.
 enum Chords {
     struct Chord { let symbol: String; let label: String }
@@ -129,90 +106,4 @@ enum Chords {
 
     static let borrowed: [Chord] = [("bII", "♭II"), ("bIII", "♭III"), ("iv", "iv"), ("bVI", "♭VI"), ("bVII", "♭VII"), ("V7", "V⁷")]
         .map { Chord(symbol: $0.0, label: $0.1) }
-}
-
-/// The key: a tonic, and a scale or mode from the library, by family.
-struct KeyPicker: View {
-    @EnvironmentObject var seq: Sequencer
-    @Environment(\.palette) private var c
-    let quantize: Sequencer.Quantize
-    let pending: (String?) -> Void
-
-    private static let families = ["Common", "Modes of the major scale", "Modes of melodic minor", "Modes of harmonic minor",
-                                   "Pentatonic and blues", "Symmetric and other", "Messiaen"]
-
-    var body: some View {
-        let s = seq.state
-        let current = Sequencer.canonicalScale(s.scale)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Key").font(Typeface.text(17, .semibold)).foregroundStyle(c.ink)
-                Spacer()
-                Text(HarmonyStrip.when(quantize)).font(Typeface.text(13)).foregroundStyle(c.quiet)
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
-                ForEach(0..<12, id: \.self) { pc in
-                    let on = s.tonic % 12 == pc
-                    Button { set(pc, s.scale) } label: {
-                        Text(KeyName.pcNames[pc]).font(Typeface.text(17, on ? .semibold : .regular))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .modifier(InkChoice(on: on))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(Self.families.enumerated()), id: \.offset) { f, name in
-                        let items = f == 0 ? Self.common : Sequencer.scales.filter { $0.family == f - 1 && !Self.commonIDs.contains($0.index) }
-                        if !items.isEmpty {
-                            Text(name).font(Typeface.text(13, .medium)).foregroundStyle(c.quiet).padding(.top, f == 0 ? 0 : 16).padding(.bottom, 4)
-                            ForEach(items, id: \.index) { sc in
-                                let on = sc.index == current
-                                Button { set(s.tonic, sc.index) } label: {
-                                    HStack {
-                                        Text(sc.name).font(Typeface.text(16, on ? .medium : .regular)).foregroundStyle(c.ink)
-                                        Spacer()
-                                        Text(steps(sc.index)).font(Typeface.number(12)).foregroundStyle(c.quiet)
-                                    }
-                                    .padding(.horizontal, 10).frame(minHeight: 44)
-                                    .background(on ? c.faint : Color.clear)
-                                    .overlay(alignment: .leading) { if on { Rectangle().fill(c.accent).frame(width: 2) } }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(height: 380)
-            Button("Back to the scene's key, \(KeyName.of(s.sceneTonic, s.sceneScale))") {
-                seq.setKey(tonic: nil, scale: nil, quantize)
-                pending(quantize == .now || !s.playing ? nil : "Scene's key, \(HarmonyStrip.when(quantize).lowercased())")
-            }
-            .font(Typeface.text(15)).foregroundStyle(c.accent).frame(minHeight: 44)
-            .disabled(s.tonic == s.sceneTonic && Sequencer.canonicalScale(s.scale) == Sequencer.canonicalScale(s.sceneScale))
-        }
-        .padding(22)
-        .frame(width: 440)
-        .background(c.surface)
-    }
-
-    static let commonNames = ["Major", "Natural minor", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Locrian", "Harmonic minor", "Melodic minor"]
-    static var common: [(index: Int, name: String, family: Int)] {
-        commonNames.compactMap { n in Sequencer.scales.first { $0.name == n } }
-    }
-    private static var commonIDs: Set<Int> { Set(common.map(\.index)) }
-
-    /// The scale's steps as intervals: "2 1 2 2 2 1 2".
-    private func steps(_ i: Int) -> String {
-        let st = Sequencer.scaleSteps(i)
-        return zip(st, st.dropFirst() + [12]).map { String($1 - $0) }.joined(separator: " ")
-    }
-
-    private func set(_ tonic: Int, _ scale: Int) {
-        seq.setKey(tonic: tonic, scale: scale, quantize)
-        pending(quantize == .now || !seq.state.playing ? nil : "\(KeyName.of(tonic, scale)), \(HarmonyStrip.when(quantize).lowercased())")
-    }
 }

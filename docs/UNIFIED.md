@@ -1,9 +1,8 @@
 # One instrument, one language: the ink shell
 
 The Compose page as one composed object rather than a graphic score inside an application shell. It is the only
-Compose page (the classic boxed shell was removed; see the tag `checkpoint-before-pruning`). Performance and
-Scenes keep the Paper/Studio palette until they are restyled. Settings → Appearance chooses near-white ink or
-inverted ink for Compose.
+Compose page (the classic boxed shell was removed; see the tag `checkpoint-before-pruning`). Every page,
+Perform and Library included, is now drawn in it. Settings → Appearance chooses near-white ink or inverted ink.
 
 ## Rules
 
@@ -53,7 +52,7 @@ Growth, ostinato and harmony are to follow the same pattern.
 
 ## Every page
 
-Every page is drawn in ink, as are the voice sheet, the harmony strip, the key picker and the sheets' title bars:
+Every page is drawn in ink, as are the harmony strip and the sheets' title bars:
 - **Choices** are words with a rule under the chosen one (`InkChoice`), not filled boxes.
 - **Actions** are words in ink. Vermilion stays for what is happening (recording, a variation waiting, the
   playhead, a note just changed).
@@ -107,9 +106,9 @@ pieces**: tap one to open it on Line (with its arrangements and form); hold it t
 says how many arrangements and sections it holds, when it was saved and its tempo. **New piece** (after asking,
 since what plays is not kept unless saved) starts over on Line with a melody and a T-voice, A aeolian at 80. Pieces are
 kept on the iPad (`composePieces`). Pieces saved before arrangements were kept in the piece open with none; a
-section made from such a piece can still be taken again from it. The engine scenes (Satie techniques, form, automation, the voice sheets) are
-reached only with `--scene` at launch, for tests and development; their own header (play, Save…) then stands in
-for the shell's.
+section made from such a piece can still be taken again from it. The engine scenes are no
+longer opened on their own: the scene interface (`--scene`, the voice sheets, saving scenes) was retired in audit
+tier 4. The bundled scenes remain for the renderer, the self-test and the plug-in.
 
 ### Editing the line by hand
 
@@ -230,8 +229,7 @@ Satie, relationships, recorded direction).
 
 - The page still scrolls as one; the field's gestures take priority over scrolling.
 - Controls and Studies take the palette and type but were not otherwise recomposed. Boxes left on purpose: the
-  ostinato's step grid (each cell is a step), the key picker's popover (a surface over the page), and the engine
-  scenes' voice sheets (development only). The phrase under Controls and the player rolls on Perform are now ruled,
+  ostinato's step grid (each cell is a step), and the key menu's popover (a surface over the page). The phrase under Controls and the player rolls on Perform are now ruled,
   not boxed; what is to come in a roll is a rule, not a tinted block.
 - Sections in the exported score and the recording are as played; the form itself is not written into the score.
 - Play/Edit consolidation is not attempted.

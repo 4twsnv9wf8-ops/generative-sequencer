@@ -44,7 +44,7 @@ Numerus is a generative MIDI instrument for iPad (`docs/ARCHITECTURE.md`). This 
 | Cellular automata: elementary (Wolfram rules, neighbourhood → degree) and Life-like grids (columns as chords); generations per cycle; reseeding when the world dies or repeats. See `docs/CELLULAR.md` | done |
 | Recording into pattern memory: what a voice sounded (a take, a live voice) becomes a step pattern with chords, ties and alterations; recall undoes it | done |
 | Long form: sections that move macros along a curve, bring voices in and out and change key; loop, hold or stop; the hand overrides a macro until the next section. See `docs/FORM.md` | done |
-| Apple layer: real-time host (host time ↔ musical time, lookahead, snapshots) with a C API; Swift package with Core MIDI output and input and a real-time thread; `numerus-play` for the Mac; the iPad app, Numerus (SwiftUI): scene editing applied at the bar line, saving, recording to MIDI files, MIDI clock out and in, and an AUv3 MIDI plug-in. See `docs/APPLE.md` | runs on the iPad; checked by a self-test and UI tests on the simulator |
+| Apple layer: real-time host (host time ↔ musical time, lookahead, snapshots) with a C API; Swift package with Core MIDI output and input and a real-time thread; `numerus-play` for the Mac; the iPad app, Numerus (SwiftUI): a piece made stage by stage (Line, Arrange, Form, Perform), its changes applied at the bar line, saving pieces, recording to MIDI files, MIDI clock out and in, and an AUv3 MIDI plug-in. See `docs/APPLE.md` | runs on the iPad; checked by a self-test and UI tests on the simulator |
 | Automation: record the hand's macro moves for N bars and loop them; written lanes of different lengths; the hand overrides until the loop comes round. See `docs/AUTOMATION.md` | done |
 | Macro modulation: an LFO or random modulator on every macro, around where the hand, automation or form sets it. See `docs/MACRO_MODULATION.md` | done |
 | Preset variants (`basedOn` + merge patch), saving a variant, adding one scene's voices to another (`docs/SCENE_FORMAT.md`) | done |
@@ -78,7 +78,7 @@ Options:
 
 The `.mid` file has one track per voice, each on its configured channel. Open it in any DAW and assign instruments. The `.txt` log lists every event by bar and beat.
 
-Pre-rendered five-minute examples are in `renders/`.
+Pre-rendered five-minute examples are in `renders/` (MIDI only). `tools/render-all.sh [build/genseq-render]` renders them all again from their scenes, with an event log beside each; run it after a change to the engine. The logs are not kept in the repository.
 
 To hear a render without a DAW, `python3 tools/render-audio/render_audio.py renders/reich_phase.mid -o reich_phase.m4a` makes an audio file with a simple preview synthesiser (needs numpy and ffmpeg). It is a listening aid only; the instrument's own sound is whatever the MIDI drives. For a scene with a `delay` block, add the delay to the preview so its echoes can be heard: `--delay 468.75 --feedback 0.45 --level 0.65 --delay-channels 1,2` (delay time in ms).
 
@@ -89,6 +89,7 @@ core/include/genseq/   public headers   (util, time, random, pitch, pattern, voi
 core/src/              implementation
 tools/genseq-render/   offline renderer
 tools/render-audio/    preview synthesiser: .mid → .m4a / .wav
+tools/render-all.sh    renders every example in renders/ again (MIDI and event logs)
 tools/satie/           Satie measurements: metrics (render logs), score_profile (MIDI / MusicXML scores and renders), acceptance renders
 tests/unit/            test suite; tests/golden/ holds reference hashes of preset output
 presets/               factory scenes

@@ -3,9 +3,9 @@ import AudioToolbox
 import Foundation
 import GenSeqKit
 
-/// --selftest: drives the app's own paths (open, play, mutate, save, reopen, form, voices, new scene) and
-/// prints a line for each check, "SELFTEST ok …" or "SELFTEST FAIL …", then "SELFTEST DONE n failures".
-/// For the simulator: `simctl launch --console-pty … --selftest`. It removes the scenes it saves.
+/// --selftest: drives the app's own paths below the interface (open, play, voice settings, recording, clock,
+/// preview sound, the plug-in) and prints a line for each check, "SELFTEST ok …" or "SELFTEST FAIL …",
+/// then "SELFTEST DONE n failures". For the simulator: `simctl launch --console-pty … --selftest`.
 @MainActor
 enum SelfTest {
     static var wanted: Bool { ProcessInfo.processInfo.arguments.contains("--selftest") }
@@ -20,36 +20,17 @@ enum SelfTest {
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         /// Edits made while playing arrive at the next bar line: wait for them (up to `s` seconds).
         func until(_ s: Double = 5, _ done: () -> Bool) async { var t = 0.0; while !done() && t < s { await wait(0.1); t += 0.1 } }
-        let made = Set(app.presets.filter(\.mine).map(\.id))
-        defer {
-            for p in app.presets where p.mine && !made.contains(p.id) { app.delete(p) }
-        }
+        let piece = app.current
 
         // 1. open and play
         guard let glass = app.presets.first(where: { $0.id == "glass_canon.json" }) else { check(false, "glass_canon.json bundled"); return }
-        app.open(glass, show: false)
+        app.open(glass)
         seq.play()
         await wait(1.5)
         check(seq.state.playing, "plays")
         check(seq.voices.count == 4, "Glass Canon has 4 voices (\(seq.voices.count))")
 
-        // 2. mutate the figure, save, and the file carries the pattern
-        for _ in 0..<3 { seq.pattern(0, .mutate); await wait(0.2) }
-        check(app.save(as: "Selftest A", replace: false), "save as")
-        guard let saved = app.current, saved.mine else { check(false, "the saved scene is current and mine"); return }
-        if let shared = PresetLibrary.sharedFolder?.appendingPathComponent(saved.url.lastPathComponent) {
-            check((try? Data(contentsOf: shared)) == (try? Data(contentsOf: saved.url)), "shared with the plug-in (App Group)")
-        } else { check(false, "the App Group container") }
-        let text = (try? String(contentsOf: saved.url, encoding: .utf8)) ?? ""
-        check(text.contains("\"pattern\""), "the saved file has the mutated pattern")
-
-        // 3. reopen it
-        app.open(saved, show: false)
-        seq.play()
-        await wait(0.8)
-        check(seq.sceneName == "Selftest A", "reopened by name (\(seq.sceneName))")
-
-        // 8. a voice's page setting survives stop and play
+        // 8. a voice's setting survives stop and play
         seq.setVoice(0, .density, 0.5)
         seq.setVoice(0, .octave, 1)
         await wait(0.3)
@@ -57,40 +38,21 @@ enum SelfTest {
         let v0 = seq.state.voices.first
         check(v0.map { abs($0.density - 0.5) < 0.01 && $0.octave == 1 } ?? false, "density and octave kept through stop and play (\(v0.map { "\($0.density), \($0.octave)" } ?? "-"))")
 
-        // 9. save again over it: the edits are in the file
-        check(app.save(as: "Selftest A", replace: true), "saved over")
-        let again = app.current.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
-        check(again.contains("\"form\"") && again.contains("\"octave\": 1"), "the file has the form and the octave")
-
-        // 9b. a take playing is saved as the voice's take
-        seq.take(0, bars: 1)
-        await until(6) { seq.state.voices.first?.take == 2 }
-        check(seq.state.voices.first?.take == 2, "a take playing")
-        check(app.save(as: "Selftest A", replace: true), "saved with the take")
-        let withTake = app.current.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
-        check(withTake.contains("\"take\""), "the file has the take")
-        seq.take(0, bars: 0)
-
-        // 9c. another meter while playing: it starts afresh at the bar line, without stopping
-        if !seq.state.playing { seq.play(); await wait(0.5) }
-        check(app.edit { Sequencer.scene($0, setting: "beatsPerBar", to: "3") }, "three beats to the bar")
-        await until(6) { seq.state.beatsPerBar == 3 }
-        check(seq.state.playing && seq.state.beatsPerBar == 3, "playing on in 3 (\(seq.state.beatsPerBar), playing \(seq.state.playing))")
-
-        // 9d. a recording: from the bar line, kept as a MIDI file
+        // 9d. a recording: from the bar line, as a MIDI file
         if !seq.state.playing { seq.play(); await wait(0.5) }
         seq.record(true)
         await until(4) { seq.state.recording == .on }
         check(seq.state.recording == .on, "recording from the bar line")
         await wait(3)
         seq.record(false)
-        if let f = app.keepRecording(), let d = try? Data(contentsOf: f.url) {
+        if let d = seq.recordingMIDI() {
             let tracks = d.count > 12 ? Int(d[10]) << 8 | Int(d[11]) : 0
             check(d.starts(with: Array("MThd".utf8)) && tracks >= 2, "a MIDI file of \(d.count) bytes, \(tracks) tracks")
-            try? FileManager.default.removeItem(at: f.url)
-        } else { check(false, "the recording kept as a file") }
+        } else { check(false, "the recording as MIDI") }
 
         seq.stop()
+        await until(2) { !seq.state.playing }
+        if let piece { app.open(piece) }
 
         // 11b. clock in on with no clock coming: Play plays at the scene's tempo, not following; clock out on and off
         let followed = seq.followsClock, sent = seq.sendsClock

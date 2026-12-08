@@ -3,6 +3,8 @@
 
     python3 tools/satie/metrics.py presets/satie_gymnopedie.json renders/satie_gymnopedie.txt [--melody Melody] [--chords Accompaniment]
 
+(The render logs are not kept in the repository: tools/render-all.sh, or genseq-render --log, makes them.)
+
 Reports, per voice: notes per bar, register (low / median / high). For the melody voice: phrase
 durations (notes separated by at least one beat of the voice's own silence), and the fraction of time
 it rests while other voices sound (melodic-only rest). For the whole scene: the fraction of time nothing

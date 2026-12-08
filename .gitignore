@@ -11,3 +11,6 @@ DerivedData/
 
 # listening examples: audio previews (MIDI, descriptions and passages are kept)
 listening/audio/
+
+# render event logs: made by tools/render-all.sh (and genseq-render --log), not kept
+renders/**/*.txt

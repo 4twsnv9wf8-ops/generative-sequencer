@@ -1,14 +1,14 @@
 import XCTest
 
-/// Taps through the app as a person would: play, a voice and its sheet, adding a voice from the catalog,
-/// editing a definition, a form, undo, and the scenes page. Each edit must leave the scene playing.
+/// Taps through the app as a person would, stage by stage (Line, Arrange, Form, Perform, Library), from a
+/// fresh ensemble. Each edit must leave the music playing.
 final class NumerusUITests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-freshEnsemble", "--scene", "glass_canon.json"]
+        app.launchArguments = ["-freshEnsemble"]
         app.launch()
     }
 
@@ -29,30 +29,8 @@ final class NumerusUITests: XCTestCase {
     private func to(_ stage: String, file: StaticString = #filePath, line: UInt = #line) {
         if !button(stage).waitForExistence(timeout: 10) || !button(stage).isSelected { tap(stage, wait: 10, file: file, line: line) }
     }
-    private func voiceRow(_ name: String) -> XCUIElement { button("\(name): open the voice") }
     private func stillPlaying(file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(button("Stop").waitForExistence(timeout: 3), "the scene stopped", file: file, line: line)
-    }
-
-    /// The Performance page as it now is: play, a voice's sheet (Vary), the scenes page, back, still playing.
-    func testPerformanceFlow() {
-        tap("Play")
-        stillPlaying()
-        XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 5))
-        voiceRow("Figure").tap()
-        tap("Vary")
-        tap("Done")
-        stillPlaying()
-        XCTAssertFalse(button("Add a voice").exists, "the voice catalog is gone")
-        XCTAssertFalse(button("Add a form").exists, "the form is gone")
-        XCTAssertFalse(button("Customize").exists, "the macro panel is gone")
-        tap("Library")
-        XCTAssertTrue(app.staticTexts["Your scenes"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(button("New scene").exists, "the new-scene sheet is gone")
-        tap("Perform")
-        stillPlaying()
-        tap("Stop")
-        XCTAssertTrue(button("Play").waitForExistence(timeout: 3))
     }
 
     /// A piece: the Compose ensemble saved under a name, changed, then opened again from Scenes as it was saved.
@@ -169,30 +147,6 @@ final class NumerusUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Your scenes"].firstMatch.exists, "the old scenes are still listed")
     }
 
-    /// Performance and Scenes in ink, light and inverted: screenshots for review.
-    func testInkPages() {
-        for dark in [false, true] {
-            app.terminate()
-            app.launchArguments = ["-freshEnsemble", "--scene", "glass_canon.json"] + (dark ? ["-appearance", "dark"] : [])
-            app.launch()
-            tap("Perform", wait: 10)
-            tap("Play")
-            XCTAssertTrue(voiceRow("Figure").waitForExistence(timeout: 5))
-            sleep(3)
-            let mode = dark ? "inverted" : "light"
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-perf-\(mode).png"))
-            voiceRow("Figure").tap()
-            XCTAssertTrue(button("Vary").waitForExistence(timeout: 5))
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-voice-\(mode).png"))
-            tap("Done")
-            tap("Library")
-            XCTAssertTrue(app.staticTexts["Your scenes"].firstMatch.waitForExistence(timeout: 5))
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-scenes-\(mode).png"))
-            tap("Perform")
-            tap("Stop")
-        }
-    }
-
     private func beginning(_ prefix: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
     }
@@ -202,128 +156,6 @@ final class NumerusUITests: XCTestCase {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 2))
         }
         field.typeText(text)
-    }
-
-    func testTakeRecordAndSave() {
-        tap("Play")
-        stillPlaying()
-
-        // the key: E, then back to the scene's key
-        beginning("Key: ").tap()
-        tap("E")
-        let inE = beginning("Key: E ")
-        XCTAssertTrue(inE.waitForExistence(timeout: 8), "the key did not move to E")
-        if !beginning("Back to the scene's key").exists { beginning("Key: ").tap() }
-        beginning("Back to the scene's key").tap()
-        XCTAssertTrue(beginning("Key: A ").waitForExistence(timeout: 8), "the key did not come back")   // glass_canon: A aeolian
-        if app.popovers.count > 0 { app.tap() }
-
-        // a take: one bar, playing in the voice's place, then released
-        voiceRow("Figure").tap()
-        tap("1 bar")
-        XCTAssertTrue(button("Release").waitForExistence(timeout: 8), "the take did not start")
-        tap("Release")
-        tap("Done")
-
-        // record a few bars, stop: the recording is offered to share
-        tap("Record")
-        XCTAssertTrue(button("Stop recording").waitForExistence(timeout: 3))
-        sleep(4)
-        tap("Stop recording")
-        XCTAssertTrue(app.buttons["Share…"].waitForExistence(timeout: 5), "no recording to share")
-        tap("Done")
-
-        // save as a new scene, under a name; it becomes the scene shown
-        beginning("Save…").tap()
-        let field = app.textFields["ask.field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        replaceText(field, with: "UI test scene")
-        if app.buttons["Save as a new scene"].exists { app.buttons["Save as a new scene"].tap() }
-        else { app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap() }
-        XCTAssertTrue(app.staticTexts["UI test scene"].waitForExistence(timeout: 5), "the saved scene is not shown")
-
-        // and delete it from the scenes page
-        tap("Library")
-        let row = beginning("UI test scene")
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the saved scene is not listed")
-        row.press(forDuration: 1.2)
-        tap("Delete…")
-        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
-        confirm.tap()
-        XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable, "the scene is still listed")
-    }
-
-    /// The App Store's screenshots: run only with NUMERUS_SHOTS set to a folder (TEST_RUNNER_NUMERUS_SHOTS=…
-    /// on the xcodebuild line), on a 13-inch iPad simulator. Each page is shot while the scene plays.
-    func testAppStoreScreenshots() throws {
-        guard let dir = ProcessInfo.processInfo.environment["NUMERUS_SHOTS"], !dir.isEmpty else {
-            throw XCTSkip("set NUMERUS_SHOTS to take the App Store screenshots")
-        }
-        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        func shot(_ name: String) {
-            sleep(2)                                                      // let the playhead and the meters move
-            let png = XCUIScreen.main.screenshot().pngRepresentation
-            XCTAssertNoThrow(try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")))
-        }
-        func relaunch(_ scene: String) {
-            app.terminate()
-            app.launchArguments = ["-freshEnsemble", "--scene", scene]
-            app.launch()
-            tap("Play")
-            stillPlaying()
-        }
-
-        // 1. Line
-        relaunch("glass_canon.json")
-        tap("Line")
-        shot("1-compose")
-
-        // 2. the Performance page
-        tap("Perform")
-        shot("2-performance")
-
-        // 3. a voice's sheet
-        let firstVoice = app.buttons.matching(NSPredicate(format: "label ENDSWITH ': open the voice'")).firstMatch
-        XCTAssertTrue(firstVoice.waitForExistence(timeout: 5))
-        firstVoice.tap()
-        XCTAssertTrue(button("Done").waitForExistence(timeout: 5))
-        shot("3-voice")
-        tap("Done")
-
-        // 4. the scenes page
-        tap("Library")
-        shot("4-scenes")
-        tap("Perform")
-    }
-
-    /// Vary from the Performance page lands at the next bar and can be undone; the voice page's settings apply.
-    func testVariation() {
-        tap("Play")
-        stillPlaying()
-        tap("Vary Figure")
-        voiceRow("Figure").tap()
-        let undo = button("Undo (1)")
-        XCTAssertTrue(undo.waitForExistence(timeout: 10), "the variation did not land")
-        undo.tap()
-        XCTAssertTrue(button("Redo").waitForExistence(timeout: 3))
-        sleep(5)                                                     // the undo lands at the next bar
-        XCTAssertFalse(button("Undo (1)").exists, "the undo did not land")
-        tap("All")
-        tap("Beat")
-        tap("Reverse")
-        tap("Vary")
-        XCTAssertTrue(button("Undo (1)").waitForExistence(timeout: 5), "the second variation did not land")
-        let keep = button("Keep")
-        XCTAssertTrue(keep.isEnabled, "Keep is off though the variation differs from the reference")
-        keep.tap()
-        let kept = NSPredicate(format: "isEnabled == false")
-        expectation(for: kept, evaluatedWith: keep)
-        waitForExpectations(timeout: 3)
-        tap("Keep in A")
-        XCTAssertTrue(button("Play A").waitForExistence(timeout: 3), "slot A did not fill")
-        tap("Done")
-        stillPlaying()
     }
 
     func testPreviewSoundChoice() {
@@ -345,6 +177,7 @@ final class NumerusUITests: XCTestCase {
 
     func testHarmonyMenuWhilePlaying() {
         tap("Play")
+        tap("Perform")
         tap("Changes: on the next bar")
         tap("On the next beat")
         sleep(1)
@@ -353,18 +186,28 @@ final class NumerusUITests: XCTestCase {
         tap("On the next bar")
     }
 
-    func testChannel() {
+    /// The App Store's screenshots: run only with NUMERUS_SHOTS set to a folder (TEST_RUNNER_NUMERUS_SHOTS=…
+    /// on the xcodebuild line), on a 13-inch iPad simulator. Each stage is shot while the piece plays.
+    func testAppStoreScreenshots() throws {
+        guard let dir = ProcessInfo.processInfo.environment["NUMERUS_SHOTS"], !dir.isEmpty else {
+            throw XCTSkip("set NUMERUS_SHOTS to take the App Store screenshots")
+        }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func shot(_ name: String) {
+            sleep(2)                                                      // let the playhead and the meters move
+            let png = XCUIScreen.main.screenshot().pngRepresentation
+            XCTAssertNoThrow(try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")))
+        }
+        to("Line")
         tap("Play")
-        voiceRow("Figure").tap()
-        tap("Channel up")                                            // Glass Canon: Figure on 1, the canon at the third on 2
-        let shared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Shares channel 2 with Canon at the third'")).firstMatch
-        XCTAssertTrue(shared.waitForExistence(timeout: 3), "the channel did not move to 2")
-        tap("Channel down")
-        XCTAssertTrue(shared.waitForNonExistence(timeout: 3), "the channel did not move back")
-        tap("Done")
         stillPlaying()
+        shot("1-line")
+        tap("Arrange"); shot("2-arrange")
+        tap("Form"); shot("3-form")
+        tap("Perform"); shot("4-perform")
+        tap("Library"); shot("5-library")
+        tap("Perform")
     }
-
 
     /// The Compose page: generate, adopt at the bar line, develop, simplify, answer, hold, undo, keep, and a
     /// second voice with a phrase of its own; the music plays on throughout.

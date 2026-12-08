@@ -56,9 +56,6 @@ private struct TopBar: View {
     @Environment(\.inkShell) private var ink
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
-    /// A scene asked for at launch shows its own header on Perform (play, Save…): the shell then leaves them out.
-    private var legacy: Bool { !(app.current?.id.hasSuffix("compose.json") ?? true) }
-
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
             Text("numerus").font(Typeface.text(22, .semibold)).foregroundStyle(c.ink).fixedSize()
@@ -73,10 +70,10 @@ private struct TopBar: View {
             .fixedSize()
             Spacer(minLength: 16)
             HStack(spacing: 4) {
-                if let seq = app.sequencer, !(legacy && app.page == .perform) { Transport(seq: seq, motion: !legacy) }
+                if let seq = app.sequencer { Transport(seq: seq) }
                 Rectangle().fill(c.rule).frame(width: 1, height: 28)
                 tab(.library)
-                if let seq = app.sequencer, !legacy { SavePiece(seq: seq) }
+                if let seq = app.sequencer { SavePiece(seq: seq) }
                 if let seq = app.sequencer { MidiMenu(seq: seq) }
                 Menu {
                     Picker("Appearance", selection: $appearance) {
@@ -112,7 +109,6 @@ private struct TopBar: View {
 /// Play and stop, and where the music is: on every page, since the piece plays under all of them.
 private struct Transport: View {
     @ObservedObject var seq: Sequencer
-    var motion = true
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var c
@@ -120,7 +116,7 @@ private struct Transport: View {
     var body: some View {
         HStack(spacing: 10) {
             controls
-            if motion { summary }
+            summary
         }
     }
 

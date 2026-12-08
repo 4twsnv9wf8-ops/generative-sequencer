@@ -76,15 +76,6 @@ enum PresetLibrary {
         }
     }
 
-    /// A file name for a new scene called `name` that is not taken.
-    static func freshURL(for name: String) -> URL {
-        let base = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|")).joined(separator: "-").trimmingCharacters(in: .whitespaces)
-        var url = userFolder.appendingPathComponent((base.isEmpty ? "Scene" : base) + ".json")
-        var n = 2
-        while FileManager.default.fileExists(atPath: url.path) { url = userFolder.appendingPathComponent("\(base) \(n).json"); n += 1 }
-        return url
-    }
-
     private static let prefixTags: [String: String] = [
         "Form": "form", "Satie Mode": "satie", "Markov": "markov", "Cellular": "cellular", "Automation": "automation"]
     private static let engineTags: [String: String] = [

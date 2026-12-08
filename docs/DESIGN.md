@@ -1,6 +1,6 @@
 # Numerus: interface design direction
 
-Status: concepts agreed in discussion; not yet implemented. The concept canvas is "Numerus — home page, three directions", page "Revised direction". The code before the redesign is on the branch `checkpoint/before-redesign`.
+Status: partly built, partly superseded. The principles and the light/dark switch are built; palette, type and navigation now follow the ink shell (docs/UNIFIED.md) and the stages (docs/DIRECTION.md). The Performance controls, fader and scene browser below were not built. The concept canvas is "Numerus — home page, three directions", page "Revised direction". The code before the redesign is on the branch `checkpoint/before-redesign`.
 
 ## Principles
 
@@ -10,6 +10,8 @@ Status: concepts agreed in discussion; not yet implemented. The concept canvas i
 - Legibility and touch come first: text at least 12 pt, and 15–18 pt for anything read while playing. Touch targets are at least 44 pt. Text contrast is at least 4.5:1 in both appearances, so the app stays comfortable in a dim studio.
 
 ## Appearance
+
+(Superseded by the ink shell, docs/UNIFIED.md: this is the earlier Paper/Studio palette.)
 
 Light and dark are one design system with the same type, proportions and layout. Only the palette changes. The user chooses with a switch.
 
@@ -26,6 +28,8 @@ Light and dark are one design system with the same type, proportions and layout.
 
 ## Type
 
+(In the ink shell: one sans, Helvetica Neue for now, in two weights, with tabular figures; see docs/UNIFIED.md.)
+
 All three are system fonts, so nothing needs licensing:
 
 - **Avenir Next** for the interface text.
@@ -36,7 +40,7 @@ Use a sentence-case, human name for every control, for example "Phrase length", 
 
 ## Navigation
 
-Show only pages that exist: Performance and Scenes, plus MIDI out and Settings. The top bar grows as pages are built.
+Show only pages that exist. As built, the top bar shows the stages in order, Line → Arrange → Form → Perform, then the transport, Library, Save…, MIDI out and Settings.
 
 ## Performance page
 
@@ -68,6 +72,8 @@ A flat vertical fader with calibration ticks (major ticks at 0, 0.5 and 1), a 2 
 The value shown is always the setting. The caption says what moves it, for example "LFO 7 bars, now 0.70".
 
 ## Scenes
+
+(Not built. The Library lists saved pieces and kept passages; the scene browser below was not made.)
 
 The browser shows tags instead of fixed categories, with favourites, recently played and user tags. Built-in tags replace title prefixes, so "Satie Mode: Gnossienne" becomes "Gnossienne", tagged satie.
 

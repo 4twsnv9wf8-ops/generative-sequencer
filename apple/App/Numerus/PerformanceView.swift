@@ -2,70 +2,53 @@ import SwiftUI
 import GenSeqKit
 
 /// Perform, the fourth stage: the piece made on Line and Arrange is played here, conducted and recorded, not
-/// edited: tempo, meter, key, harmony, mute and solo, Record. A scene asked for at launch (`--scene`, for tests and
-/// development) is still shown as before, with its voices and their sheets.
+/// edited: tempo, meter, key, harmony, mute and solo, Record.
 struct PerformanceView: View {
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var compose: ComposeModel
 
-    static let launchedScene = ProcessInfo.processInfo.arguments.contains("--scene")
-    /// The Compose piece is what plays (the usual case), rather than a scene asked for at launch.
-    private var stage: Bool { app.current?.id.hasSuffix("compose.json") ?? true }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if stage { StageHeading(page: .perform).padding(.bottom, 18) }
-                Header(stage: stage)
+                StageHeading(page: .perform).padding(.bottom, 18)
+                Header()
                 if let e = seq.lastError { Text(e).font(Typeface.text(14)).foregroundStyle(c.accent).padding(.top, 8) }
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18)
-                if stage && !compose.form.isEmpty {
+                if !compose.form.isEmpty {
                     SectionStrip().padding(.top, 14)
                     Rectangle().fill(c.rule).frame(height: 1).padding(.top, 14)
                 }
-                HarmonyStrip(showsKey: !stage).padding(.top, 18)
+                HarmonyStrip().padding(.top, 18)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 22)
-                if stage {
-                    DirectionStrip().padding(.top, 14)
-                    Rectangle().fill(c.rule).frame(height: 1).padding(.top, 14)
-                }
-                if stage { PlayerRolls().padding(.top, 14) } else { VoiceRolls().padding(.top, 14) }
+                DirectionStrip().padding(.top, 14)
+                Rectangle().fill(c.rule).frame(height: 1).padding(.top, 14)
+                PlayerRolls().padding(.top, 14)
             }
             .padding(.horizontal, 48)
             .padding(.top, 22)
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
-        .onAppear { if !Self.launchedScene { compose.prepare(app) } }
+        .onAppear { compose.prepare(app) }
     }
 }
 
 // MARK: Header
 
 private struct Header: View {
-    let stage: Bool
     @EnvironmentObject var seq: Sequencer
-    @EnvironmentObject var app: AppModel
     @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var c
 
-    static let pcNames = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
     private static let numerals = ["I", "♭II", "II", "♭III", "III", "IV", "♯IV", "V", "♭VI", "VI", "♭VII", "VII"]
 
-    @State private var saving = false
-    @State private var saveName = ""
-    @State private var recordedFile: RecordedFile?
     @State private var exported: [URL] = []
 
+    /// The tempo and the meter (drag either up or down, or − and +), the key (chosen outright or directed), the
+    /// chord. Then the piece's name, Record and Export. Play and where the music is are in the shell.
     var body: some View {
-        if stage { stageHeader } else { sceneHeader }
-    }
-
-    /// The stage: the tempo and the meter (drag either up or down, or − and +), the key (chosen outright or
-    /// directed), the chord. Then the piece's name, Record and Export. Play and where the music is are in the shell.
-    private var stageHeader: some View {
         let s = seq.state
         let rec = s.recording
         return VStack(alignment: .leading, spacing: 18) {
@@ -119,105 +102,6 @@ private struct Header: View {
         .sheet(isPresented: Binding(get: { !exported.isEmpty }, set: { if !$0 { exported = [] } })) {
             ShareSheet(items: exported).ignoresSafeArea()
         }
-    }
-
-    private var sceneHeader: some View {
-        let s = seq.state
-        let preset = app.current
-        let rec = s.recording
-        return VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 34) {
-                Button { s.playing ? seq.stop() : seq.play() } label: {
-                    ZStack {
-                        Rectangle().fill(c.ink)
-                        Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 19)).foregroundStyle(c.ground)
-                    }
-                    .frame(width: 56, height: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(s.playing ? "Stop" : "Play")
-                HStack(alignment: .center, spacing: 2) {
-                    Button { seq.setTempo(max(20, s.bpm - 4)) } label: { Image(systemName: "minus").font(.system(size: 14)).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .accessibilityLabel("Slower")
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text("\(Int(s.bpm.rounded()))").font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink).frame(minWidth: 62, alignment: .trailing)
-                        Text(s.clockFollowing ? "bpm · clock in" : "bpm").font(Typeface.text(13)).foregroundStyle(c.quiet)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Tempo")
-                    .accessibilityValue("\(Int(s.bpm.rounded())) BPM")
-                    Button { seq.setTempo(min(300, s.bpm + 4)) } label: { Image(systemName: "plus").font(.system(size: 14)).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .accessibilityLabel("Faster")
-                }
-                .buttonStyle(.plain).foregroundStyle(c.quiet)
-                .disabled(s.clockFollowing)
-                Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.title(38)).monospacedDigit().foregroundStyle(c.ink)
-                    .frame(minWidth: 116, alignment: .leading)
-                    .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("CHORD").font(Typeface.text(11)).tracking(2.6).foregroundStyle(c.quiet)
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(chord(s)).font(Typeface.title(26)).foregroundStyle(c.ink)
-                        Text(key(s)).font(Typeface.text(15)).foregroundStyle(c.quiet)
-                    }
-                }
-                Spacer()
-                if s.lateEvents > 0 { Text("\(s.lateEvents) late").font(Typeface.text(13)).foregroundStyle(c.accent) }
-                Button {
-                    if rec == .off { seq.record(true) }
-                    else { seq.record(false); recordedFile = app.keepRecording() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Circle().fill(rec == .off ? Color.clear : c.accent).overlay(Circle().strokeBorder(rec == .off ? c.ink : c.accent, lineWidth: 1.4))
-                            .frame(width: 11, height: 11)
-                            .opacity(rec == .waiting ? 0.5 : 1)
-                        Text(rec == .off ? "Record" : rec == .waiting ? "From the bar" : "Recording").font(Typeface.text(16, rec == .off ? .regular : .semibold))
-                    }
-                    .foregroundStyle(rec == .off ? c.ink : c.accent).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(rec == .off ? "Record" : "Stop recording")
-                .accessibilityValue(rec == .waiting ? "from the next bar line" : rec == .off ? "" : "\(s.recorded) messages")
-            }
-            Rectangle().fill(c.rule).frame(height: 1)
-            HStack(alignment: .firstTextBaseline, spacing: 22) {
-                Text(preset?.title ?? seq.sceneName).font(Typeface.title(34)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.6)
-                Button { saveName = preset.map { $0.mine ? $0.title : "\($0.title), mine" } ?? seq.sceneName; saving = true } label: {
-                    Text(app.edited ? "Save… (changed)" : "Save…").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                if !app.undoStack.isEmpty {
-                    Button { app.undoEdit() } label: {
-                        Text(app.undoStack.count > 1 ? "Undo (\(app.undoStack.count))" : "Undo").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Undo the last change to the scene")
-                }
-                Spacer()
-            }
-        }
-        .sheet(item: $recordedFile) { f in RecordingSheet(file: f).themed(c) }
-        .ask($saving, palette: c) {
-            Ask(title: "Save the scene",
-                message: "With the key, tempo, the harmony and character controls, and each voice's settings as they are now.",
-                field: $saveName,
-                choices: preset?.mine == true
-                    ? [.init(label: "Replace “\(preset!.title)”") { app.save(as: saveName, replace: true) },
-                       .init(label: "Save as a new scene") { app.save(as: saveName, replace: false) }]
-                    : [.init(label: "Save") { app.save(as: saveName, replace: false) }])
-        }
-    }
-
-    private func readout<V: View>(_ label: String, @ViewBuilder _ v: () -> V) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            v()
-            Text(label).font(Typeface.text(13)).foregroundStyle(c.quiet)
-        }
-    }
-
-    private func key(_ s: EngineState) -> String {
-        "\(Self.pcNames[s.tonic % 12]) \(Sequencer.scaleName(s.scale).lowercased())"
     }
 
     /// The chord now, as a degree of the key: "♭VII", lower case when its third is minor.
@@ -410,93 +294,13 @@ private struct Conduct {
     }
 }
 
-// MARK: Form
-
-/// The scene's sections in proportion, with where the music is. Tap a section to go to it.
-private struct VoiceRolls: View {
-    @EnvironmentObject var seq: Sequencer
-    @Environment(\.palette) private var c
-    @State private var open: VoiceRef?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Voices").font(Typeface.text(17, .medium)).foregroundStyle(c.ink)
-                Spacer()
-            }
-            .frame(minHeight: 44)
-            ForEach(seq.voices) { v in
-                let st = v.index < seq.state.voices.count ? seq.state.voices[v.index] : EngineState.VoiceState()
-                HStack(spacing: 16) {
-                    Button { open = VoiceRef(id: v.index) } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 6) {
-                                Text(v.name).font(Typeface.text(16)).foregroundStyle(st.muted ? c.quiet : c.ink).lineLimit(1)
-                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(c.quiet)
-                            }
-                            Text(st.take == 2 ? "take playing · ch \(st.channel)" : VoiceSheet.engineName(st.engine).lowercased() + " · ch \(st.channel)")
-                                .font(Typeface.text(12)).foregroundStyle(st.take == 2 ? c.accent : c.quiet).lineLimit(1)
-                        }
-                        .frame(width: 150, height: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(v.name): open the voice")
-                    TimelineView(.animation(paused: !seq.state.playing)) { _ in            // scrolls every frame
-                        Roll(spans: v.index < seq.history.count ? seq.history[v.index] : [],
-                             now: seq.state.position(at: ProcessInfo.processInfo.systemUptime),
-                             beatsPerBar: seq.state.beatsPerBar, muted: st.muted, mark: st.varAt.flatMap { $0 >= 0 ? $0 : nil })
-                    }
-                        .frame(height: 44)
-                    if st.varies {
-                        Button { seq.vary(v.index) } label: {
-                            Text(st.varPending ? "Waiting" : "Vary").font(Typeface.text(15, .medium))
-                                .foregroundStyle(st.varPending ? c.accent : c.ink)
-                                .frame(width: 72, height: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Vary \(v.name)")
-                        .accessibilityValue(st.varPending ? "waiting to land" : "")
-                        .contextMenu {
-                            Button("Keep this as the reference") { seq.varyMemory(v.index, .promote) }.disabled(!st.varDiffers)
-                            Button("Back to the reference") { seq.varyMemory(v.index, .reference) }.disabled(!st.varDiffers)
-                            Button("Undo the last variation") { seq.varyMemory(v.index, .undo) }.disabled(st.varUndo == 0)
-                            Button("Back to the original") { seq.varyMemory(v.index, .original) }
-                            Button("Variation settings…") { open = VoiceRef(id: v.index) }
-                        }
-                        Button { seq.varyMemory(v.index, .promote) } label: {
-                            Text("Keep").font(Typeface.text(15, .medium)).foregroundStyle(st.varDiffers ? c.ink : c.rule)
-                                .frame(width: 60, height: 44)
-                        }
-                        .buttonStyle(.plain).disabled(!st.varDiffers)
-                        .accessibilityLabel("Keep \(v.name)'s variation")
-                    } else {
-                        Color.clear.frame(width: 72 + 60 + 16, height: 44)
-                    }
-                    Button { seq.setMuted(voice: v.index, !st.muted) } label: {
-                        Text(st.muted ? "Muted" : "Mute").font(Typeface.text(15, st.muted ? .semibold : .regular))
-                            .frame(width: 72, height: 44)
-                            .modifier(InkChoice(on: st.muted))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(st.muted ? "Unmute \(v.name)" : "Mute \(v.name)")
-                }
-                .padding(.vertical, 6)
-                .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
-            }
-        }
-        .sheet(item: $open) { r in VoiceSheet(index: r.id).themed(c) }
-        .onAppear { if Screenshot.wants("voice") { open = VoiceRef(id: 0) } }
-    }
-}
-
+/// A player's notes scrolling past the play position.
 private struct Roll: View {
     @Environment(\.palette) private var c
     let spans: [NoteSpan]
     let now: Double
     let beatsPerBar: Int
     let muted: Bool
-    var mark: Double? = nil      // where a waiting variation lands, in beats
 
     var body: some View {
         Canvas { ctx, size in
@@ -524,12 +328,6 @@ private struct Roll: View {
                 }
             }
             ctx.fill(Path(CGRect(x: px - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(c.accent))
-            if let m = mark, m >= now, m < start + window {
-                let mx = x(m)
-                var tri = Path(); tri.move(to: CGPoint(x: mx - 5, y: 0)); tri.addLine(to: CGPoint(x: mx + 5, y: 0)); tri.addLine(to: CGPoint(x: mx, y: 7)); tri.closeSubpath()
-                ctx.fill(tri, with: .color(c.accent))
-                ctx.fill(Path(CGRect(x: mx - 0.5, y: 0, width: 1, height: size.height)), with: .color(c.accent.opacity(0.6)))
-            }
         }
         .accessibilityHidden(true)
     }
@@ -542,7 +340,7 @@ extension View {
     }
 }
 
-/// Launch arguments that open a sheet, for screenshots: --show voice.
+/// Launch arguments for screenshots and layout checks: --show plugin, --width N.
 enum Screenshot {
     /// `--width N`: the window drawn N points wide, as Split View or a resized window would make it.
     static var narrowWidth: CGFloat? {
@@ -554,33 +352,6 @@ enum Screenshot {
         let a = ProcessInfo.processInfo.arguments
         guard let i = a.firstIndex(of: "--show"), i + 1 < a.count else { return false }
         return a[i + 1] == name
-    }
-}
-
-struct RecordedFile: Identifiable { let url: URL; var id: URL { url } }
-
-/// A recording just made: where it is, and sharing it (to a DAW, Files, AirDrop).
-struct RecordingSheet: View {
-    let file: RecordedFile
-    @Environment(\.palette) private var c
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 0) {
-            SheetBar(title: "", trailing: [SheetBar.Action(label: "Done", strong: true) { dismiss() }])
-            VStack(alignment: .leading, spacing: 16) {
-                Text(file.url.deletingPathExtension().lastPathComponent).font(Typeface.title(26)).foregroundStyle(c.ink)
-                Text("A MIDI file: a track for each voice, with the tempo and the meter, from the bar line where recording began. It is kept in Files › On My iPad › Numerus › Recordings.")
-                    .font(Typeface.text(15)).foregroundStyle(c.quiet)
-                ShareLink(item: file.url) { Text("Share…").frame(maxWidth: .infinity) }
-                    .buttonStyle(OutlineButtonStyle()).padding(.top, 8)
-                Spacer()
-            }
-            .padding(28)
-        }
-        .background(c.ground)
-        .tint(c.accent)
-        .presentationDetents([.medium])
     }
 }
 

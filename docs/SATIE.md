@@ -426,7 +426,7 @@ Ornaments stay nondestructive unless committed. To keep a phrase exactly as it s
 
 ## Acceptance renders
 
-`python3 tools/satie/acceptance.py` writes `renders/satie/`. Each scene file sits next to its `.mid` and `.txt`.
+`python3 tools/satie/acceptance.py` writes `renders/satie/`. Each scene file sits next to its `.mid` and `.txt` (the `.txt` logs are made there, not kept in the repository).
 
 ### Chromatic modes
 

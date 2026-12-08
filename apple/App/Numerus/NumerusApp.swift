@@ -47,7 +47,9 @@ struct NumerusApp: App {
             .onAppear {
                 model.start()
                 if SelfTest.wanted { Task { await SelfTest.run(model); exit(0) } }
+                #if DEBUG
                 if Listening.wanted { Task { await Listening.run(model, compose) } }
+                #endif
             }
             .onChange(of: phase) { _, p in if p != .active { compose.saveNow() } }   // the last changes, before it may be ended
         }
@@ -94,14 +96,11 @@ final class AppModel: ObservableObject {
 
     @Published var sequencer: Sequencer?
     @Published var startError: String?
-    @Published var page = ProcessInfo.processInfo.arguments.contains("--scene") ? Page.perform : Page.line   // a scene asked for: its performance page
+    @Published var page = Page.line
     @Published private(set) var currentID: String?
+    /// The scenes the engine can load; among the bundled ones is compose.json, which the piece is compiled over.
     @Published private(set) var presets = PresetLibrary.user() + PresetLibrary.bundled()
     @Published var message: String?
-    /// The scene playing was changed (its form, its voices) and not saved yet.
-    @Published var edited = false
-    /// The scene as it was before each change (form, voices, definitions), the latest last.
-    @Published private(set) var undoStack: [String] = []
 
     var current: Preset? { presets.first { $0.id == currentID } }
 
@@ -124,105 +123,18 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The engine starts on compose.json, the scene the piece is compiled over.
     func start() {
         guard currentID == nil else { return }
-        let args = ProcessInfo.processInfo.arguments                        // --scene <id>: for screenshots
-        let last = args.firstIndex(of: "--scene").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? UserDefaults.standard.string(forKey: "currentScene")
-        if let p = presets.first(where: { $0.id == last }) ?? presets.first(where: { $0.id.hasSuffix("form_arc.json") }) ?? presets.first {
-            open(p, show: false)
-        }
-        if Screenshot.wants("new-scene") { page = .library }
+        if let p = presets.first(where: { $0.id.hasSuffix("compose.json") }) ?? presets.first { open(p) }
     }
 
-    func reloadLibrary() {
-        presets = PresetLibrary.user() + PresetLibrary.bundled()
-        PresetLibrary.shareWithPlugIn()
-    }
-
-    /// Save the scene playing, with what was set live, as one of the musician's own. Over the current one
-    /// if it is already theirs and `replace` is set.
-    @discardableResult
-    func save(as name: String, replace: Bool) -> Bool {
-        guard let seq = sequencer else { return false }
-        switch seq.sceneWithLive(name: name) {
-        case .failure(let e):
-            message = "Could not save: \(e.message)"
-            return false
-        case .success(let text):
-            let url = replace && current?.mine == true ? current!.url : PresetLibrary.freshURL(for: name)
-            do { try text.write(to: url, atomically: true, encoding: .utf8) } catch {
-                message = "Could not save: \(error.localizedDescription)"
-                return false
-            }
-            reloadLibrary()
-            let id = PresetLibrary.userPrefix + url.lastPathComponent
-            currentID = id
-            UserDefaults.standard.set(id, forKey: "currentScene")
-            message = "Saved “\(name)”"
-            edited = false
-            return true
-        }
-    }
-
-    /// Change the scene playing: `change` rewrites its file (with what was set live) and the result plays in
-    /// its place, from `section` if given. False, with a message, if the change would not load.
-    @discardableResult
-    func edit(goTo section: Int? = nil, _ change: (String) -> Result<String, SceneError>) -> Bool {
-        guard let seq = sequencer else { return false }
-        guard case .success(let before) = seq.sceneWithLive(name: seq.sceneName) else { message = "The scene could not be read"; return false }
-        switch change(before) {
-        case .failure(let e): message = e.message; return false
-        case .success(let json):
-            guard seq.replace(json: json, goTo: section) else { message = seq.lastError ?? "The scene would not load"; return false }
-            undoStack.append(before)
-            if undoStack.count > 30 { undoStack.removeFirst() }
-            edited = true
-            return true
-        }
-    }
-
-    /// The scene as it was before the last change, playing on.
-    /// The recording just stopped, written to Documents/Recordings as a MIDI file named for the scene and the time.
-    func keepRecording() -> RecordedFile? {
-        guard let seq = sequencer else { return nil }
-        guard let data = seq.recordingMIDI() else { message = "Nothing was recorded"; return nil }
-        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Recordings", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let name = (current?.title ?? seq.sceneName).replacingOccurrences(of: "/", with: "-")
-        let url = dir.appendingPathComponent("\(name) \(f.string(from: Date())).mid")
-        do { try data.write(to: url) } catch { message = "The recording could not be written"; return nil }
-        return RecordedFile(url: url)
-    }
-
-    func undoEdit() {
-        guard let seq = sequencer, let before = undoStack.popLast() else { return }
-        if seq.replace(json: before, goTo: nil) { message = "Undone"; edited = true }
-        else { message = seq.lastError ?? "Could not undo" }
-    }
-
-    func delete(_ p: Preset) {
-        guard p.mine else { return }
-        try? FileManager.default.removeItem(at: p.url)
-        reloadLibrary()
-    }
-
-    func rename(_ p: Preset, to name: String) {
-        guard p.mine, let text = try? String(contentsOf: p.url, encoding: .utf8), let r = Sequencer.renamedScene(text, name) else { return }
-        try? r.write(to: p.url, atomically: true, encoding: .utf8)
-        reloadLibrary()
-    }
-
-    /// Load a scene and go to the performance page.
-    func open(_ p: Preset, show: Bool = true) {
+    /// Load a scene into the engine (compose.json, or a scene the self-test asks for), playing on if it was playing.
+    func open(_ p: Preset) {
         guard let seq = sequencer else { return }
         let wasPlaying = seq.state.playing
         guard seq.load(url: p.url) else { return }
         currentID = p.id
-        edited = false
-        undoStack = []
-        UserDefaults.standard.set(p.id, forKey: "currentScene")
         if wasPlaying || ProcessInfo.processInfo.arguments.contains("--autoplay") { seq.play() }   // --autoplay: for screenshots and tests
-        if show { page = .perform }
     }
 }

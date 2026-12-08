@@ -66,7 +66,7 @@ model as the pages would (a new piece; its key, meter and tempo; a theme generat
 a line-up, the line it plays, Keep as an arrangement, Add as a section, its bars and its way into the next), turns
 Record on, plays the form, keeps a passage near the start, and stops after the form's length. Only one thing is done
 by hand during the performance, as a performer would: a phase player is sent off (**Go**) once in each section. The
-code is `Listening` in `ComposeView.swift`. Everything the app does by itself at bar lines (processes, an ostinato
+code is `Listening` in `Listening.swift`, compiled into debug builds only. Everything the app does by itself at bar lines (processes, an ostinato
 developing, sections moving on, transitions) is in the recording.
 
 **The themes' seeds** were chosen mechanically, not by ear: for each kind and character, the seed among forty whose

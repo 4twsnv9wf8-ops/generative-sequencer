@@ -89,8 +89,8 @@ It is laid out 900 points wide and scaled to the host's window (down to 55%, the
 Not yet in the plug-in: editing a scene (its voices' definitions, its form), as the app does.
 
 **Testing the app** (on a Mac, with an iPad simulator; `<sim>` is its id from `xcrun simctl list devices`):
-- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions (open, play, mutate, save, reopen, form, voices, takes, a new scene) and prints a line per check, then the preview sound (it plays the notes, at their time, unclipped; off, silent; the audio engine stops after the music), ending with the plug-in: found, loaded, rendered against a host's transport started mid-beat, its first note in that beat, its macro parameters. It removes the scenes it saves.
-- **UI test:** `xcodebuild test -project apple/App/Numerus.xcodeproj -scheme NumerusUITests -destination 'id=<sim>'` taps through the app: play, a voice's sheet, adding a voice from the catalog, renaming it in the editor, a form, undo, and the scenes page, checking after each edit that the scene is still playing.
+- **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions below the interface (open a scene and play it, a voice's settings kept through stop and play, a recording as a MIDI file, the clock switches) and prints a line per check, then the preview sound (it plays the notes, at their time, unclipped; off, silent; the audio engine stops after the music), ending with the plug-in: found, loaded, rendered against a host's transport started mid-beat, its first note in that beat, its macro parameters.
+- **UI test:** `xcodebuild test -project apple/App/Numerus.xcodeproj -scheme NumerusUITests -destination 'id=<sim>'` taps through the app stage by stage (Line, Arrange, Form, Perform, Library) from a fresh ensemble, checking after each edit that the music is still playing.
 
 ## Not yet
 
