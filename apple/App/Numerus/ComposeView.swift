@@ -276,10 +276,12 @@ final class ComposeModel: ObservableObject {
     func add(_ t: Technique, _ seq: Sequencer, rebuild: Bool = true, _ configure: (inout Player) -> Void = { _ in }) {
         guard players.count < Self.maxPlayers else { return }
         let used = Set(players.map(\.channel))
-        let ch = (1...15).first { !used.contains($0) } ?? 15
+        // a Pulse takes its channel from the top, away from the channels arrangements give their players
+        let ch = (t == .pulse ? Array((1...15).reversed()) : Array(1...15)).first { !used.contains($0) } ?? 15
         let same = players.filter { $0.technique == t }.count
-        var p = Player(id: nextId, technique: t, name: same == 0 ? t.name : "\(t.name) \(same + 1)", channel: ch, writtenChannel: ch)
-        nextId += 1
+        let pid = t == .pulse && !players.contains(where: { $0.id == Pulse.reservedId }) ? Pulse.reservedId : nextId
+        var p = Player(id: pid, technique: t, name: same == 0 ? t.name : "\(t.name) \(same + 1)", channel: ch, writtenChannel: ch)
+        if pid == nextId { nextId += 1 }
         if same > 0 && t != .canon { p.octave = [0, 1, -1, 2, -2][same % 5] }   // not on top of the one already there
         if t == .tvoice && same == 1 { p.octave = 0; p.tint = 1 }
         configure(&p)
@@ -416,7 +418,7 @@ final class ComposeModel: ObservableObject {
         if var w = transit, w.way == .suspend, !w.arrived {                 // the bridge has arrived: everything but it rests
             w.arrived = true
             transit = w
-            heldOut = Set(players.map(\.id))
+            heldOut = Set(players.filter { !$0.heldThrough }.map(\.id))   // a held Pulse plays on through it
         }
         applyLive(seq)
         refollow(seq)
@@ -609,7 +611,7 @@ final class ComposeModel: ObservableObject {
         players = s.players
         lanes = s.lanes
         relations = (s.relations ?? []).filter { r in s.players.contains { $0.id == r.listener } && s.players.contains { $0.id == r.to } }
-        nextId = max(s.nextId, (s.players.map(\.id).max() ?? 0) + 1)
+        nextId = max(s.nextId, (s.players.map(\.id).filter { $0 != Pulse.reservedId }.max() ?? 0) + 1)
         selected = s.selected
         keyMoves = s.keyMoves
         keyRate = s.keyRate
@@ -1844,7 +1846,7 @@ private struct AddPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add a player").font(Typeface.title(22)).foregroundStyle(c.ink)
-            ForEach(Technique.addable, id: \.self) { t in
+            ForEach(Technique.addable.filter { $0 != .pulse || !model.players.contains { $0.technique == .pulse } }, id: \.self) { t in
                 row(t.name, t.about) { model.add(t, seq); close() }
             }
             Text("Or begin from a line-up (the melody stays)").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
@@ -2001,6 +2003,8 @@ private struct PlayerPanel: View {
             }
         case .ostinato:
             OstinatoPanel(id: id)
+        case .pulse:
+            PulsePanel(id: id)
         case .satie:
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 24) {
@@ -2784,6 +2788,139 @@ private struct HarmonyPanel: View {
 }
 
 /// The ostinato, directed: its notes, rhythm, accents, octaves, pedal and delay; its development, stage by stage.
+/// A Pulse player's layers (docs/PULSE.md): each its division of the beat, figure, pitches, accents and breath.
+/// A change is written at the next bar line, where every layer's grid meets the bar's.
+private struct PulsePanel: View {
+    let id: Int
+    @State private var layer = 0
+    @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        if let p = model.player(id) {
+            let ls = p.layers
+            let k = min(layer, ls.count - 1)
+            let l = ls[k]
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 6) {
+                    ForEach(ls.indices, id: \.self) { i in
+                        Chip(text: "Layer \(i + 1)", on: i == k) { layer = i }
+                    }
+                    if ls.count < Pulse.maxLayers {
+                        Chip(text: "Add a layer", on: false) {
+                            set { var x = $0.layers; var n = x[x.count - 1]; n.division = (n.division + 1) % 6; n.octave = min(2, n.octave + 1); x.append(n); $0.pulseLayers = x }
+                            layer = ls.count
+                        }
+                    }
+                    if ls.count > 1 {
+                        Chip(text: "Remove layer \(k + 1)", on: false) { set { var x = $0.layers; x.remove(at: k); $0.pulseLayers = x }; layer = max(0, k - 1) }
+                    }
+                }
+                .fixedSize()
+                Text(summary(ls)).font(Typeface.text(14)).foregroundStyle(c.quiet).accessibilityIdentifier("pulse.summary")
+                row("Division") {
+                    ForEach(Pulse.divisions.indices, id: \.self) { i in
+                        Chip(text: Pulse.divisions[i].name, on: l.division == i) { edit(k) { $0.division = i } }
+                    }
+                }
+                row("Figure") {
+                    ForEach(Pulse.figures.indices, id: \.self) { i in
+                        Chip(text: Pulse.figures[i].name, on: l.figure == i) { edit(k) { $0.figure = i } }
+                    }
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    row("Plays") {
+                        ForEach(Pulse.pitchSources.indices, id: \.self) { i in
+                            Chip(text: Pulse.pitchSources[i], on: l.pitches == i) { edit(k) { $0.pitches = i } }
+                        }
+                    }
+                    row("Voicing") {
+                        ForEach(Pulse.voicings.indices, id: \.self) { i in
+                            Chip(text: Pulse.voicings[i], on: l.voicing == i) { edit(k) { $0.voicing = i } }
+                        }
+                    }
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    row("Register") {
+                        ForEach(-2...2, id: \.self) { o in
+                            Chip(text: o == 0 ? "Middle" : (o < 0 ? "\(-o) down" : "\(o) up"), on: l.octave == o) { edit(k) { $0.octave = o } }
+                        }
+                    }
+                    row("Accent every") {
+                        ForEach(Pulse.accents, id: \.self) { a in
+                            Chip(text: a == 0 ? "None" : "\(a)", on: l.accent == a || (a == 0 && l.accent < 2)) { edit(k) { $0.accent = a } }
+                        }
+                    }
+                }
+                row("Breath") {
+                    ForEach(Pulse.breathShapes.indices, id: \.self) { i in
+                        Chip(text: Pulse.breathShapes[i].name, on: l.drawn == nil && l.breath == i) { edit(k) { $0.breath = i; $0.drawn = nil } }
+                    }
+                    if l.drawn != nil { Chip(text: "Drawn", on: true) {} }
+                }
+                if l.drawn != nil || l.breath > 0 {
+                    HStack(alignment: .top, spacing: 24) {
+                        row("Breath length, in its pulses") {
+                            ForEach(Pulse.breathLengths, id: \.self) { n in
+                                Chip(text: "\(n)", on: l.breathPulses == n) { edit(k) { $0.breathPulses = n } }
+                            }
+                        }
+                    }
+                    HStack(alignment: .top, spacing: 24) {
+                        row("Depth") {
+                            ForEach(0..<3, id: \.self) { i in
+                                Chip(text: ["Light", "Medium", "Deep"][i], on: l.depth == i) { edit(k) { $0.depth = i } }
+                            }
+                        }
+                        row("It moves") {
+                            Chip(text: "Loudness", on: !l.onGate) { edit(k) { $0.onGate = false } }
+                            Chip(text: "Length", on: l.onGate) { edit(k) { $0.onGate = true } }
+                        }
+                    }
+                }
+                if ls.count > 1 {
+                    row("Begins later by (pulses)") {
+                        ForEach(0..<8, id: \.self) { n in
+                            Chip(text: "\(n)", on: l.offset == n) { edit(k) { $0.offset = n } }
+                        }
+                    }
+                }
+                row("Through the piece") {
+                    Chip(text: "Held", on: p.heldThrough) { set { $0.pulseHeld = true } }
+                    Chip(text: "This arrangement only", on: !p.heldThrough) { set { $0.pulseHeld = false } }
+                }
+            }
+        }
+    }
+
+    /// Each layer in words, and where two layers' pulses meet.
+    private func summary(_ ls: [PulseLayer]) -> String {
+        var s = ls.enumerated().map { (i, l) -> String in
+            let d = Pulse.divisions[min(Pulse.divisions.count - 1, max(0, l.division))]
+            let beats = Double(l.breathPulses * d.num * 4) / Double(d.den)
+            let b = l.drawn == nil && l.breath == 0 ? "no breath" : "a breath of \(l.breathPulses) pulses (\(beats.rounded() == beats ? String(Int(beats)) : String(format: "%.1f", beats)) beats)"
+            return "\(i + 1): \(d.name.lowercased()), \(d.perBeat) a beat; \(b)"
+        }.joined(separator: " · ")
+        if ls.count > 1 {
+            let a = Pulse.divisions[ls[0].division], b = Pulse.divisions[ls[1].division]
+            if a.den != b.den || a.num != b.num { s += ". Layers 1 and 2: \(a.perBeat) against \(b.perBeat)." }
+        }
+        return s
+    }
+
+    private func edit(_ k: Int, _ f: @escaping (inout PulseLayer) -> Void) {
+        set { var x = $0.layers; guard x.indices.contains(k) else { return }; f(&x[k]); $0.pulseLayers = x }
+    }
+    private func set(_ f: (inout Player) -> Void) { model.set(id, seq, f) }
+    private func row<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { content() } }
+        }
+    }
+}
+
 private struct OstinatoPanel: View {
     let id: Int
     @EnvironmentObject var seq: Sequencer
@@ -4860,7 +4997,7 @@ extension ComposeModel {
             let every = max(1, n / new.count)
             transit = Transit(way: .accumulate, target: i, queue: new, every: every, wait: every)
         case .dissolve:                                         // those not in the next leave first, one at a time
-            let leaving = players.filter { p in p.technique != .melody && !target.contains { same($0, p) } }.map(\.id)
+            let leaving = players.filter { p in p.technique != .melody && !p.heldThrough && !target.contains { same($0, p) } }.map(\.id)
             guard !leaving.isEmpty else { bring(form[i].saved, form[i].name, over: 0, seq, section: i); return }
             sectionGoing = i
             transit = Transit(way: .dissolve, target: i, queue: leaving, every: max(1, n / leaving.count), wait: 0)
@@ -4931,6 +5068,10 @@ extension ComposeModel {
         heldOut = []                                                             // a transition's rests end with the arrival
         apply(s, keepForm: true)
         piece = name
+        if let held = oldPlayers.first(where: \.heldThrough) {                  // the piece's Pulse, not the arrangement's
+            players.removeAll { $0.technique == .pulse }
+            players.append(held)
+        }
         for j in lanes.indices {
             guard let np = player(lanes[j].player), let op = oldPlayers.first(where: { $0.id == np.id }), op.technique == np.technique,
                   let l = op.lane ?? (op.id == 0 ? 0 : nil), oldLanes.indices.contains(l),

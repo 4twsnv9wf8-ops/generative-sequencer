@@ -619,8 +619,83 @@ final class NumerusUITests: XCTestCase {
         tap("Stop")
     }
 
+    /// A held Pulse belongs to the piece: an arrangement kept without it brings it along; switched to this
+    /// arrangement only, it goes with the arrangement.
+    func testPulseHeld() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Line")
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        func keep(_ name: String) {
+            to("Arrange")
+            app.buttons["arrangement.keep"].firstMatch.tap()
+            let field = app.textFields["ask.field"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            replaceText(field, with: name)
+            app.buttons.matching(NSPredicate(format: "label == 'Keep'")).firstMatch.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["arrangement.\(name)"].firstMatch.waitForExistence(timeout: 5), "“\(name)” not kept")
+        }
+        func open(_ name: String) { app.descendants(matching: .any)["arrangement.\(name)"].firstMatch.tap(); sleep(1) }
+        let pulse = app.buttons["player.Pulse"].firstMatch
+        keep("Without")
+        add("Pulse")
+        XCTAssertTrue(app.staticTexts["pulse.summary"].firstMatch.waitForExistence(timeout: 5), "no Pulse settings")
+        XCTAssertTrue(button("Held").isSelected, "a Pulse is not held through the piece at first")
+        keep("With")
+        open("Without")
+        XCTAssertTrue(pulse.waitForExistence(timeout: 3), "the held Pulse did not come with “Without”")
+        pulse.tap()
+        tap("This arrangement only")
+        XCTAssertTrue(button("This arrangement only").isSelected)
+        open("Without")
+        XCTAssertTrue(pulse.waitForNonExistence(timeout: 3), "a Pulse for this arrangement only stayed")
+        open("With")
+        XCTAssertTrue(pulse.waitForExistence(timeout: 3), "“With” lost its own Pulse")
+    }
+
     /// Satie and Markov as players: added on Arrange, their manners and settings chosen while playing, and the
     /// scene taking them without an error; a new line on Line given to the Satie player.
+    /// Pulse (docs/PULSE.md): a steady layer, a second in triplets against it, a breath; the scene takes it and the
+    /// music plays on; a second Pulse cannot be added.
+    func testPulse() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Pulse")
+        let summary = app.staticTexts["pulse.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "no Pulse settings")
+        XCTAssertTrue(button("Eighths").isSelected)
+        XCTAssertTrue(button("Swell").isSelected)
+        tap("Add a layer")
+        XCTAssertTrue(button("Layer 2").waitForExistence(timeout: 3))
+        tap("Triplet eighths")
+        tap("The harmony")
+        tap("A triad")
+        tap("Two and a rest")
+        expectation(for: NSPredicate(format: "label CONTAINS '2 against 3'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 3)
+        tap("Rise, fall slowly")
+        tap("16")
+        tap("Length")
+        XCTAssertTrue(button("Length").isSelected)
+        sleep(4)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused the Pulse: \(app.staticTexts["compose.error"].firstMatch.label)")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-pulse.png"))
+        tap("Remove layer 2")
+        XCTAssertFalse(button("Layer 2").waitForExistence(timeout: 2), "the layer is still there")
+        let plus = app.buttons["Add a player"].firstMatch
+        plus.tap()
+        XCTAssertTrue(app.buttons["add.Satie"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add.Pulse"].firstMatch.exists, "a second Pulse is offered")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()
+        stillPlaying()
+    }
+
     func testSatieMarkov() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]

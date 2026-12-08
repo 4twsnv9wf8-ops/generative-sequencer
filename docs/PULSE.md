@@ -1,4 +1,4 @@
-# Pulse (agreed design, not built)
+# Pulse (agreed design; steps 1–3 built)
 
 Pulse is a player technique inspired by Reich (*Music for 18 Musicians*, *Six Pianos*, *Music for Mallet Instruments, Voices and Organ*). Its job is to hold a persistent rhythmic presence while other players, phrases and harmonies change around it. Two kinds of time run together:
 - a mechanically regular pulse;
@@ -55,11 +55,28 @@ Each layer chooses its own division of the beat. This is how 3-against-2, 5-agai
 - **Continuity:** a layer's position (pulse count, accent-cycle position, breath phase) is preserved across section and arrangement changes in its own division. Changing a layer's division takes effect at the next bar line, where every one of these grids meets.
 - **The rest of the app stays on its grids for now.** Ostinato and Process can take divisions later, by the same route (the `step` string per voice). Melody input and `phraseToPattern` stay on sixteenths.
 
+### As built (step 2)
+
+Each layer compiles to one `isorhythm` voice marked `steady`, on its own channel, with ids `p<id>` (layer 1) and `p<id>l<k>`.
+- **Division:** eighths, triplet eighths, sixteenths, quintuplets, sextuplets, septuplets, quarters, dotted quarters, halves.
+- **Figure** (the talea, in pulses): every pulse; every other; two and a rest; three, two, one; five in eight.
+- **Plays:** one note, the Line's degrees, or the harmony (follows the chord root); **voicing** single, fifth or triad; **register** by octave.
+- **Accent every** n pulses (off, 2, 4, 6, 8): the accent list is one strong velocity then n−1 soft ones, so the cycle runs in the layer's own pulses.
+- **Breath:** none, Swell, Rise, fall slowly, Swell, then quiet, or a drawn shape. One `drawn` modulation source per layer, period = breath length × the division, routed to that layer's voice only; depth Light/Medium/Deep; it moves loudness (velocity) or length (gate).
+- **Begins later by** 0–7 pulses (layers 2 and 3): the talea is rotated so the figure's last pulses come first. This is the first half of interlock.
+- Edits are written at the next bar line. The panel's summary names each layer and any polyrhythm between them ("Layers 1 and 2: 2 against 3").
+
 ## Held through the piece
 
 - A switch, on by default.
 - When on, the player belongs to the piece, not to an arrangement. It is written into every section's scene under a reserved id, with identical breath sources, so the engine's continuity of unchanged voices keeps it running exactly across every section change.
 - Suspend rests every player except a held Pulse.
+
+As built:
+- The Pulse player always has the id 60 (`Pulse.reservedId`), so its voices are `p60`, `p60l1`, `p60l2` and its breath sources `b60l0`… in every arrangement. It takes its channel from the top (15 down), away from the channels other players take from 1 up.
+- When an arrangement or section is brought in (`bring`), a held Pulse playing now replaces any Pulse the arrangement has, or is added if it has none. Its voices and breath sources are then identical in both scenes, so the engine's transition leaves them untouched: a core test checks that the pulse and its breath velocities over a cut and over a two-bar transition are exactly those of a piece with no change at all.
+- Accumulate never counts it as new; Dissolve never lets it leave; Suspend rests everything but the bridge and the held Pulse.
+- "Through the piece": Held, or This arrangement only. Switched to this arrangement only, the Pulse goes with the arrangement it is kept in, like any player.
 
 ## Surface
 
@@ -72,8 +89,8 @@ A full-screen surface in the ink language:
 
 ## Order of work
 
-1. `ModShape::Drawn` and the `steady` flag, with tests.
-2. The Pulse player compiled to existing engines, one layer, then three, with divisions.
-3. Held through the piece.
+1. `ModShape::Drawn` and the `steady` flag, with tests. **Built.**
+2. The Pulse player compiled to existing engines, one layer, then three, with divisions. **Built.**
+3. Held through the piece. **Built.**
 4. The surface.
 5. CC breath and interlock.

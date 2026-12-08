@@ -173,3 +173,80 @@ TEST_CASE("pulse: drawn shapes that cannot be read are reported") {
     CHECK(!loads(with(R"({ "id": "b", "shape": "drawn", "points": [[1, 0]] })"), &err));
     CHECK(loads(with(R"({ "id": "b", "shape": "drawn", "points": [[0, 0], [0.5, 1]] })"), &err));
 }
+
+TEST_CASE("pulse: two layers as the app writes them: eighths and triplets, accents, a figure begun later, each breathing") {
+    // EnsembleScene's Pulse player (apple/App/Numerus/Ensemble.swift): isorhythm voices, steady, a drawn breath each
+    const std::string text = R"({ "seed": 7, "tempo": 80, "tonic": "A", "scale": "aeolian", "beatsPerBar": 4,
+      "harmony": { "mode": "progression", "progression": ["i", "VI"], "rhythm": "1 bars" },
+      "voices": [
+        { "id": "p1", "engine": "isorhythm", "step": "1/8", "steady": true, "mono": true, "gate": 0.45, "channel": 2,
+          "register": "A3", "range": ["A0", "C8"], "velocity": [70, 100], "chordFollow": "key",
+          "isorhythm": { "color": [0], "talea": [1], "accents": [100, 70, 70, 70] } },
+        { "id": "p1l1", "engine": "isorhythm", "step": "1/12", "steady": true, "mono": false, "gate": 0.45, "channel": 3,
+          "register": "A4", "range": ["A0", "C8"], "velocity": [70, 100], "chordFollow": "root",
+          "isorhythm": { "color": [[0, 2, 4]], "talea": [1, 1, "r1"], "taleaRotation": 2, "accents": [100, 70, 70] } } ],
+      "modulation": {
+        "sources": [ { "id": "b1l0", "shape": "drawn", "period": "32/8", "points": [[0, -1], [0.5, 1]] },
+                     { "id": "b1l1", "shape": "drawn", "period": "24/12", "points": [[0, -1], [0.2, 1]] } ],
+        "routes": [ { "from": "b1l0", "to": "velocity", "voice": "p1", "depth": 0.22 },
+                    { "from": "b1l1", "to": "gate", "voice": "p1l1", "depth": 0.1 } ] },
+      "macros": { "density": 0.1, "motion": 1 } })";
+    const auto n = notesOf(text, 8);
+    std::vector<Note> eighths;
+    std::map<MusicalTime, int> chordAt;
+    for (const auto& x : n) { if (x.ch == 1) eighths.push_back(x); else ++chordAt[x.on]; }   // (the app writes both on the player's channel)
+    // the eighths: every one of them though Density is all but off and Motion full; on the grid; accented every 4
+    REQUIRE(eighths.size() == 64u);
+    bool grid = true, accents = true;
+    for (std::size_t i = 0; i < eighths.size(); ++i) {
+        grid &= eighths[i].on == static_cast<MusicalTime>(i) * kQuarter / 2;
+        if (i % 4 == 0 && i + 1 < eighths.size()) accents &= eighths[i].vel > eighths[i + 1].vel + 15;
+    }
+    CHECK(grid);
+    CHECK(accents);
+    // the triplet layer: chords of three, two in every three triplet pulses, the figure begun a pulse later
+    int threes = 0; bool tripletGrid = true;
+    for (auto [t, k] : chordAt) { threes += k >= 3; tripletGrid &= (t * 3) % kQuarter == 0; }
+    std::printf("  triplet chords in 8 bars: %d\n", threes);
+    CHECK(tripletGrid);
+    CHECK_EQ(threes, 8 * 4 * 2);
+    CHECK(chordAt.count(0) == 0);                                    // rotated: its first pulse is the figure's rest
+}
+
+TEST_CASE("pulse: held through the piece: the same Pulse in the next section plays on through the change untouched") {
+    // The app writes a held Pulse into every section under one id (Pulse.reservedId), with the same breath source,
+    // so a section change leaves its voice and its breath exactly as they were.
+    const std::string held = R"({ "id": "p60", "engine": "isorhythm", "step": "1/8", "steady": true, "mono": true, "gate": 0.45,
+        "channel": 15, "register": "A3", "range": ["A0", "C8"], "velocity": [70, 100], "chordFollow": "key",
+        "isorhythm": { "color": [0], "talea": [1], "accents": [100, 70, 70, 70] } })";
+    const std::string breath = R"(, "modulation": { "sources": [ { "id": "b60l0", "shape": "drawn", "period": "32/8", "points": [[0, -1], [0.5, 1]] } ],
+        "routes": [ { "from": "b60l0", "to": "velocity", "voice": "p60", "depth": 0.22 } ] })";
+    const std::string other = R"({ "id": "x", "engine": "steps", "step": "1/4", "channel": 1, "register": "C4", "velocity": [80, 80],
+        "pattern": { "pitch": [0, 2, 4], "rhythm": "x" } })";
+    const std::string next = R"({ "id": "y", "engine": "steps", "step": "1/8", "channel": 2, "register": "C5", "velocity": [60, 60],
+        "pattern": { "pitch": [4, 3, 2, 1], "rhythm": "x x ." } })";
+    const SceneConfig A = parse(scene(held + ", " + other, breath)), B = parse(scene(held + ", " + next, breath));
+    auto pulseOf = [](const std::vector<OutEvent>& ev, MusicalTime lat) {
+        std::vector<std::pair<MusicalTime, int>> v;
+        for (const auto& x : ev) if ((x.status & 0xF0) == 0x90 && x.d2 > 0 && (x.status & 15) == 14) v.push_back({x.time - lat, x.d2});
+        return v;
+    };
+    std::string err;
+    Engine ref; REQUIRE(ref.prepare(A, &err)); ref.start();
+    const auto want = pulseOf(renderRange(ref, 12 * kBar), ref.outputLatency());
+    REQUIRE(want.size() == 96u);
+    for (int bars : {0, 2}) {
+        Engine e; REQUIRE(e.prepare(A, &err)); e.start();
+        auto got = pulseOf(renderRange(e, 3 * kBar + kQuarter), e.outputLatency());
+        TransitionConfig tc; tc.bars = bars;
+        REQUIRE(e.prepareTransition(B, tc, &err));
+        static OutBuffer out; out.clear();
+        e.apply(cmdBeginTransition(), out);
+        const auto rest = pulseOf(renderRange(e, 12 * kBar), e.outputLatency());
+        got.insert(got.end(), rest.begin(), rest.end());
+        bool hasY = false;
+        for (const auto& v : e.scene().voices) hasY |= v.id == "y";
+        CHECK(hasY);                                                   // the section did change
+        CHECK(got == want);                                            // and the Pulse, breath and all, never noticed
+    }
+}

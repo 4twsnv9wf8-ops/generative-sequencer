@@ -5,9 +5,9 @@ import GenSeqKit
 /// source, MIDI channel and register. The ensemble is written as a scene; a change is handed to the engine at the
 /// next bar line, and players that did not change play straight on.
 enum Technique: Int, CaseIterable, Codable {
-    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide, satie, markov
+    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide, satie, markov, pulse
 
-    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence", "Satie", "Markov"][rawValue] }
+    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence", "Satie", "Markov", "Pulse"][rawValue] }
     var about: String {
         ["The line made on Line, as written or through a process.",
          "Pärt’s tintinnabuli: each note answered by the nearest tone of the triad, below or above it.",
@@ -20,14 +20,15 @@ enum Technique: Int, CaseIterable, Codable {
          "Frahm: a few notes, a rhythm, accents and octaves, each a cycle of its own length; a pedal; room for the delay’s echoes. It develops slowly, one change at a time.",
          "Two players’ rhythms as cycles: it sounds only where they meet. Move a cycle and the meetings move.",
          "Satie: its source’s line as a motif, stated phrase by phrase with silence between, now and then developed, in the manner of a Gymnopédie, a Gnossienne or an Ogive.",
-         "A line of its own in its source’s manner: it learns which note follows which, and how long they last, as its source plays."][rawValue]
+         "A line of its own in its source’s manner: it learns which note follows which, and how long they last, as its source plays.",
+         "Reich: a steady pulse, in up to three layers, each its own division of the beat, breathing slowly while everything else changes around it."][rawValue]
     }
     /// Players that play a phrase the app hands them (the others are made by the engine from their source).
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
     /// Players whose material is their source's phrase, so the source must hold one.
     var needsPhraseSource: Bool { self == .phase || self == .process || self == .harmony || self == .satie }
     /// Added from "+" (the melody is always there).
-    static let addable: [Technique] = [.ostinato, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide, .satie, .markov]
+    static let addable: [Technique] = [.ostinato, .pulse, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide, .satie, .markov]
 }
 
 struct Player: Identifiable, Equatable, Codable {
@@ -89,6 +90,12 @@ struct Player: Identifiable, Equatable, Codable {
     var order: Int { mkOrder ?? 2 }
     var change: Int { mkChange ?? 1 }
     var novelty: Int { mkNovelty ?? 1 }
+    // Pulse: its layers (one to three); none written means one, as first made
+    var pulseLayers: [PulseLayer]?
+    var layers: [PulseLayer] { pulseLayers ?? [PulseLayer()] }
+    // Pulse: held through the piece (on unless switched off): it plays on, unchanged, through every section
+    var pulseHeld: Bool?
+    var heldThrough: Bool { technique == .pulse && (pulseHeld ?? true) }
     static let changes = ["Loops", "Slowly", "Always new"]
     static let novelties = ["Never", "A little", "Often"]
 
@@ -107,7 +114,7 @@ struct Player: Identifiable, Equatable, Codable {
         case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
              delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear, satieManner, satieDevelops, mkKeys,
-             mkOrder, mkChange, mkNovelty
+             mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld
     }
 
     /// The ids of its voices in the scene; the first is the one others follow.
@@ -116,6 +123,7 @@ struct Player: Identifiable, Equatable, Codable {
         case .melody: return ["phrase"]
         case .harmony: return ["p\(id)u", "p\(id)m", "p\(id)b"]
         case .ostinato: return ["p\(id)"] + (delayMIDI && delayTime > 0 ? ["p\(id)e"] : []) + (pedalHeld ? ["p\(id)p"] : [])
+        case .pulse: return layers.indices.map { Pulse.voiceId(id, $0) }
         default: return ["p\(id)"]
         }
     }
@@ -165,7 +173,13 @@ enum EnsembleScene {
         if let d = sent.first {
             scene["delay"] = ["time": "\(d.delayTime)/16", "feedback": 0.45, "level": 0.65, "voices": sent.map { "p\($0.id)" }]
         }
-        if let m = modulation(relations, players, written: Set(voices.compactMap { $0["id"] as? String })) { scene["modulation"] = m }
+        var mod = modulation(relations, players, written: Set(voices.compactMap { $0["id"] as? String })) ?? ["sources": [Any](), "routes": [Any]()]
+        for p in players where p.technique == .pulse {
+            let b = Pulse.breaths(p)
+            mod["sources"] = (mod["sources"] as? [Any] ?? []) + b.sources
+            mod["routes"] = (mod["routes"] as? [Any] ?? []) + b.routes
+        }
+        if !((mod["routes"] as? [Any]) ?? []).isEmpty { scene["modulation"] = mod }
         if !automation.isEmpty { scene["automation"] = automation }
         guard let d = try? JSONSerialization.data(withJSONObject: scene, options: [.sortedKeys]) else { return "{}" }
         return String(decoding: d, as: UTF8.self)
@@ -344,6 +358,7 @@ enum EnsembleScene {
             return v
         case .second: return [steps("p\(p.id)", p.name, ch, "A3", ["A1", "A5"], degree: -7)]
         case .satie: return [satie(p, ch, line)]
+        case .pulse: return p.layers.indices.map { Pulse.voice(p, $0, ch, line: line) }
         case .markov:
             var mk: [String: Any] = ["order": p.order, "rhythmOrder": 1, "change": [0.0, 0.25, 1.0][min(2, max(0, p.change))],
                                      "novelty": [0.0, 0.08, 0.25][min(2, max(0, p.novelty))], "length": 16,
@@ -370,6 +385,103 @@ enum EnsembleScene {
                     steps("p\(p.id)m", p.name + ": middle", ch, "A4", ["G2", "E5"], degree: -5),
                     steps("p\(p.id)b", p.name + ": bass", ch, "A4", ["A1", "C4"], degree: -14)]
         }
+    }
+}
+
+/// A Pulse player's layer (docs/PULSE.md): its division of the beat, its figure, what it plays, its accents and its
+/// breath. Each layer is one steady voice; its breath a drawn modulation source on that voice alone.
+struct PulseLayer: Codable, Equatable {
+    var division = 0                     // Pulse.divisions
+    var figure = 0                       // Pulse.figures
+    var pitches = 0                      // 0 one tone, 1 its source's line, 2 the harmony's root
+    var voicing = 0                      // 0 one note, 1 with its fifth, 2 a triad
+    var octave = 0                       // −2 … 2 from the layer's register
+    var accent = 4                       // an accent every n of its pulses (0: none)
+    var breath = 1                       // Pulse.breathShapes (0: none)
+    var breathPulses = 32                // the breath's length, in its own pulses
+    var depth = 1                        // 0 light, 1 medium, 2 deep
+    var onGate = false                   // the breath lengthens and shortens the notes, else it swells and fades them
+    var offset = 0                       // its figure begun this many pulses later (interlock)
+    var drawn: [[Double]]?               // a breath drawn by hand: [[at, value], …], in place of the shape
+}
+
+enum Pulse {
+    /// The Pulse player's id, the same in every section and arrangement, so its voices are the same voices
+    /// everywhere and play on untouched across every change.
+    static let reservedId = 60
+    static let maxLayers = 3
+    struct Division { let name: String; let step: String; let num: Int; let den: Int; let perBeat: String }
+    /// Each a whole-note fraction; 6,720 ticks a quarter divide exactly by all of them.
+    static let divisions: [Division] = [
+        Division(name: "Eighths", step: "1/8", num: 1, den: 8, perBeat: "2"),
+        Division(name: "Triplet eighths", step: "1/12", num: 1, den: 12, perBeat: "3"),
+        Division(name: "Sixteenths", step: "1/16", num: 1, den: 16, perBeat: "4"),
+        Division(name: "Quintuplets", step: "1/20", num: 1, den: 20, perBeat: "5"),
+        Division(name: "Sextuplets", step: "1/24", num: 1, den: 24, perBeat: "6"),
+        Division(name: "Septuplets", step: "1/28", num: 1, den: 28, perBeat: "7"),
+        Division(name: "Quarters", step: "1/4", num: 1, den: 4, perBeat: "1"),
+        Division(name: "Dotted quarters", step: "3/8", num: 3, den: 8, perBeat: "⅔"),
+        Division(name: "Halves", step: "1/2", num: 1, den: 2, perBeat: "½"),
+    ]
+    /// Figures on the pulse: 1 a note, 0 a rest, one pulse each.
+    static let figures: [(name: String, cells: [Int])] = [
+        ("Every pulse", [1]),
+        ("Every other", [1, 0]),
+        ("Two and a rest", [1, 1, 0]),
+        ("Three, two, one", [1, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0]),
+        ("Five in eight", [1, 1, 0, 1, 1, 0, 1, 0]),
+    ]
+    static let breathShapes: [(name: String, points: [[Double]])] = [
+        ("None", []),
+        ("Swell", [[0, -1], [0.5, 1]]),
+        ("Rise, fall slowly", [[0, -1], [0.2, 1]]),
+        ("Swell, then quiet", [[0, -1], [0.25, 1], [0.5, -1]]),
+    ]
+    static let breathLengths = [8, 12, 16, 24, 32, 48, 64, 96, 128]
+    static let accents = [0, 2, 3, 4, 5, 6, 7, 8]
+    static let pitchSources = ["One tone", "Its source’s line", "The harmony"]
+    static let voicings = ["One note", "With its fifth", "A triad"]
+
+    static func voiceId(_ player: Int, _ layer: Int) -> String { layer == 0 ? "p\(player)" : "p\(player)l\(layer)" }
+    static func breathId(_ player: Int, _ layer: Int) -> String { "b\(player)l\(layer)" }
+    /// A length in a layer's pulses as a duration: n × its division.
+    static func duration(_ pulses: Int, _ d: Division) -> String { "\(pulses * d.num)/\(d.den)" }
+
+    static func voice(_ p: Player, _ k: Int, _ ch: Int, line: Phrase?) -> [String: Any] {
+        let l = p.layers[k]
+        let d = divisions[min(divisions.count - 1, max(0, l.division))]
+        let stack = [[0], [0, 4], [0, 2, 4]][min(2, max(0, l.voicing))]
+        var color: [Any] = [stack.count == 1 ? stack[0] : stack]
+        if l.pitches == 1, let line, let m = EnsembleScene.motif(line, stretch: 1) {
+            let degrees = m.notes.compactMap { $0 as? Int }
+            if !degrees.isEmpty { color = degrees.prefix(32).map { x in stack.count == 1 ? x as Any : stack.map { x + $0 } as Any } }
+        }
+        let cells = figures[min(figures.count - 1, max(0, l.figure))].cells
+        let talea: [Any] = cells.map { $0 == 1 ? 1 as Any : "r1" as Any }
+        var iso: [String: Any] = ["color": color, "talea": talea]
+        // begun n pulses later: the figure's last n pulses come first
+        if !cells.isEmpty, l.offset % cells.count != 0 { iso["taleaRotation"] = cells.count - l.offset % cells.count }
+        if l.accent > 1 { iso["accents"] = [100] + Array(repeating: 70, count: l.accent - 1) }
+        let reg = ["A1", "A2", "A3", "A4", "A5"][min(4, max(0, 2 + l.octave))]
+        return ["id": voiceId(p.id, k), "name": k == 0 ? p.name : "\(p.name): layer \(k + 1)", "engine": "isorhythm", "port": 0,
+                "channel": ch, "step": d.step, "steady": true, "mono": stack.count == 1, "gate": 0.45,
+                "register": reg, "range": ["A0", "C8"], "velocity": l.accent > 1 ? [70, 100] : [84, 84],
+                "chordFollow": l.pitches == 2 ? "root" : "key", "isorhythm": iso]
+    }
+
+    /// Each layer's breath: a drawn source of its own length, routed to that layer's voice alone.
+    static func breaths(_ p: Player) -> (sources: [Any], routes: [Any]) {
+        var s: [Any] = [], r: [Any] = []
+        for (k, l) in p.layers.enumerated() {
+            let pts = l.drawn ?? breathShapes[min(breathShapes.count - 1, max(0, l.breath))].points
+            guard !pts.isEmpty else { continue }
+            let d = divisions[min(divisions.count - 1, max(0, l.division))]
+            s.append(["id": breathId(p.id, k), "shape": "drawn", "period": duration(max(2, l.breathPulses), d), "points": pts])
+            let deep = min(2, max(0, l.depth))
+            r.append(["from": breathId(p.id, k), "to": l.onGate ? "gate" : "velocity", "voice": voiceId(p.id, k),
+                      "depth": l.onGate ? [0.05, 0.1, 0.16][deep] : [0.12, 0.22, 0.32][deep]])
+        }
+        return (s, r)
     }
 }
 
