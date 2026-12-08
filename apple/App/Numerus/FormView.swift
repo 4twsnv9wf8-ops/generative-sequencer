@@ -361,9 +361,8 @@ struct ListensTo: View {
         VStack(alignment: .leading, spacing: 6) {
             Rectangle().fill(c.rule).frame(height: 1).padding(.bottom, 6)
             HStack(alignment: .firstTextBaseline) {
-                Text("Listens to").font(Typeface.text(16, .semibold)).foregroundStyle(c.ink)
-                Text("While the other plays, this one makes room (plays less, or softer) or swells. One way: the other does not answer.")
-                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
+                Text("Listens to").font(Typeface.text(18, .semibold)).foregroundStyle(c.ink)
+                    .accessibilityHint("While the other plays, this one makes room (plays less, or softer) or swells. One way: the other does not answer.")
             }
             ForEach(model.players.filter { $0.id != id }) { o in row(o) }
         }
@@ -387,7 +386,7 @@ struct ListensTo: View {
                 Chip(text: "Much", on: r.much) { model.setRelation(id, o.id, r.kind, much: true, seq) }
                     .accessibilityIdentifier("relation.\(id).\(o.id).much")
             } else if let back {
-                Text("(\(o.name) \(back.kind.phrase("this one")): choosing here turns that round)")
+                Text("\(o.name) \(back.kind.phrase("this one"))")
                     .font(Typeface.text(12)).foregroundStyle(c.quiet).padding(.leading, 8)
             }
             Spacer(minLength: 0)

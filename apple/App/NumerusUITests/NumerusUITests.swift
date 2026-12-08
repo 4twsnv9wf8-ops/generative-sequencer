@@ -1042,6 +1042,37 @@ final class NumerusUITests: XCTestCase {
         app.buttons["Controls"].firstMatch.tap()
     }
 
+    /// Arrange with Pulse, Ostinato and Canon open, light and dark, each at the top of its settings and a screen
+    /// lower: written to /tmp/numerus-arrange/<tag>-…png, the tag read from /tmp/numerus-arrange/tag.txt.
+    func testArrangeShots() {
+        let dir = "/tmp/numerus-arrange"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let tag = ((try? String(contentsOfFile: dir + "/tag.txt", encoding: .utf8)) ?? "after").trimmingCharacters(in: .whitespacesAndNewlines)
+        for (dark, side) in [(false, false), (true, false), (false, true)] {
+            if side && tag == "before" { continue }
+            app.terminate()
+            app.launchArguments = ["-freshEnsemble"] + (dark ? ["-appearance", "dark"] : []) + (side ? ["-arrangeSide", "YES"] : [])
+            app.launch()
+            tap("Line", wait: 10)
+            XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+            for name in ["Pulse", "Ostinato", "Canon"] {
+                add(name)
+                sleep(1)
+                let player = app.buttons["player.\(name)"].firstMatch
+                if player.exists { player.tap() }
+                let label = app.staticTexts.matching(NSPredicate(format: "label == %@", name)).element(boundBy: 1)
+                if label.exists { label.swipeUp(velocity: .slow) }       // the open player's settings at the top
+                sleep(1)
+                let base = "\(dir)/\(tag)-\(name.lowercased())-\(side ? "side" : dark ? "dark" : "light")"
+                try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: base + ".png"))
+                app.swipeUp(velocity: .slow)
+                sleep(1)
+                try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: base + "-lower.png"))
+                app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast)
+            }
+        }
+    }
+
     /// The ink shell (docs/UNIFIED.md): navigation in words, the player index, the focused phase space and its
     /// dismissal, targets of 44 points; screenshots of the page, light and inverted, and of the phase space.
     func testInkShell() {
@@ -1222,7 +1253,7 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-line.png"))
         tap("Next: Arrange")
         XCTAssertTrue(button("Arrange").isSelected)
-        XCTAssertTrue(app.staticTexts["stage.needs"].firstMatch.label.hasPrefix("Needs a line"))
+        XCTAssertFalse(app.staticTexts["stage.needs"].firstMatch.exists, "the needs line is gone")
         XCTAssertTrue(app.buttons["Add a player"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["lane0.Generate"].firstMatch.exists, "the line is made on Line, not Arrange")
         app.buttons["player.Melody"].firstMatch.tap()

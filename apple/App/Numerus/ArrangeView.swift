@@ -5,6 +5,7 @@ import GenSeqKit
 /// The ink shell's ensemble: an index, not tiles. Each player by name and channel, a mark for what it is doing
 /// (filled: sounding; open: silent; a dash: muted) and a rule under the one chosen; the words say mute and solo too.
 struct PlayerIndex: View {
+    var columns = 4
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
@@ -12,12 +13,9 @@ struct PlayerIndex: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Ensemble").font(Typeface.text(16, .semibold)).foregroundStyle(c.ink)
-                Spacer()
-                legend
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .leading), count: 4), alignment: .leading, spacing: 6) {
+            Text("Ensemble").font(Typeface.text(18, .semibold)).foregroundStyle(c.ink)
+                .accessibilityHint("A filled mark: sounding. Open: silent. A dash: muted.")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .leading), count: columns), alignment: .leading, spacing: 6) {
                 ForEach(model.players) { p in entry(p) }
             }
             if !model.relations.isEmpty {
@@ -35,23 +33,8 @@ struct PlayerIndex: View {
                     .popover(isPresented: $adding) { AddPanel(close: { adding = false }).environmentObject(seq).environmentObject(model).padding(20).frame(width: 520) }
                 }
                 Spacer()
-                if let id = model.selected, id != 0, let p = model.player(id) {
-                    Text("\(p.name): its settings below").font(Typeface.text(13)).foregroundStyle(c.quiet)
-                } else {
-                    Text("Choose a player to set how it plays").font(Typeface.text(13)).foregroundStyle(c.quiet)
-                }
             }
         }
-    }
-
-    private var legend: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 5) { mark(.sounding); Text("sounding") }
-            HStack(spacing: 5) { mark(.silent); Text("silent") }
-            HStack(spacing: 5) { mark(.muted); Text("muted") }
-        }
-        .font(Typeface.text(12)).foregroundStyle(c.quiet)
-        .accessibilityHidden(true)
     }
 
     enum Activity { case sounding, silent, muted }
@@ -108,7 +91,7 @@ struct AddPanel: View {
             ForEach(Technique.addable.filter { $0 != .pulse || !model.players.contains { $0.technique == .pulse } }, id: \.self) { t in
                 row(t.name, t.about) { model.add(t, seq); close() }
             }
-            Text("Or begin from a line-up (the melody stays)").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
+            Text("Or a line-up (the melody stays)").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
             ForEach(LineUp.all) { u in
                 row(u.id, u.about) { model.lineUp(u, seq); close() }
             }
@@ -149,7 +132,7 @@ struct PlayerPanel: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     Text(p.name).font(Typeface.title(26)).foregroundStyle(c.ink)
-                    Text(p.technique.about).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(2)
+                    Text(p.technique.about).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(1)
                     Spacer()
                     if id != 0 {
                         Button { model.remove(id, seq) } label: {
@@ -206,6 +189,9 @@ struct PlayerPanel: View {
                 }
             }
         case .canon:
+            CanonMark(phrase: model.plays(p.source), beats: p.canonBeats, octave: p.canonOctave)
+                .frame(width: 280, height: 64)
+                .accessibilityLabel("Its source, and the canon \(p.canonBeats) beats later")
             HStack(alignment: .top, spacing: 24) {
                 Labelled("Later by") {
                     ForEach(Self.delays, id: \.self) { b in
@@ -250,7 +236,6 @@ struct PlayerPanel: View {
             if let l = p.lane {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
-                        Text("Its own line is made on Line. Here, how it unfolds as it plays.").font(Typeface.text(14)).foregroundStyle(c.quiet)
                         Button { model.lineLane = l; app.page = .line } label: {
                             Text("Its line →").font(Typeface.text(14, .medium)).foregroundStyle(c.ink).frame(minHeight: 40).contentShape(Rectangle())
                         }
@@ -278,10 +263,10 @@ struct PlayerPanel: View {
                         }
                     }
                 }
-                Text(model.written(p.source) == nil ? "Its source has no line yet: it states a motif of its own."
-                     : ["Its source’s line, half as fast, with long silences after it; a few ornaments.",
-                        "Its source’s line in pairs, the second of each pair varied; short silences, modal ornaments.",
-                        "Its source’s line restated, scored each time anew: in octaves, full chords, thin, full."][min(2, max(0, p.manner))])
+                Text(model.written(p.source) == nil ? "No line yet: a motif of its own."
+                     : ["Half as fast, long silences, a few ornaments.",
+                        "In pairs, the second varied; short silences.",
+                        "Restated, scored anew each time."][min(2, max(0, p.manner))])
                     .font(Typeface.text(14)).foregroundStyle(c.quiet)
                     .accessibilityIdentifier("satie.about")
             }
@@ -316,7 +301,6 @@ struct PlayerPanel: View {
         case .melody:
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
-                    Text("Its line is made on Line. Here, how it unfolds as it plays.").font(Typeface.text(14)).foregroundStyle(c.quiet)
                     Button { model.lineLane = 0; app.page = .line } label: {
                         Text("Line →").font(Typeface.text(14, .medium)).foregroundStyle(c.ink).frame(minHeight: 40)
                     }
@@ -335,7 +319,7 @@ struct PlayerPanel: View {
         let n = model.voices(p, seq).first.flatMap { s.indices.contains($0) ? s[$0].markovHeard : nil } ?? 0
         let from = p.fromKeys ? "the keyboard" : "its source"
         return n == 0 ? "Has heard nothing yet from \(from)."
-                      : "Has heard \(n) note\(n == 1 ? "" : "s") from \(from). Kept when you change how it plays."
+                      : "Has heard \(n) note\(n == 1 ? "" : "s") from \(from)."
     }
     private func stepper(_ value: String, _ what: String, _ down: Bool, _ up: Bool, _ f: @escaping (Int) -> Void) -> some View {
         StepControl(value: value, lower: "Lower \(what)", higher: "Higher \(what)", id: "player.\(what)", down: down, up: up, f: f)
@@ -425,7 +409,7 @@ struct PulsePanel: View {
                 }
                 row("Figure") {
                     ForEach(Pulse.figures.indices, id: \.self) { i in
-                        Chip(text: Pulse.figures[i].name, on: l.figure == i) { edit(k) { $0.figure = i } }
+                        DrawnChip(name: Pulse.figures[i].name, on: l.figure == i) { edit(k) { $0.figure = i } } draw: { FigureMark(cells: Pulse.figures[i].cells, on: l.figure == i) }
                     }
                 }
                 row("Plays") {
@@ -435,9 +419,10 @@ struct PulsePanel: View {
                 }
                 row("Breath") {
                     ForEach(Pulse.breathShapes.indices, id: \.self) { i in
-                        Chip(text: Pulse.breathShapes[i].name, on: l.drawn == nil && l.breath == i) { edit(k) { $0.breath = i; $0.drawn = nil } }
+                        let on = l.drawn == nil && l.breath == i
+                        DrawnChip(name: Pulse.breathShapes[i].name, on: on) { edit(k) { $0.breath = i; $0.drawn = nil } } draw: { BreathMark(points: Pulse.breathShapes[i].points, on: on) }
                     }
-                    if l.drawn != nil { Chip(text: "Drawn", on: true) {} }
+                    if let d = l.drawn { DrawnChip(name: "Drawn", on: true) {} draw: { BreathMark(points: d, on: true) } }
                 }
                 if ls.count > 1 {
                     row("Begins later by (pulses)") {
@@ -513,12 +498,12 @@ struct PulsePanel: View {
         var s = ls.enumerated().map { (i, l) -> String in
             let d = Pulse.divisions[min(Pulse.divisions.count - 1, max(0, l.division))]
             let beats = Double(l.breathPulses * d.num * 4) / Double(d.den)
-            let b = l.drawn == nil && l.breath == 0 ? "no breath" : "a breath of \(l.breathPulses) pulses (\(beats.rounded() == beats ? String(Int(beats)) : String(format: "%.1f", beats)) beats)"
-            return "\(i + 1): \(d.name.lowercased()), \(d.perBeat) a beat; \(b)"
+            let b = l.drawn == nil && l.breath == 0 ? "no breath" : "breathes over \(beats.rounded() == beats ? String(Int(beats)) : String(format: "%.1f", beats)) beats"
+            return "\(ls.count > 1 ? "\(i + 1): " : "")\(d.perBeat) a beat, \(b)"
         }.joined(separator: " · ")
         if ls.count > 1 {
             let a = Pulse.divisions[ls[0].division], b = Pulse.divisions[ls[1].division]
-            if a.den != b.den || a.num != b.num { s += ". Layers 1 and 2: \(a.perBeat) against \(b.perBeat)." }
+            if a.den != b.den || a.num != b.num { s += " · \(a.perBeat) against \(b.perBeat)" }
         }
         return s
     }
@@ -529,7 +514,7 @@ struct PulsePanel: View {
     private func set(_ f: (inout Player) -> Void) { model.set(id, seq, f) }
     private func row<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            RowLabel(name: name)
             ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { content() } }
         }
     }
@@ -573,7 +558,7 @@ struct RingsEntry: View {
                 .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("The rings").font(Typeface.text(18, .bold)).foregroundStyle(c.ink)
-                    Text("Every layer as a ring: draw its breath round it, tap it for another division.")
+                    Text("Draw each layer’s breath; tap a ring for another division.")
                         .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
                 }
                 Text("→").font(Typeface.text(24)).foregroundStyle(c.ink)
@@ -587,6 +572,110 @@ struct RingsEntry: View {
         .accessibilityLabel("The rings")
         .accessibilityAddTraits(.isButton)
         .frame(maxWidth: 460, alignment: .leading)
+    }
+}
+
+/// An option shown as a drawing of what it is: its name said to VoiceOver, a rule under it when chosen, as a chip.
+struct DrawnChip<Mark: View>: View {
+    let name: String
+    let on: Bool
+    let action: () -> Void
+    let draw: () -> Mark
+    @Environment(\.palette) private var c
+    var body: some View {
+        Button(action: action) {
+            draw().frame(width: 52, height: 22)
+                .padding(.horizontal, 9).frame(minHeight: 44)
+                .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : Color.clear).frame(height: 1.5).padding(.horizontal, 9).offset(y: -6) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A figure as it sounds: a stroke for each note, a dot for each rest, twice round if short.
+struct FigureMark: View {
+    let cells: [Int]
+    let on: Bool
+    @Environment(\.palette) private var c
+    var body: some View {
+        Canvas { g, size in
+            let n = max(1, cells.count), reps = max(1, Int((8.0 / Double(n)).rounded(.up)))
+            let total = n * reps, w = size.width / CGFloat(total)
+            let ink = on ? c.ink : c.quiet
+            for i in 0..<total {
+                let x = w * (CGFloat(i) + 0.5)
+                if cells[i % n] == 1 {
+                    var m = Path(); m.move(to: CGPoint(x: x, y: 3)); m.addLine(to: CGPoint(x: x, y: size.height - 3))
+                    g.stroke(m, with: .color(ink), lineWidth: on ? 1.8 : 1.3)
+                } else {
+                    g.fill(Path(ellipseIn: CGRect(x: x - 1.6, y: size.height / 2 - 1.6, width: 3.2, height: 3.2)), with: .color(ink))
+                }
+            }
+        }
+    }
+}
+
+/// A breath's shape once through: its points joined, round to where it began; a flat rule for none.
+struct BreathMark: View {
+    let points: [[Double]]
+    let on: Bool
+    @Environment(\.palette) private var c
+    var body: some View {
+        Canvas { g, size in
+            let ink = on ? c.ink : c.quiet
+            let pts = points.filter { $0.count >= 2 }.sorted { $0[0] < $1[0] }
+            func y(_ v: Double) -> CGFloat { size.height / 2 - CGFloat(max(-1, min(1, v))) * (size.height / 2 - 2) }
+            var p = Path()
+            if pts.isEmpty {
+                p.move(to: CGPoint(x: 0, y: size.height / 2)); p.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                g.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                return
+            }
+            // the value at 0 is where the last point leads round to the first
+            let first = pts[0], last = pts[pts.count - 1]
+            let gap = 1 - last[0] + first[0]
+            let v0 = gap > 0 ? last[1] + (first[1] - last[1]) * (1 - last[0]) / gap : first[1]
+            p.move(to: CGPoint(x: 0, y: y(v0)))
+            for q in pts { p.addLine(to: CGPoint(x: CGFloat(q[0]) * size.width, y: y(q[1]))) }
+            p.addLine(to: CGPoint(x: size.width, y: y(v0)))
+            g.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: on ? 1.8 : 1.3, lineCap: .round, lineJoin: .round))
+        }
+    }
+}
+
+/// A canon at a glance: two bars of its source as strokes, and the copy below or above it, later by the delay and
+/// moved by the octave, quieter. Without a line yet, a plain figure stands for it.
+struct CanonMark: View {
+    let phrase: Phrase?
+    let beats: Int
+    let octave: Int
+    @Environment(\.palette) private var c
+    var body: some View {
+        Canvas { g, size in
+            let tpq = Double(Phrase.tpq)
+            let window = 8.0 + Double(beats)                                     // in beats
+            var notes: [(at: Double, len: Double, deg: Int)] = (phrase?.notes ?? [])
+                .filter { Double($0.at) / tpq < 8 }.map { (Double($0.at) / tpq, Double($0.len) / tpq, $0.degree) }
+            if notes.isEmpty { notes = [(0, 1, 0), (1, 1, 2), (2, 1, 4), (3, 1, 2), (4, 2, 0)] }
+            let copy = notes.map { (at: $0.at + Double(beats), len: $0.len, deg: $0.deg + 7 * octave) }
+            let all = (notes + copy).map(\.deg)
+            let lo = Double(all.min() ?? 0) - 1, hi = Double(all.max() ?? 0) + 1
+            func x(_ b: Double) -> CGFloat { CGFloat(b / window) * size.width }
+            func y(_ d: Int) -> CGFloat { size.height - CGFloat((Double(d) - lo) / max(1, hi - lo)) * size.height }
+            for (set, col, w) in [(notes, c.ink, 2.0), (copy, c.quiet, 2.0)] {
+                for n in set where n.at < window {
+                    var m = Path(); m.move(to: CGPoint(x: x(n.at), y: y(n.deg)))
+                    m.addLine(to: CGPoint(x: max(x(n.at) + 2, x(min(window, n.at + n.len)) - 1.5), y: y(n.deg)))
+                    g.stroke(m, with: .color(col), lineWidth: w)
+                }
+            }
+            var start = Path(); start.move(to: CGPoint(x: x(Double(beats)), y: 0)); start.addLine(to: CGPoint(x: x(Double(beats)), y: size.height))
+            g.stroke(start, with: .color(c.rule), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+        }
+        .accessibilityElement()
     }
 }
 
@@ -615,8 +704,8 @@ struct OstinatoPanel: View {
                     .accessibilityValue("\(echoes.count) echoes")
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(o.drawn != 0 ? "The rhythm, as you drew it: tap a sixteenth" : "The rhythm: tap a sixteenth to draw your own")
-                            .font(Typeface.text(12)).foregroundStyle(c.quiet)
+                        RowLabel(name: o.drawn != 0 ? "Rhythm, as drawn" : "Rhythm")
+                            .accessibilityHint("Tap a sixteenth to draw your own")
                         Spacer()
                         if o.drawn != 0 { Chip(text: "Spread evenly", on: false) { set { $0.ost.drawn = 0 } } }
                     }
@@ -642,7 +731,7 @@ struct OstinatoPanel: View {
                         .font(Typeface.text(14)).foregroundStyle(c.ink)
                         .accessibilityIdentifier("ostinato.period")
                     Spacer()
-                    Text(p.ostStatus).font(Typeface.text(14)).foregroundStyle(c.quiet)
+                    Text(p.ostStatus).font(Typeface.text(13)).foregroundStyle(c.quiet)
                         .accessibilityIdentifier("ostinato.status")
                 }
                 HStack(alignment: .top, spacing: 24) {
@@ -728,7 +817,7 @@ struct OstinatoPanel: View {
                     act("Another way", "shuffle") { model.ostAnother(id, seq) }
                     Rectangle().fill(c.rule).frame(width: 1, height: 36).padding(.horizontal, 6)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Each stage plays").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                        RowLabel(name: "Each stage plays")
                         let i = Self.repeats.firstIndex(of: p.ostRepeats) ?? 3
                         stepper("\(p.ostRepeats)×", "stage repeats", i > 0, i < Self.repeats.count - 1) { d in
                             model.live(id, seq) { $0.ostRepeats = Self.repeats[min(max(i + d, 0), Self.repeats.count - 1)] }

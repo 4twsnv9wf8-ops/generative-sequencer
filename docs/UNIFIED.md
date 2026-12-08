@@ -234,3 +234,23 @@ Satie, relationships, recorded direction).
   not boxed; what is to come in a roll is a rule, not a tinted block.
 - Sections in the exported score and the recording are as played; the form itself is not written into the score.
 - Play/Edit consolidation is not attempted.
+
+## Arrange: the refinement pass
+
+A pass on Arrange only, to be carried to Line, Form and Perform once it has been used and approved.
+
+- **Fewer words.** Each technique describes itself in one short line. The stage header's "Needs … · Hands on …"
+  line is gone from every page. The ensemble's legend (sounding, silent, muted), "its settings below", the
+  explanation under Listens to, and the hints on the ostinato's rhythm and the Markov player's memory are said to
+  VoiceOver (as hints) instead of printed.
+- **Levels.** Page title; section headings (Ensemble, Listens to: 18 semibold; the open player's name in the title
+  face); row labels in small tracked capitals, quiet (`RowLabel`, switched on by `\.trackedLabels`, which only Arrange
+  sets for now); options as before, the chosen one in ink and underlined; descriptions and status quiet, 13–14.
+- **Drawings in place of words** where the picture is clearer: a Pulse layer's figures (a stroke a note, a dot a
+  rest) and breaths (the shape once through; a dashed rule for none; a drawn breath as drawn), and a canon's two
+  bars of its source with the copy later and moved by its octave. Each keeps its name for VoiceOver and the tests.
+  Division, phase and the rest stay in words. The ostinato's rhythm was already drawn.
+- **Width.** Two columns within a player would wrap the long rows of options. Instead, for comparison only, the
+  ensemble can sit beside the open player (launched with `-arrangeSide YES`); the default is unchanged.
+- The header (status, Library, Save…, MIDI out, Settings) is unchanged: it is on every page, so it waits for the
+  direction to be approved.

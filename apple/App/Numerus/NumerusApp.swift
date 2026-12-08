@@ -74,24 +74,6 @@ final class AppModel: ObservableObject {
             case .library: return "The pieces you have saved. Open one to go on with it."
             }
         }
-        /// What the stage needs, and what it hands on.
-        var needs: String? {
-            switch self {
-            case .line: return "Needs nothing: start here"
-            case .arrange: return "Needs a line, from Line"
-            case .form: return "Needs an arrangement kept on Arrange"
-            case .perform: return "Needs a line; plays what Arrange set, or the sections in Form's order"
-            case .library: return nil
-            }
-        }
-        var hands: String? {
-            switch self {
-            case .line: return "Hands on the line, to Arrange"
-            case .arrange: return "Hands on the players and their settings; kept as arrangements, to Form"
-            case .form: return "Hands on the sections, in order, to Perform"
-            case .perform, .library: return nil
-            }
-        }
     }
 
     @Published var sequencer: Sequencer?

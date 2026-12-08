@@ -36,6 +36,29 @@ struct Chip: View {
 }
 
 /// A small heading over a row of controls. `fixed`: the row keeps its own width (else it may be squeezed).
+/// A row's name. Where a page asks for it (`\.trackedLabels`), a level of its own: small capitals, tracked, quiet,
+/// so the names sit under the options and apart from the descriptions; elsewhere as before.
+struct RowLabel: View {
+    let name: String
+    @Environment(\.palette) private var c
+    @Environment(\.trackedLabels) private var tracked
+    var body: some View {
+        if tracked {
+            Text(name.uppercased()).font(Typeface.text(11, .medium)).tracking(1.1).foregroundStyle(c.quiet)
+                .accessibilityLabel(name)
+        } else {
+            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+        }
+    }
+}
+private struct TrackedLabelsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var trackedLabels: Bool {
+        get { self[TrackedLabelsKey.self] }
+        set { self[TrackedLabelsKey.self] = newValue }
+    }
+}
+
 struct Labelled<Content: View>: View {
     let name: String
     var fixed = true
@@ -46,7 +69,7 @@ struct Labelled<Content: View>: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
+            RowLabel(name: name)
             if fixed { HStack(spacing: 6) { content }.fixedSize() } else { HStack(spacing: 6) { content } }
         }
     }

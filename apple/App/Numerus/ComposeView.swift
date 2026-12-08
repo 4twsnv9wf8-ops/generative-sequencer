@@ -63,8 +63,21 @@ struct ComposeView: View {
             }
             ArrangementsRow().padding(.top, 8)
             Rectangle().fill(c.rule).frame(height: 1).padding(.top, 4)
-            PlayerIndex().padding(.top, 16)
-            PlayerPanel(id: model.player(model.selected ?? 0) != nil ? (model.selected ?? 0) : 0).padding(.top, 24)
+            let open = model.player(model.selected ?? 0) != nil ? (model.selected ?? 0) : 0
+            Group {
+                if Self.side {             // to compare: the ensemble beside the open player (-arrangeSide YES)
+                    HStack(alignment: .top, spacing: 28) {
+                        PlayerIndex(columns: 1).frame(width: 230)
+                        Rectangle().fill(c.rule).frame(width: 1)
+                        PlayerPanel(id: open)
+                    }
+                    .padding(.top, 16)
+                } else {
+                    PlayerIndex().padding(.top, 16)
+                    PlayerPanel(id: open).padding(.top, 24)
+                }
+            }
+            .environment(\.trackedLabels, true)
         }
     }
 
@@ -106,6 +119,9 @@ struct ComposeView: View {
             Spacer()
         }
     }
+
+    /// Arrange with the ensemble beside the open player, for comparison only: off unless launched with -arrangeSide YES.
+    static let side = UserDefaults.standard.bool(forKey: "arrangeSide")
 
     /// The ink studies (docs/INK.md) were a design study: kept in debug builds, not in the app as shipped.
     #if DEBUG

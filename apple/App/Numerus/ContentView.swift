@@ -214,11 +214,6 @@ struct StageHeading: View {
                     .accessibilityIdentifier("stage.next")
                 }
             }
-            if page.needs != nil || page.hands != nil {
-                Text([page.needs, page.hands].compactMap { $0 }.joined(separator: "  ·  "))
-                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
-                    .accessibilityIdentifier("stage.needs")
-            }
         }
     }
 }

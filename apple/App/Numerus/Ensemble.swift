@@ -9,19 +9,19 @@ enum Technique: Int, CaseIterable, Codable {
 
     var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence", "Satie", "Markov", "Pulse"][rawValue] }
     var about: String {
-        ["The line made on Line, as written or through a process.",
-         "Pärt’s tintinnabuli: each note answered by the nearest tone of the triad, below or above it.",
+        ["The line made on Line.",
+         "Pärt: each note answered by a tone of the triad.",
          "A line against its source, by the rules of counterpoint.",
-         "Its source again, later and in another octave.",
-         "Reich’s phasing: its source against a copy that drifts out of line, step by step, and back.",
-         "Its source in chords: three parts below it. The melody stays as it is.",
-         "Its source again, under a process of its own: Glass’s growing cells, Reich’s building up.",
-         "A phrase of its own: a bass line or a line against the melody.",
-         "Frahm: a few notes, a rhythm, accents and octaves, each a cycle of its own length; a pedal; room for the delay’s echoes. It develops slowly, one change at a time.",
-         "Two players’ rhythms as cycles: it sounds only where they meet. Move a cycle and the meetings move.",
-         "Satie: its source’s line as a motif, stated phrase by phrase with silence between, now and then developed, in the manner of a Gymnopédie, a Gnossienne or an Ogive.",
-         "A line of its own in its source’s manner: it learns which note follows which, and how long they last, as its source plays.",
-         "Reich: a steady pulse, in up to three layers, each its own division of the beat, breathing slowly while everything else changes around it."][rawValue]
+         "Its source again, later, in another octave.",
+         "Reich: a copy of its source drifts out of line and back.",
+         "Its source in chords, three parts below it.",
+         "Its source under a process: cells grow, or build up.",
+         "A line of its own: a bass or a second melody.",
+         "Frahm: a few notes in cycles that slowly develop.",
+         "Sounds only where two players’ rhythms meet.",
+         "Satie: its source as a motif, with silences between.",
+         "Learns its source’s manner; plays a line of its own.",
+         "Reich: a steady pulse in up to three breathing layers."][rawValue]
     }
     /// Players that play a phrase the app hands them (the others are made by the engine from their source).
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
