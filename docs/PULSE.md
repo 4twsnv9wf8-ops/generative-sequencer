@@ -28,7 +28,8 @@ Two engine additions:
   - a **division** (below);
   - an articulation;
   - a register and voicing;
-  - a source for its pitches: none (a single tone), the Line, or the current harmony;
+  - a source for its pitches: none (a single tone), the Line, or the current harmony; a layer sounding the Line is
+    written again whenever the line changes (an edit on Line, a move on the Territory);
   - its own accent cycle;
   - its own breath (shape, length, depth, which destination).
 - **Breath lengths are counted in pulses, not bars,** so a breath stays the same musical length whatever the meter.
@@ -90,7 +91,9 @@ A full-screen surface in the ink language:
 - pinch to change a layer's breath length, turn to offset (interlock), tap to change its division;
 - Back, Undo, Keep, as on the Territory.
 
-As built (`PulseView.swift`, opened by "The rings" on the Pulse panel):
+As built (`PulseView.swift`, opened by "The rings" on the Pulse panel). The way in is drawn as a small picture of
+the rings as they stand (a ring for each layer, a turn a bar, a mark for each pulse and a dot where the figure rests),
+named in bold with a line saying what is done there, all in a ruled box, so that it reads as a place to go:
 - A turn of each ring is one bar; its marks are the layer's pulses in the bar, a dot where the figure rests, heavier on an accent. A mark's length is the breath at the moment that pulse sounds, so the lengths change from bar to bar as the breath moves. A hand shows where the bar is.
 - Round the outside of each ring, a hairline draws the breath's whole shape (a whole turn is the whole breath), with a point where the breath is now.
 - A stroke that starts on a ring shapes its breath: its place round the ring is the place in the breath, and how far in or out of the ring it goes is the breath's value. It is gathered into at most 32 points. The stroke and the shape show in vermilion until the next bar line, where the edit is written, like every edit. **Deviation from the design:** it lands at the next bar line, not at the start of the next breath. The breath keeps its phase, so the new shape takes over mid-breath without a jump in time.

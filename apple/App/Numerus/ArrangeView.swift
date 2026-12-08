@@ -385,7 +385,6 @@ struct HarmonyPanel: View {
     }
 }
 
-/// The ostinato, directed: its notes, rhythm, accents, octaves, pedal and delay; its development, stage by stage.
 /// A Pulse player's layers (docs/PULSE.md): each its division of the beat, figure, pitches, accents and breath.
 /// A change is written at the next bar line, where every layer's grid meets the bar's.
 struct PulsePanel: View {
@@ -418,7 +417,7 @@ struct PulsePanel: View {
                 }
                 .fixedSize()
                 Text(summary(ls)).font(Typeface.text(14)).foregroundStyle(c.quiet).accessibilityIdentifier("pulse.summary")
-                Chip(text: "The rings", on: false) { model.pulseRings(id) }.fixedSize()
+                RingsEntry(layers: ls, beats: seq.state.beatsPerBar) { model.pulseRings(id) }
                 row("Division") {
                     ForEach(Pulse.divisions.indices, id: \.self) { i in
                         Chip(text: Pulse.divisions[i].name, on: l.division == i) { edit(k) { $0.division = i } }
@@ -533,6 +532,61 @@ struct PulsePanel: View {
             Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
             ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { content() } }
         }
+    }
+}
+
+/// The way into the rings: a drawing of them as they are there (a ring for each layer, a turn a bar, a mark for each
+/// pulse and a dot where the figure rests), named in bold, with what is done there. In ink: nothing here intervenes.
+struct RingsEntry: View {
+    let layers: [PulseLayer]
+    let beats: Int
+    let action: () -> Void
+    @Environment(\.palette) private var c
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Canvas { g, size in
+                    let ctr = CGPoint(x: size.width / 2, y: size.height / 2)
+                    let outer = min(size.width, size.height) / 2 - 2
+                    let n = max(1, layers.count)
+                    for (k, l) in layers.enumerated() {
+                        let r = outer * (n == 1 ? 0.72 : 0.42 + 0.58 * CGFloat(k) / CGFloat(n - 1))
+                        g.stroke(Path(ellipseIn: CGRect(x: ctr.x - r, y: ctr.y - r, width: 2 * r, height: 2 * r)),
+                                 with: .color(c.ink), lineWidth: k == n - 1 ? 2 : 1.4)
+                        let cells = Pulse.figures[min(Pulse.figures.count - 1, max(0, l.figure))].cells
+                        let d = Pulse.divisions[min(Pulse.divisions.count - 1, max(0, l.division))]
+                        let count = min(32, max(1, Int((Double(max(1, beats)) / 4 * Double(d.den) / Double(d.num)).rounded())))
+                        for i in 0..<count {
+                            let a = 2 * Double.pi * Double(i) / Double(count) - Double.pi / 2
+                            let p = CGPoint(x: ctr.x + r * cos(a), y: ctr.y + r * sin(a))
+                            if cells[i % cells.count] == 1 {
+                                var m = Path()
+                                m.move(to: CGPoint(x: p.x - 4.5 * cos(a), y: p.y - 4.5 * sin(a)))
+                                m.addLine(to: CGPoint(x: p.x + 4.5 * cos(a), y: p.y + 4.5 * sin(a)))
+                                g.stroke(m, with: .color(c.ink), lineWidth: 1.6)
+                            } else {
+                                g.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: .color(c.ink))
+                            }
+                        }
+                    }
+                }
+                .frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("The rings").font(Typeface.text(18, .bold)).foregroundStyle(c.ink)
+                    Text("Every layer as a ring: draw its breath round it, tap it for another division.")
+                        .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("→").font(Typeface.text(24)).foregroundStyle(c.ink)
+            }
+            .padding(.vertical, 10).padding(.horizontal, 12)
+            .overlay(Rectangle().strokeBorder(c.ink, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("The rings")
+        .accessibilityAddTraits(.isButton)
+        .frame(maxWidth: 460, alignment: .leading)
     }
 }
 

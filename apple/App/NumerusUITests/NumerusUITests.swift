@@ -637,6 +637,7 @@ final class NumerusUITests: XCTestCase {
         tap("Play")
         add("Pulse")
         XCTAssertTrue(app.staticTexts["pulse.summary"].firstMatch.waitForExistence(timeout: 5), "no Pulse settings")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-pulse-entry.png"))
         tap("The rings")
         let ring = app.descendants(matching: .any)["pulse.ring.0"].firstMatch
         let centre = app.descendants(matching: .any)["pulse.centre"].firstMatch

@@ -517,6 +517,7 @@ final class ComposeModel: ObservableObject {
                 showing(l) { stageNow(l, seq, when: when) }
             case .harmony: reharmonize(f.id, seq, when: when)
             case .satie: satieAgain = true            // its motif is the line as written: written again after this
+            case .pulse where f.layers.contains { $0.pitches == 1 }: satieAgain = true   // a layer sounding the line, likewise
             default: break
             }
         }
