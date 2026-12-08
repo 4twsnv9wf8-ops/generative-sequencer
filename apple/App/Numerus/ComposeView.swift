@@ -41,6 +41,7 @@ struct ComposeView: View {
             surfaceTabs.padding(.top, 6)
             Group {
                 if surface == "controls" { LaneView(index: model.lineShown, title: model.laneTitle(model.lineShown), process: false).id(model.lineShown) }
+                else if surface == "chords" { ChordsSurface() }
                 else if surface == "studies" && Self.studies { StudiesView() }
                 else { ScoreSurface() }
             }
@@ -52,7 +53,10 @@ struct ComposeView: View {
         } else {
             if model.lanes.first?.phrase == nil {
                 HStack(spacing: 14) {
-                    Text("There is no line yet: the players have nothing to play.").font(Typeface.text(16)).foregroundStyle(c.ink)
+                    // with chords or a pulse, the piece plays without a line: only the players that need one wait
+                    let others = model.hasChords || model.players.contains { $0.technique == .pulse || $0.technique == .chords || $0.technique == .ostinato }
+                    Text(others ? "No line: players that need one wait for a source." : "There is no line yet: the players have nothing to play.")
+                        .font(Typeface.text(16)).foregroundStyle(c.ink)
                     Button { app.page = .line } label: {
                         Text("Make one on Line →").font(Typeface.text(16, .medium)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
                     }
@@ -86,9 +90,10 @@ struct ComposeView: View {
     private var infoLine: some View {
         let s = seq.state
         let bars = model.lanes.first?.phrase?.bars ?? 0
-        let n = model.players.count
+        let n = model.players.count, k = model.progression?.count ?? 0
+        let length = bars == 0 && k > 0 ? "\(k) chord\(k == 1 ? "" : "s")" : "\(bars) bar\(bars == 1 ? "" : "s")"
         return HStack(alignment: .firstTextBaseline, spacing: 22) {
-            Text((model.piece ?? "Untitled piece") + "  ·  \(bars) bar\(bars == 1 ? "" : "s")  ·  \(n) player\(n == 1 ? "" : "s")")
+            Text((model.piece ?? "Untitled piece") + "  ·  \(length)  ·  \(n) player\(n == 1 ? "" : "s")")
                 .font(Typeface.text(15)).foregroundStyle(c.quiet)
                 .accessibilityIdentifier("compose.piece")
             Button { app.page = .perform } label: {
@@ -129,7 +134,7 @@ struct ComposeView: View {
     #else
     static let studies = false
     #endif
-    private static let surfaces = [("score", "Score"), ("controls", "Controls")] + (studies ? [("studies", "Studies")] : [])
+    private static let surfaces = [("score", "Score"), ("controls", "Controls"), ("chords", "Chords")] + (studies ? [("studies", "Studies")] : [])
 
     private var surfaceTabs: some View {
         HStack(alignment: .center, spacing: 22) {

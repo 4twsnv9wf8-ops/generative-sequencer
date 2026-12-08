@@ -311,6 +311,12 @@ enum Fixtures {
             model.add(.ostinato, seq)
             model.add(.canon, seq)
             pieces.append(("8-harmonized", model.fixturePiece("Harmonized", seq)))
+            model.newPiece(app, from: .chords)                 // chords written, voiced, followed (docs/STARTING_POINTS.md)
+            model.add(.ostinato, seq)
+            model.add(.pulse, seq) { $0.pulseLayers = [{ var l = PulseLayer(); l.pitches = 2; return l }()] }
+            model.editChord(1, seq) { $0.inversion = 1 }
+            model.editChord(2, seq) { $0.bass = 0; $0.shape = "seventh" }
+            pieces.append(("9-chords", model.fixturePiece("Chords", seq)))
             for (name, p) in pieces {
                 if let d = try? enc.encode(p) { try? d.write(to: dir.appendingPathComponent("\(name).piece.json")) }
             }

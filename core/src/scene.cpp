@@ -1883,6 +1883,13 @@ bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err) {
                 if (auto* s = x.get("scale")) { int i = s->isString() ? lib.indexOf(s->asString()) : -1; if (i < 0) return fail("unknown scale"); it.scaleIndex = i; }
                 if (auto* t = x.get("type")) { if (!t->isString() || !parseChordShape(t->asString(), it.shape)) return fail("bad chord type"); it.shapeGiven = true; }
                 if (auto* pd = x.get("pedal")) { if (!degreeOf(*pd, it.pedal)) return fail("bad pedal"); }
+                if (auto* iv = x.get("inversion")) {
+                    const std::string k = iv->isString() ? iv->asString() : "";
+                    const int n = iv->isNumber() ? static_cast<int>(iv->asInt()) : k == "root" ? 0 : k == "first" ? 1 : k == "second" ? 2 : k == "third" ? 3 : -2;
+                    if (n < -1 || n > 3) return fail("inversion must be root|first|second|third (or 0 … 3)");
+                    it.inversion = static_cast<int8_t>(n);
+                }
+                if (auto* bs = x.get("bass")) { if (!degreeOf(*bs, it.bass)) return fail("bass must be a roman numeral or a degree"); }
                 if (auto* d = x.get("duration")) { if (!span(*d, it.dur)) return fail("duration: \"2 bars\", \"3 beats\" or a number of bars"); }
                 else if (auto* b = x.get("bars")) { if (!span(*b, it.dur)) return fail("bars must be positive"); }
                 if (!it.hasChord && it.tonic < 0 && it.scaleIndex < 0 && it.pedal == kNoPedal) return fail("each progression entry needs a chord, a key, a scale or a pedal");
@@ -2154,6 +2161,8 @@ Json ctxJson(const HarmonicContext& h) {
     o.set("chordDegrees", degs);
     if (h.chordPcs) { o.set("chordPcs", Json::integer(h.chordPcs)); o.set("chordRootPc", Json::integer(h.chordRootPc)); }
     if (h.pedalDegree != kNoPedal) o.set("pedal", Json::integer(h.pedalDegree));
+    if (h.inversion >= 0) o.set("inversion", Json::integer(h.inversion));
+    if (h.bassDegree != kNoPedal) o.set("bass", Json::integer(h.bassDegree));
     o.set("epoch", Json::integer(h.epoch));
     return o;
 }
@@ -2168,6 +2177,8 @@ HarmonicContext ctxFrom(const Json& o) {
     h.chordPcs = static_cast<uint16_t>(geti(o, "chordPcs", 0));
     h.chordRootPc = static_cast<int8_t>(geti(o, "chordRootPc", -1));
     h.pedalDegree = static_cast<int8_t>(geti(o, "pedal", kNoPedal));
+    h.inversion = static_cast<int8_t>(geti(o, "inversion", -1));
+    h.bassDegree = static_cast<int8_t>(geti(o, "bass", kNoPedal));
     h.epoch = geti(o, "epoch", 0);
     return h;
 }

@@ -255,12 +255,17 @@ final class ComposeModel: ObservableObject {
             let drone: [String: Any] = ["id": "bridge", "name": "Bridge", "engine": "drone", "port": 0, "channel": ch, "register": "A2",
                                         "range": ["E2", "E3"], "velocity": [52, 52], "drone": ["mode": "tonic-fifth", "retriggerBars": 2, "followHarmony": false]]
             return EnsembleScene.json(players, beats: beatsPerBar, tonic: b.tonic, scale: b.scale, lines: lines, relations: relations,
-                                      automation: direction.automation, extra: [drone])
+                                      automation: direction.automation, extra: [drone], progression: progression)
         }
-        return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations, automation: direction.automation)
+        return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations,
+                                  automation: direction.automation, progression: progression)
     }
     /// Who listens to whom (docs/ENSEMBLE.md, "Relationships"): one way only.
     @Published var relations: [Relation] = []
+    /// The chords written on Line (docs/STARTING_POINTS.md): the scene's harmonic timeline, one for the piece. Nil:
+    /// none written, and the scene has no harmony block, as before.
+    @Published private(set) var progression: [ChordSpan]?
+    private(set) var progressionUndo: [[ChordSpan]?] = []
     /// The direction axes and a recorded movement (Perform; docs/UNIFIED.md, "Direction").
     @Published var direction = Direction()
     @Published var directionRec: DirectionRecording?
@@ -283,18 +288,28 @@ final class ComposeModel: ObservableObject {
         return before.filter { !p.technique.needsPhraseSource || $0.technique.holdsPhrase }
     }
 
+    /// Why the last player or layer asked for was not added (no room for its voices), shown under "+ Add player".
+    @Published var noRoom: String?
     func add(_ t: Technique, _ seq: Sequencer, rebuild: Bool = true, _ configure: (inout Player) -> Void = { _ in }) {
         guard players.count < Self.maxPlayers else { return }
+        let freePulse = Pulse.reservedIds.first { id in !players.contains { $0.id == id } }
+        if t == .pulse && freePulse == nil { noRoom = "Four Pulse players at most."; return }
         let used = Set(players.map(\.channel))
         // a Pulse takes its channel from the top, away from the channels arrangements give their players
         let ch = (t == .pulse ? Array((1...15).reversed()) : Array(1...15)).first { !used.contains($0) } ?? 15
         let same = players.filter { $0.technique == t }.count
-        let pid = t == .pulse && !players.contains(where: { $0.id == Pulse.reservedId }) ? Pulse.reservedId : nextId
+        let pid = t == .pulse ? freePulse ?? nextId : nextId
         var p = Player(id: pid, technique: t, name: same == 0 ? t.name : "\(t.name) \(same + 1)", channel: ch, writtenChannel: ch)
-        if pid == nextId { nextId += 1 }
         if same > 0 && t != .canon { p.octave = [0, 1, -1, 2, -2][same % 5] }   // not on top of the one already there
         if t == .tvoice && same == 1 { p.octave = 0; p.tint = 1 }
         configure(&p)
+        let need = Pulse.voicesUsed(players + [p]) - Pulse.voicesUsed(players)
+        guard Pulse.voicesUsed(players) + need <= Pulse.voiceRoom else {
+            noRoom = "No room for \(p.name): it needs \(need) voice\(need == 1 ? "" : "s"), and \(max(0, Pulse.voiceRoom - Pulse.voicesUsed(players))) of \(Pulse.voiceRoom) are free."
+            return
+        }
+        noRoom = nil
+        if pid == nextId { nextId += 1; if Pulse.reservedIds.contains(nextId) { nextId = Pulse.reservedIds.upperBound + 1 } }
         if p.source < 0 { p.source = players.last?.id ?? 0 }                    // the line-up's previous player
         if !sources(for: p).contains(where: { $0.id == p.source }) { p.source = 0 }
         if t == .coincide && p.source2 == nil {                                  // the two players added last
@@ -553,6 +568,7 @@ final class ComposeModel: ObservableObject {
         var arrangements: [Arrangement]? = nil   // the piece's arrangements, kept on Arrange
         var relations: [Relation]? = nil  // who listens to whom (Arrange)
         var direction: Direction? = nil   // where the direction axes stand, and a movement recorded on Perform
+        var progression: [ChordSpan]? = nil   // the chords written on Line
     }
     /// The piece's key as chosen outright: it starts there when opened, and Home returns to it.
     @Published private(set) var homeTonic = 9
@@ -581,7 +597,8 @@ final class ComposeModel: ObservableObject {
         for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
         return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
                      keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale,
-                     form: form, formEnd: formEnd.rawValue, arrangements: arrangements, relations: relations, direction: direction)
+                     form: form, formEnd: formEnd.rawValue, arrangements: arrangements, relations: relations, direction: direction,
+                     progression: progression)
     }
     /// The piece as last written: autosave runs at most every 2 s while anything published changes (the bar, the
     /// tick fields), but writes only when the piece itself has changed.
@@ -622,13 +639,16 @@ final class ComposeModel: ObservableObject {
             lineLane = 0
             livedBars = [:]
             lineChanging = []
+            progression = s.progression                       // the piece's; a section or arrangement brought in keeps it
+            progressionUndo = []
         }
         piece = s.piece
         entering.removeAll()
         players = s.players
         lanes = s.lanes
         relations = (s.relations ?? []).filter { r in s.players.contains { $0.id == r.listener } && s.players.contains { $0.id == r.to } }
-        nextId = max(s.nextId, (s.players.map(\.id).filter { $0 != Pulse.reservedId }.max() ?? 0) + 1)
+        nextId = max(s.nextId, (s.players.map(\.id).filter { !Pulse.reservedIds.contains($0) }.max() ?? 0) + 1)
+        if Pulse.reservedIds.contains(nextId) { nextId = Pulse.reservedIds.upperBound + 1 }
         selected = s.selected
         keyMoves = s.keyMoves
         keyRate = s.keyRate
@@ -735,14 +755,21 @@ final class ComposeModel: ObservableObject {
         if app.page == .line || app.page == .arrange { prepare(app) }
         app.page = .line
     }
-    /// A new, untitled piece: the melody (a first line made at once) and a T-voice, in A aeolian at 80, 4/4; no
-    /// arrangements, no sections. Saved pieces are untouched.
-    func newPiece(_ app: AppModel) {
-        let fresh = Saved(players: [Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0),
-                                    Player(id: 1, technique: .tvoice, name: "T-voice", channel: 2, writtenChannel: 2)],
-                          lanes: [Lane(player: 0, voice: V.phrase, kind: .motif)], nextId: 2, selected: 1, keyMoves: false,
+    /// What a new piece is begun from (docs/STARTING_POINTS.md): a line, chords, or a pulse. Nothing of it is stored:
+    /// a piece holds whatever material it has, and can become anything.
+    enum Start: String, CaseIterable { case line, chords, pulse }
+    /// A new, untitled piece in A aeolian at 80, 4/4; no arrangements, no sections. Saved pieces are untouched.
+    /// From a line: the melody (a first line made at once) and a T-voice. From chords: a progression to change, voiced
+    /// by a Chords player, and the melody with no line. From a pulse: a Pulse player, and the melody with no line.
+    func newPiece(_ app: AppModel, from start: Start = .line) {
+        var second = Player(id: 1, technique: .tvoice, name: "T-voice", channel: 2, writtenChannel: 2)
+        if start == .chords { second = Player(id: 1, technique: .chords, name: "Chords", channel: 2, writtenChannel: 2) }
+        if start == .pulse { second = Player(id: Pulse.reservedId, technique: .pulse, name: "Pulse", channel: 15, writtenChannel: 15) }
+        var fresh = Saved(players: [Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0), second],
+                          lanes: [Lane(player: 0, voice: V.phrase, kind: .motif)], nextId: 2, selected: second.id, keyMoves: false,
                           keyRate: 8, keyMotion: KeyMotion.Settings(), tempo: 80, keyPedal: 0, piece: nil, beats: 4, tonic: 9,
                           scale: "aeolian")
+        if start == .chords { fresh.progression = Self.startingProgressions[0].chords(4) }
         apply(fresh)
         piece = nil
         lineLane = 0
@@ -750,6 +777,89 @@ final class ComposeModel: ObservableObject {
         app.page = .line
         prepare(app)
     }
+    // --- the chords written on Line ------------------------------------------------------------------------------
+    var hasChords: Bool { !(progression ?? []).isEmpty }
+    /// A progression to begin from (docs/STARTING_POINTS.md §4): degrees of the key, so they read in any key.
+    struct Starting { let name: String; let about: String; let items: [(String, Int, Int?)]   // symbol, bars, bass
+        func chords(_ beats: Int) -> [ChordSpan] { items.map { ChordSpan(symbol: $0.0, beats: $0.1 * beats, bass: $0.2) } }
+    }
+    static let startingProgressions: [Starting] = [
+        Starting(name: "Tonal", about: "I, vi, IV, V: home, away, and back.", items: [("1", 2, nil), ("6", 2, nil), ("4", 2, nil), ("5", 2, nil)]),
+        Starting(name: "Modal", about: "Two chords rocking: i and ♭VII in a minor key.", items: [("1", 2, nil), ("7", 2, nil)]),
+        Starting(name: "Descending", about: "Down by step to the dominant.", items: [("1", 2, nil), ("7", 2, nil), ("6", 2, nil), ("V", 2, nil)]),
+        Starting(name: "Over a pedal", about: "Chords changing over the tonic held below.", items: [("1", 2, 0), ("4", 2, 0), ("5", 2, 0), ("1", 2, 0)]),
+        Starting(name: "Common tones", about: "Each chord keeps two notes of the last.", items: [("1", 2, nil), ("3", 2, nil), ("6", 2, nil), ("4", 2, nil)]),
+        Starting(name: "One chord", about: "A single chord, held.", items: [("1", 4, nil)]),
+    ]
+    /// The chords as written, changed: heard from the next bar line (the players already playing carry on; the
+    /// progression starts again from its first chord). Undoable.
+    func setChords(_ p: [ChordSpan]?, _ seq: Sequencer) {
+        let new = (p ?? []).isEmpty ? nil : p
+        guard new != progression else { return }
+        progressionUndo.append(progression)
+        if progressionUndo.count > 32 { progressionUndo.removeFirst() }
+        progression = new
+        rebuild(seq)
+    }
+    func undoChords(_ seq: Sequencer) {
+        guard let last = progressionUndo.popLast() else { return }
+        progression = last
+        rebuild(seq)
+    }
+    func editChord(_ i: Int, _ seq: Sequencer, _ change: (inout ChordSpan) -> Void) {
+        guard var p = progression, p.indices.contains(i) else { return }
+        change(&p[i])
+        p[i].beats = min(max(1, p[i].beats), 16 * beatsPerBar)
+        setChords(p, seq)
+    }
+    func addChord(_ symbol: String, after i: Int?, _ seq: Sequencer) {
+        var p = progression ?? []
+        let c = ChordSpan(symbol: symbol, beats: 2 * beatsPerBar)
+        if let i, p.indices.contains(i) { p.insert(c, at: i + 1) } else { p.append(c) }
+        setChords(p, seq)
+    }
+    func removeChord(_ i: Int, _ seq: Sequencer) {
+        guard var p = progression, p.indices.contains(i) else { return }
+        p.remove(at: i)
+        setChords(p, seq)
+    }
+    func moveChord(_ i: Int, by d: Int, _ seq: Sequencer) {
+        guard var p = progression, p.indices.contains(i), p.indices.contains(i + d) else { return }
+        p.swapAt(i, i + d)
+        setChords(p, seq)
+    }
+    /// A player that needs a line and whose source has none: it waits, silent.
+    func waitsForLine(_ p: Player) -> Bool { p.technique.needsLine && plays(p.source) == nil && written(p.source) == nil }
+    /// A line made from the chords written (docs/STARTING_POINTS.md §6), as the melody's: generated as on Line, then
+    /// each note moved to the nearest tone (root, third or fifth, down on a tie) of the chord sounding under it.
+    /// Chosen on request only; it replaces the melody's line, undoable as any new line is.
+    func deriveFromChords(_ seq: Sequencer) {
+        guard let prog = progression, !prog.isEmpty else { return }
+        let total = prog.reduce(0) { $0 + max(1, $1.beats) }
+        let bars = min(8, max(1, (total + beatsPerBar - 1) / beatsPerBar))
+        var p = Phrase.generate(lanes[0].kind, lanes[0].character, bars: bars, beatsPerBar: beatsPerBar)
+        for j in p.notes.indices {
+            let beat = (p.notes[j].at / Phrase.tpq) % total
+            var acc = 0, root = 0
+            for c in prog { if beat < acc + max(1, c.beats) { root = Self.chordRoot(c.symbol); break }; acc += max(1, c.beats) }
+            let d = p.notes[j].degree
+            for k in [0, -1, 1, -2, 2] where [0, 2, 4].contains(((d + k - root) % 7 + 7) % 7) { p.notes[j].degree = d + k; break }
+            p.notes[j].alter = 0
+        }
+        lanes[0].bars = bars
+        adoptNow(0, p, "Derived from Chords", seq, remember: true)
+        lanes[0].status = "Derived from Chords"
+    }
+    /// The scale degree a written chord stands on (0 the tonic).
+    static func chordRoot(_ s: String) -> Int {
+        Int(s).map { $0 - 1 } ?? ["bII": 1, "bIII": 2, "iv": 3, "V": 4, "V7": 4, "bVI": 5, "bVII": 6][s] ?? 0
+    }
+    /// The chords written, and a Chords player to voice them if there is none (D1: what is written is heard).
+    func startChords(_ s: Starting, _ seq: Sequencer) {
+        setChords(s.chords(beatsPerBar), seq)
+        if !players.contains(where: { $0.technique == .chords }) { add(.chords, seq) }
+    }
+
     func renamePiece(_ p: Piece, to name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, let i = pieces.firstIndex(where: { $0.id == p.id }) else { return }
@@ -791,7 +901,7 @@ final class ComposeModel: ObservableObject {
             applyDirection(seq)
             if let t = savedTempo { seq.setTempo(t); savedTempo = nil }
             if was { seq.play() }
-            if lanes[0].phrase == nil {
+            if lanes[0].phrase == nil && progression == nil && !players.contains(where: { $0.technique == .pulse }) {   // a Line piece
                 generate(0, seq)
                 lanes[0].status = "A first phrase. Play, then shape it."
             }
@@ -1073,7 +1183,7 @@ final class ComposeModel: ObservableObject {
     static let ostStages = 24
     /// The voice holding the chords an ostinato follows: the bass of the first Harmonize player playing (−1: none).
     func chordVoice(for p: Player, _ seq: Sequencer) -> Int {
-        guard p.followsChords else { return -1 }
+        guard p.followsChords, !hasChords else { return -1 }        // written chords: it follows the timeline instead
         for q in players where q.technique == .harmony && q.reading != nil && entering[q.id] == nil {
             let vs = voices(q, seq)
             if vs.count == 3 { return vs[2] }
@@ -1579,7 +1689,7 @@ final class ComposeModel: ObservableObject {
             else {
                 guard players.count < Self.maxPlayers else { return }
                 add(.second, seq)
-                guard let l = players.last?.lane else { return }
+                guard players.last?.technique == .second, let l = players.last?.lane else { return }   // no room: not added
                 i = l
             }
             if p.kind == .motif { p.notes = p.notes.map { var n = $0; n.degree -= 7; return n } }
@@ -1869,8 +1979,8 @@ extension ComposeModel {
         heldOut = []                                                             // a transition's rests end with the arrival
         apply(s, keepForm: true)
         piece = name
-        if let held = oldPlayers.first(where: \.heldThrough) {                  // the piece's Pulse, not the arrangement's
-            players.removeAll { $0.technique == .pulse }
+        for held in oldPlayers where held.heldThrough {                         // each held Pulse, by its id, not the arrangement's
+            players.removeAll { $0.id == held.id }
             players.append(held)
         }
         for j in lanes.indices {

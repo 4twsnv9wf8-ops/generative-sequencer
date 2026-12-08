@@ -407,6 +407,8 @@ HarmonicContext harmonyContext(const HarmonyConfig& cfg, const HarmonyState& st)
                 applyChordSymbol(h, c);
             } else setDiatonicChord(h, 0, it.shapeGiven ? it.shape : ChordShape::Triad);
             if (it.pedal != kNoPedal) pedal = it.pedal;
+            h.inversion = it.inversion;
+            h.bassDegree = it.bass;
             break;
         }
         case M::Weighted: case M::CommonTone:

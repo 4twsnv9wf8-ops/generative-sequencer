@@ -102,10 +102,15 @@ struct HarmonicContext {
     uint16_t chordPcs = 0;
     int8_t chordRootPc = -1;
     int8_t pedalDegree = kNoPedal;    // a pedal tone (scale degree), if the harmony has one
+    // How a written chord asks to be voiced (a progression item's "inversion" and "bass"): −1 / kNoPedal when it does
+    // not say. A Chords voice takes them for this chord in place of its own inversion and bass.
+    int8_t inversion = -1;            // 0 root position, 1 first, 2 second, 3 third
+    int8_t bassDegree = kNoPedal;     // a bass note (scale degree) other than the chord's: a slash chord
     int32_t epoch = 0;                // increments on every harmonic change
     bool sameHarmony(const HarmonicContext& o) const {
         return tonic == o.tonic && scale == o.scale && chordRootDegree == o.chordRootDegree && chordSize == o.chordSize &&
-               chordDegs == o.chordDegs && chordPcs == o.chordPcs && chordRootPc == o.chordRootPc && pedalDegree == o.pedalDegree;
+               chordDegs == o.chordDegs && chordPcs == o.chordPcs && chordRootPc == o.chordRootPc && pedalDegree == o.pedalDegree &&
+               inversion == o.inversion && bassDegree == o.bassDegree;
     }
 };
 // Absolute pitch classes of the current chord, and its root.

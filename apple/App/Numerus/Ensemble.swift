@@ -5,9 +5,9 @@ import GenSeqKit
 /// source, MIDI channel and register. The ensemble is written as a scene; a change is handed to the engine at the
 /// next bar line, and players that did not change play straight on.
 enum Technique: Int, CaseIterable, Codable {
-    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide, satie, markov, pulse
+    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide, satie, markov, pulse, chords
 
-    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence", "Satie", "Markov", "Pulse"][rawValue] }
+    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence", "Satie", "Markov", "Pulse", "Chords"][rawValue] }
     var about: String {
         ["The line made on Line.",
          "Pärt: each note answered by a tone of the triad.",
@@ -21,14 +21,17 @@ enum Technique: Int, CaseIterable, Codable {
          "Sounds only where two players’ rhythms meet.",
          "Satie: its source as a motif, with silences between.",
          "Learns its source’s manner; plays a line of its own.",
-         "Reich: a steady pulse in up to three breathing layers."][rawValue]
+         "Reich: a steady pulse in up to three breathing layers.",
+         "Your chords, voice-led: the progression written on Line."][rawValue]
     }
     /// Players that play a phrase the app hands them (the others are made by the engine from their source).
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
     /// Players whose material is their source's phrase, so the source must hold one.
     var needsPhraseSource: Bool { self == .phase || self == .process || self == .harmony || self == .satie }
+    /// Players silent until their source has a line (docs/STARTING_POINTS.md §6).
+    var needsLine: Bool { needsPhraseSource || self == .tvoice || self == .counter || self == .canon }
     /// Added from "+" (the melody is always there).
-    static let addable: [Technique] = [.ostinato, .pulse, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide, .satie, .markov]
+    static let addable: [Technique] = [.chords, .ostinato, .pulse, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide, .satie, .markov]
 }
 
 struct Player: Identifiable, Equatable, Codable {
@@ -96,6 +99,19 @@ struct Player: Identifiable, Equatable, Codable {
     // Pulse: held through the piece (on unless switched off): it plays on, unchanged, through every section
     var pulseHeld: Bool?
     var heldThrough: Bool { technique == .pulse && (pulseHeld ?? true) }
+    // Chords: how it voices the written progression (docs/STARTING_POINTS.md §10)
+    var chVoices: Int?                   // 3 … 6 (nil: 4), the bass included
+    var chSpacing: Int?                  // 0 close, 1 open, 2 spread
+    var chCommon: Int?                   // common tones kept: 0 loosely, 1 (nil), 2 firmly
+    var chStrike: Int?                   // 0 held (nil), 1 struck each bar, 2 each beat
+    var chTurn: Int?                     // Another voicing: the same chords from another position (0 …)
+    var chordVoices: Int { chVoices ?? 4 }
+    var spacing: Int { chSpacing ?? 0 }
+    var commonTones: Int { chCommon ?? 1 }
+    var strike: Int { chStrike ?? 0 }
+    static let spacings = ["Close", "Open", "Spread"]
+    static let commons = ["Loosely", "Kept", "Firmly"]
+    static let strikes = ["Held", "Each bar", "Each beat"]
     static let changes = ["Loops", "Slowly", "Always new"]
     static let novelties = ["Never", "A little", "Often"]
 
@@ -114,7 +130,7 @@ struct Player: Identifiable, Equatable, Codable {
         case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
              delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear, satieManner, satieDevelops, mkKeys,
-             mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld
+             mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld, chVoices, chSpacing, chCommon, chStrike, chTurn
     }
 
     /// The ids of its voices in the scene; the first is the one others follow.
@@ -126,6 +142,29 @@ struct Player: Identifiable, Equatable, Codable {
         case .pulse: return layers.indices.map { Pulse.voiceId(id, $0) }
         default: return ["p\(id)"]
         }
+    }
+}
+
+/// One chord of the progression written on Line (docs/STARTING_POINTS.md §4, §10): the chord, as the engine reads it
+/// ("1" … "7" the scale's own, "bVII", "V7" …), its length, and, if the musician says, its shape, inversion and
+/// bass; what is not said, voice leading decides. Numerals are relative to the key, so a key move moves them.
+struct ChordSpan: Codable, Equatable, Identifiable, Hashable {
+    var id = UUID()
+    var symbol: String
+    var beats: Int
+    var shape: String?                   // "seventh", "sus2", "sus4", "add9", "six" (nil: as the symbol has it)
+    var inversion: Int?                  // 0 root position, 1 first, 2 second, 3 third (nil: let it choose)
+    var bass: Int?                       // a bass note other than the chord's: a scale degree, 0 the tonic
+    static let shapes: [(String?, String)] = [(nil, "Triad"), ("seventh", "7"), ("sus2", "sus2"), ("sus4", "sus4"), ("add9", "add9"), ("six", "6")]
+    static let inversions = ["Root", "First", "Second", "Third"]
+
+    /// The scene's progression item: the chord, its length in beats, and what the musician said about it.
+    func item(beats bar: Int) -> [String: Any] {
+        var o: [String: Any] = ["chord": symbol, "duration": "\(max(1, beats)) beats"]
+        if let shape { o["type"] = shape }
+        if let inversion { o["inversion"] = inversion }
+        if let bass { o["bass"] = bass + 1 }
+        return o
     }
 }
 
@@ -157,7 +196,9 @@ enum EnsembleScene {
     ]
 
     static func json(_ players: [Player], beats: Int = 4, tonic: Int = 9, scale: String = "aeolian", lines: [Int: Phrase] = [:],
-                     relations: [Relation] = [], automation: [[String: Any]] = [], extra: [[String: Any]] = []) -> String {
+                     relations: [Relation] = [], automation: [[String: Any]] = [], extra: [[String: Any]] = [],
+                     progression: [ChordSpan]? = nil) -> String {
+        let timeline = !(progression ?? []).isEmpty
         var voices = fixed
         let others = against(players)
         // phrases are in seven degrees; the scene's players read the key's own, so in a scale of another size each
@@ -170,7 +211,7 @@ enum EnsembleScene {
                 lines[k] = q
             }
         }
-        for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id]) }
+        for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id], timeline: timeline) }
         voices += extra
         let silent = Set(players.filter(\.muted).flatMap(\.voiceIds))       // muted from the first note, not once set live
         for i in voices.indices {
@@ -194,6 +235,8 @@ enum EnsembleScene {
         if !((mod["routes"] as? [Any]) ?? []).isEmpty || !cc.isEmpty { scene["modulation"] = mod }
         if !cc.isEmpty { scene["cc"] = cc }
         if !automation.isEmpty { scene["automation"] = automation }
+        // the chords written on Line: the scene's harmonic timeline (no block without them, as before)
+        if let progression, timeline { scene["harmony"] = ["mode": "progression", "progression": progression.map { $0.item(beats: beats) }] }
         guard let d = try? JSONSerialization.data(withJSONObject: scene, options: [.sortedKeys]) else { return "{}" }
         return String(decoding: d, as: UTF8.self)
     }
@@ -335,7 +378,7 @@ enum EnsembleScene {
         return v
     }
 
-    private static func voices(_ p: Player, _ all: [Player], _ others: [String] = [], line: Phrase? = nil) -> [[String: Any]] {
+    private static func voices(_ p: Player, _ all: [Player], _ others: [String] = [], line: Phrase? = nil, timeline: Bool = false) -> [[String: Any]] {
         let src = all.first { $0.id == p.source }?.voiceIds.first ?? "phrase"
         let ch = p.writtenChannel
         switch p.technique {
@@ -360,6 +403,7 @@ enum EnsembleScene {
         case .process: return [steps("p\(p.id)", p.name, ch, "A5", ["A3", "A7"])]
         case .ostinato:
             var v = [steps("p\(p.id)", p.name, ch, "A3", ["A0", "A6"])]
+            if timeline && p.followsChords { v[0]["chordFollow"] = "root" }   // the written chords: its notes move with each root
             if p.delayMIDI && p.delayTime > 0 {
                 v.append(["id": "p\(p.id)e", "name": p.name + ": echoes", "engine": "echo", "port": 0, "channel": ch, "range": ["A0", "A6"],
                           "echo": ["source": "p\(p.id)", "time": "\(p.delayTime)/16", "repeats": p.delayRepeats, "feedback": 0.6]])
@@ -372,6 +416,19 @@ enum EnsembleScene {
         case .second: return [steps("p\(p.id)", p.name, ch, "A3", ["A1", "A5"], degree: -7)]
         case .satie: return [satie(p, ch, line)]
         case .pulse: return p.layers.indices.map { Pulse.voice(p, $0, ch, line: line) }
+        case .chords:
+            // the timeline's chords voiced with voice leading; Another voicing moves the range it starts from
+            let shift = [0, 4, -3, 7, -5][((p.chTurn ?? 0) % 5 + 5) % 5]
+            let low = 48 + shift, high = 76 + shift
+            var cs: [String: Any] = ["voices": p.chordVoices, "chord": "harmony", "bass": "root",
+                                     "spacing": ["close", "open", "spread"][min(2, max(0, p.spacing))],
+                                     "commonTones": [0.3, 0.8, 1.0][min(2, max(0, p.commonTones))]]
+            if p.strike == 1 { cs["retriggerBars"] = 1 }
+            if p.strike == 2 { cs["parts"] = Array(repeating: "x", count: p.chordVoices) }
+            let name = { (m: Int) in ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][m % 12] + "\(m / 12 - 1)" }
+            cs["bassRange"] = [name(low - 16), name(low + 2)]
+            return [["id": "p\(p.id)", "name": p.name, "engine": "chords", "port": 0, "channel": ch, "step": "1/4",
+                     "register": "C4", "range": [name(low), name(high)], "velocity": [52, 64], "chords": cs]]
         case .markov:
             var mk: [String: Any] = ["order": p.order, "rhythmOrder": 1, "change": [0.0, 0.25, 1.0][min(2, max(0, p.change))],
                                      "novelty": [0.0, 0.08, 0.25][min(2, max(0, p.novelty))], "length": 16,
@@ -421,10 +478,16 @@ struct PulseLayer: Codable, Equatable {
 }
 
 enum Pulse {
-    /// The Pulse player's id, the same in every section and arrangement, so its voices are the same voices
-    /// everywhere and play on untouched across every change.
+    /// A Pulse player's id, the same in every section and arrangement, so its voices are the same voices
+    /// everywhere and play on untouched across every change. Up to four Pulse players (docs/STARTING_POINTS.md
+    /// D4), each with its own; the first is 60, as when there was one.
     static let reservedId = 60
+    static let reservedIds = 60...63
     static let maxLayers = 3
+    /// Voices a scene may hold for the players: the engine's sixteen, less the three of the ensemble's own and one
+    /// kept for the drone a Suspend brings in.
+    static let voiceRoom = 16 - 3 - 1
+    static func voicesUsed(_ players: [Player]) -> Int { players.reduce(0) { $0 + $1.voiceIds.count } }
     struct Division { let name: String; let step: String; let num: Int; let den: Int; let perBeat: String }
     /// Each a whole-note fraction; 6,720 ticks a quarter divide exactly by all of them.
     static let divisions: [Division] = [

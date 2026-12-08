@@ -64,6 +64,8 @@ struct HarmonyItem {
     bool shapeGiven = false;      // "type" overrides the symbol's shape
     ChordShape shape = ChordShape::Triad;
     int8_t pedal = kNoPedal;      // scale degree; kNoPedal = none
+    int8_t inversion = -1;        // how a Chords voice voices it: 0 root position … 3 third; −1 its own choice
+    int8_t bass = kNoPedal;       // a bass note other than the chord's (scale degree), for a Chords voice
     MusicalTime dur = 0;          // 0: the harmonic rhythm
 };
 

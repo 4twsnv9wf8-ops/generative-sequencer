@@ -33,6 +33,7 @@ HarmonicContext Engine::voiceContext(const VoiceConfig& c) const {
         // the chord and pedal of the harmony carry over to a voice with its own key or scale
         h.chordRootDegree = global_.chordRootDegree; h.chordSize = global_.chordSize; h.chordDegs = global_.chordDegs;
         h.chordPcs = global_.chordPcs; h.chordRootPc = global_.chordRootPc; h.pedalDegree = global_.pedalDegree;
+        h.inversion = global_.inversion; h.bassDegree = global_.bassDegree;
     }
     return h;
 }
@@ -1510,7 +1511,7 @@ void Engine::refreshHarmonyPattern(Voice& v) {
             pcs = f; root = fit(root);
         }
     }
-    const int pedal = h.pedalDegree != kNoPedal && h.scale.n ? floorMod(h.tonic + h.scale.offset(h.pedalDegree), 12) : -1;
+    int pedal = h.pedalDegree != kNoPedal && h.scale.n ? floorMod(h.tonic + h.scale.offset(h.pedalDegree), 12) : -1;
     std::array<int, kMaxVoicing> out{};
     std::array<int, kMaxVoicing> prev{};
     for (std::size_t i = 0; i < v.chordPrev.size(); ++i) prev[i] = v.chordPrev[i];
@@ -1525,8 +1526,14 @@ void Engine::refreshHarmonyPattern(Voice& v) {
         if (best >= 0) out[static_cast<std::size_t>(n++)] = best;
     } else {
         VoicingSpec spec;
-        if (c.engine == EngineType::Chords) spec = c.chords.voicing;
-        else {
+        if (c.engine == EngineType::Chords) {
+            spec = c.chords.voicing;
+            if (h.inversion >= 0) spec.inversion = h.inversion;   // the written chord's own inversion and bass, for it alone
+            if (h.bassDegree != kNoPedal && h.scale.n && spec.voices >= 2) {
+                spec.bass = VoicingSpec::Bass::Pedal;
+                pedal = floorMod(h.tonic + h.scale.offset(h.bassDegree), 12);
+            }
+        } else {
             spec.voices = std::min(kMaxChord, pcs.count());
             spec.bass = VoicingSpec::Bass::None;
             spec.low = c.constraints.low; spec.high = c.constraints.high;

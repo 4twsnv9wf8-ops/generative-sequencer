@@ -361,3 +361,56 @@ Chords first, then several Pulse players:
 
 Seven-note behaviour stays as it is. In a scale of another size, chords are built on the scale's own degrees
 (the engine does that today), and a derived line follows `docs/SCALES.md`.
+
+### 15a. As built
+
+- **Fixtures first.** `tests/golden/ensemble/` holds nine pieces as `piece.json`: the six examples, 7-pulse,
+  8-harmonized and 9-chords. For each section it also holds the exact engine calls the app makes, as
+  `<name>-<k>.tape`, recorded by `Sequencer.tape`. `test_compat.cpp` replays each tape into a host, plays 64 bars, and
+  checks a hash of every MIDI message against `tests/golden/ensemble.txt`. `tools/check-fixtures.sh` opens the kept
+  pieces in the app (DEBUG, `-fixtures … -fixturePieces …`) and compares the calls the app makes with the tapes. After
+  every change below it still reports "fixtures: same". Pieces 1–8 were recorded before any change.
+- **Progression in the piece.** `Saved.progression` is optional, with one per piece rather than one per section. A
+  non-empty progression is written to the scene as `harmony: {mode: progression, …}`. An empty one writes nothing, so
+  older pieces compile as before. Each chord has a symbol and a length in beats, and optionally a shape, an inversion
+  (0–3) and a bass degree. Inversion and bass are new in the core (`HarmonyItem`, `HarmonicContext`; see
+  `SCENE_FORMAT.md`). They are saved and resumed with the state, and change nothing when absent
+  (`test_written_chords.cpp`).
+- **New piece:** From a line / From chords / From a pulse. "From chords" starts with a Chords player and the first of
+  six starting progressions: Tonal (I vi IV V), Modal (i VII), Descending, Over a pedal, Common tones, One chord.
+- **Chords surface** on Line, beside Score and Controls. It shows the chords as cards. Tap a card to change:
+  - its chord (diatonic or borrowed);
+  - its shape;
+  - its length (1–16 bars);
+  - its inversion, or let the engine choose;
+  - its bass;
+  - its place (move it earlier or later, or remove it).
+
+  "+" adds a chord after the selected one. There is also Undo, "Begin again from" a starting progression, and "No
+  chords". Each edit can be undone and rebuilds the scene, so the progression starts again from its first chord at
+  the next bar line.
+- **Chords player** (Arrange, first in Add): voice-leads the written progression with the chords engine. Settings:
+  3–6 voices, spacing, common tones held, struck once a bar or on a pattern, and "Another voicing", which shifts the
+  register. Its panel says how many chords there are and links back to the Chords surface.
+- **Following the timeline.** An ostinato follows the chord roots when there is a progression. Pulse layers and
+  Harmonize already followed the harmony.
+- **"Its line:"** Some players need a line: melody-derived players, the T-voice, the counter-line and the canon. When
+  one has no line, it shows "Its line:" with **Derived from Chords** and **Write one**.
+
+  Derived from Chords works in three steps:
+  1. It generates a line in the piece's settings.
+  2. It moves each note to the nearest root, third or fifth of the chord sounding at that point (down on a tie).
+  3. It adopts the result, up to eight bars long, as the melody.
+
+  Until a line exists, the index says "waits for a line" and Arrange says "No line: players that need one wait for a
+  source."
+- **Several Pulse players:** up to four (ids 60–63). Each has its own layers and is held through a section change by
+  its id. A voice budget of 12 is shown as "N of 12 voices". A player or layer that would go over the budget is
+  refused with a message, rather than failing in the engine.
+
+Known limits, for hands-on evaluation:
+- Editing a chord restarts the progression from chord 1 at the next bar line.
+- Over a borrowed chord, a derived line uses the nearest diatonic chord tones.
+- A Chords player is offered as a "Follows" source for a T-voice. It should not be.
+- Perform's strip does not show which written chord is sounding.
+- In a piece with no line, Territory moves only the key and mode.

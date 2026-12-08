@@ -735,7 +735,7 @@ final class NumerusUITests: XCTestCase {
     /// Satie and Markov as players: added on Arrange, their manners and settings chosen while playing, and the
     /// scene taking them without an error; a new line on Line given to the Satie player.
     /// Pulse (docs/PULSE.md): a steady layer, a second in triplets against it, a breath; the scene takes it and the
-    /// music plays on; a second Pulse cannot be added.
+    /// music plays on; up to four Pulse players.
     func testPulse() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
@@ -767,12 +767,76 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-pulse.png"))
         tap("Remove layer 2")
         XCTAssertFalse(button("Layer 2").waitForExistence(timeout: 2), "the layer is still there")
+        // a second Pulse player (docs/STARTING_POINTS.md D4): three pulses and three breaths are two players
+        add("Pulse")
+        XCTAssertTrue(app.buttons["player.Pulse 2"].firstMatch.waitForExistence(timeout: 5), "no second Pulse")
+        let voices = app.staticTexts["ensemble.voices"].firstMatch
+        XCTAssertTrue(voices.waitForExistence(timeout: 3))
+        sleep(2)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused two Pulses: \(app.staticTexts["compose.error"].firstMatch.label)")
+        add("Pulse")
+        add("Pulse")
+        XCTAssertTrue(app.buttons["player.Pulse 4"].firstMatch.waitForExistence(timeout: 5), "no fourth Pulse")
         let plus = app.buttons["Add a player"].firstMatch
         plus.tap()
         XCTAssertTrue(app.buttons["add.Satie"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["add.Pulse"].firstMatch.exists, "a second Pulse is offered")
+        XCTAssertFalse(app.buttons["add.Pulse"].firstMatch.exists, "a fifth Pulse is offered")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()
         stillPlaying()
+    }
+
+    /// A piece begun from chords (docs/STARTING_POINTS.md): the progression on Line's Chords surface, voiced by a
+    /// Chords player; a chord's inversion and bass chosen, a chord added and undone; on Arrange, the Chords player's
+    /// settings, and a T-voice waiting for a line until one is derived from the chords.
+    func testChordsPiece() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Library", wait: 10)
+        app.buttons["library.new"].firstMatch.tap()
+        tap("From chords")
+        XCTAssertTrue(button("Line").waitForExistence(timeout: 10) && button("Line").isSelected, "the new piece did not open on Line")
+        addTeardownBlock { [app] in                          // Line's surface is kept between launches: back to Controls
+            guard let app else { return }
+            if !app.buttons["Line"].firstMatch.isSelected { app.buttons["Line"].firstMatch.tap() }
+            if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
+        }
+        tap("Chords")
+        let first = app.buttons["chords.chord.0"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5), "no chords written")
+        XCTAssertTrue(app.buttons["chords.chord.3"].firstMatch.exists, "the starting progression is not four chords")
+        XCTAssertTrue(app.staticTexts["chords.heard"].firstMatch.exists, "the chords are not said to be voiced")
+        tap("Play")
+        app.buttons["chords.chord.1"].firstMatch.tap()
+        app.buttons["chords.inversion.1"].firstMatch.tap()
+        let second = app.buttons["chords.chord.1"].firstMatch
+        expectation(for: NSPredicate(format: "label CONTAINS 'first inv'"), evaluatedWith: second)
+        waitForExpectations(timeout: 3)
+        app.buttons["chords.bass.0"].firstMatch.tap()
+        app.buttons["chords.add"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["chords.chord.4"].firstMatch.waitForExistence(timeout: 3), "no chord added")
+        app.buttons["chords.undo"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["chords.chord.4"].firstMatch.waitForNonExistence(timeout: 3), "Undo did not take the chord away")
+        sleep(3)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused the chords: \(app.staticTexts["compose.error"].firstMatch.label)")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-chords.png"))
+        to("Arrange")
+        XCTAssertTrue(app.descendants(matching: .any)["arrange.needs"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["player.Chords"].firstMatch.exists, "no Chords player")
+        if !app.buttons["player.Chords"].firstMatch.isSelected { app.buttons["player.Chords"].firstMatch.tap() }
+        let about = app.staticTexts["chords.about"].firstMatch
+        XCTAssertTrue(about.waitForExistence(timeout: 5) && about.label.contains("4 chords"), "the Chords player does not say what it voices")
+        tap("Another voicing")
+        add("T-voice")
+        XCTAssertTrue(app.descendants(matching: .any)["itsLine"].firstMatch.waitForExistence(timeout: 5), "the T-voice does not ask for a line")
+        app.buttons["itsLine.derive"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["itsLine"].firstMatch.waitForNonExistence(timeout: 5), "no line derived from the chords")
+        sleep(2)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused: \(app.staticTexts["compose.error"].firstMatch.label)")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-chords-arrange.png"))
     }
 
     func testSatieMarkov() {

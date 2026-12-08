@@ -32,7 +32,12 @@ struct PlayerIndex: View {
                     .accessibilityLabel("Add a player")
                     .popover(isPresented: $adding) { AddPanel(close: { adding = false }).environmentObject(seq).environmentObject(model).padding(20).frame(width: 520) }
                 }
+                Text("\(Pulse.voicesUsed(model.players)) of \(Pulse.voiceRoom) voices").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                    .accessibilityIdentifier("ensemble.voices")
                 Spacer()
+            }
+            if let why = model.noRoom {
+                Text(why).font(Typeface.text(14)).foregroundStyle(c.accent).accessibilityIdentifier("ensemble.noRoom")
             }
         }
     }
@@ -52,7 +57,7 @@ struct PlayerIndex: View {
         let sounding = model.voices(p, seq).contains { seq.state.voices.indices.contains($0) && !seq.state.voices[$0].notes.isEmpty }
         let a: Activity = !model.audible(p) ? .muted : sounding ? .sounding : .silent
         let waiting = model.isEntering(p.id)
-        let detail = waiting ? "coming in" : String(format: "ch %02d", p.channel) + (model.solo == p.id ? " · solo" : p.muted ? " · muted" : "")
+        let detail = waiting ? "coming in" : model.waitsForLine(p) ? "waits for a line" : String(format: "ch %02d", p.channel) + (model.solo == p.id ? " · solo" : p.muted ? " · muted" : "")
         return Button { model.selected = p.id == 0 ? nil : (model.selected == p.id ? nil : p.id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 9) {
@@ -88,7 +93,7 @@ struct AddPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add a player").font(Typeface.title(22)).foregroundStyle(c.ink)
-            ForEach(Technique.addable.filter { $0 != .pulse || !model.players.contains { $0.technique == .pulse } }, id: \.self) { t in
+            ForEach(Technique.addable.filter { $0 != .pulse || model.players.filter { $0.technique == .pulse }.count < Pulse.reservedIds.count }, id: \.self) { t in
                 row(t.name, t.about) { model.add(t, seq); close() }
             }
             Text("Or a line-up (the melody stays)").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
@@ -146,7 +151,7 @@ struct PlayerPanel: View {
                 }
                 HStack(alignment: .top, spacing: 24) {
                     let srcs = model.sources(for: p)
-                    if p.technique != .second && p.technique != .ostinato && p.technique != .coincide && !srcs.isEmpty {
+                    if p.technique != .second && p.technique != .ostinato && p.technique != .coincide && p.technique != .chords && !srcs.isEmpty {
                         Labelled("Follows") {
                             ForEach(srcs) { s in Chip(text: s.name, on: p.source == s.id) { model.set(id, seq) { $0.source = s.id } } }
                         }
@@ -158,6 +163,7 @@ struct PlayerPanel: View {
                         stepper(p.octave == 0 ? "0" : String(format: "%+d", p.octave), "octave", p.octave > -3, p.octave < 3) { d in model.live(id, seq) { $0.octave += d } }
                     }
                 }
+                if model.waitsForLine(p) { itsLine }
                 technique(p)
                 if model.players.count > 1 { ListensTo(id: id) }
             }
@@ -249,6 +255,8 @@ struct PlayerPanel: View {
             OstinatoPanel(id: id)
         case .pulse:
             PulsePanel(id: id)
+        case .chords:
+            ChordsPanel(id: id)
         case .satie:
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 24) {
@@ -310,6 +318,28 @@ struct PlayerPanel: View {
                 if model.lanes.indices.contains(0), model.lanes[0].process.kind != .none { GrowthField(index: 0) }
             }
         }
+    }
+
+    /// A player that needs a line, and its source has none: the ways it can have one (docs/STARTING_POINTS.md §6).
+    /// Until one is chosen it is silent; deriving is asked for here, never done unasked.
+    private var itsLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text("Its line:").font(Typeface.text(15, .medium)).foregroundStyle(c.ink)
+            if model.hasChords {
+                Button { model.deriveFromChords(seq) } label: {
+                    Text("Derived from Chords").font(Typeface.text(15)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("itsLine.derive")
+            }
+            Button { model.lineLane = 0; surface = "controls"; app.page = .line } label: {
+                Text("Write one on Line →").font(Typeface.text(15)).foregroundStyle(c.ink).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("itsLine.write")
+            Text("Silent until it has one.").font(Typeface.text(13)).foregroundStyle(c.quiet)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("itsLine")
     }
 
     /// What a Markov player has learned by listening: kept when its settings change, the piece is written again,
@@ -389,7 +419,7 @@ struct PulsePanel: View {
                     ForEach(ls.indices, id: \.self) { i in
                         Chip(text: "Layer \(i + 1)", on: i == k) { layer = i }
                     }
-                    if ls.count < Pulse.maxLayers {
+                    if ls.count < Pulse.maxLayers && Pulse.voicesUsed(model.players) < Pulse.voiceRoom {
                         Chip(text: "Add a layer", on: false) {
                             set { var x = $0.layers; var n = x[x.count - 1]; n.division = (n.division + 1) % 6; n.octave = min(2, n.octave + 1); x.append(n); $0.pulseLayers = x }
                             layer = ls.count

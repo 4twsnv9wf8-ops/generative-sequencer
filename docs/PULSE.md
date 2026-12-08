@@ -77,7 +77,9 @@ Each layer compiles to one `isorhythm` voice marked `steady`, on its own channel
 - Suspend rests every player except a held Pulse.
 
 As built:
-- The Pulse player always has the id 60 (`Pulse.reservedId`), so its voices are `p60`, `p60l1`, `p60l2` and its breath sources `b60l0`… in every arrangement. It takes its channel from the top (15 down), away from the channels other players take from 1 up.
+- Up to four Pulse players (docs/STARTING_POINTS.md, D4): a breath is a separate choice from a pulse, so three pulses and three breaths are two players. Each has a reserved id, 60 to 63 (`Pulse.reservedIds`; the first is 60, as when there was one), so its voices are `p60`, `p60l1`, `p60l2` and its breath sources `b60l0`… in every arrangement. Each takes its channel from the top (15 down), away from the channels other players take from 1 up.
+- Each held Pulse is kept by its id when an arrangement or section comes in: it takes the place of that arrangement's player with the same id, or is added. An arrangement's own Pulse players with other ids stay as they are.
+- The voices are counted before a player or a layer is added: a scene holds sixteen, the ensemble uses three of its own and one is kept for a Suspend's drone, so twelve are for the players. Arrange shows how many are used ("5 of 12 voices") and says when there is no room, instead of letting the scene fail.
 - When an arrangement or section is brought in (`bring`), a held Pulse playing now replaces any Pulse the arrangement has, or is added if it has none. Its voices and breath sources are then identical in both scenes, so the engine's transition leaves them untouched: a core test checks that the pulse and its breath velocities over a cut and over a two-bar transition are exactly those of a piece with no change at all.
 - Accumulate never counts it as new; Dissolve never lets it leave; Suspend rests everything but the bridge and the held Pulse.
 - "Through the piece": Held, or This arrangement only. Switched to this arrangement only, the Pulse goes with the arrangement it is kept in, like any player.
