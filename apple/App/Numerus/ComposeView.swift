@@ -192,7 +192,6 @@ final class ComposeModel: ObservableObject {
     private func pi(_ id: Int) -> Int? { players.firstIndex { $0.id == id } }
     private func voice(_ id: String, _ seq: Sequencer) -> Int? { seq.voices.first { $0.id == id }?.index }
     func voices(_ p: Player, _ seq: Sequencer) -> [Int] { p.voiceIds.compactMap { voice($0, seq) } }
-    func laneOf(player id: Int) -> Int? { player(id)?.lane }
     func isEntering(_ id: Int) -> Bool { entering[id] != nil }
 
     /// What a player plays as a phrase: its own (or its process's stage), or for a phasing copy its source's.
@@ -339,6 +338,8 @@ final class ComposeModel: ObservableObject {
         if let l = gone.lane {
             lanes.remove(at: l)
             for k in players.indices { if let x = players[k].lane, x > l { players[k].lane = x - 1 } }
+            if let t = trial { if t.lane == l { trial = nil } else if t.lane > l { trial?.lane = t.lane - 1 } }   // and every other lane index
+            if lineLane == l { lineLane = 0 } else if lineLane > l { lineLane -= 1 }
         }
         for k in players.indices where players[k].source == id {               // who followed it follows what it followed
             players[k].source = gone.source
@@ -569,7 +570,7 @@ final class ComposeModel: ObservableObject {
                      keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale,
                      form: form, formEnd: formEnd.rawValue, arrangements: arrangements, relations: relations, direction: direction)
     }
-    private func saveNow() {
+    func saveNow() {
         if let d = try? JSONEncoder().encode(snapshot()) { UserDefaults.standard.set(d, forKey: Self.savedKey) }
     }
     private func load() {
@@ -592,6 +593,16 @@ final class ComposeModel: ObservableObject {
             arrangement = nil
             direction = s.direction ?? Direction()        // the piece's; an arrangement or section leaves it as it is
             directionRec = nil
+            // nothing of the piece before carries into this one: what was being tried, the key on its way or
+            // moving, a transition under way, the last play-through, the territory, whose line Line shows
+            trial = nil
+            keyOpen = false; keyPending = nil; chosen = nil; keyAway = 0
+            transit = nil; heldOut = []; bridge = nil
+            wear = nil
+            territoryOpen = nil; territoryEntry = nil; territoryUndo = []; loopSection = nil
+            lineLane = 0
+            livedBars = [:]
+            lineChanging = []
         }
         piece = s.piece
         entering.removeAll()
@@ -637,16 +648,18 @@ final class ComposeModel: ObservableObject {
     /// The territory open (docs/TERRITORY.md): its section, as the section was when entered (for Back), the places
     /// left (for Undo), the place last asked for and the one sounding. While it is open the section loops.
     @Published var territoryOpen: Int?
+    var contextAsk = 0                   // the latest "Hear it in context", so an earlier one waiting to restart gives way
     var territoryEntry: Section?
     @Published var territoryUndo: [[Int]] = []
     @Published var territorySent: [Int] = [0, 0]
     @Published var territorySounding: [Int] = [0, 0]
-    @Published var territoryTrail: [[Int]] = []
     var loopSection: Int?
     /// Changes land on the beat, in place, while a territory is open; at the bar line otherwise.
     var auditioning: Bool { territoryOpen != nil }
     @Published var heldOut: Set<Int> = []             // players a transition keeps silent for now
-    @Published var wear: Wear?                        // how the line held up when last tried (Line)
+    @Published var wear: Wear? { didSet { if wear == nil { wearToken &+= 1 } } }   // how the line held up when last tried (Line)
+    private var wearToken = 0                         // moves on when the line changes: a play-through under way is then of another
+    private var lineChanging: Set<Int> = []           // players whose new line is on its way (sent, the bar line not yet reached)
     @Published var passages: [Passage] = ComposeModel.loadPassages()   // passages kept, newest first (Library)
     @Published var keeping = false
     @Published var passageStatus = ""
@@ -709,7 +722,8 @@ final class ComposeModel: ObservableObject {
         if let d = UserDefaults.standard.data(forKey: "composeLibrary"), let k = try? JSONDecoder().decode([Kept].self, from: d) { library = k }
         if let d = UserDefaults.standard.data(forKey: "composeLived"), let k = try? JSONDecoder().decode([Kept].self, from: d) { lived = k }
         if !ProcessInfo.processInfo.arguments.contains("-freshEnsemble") { load() }
-        saving = objectWillChange
+        saving = objectWillChange                                  // sent before the change: received after it
+            .receive(on: RunLoop.main)
             .throttle(for: .seconds(2), scheduler: RunLoop.main, latest: true)
             .sink { [weak self] _ in self?.saveNow() }
     }
@@ -757,6 +771,7 @@ final class ComposeModel: ObservableObject {
         }
         if entering[lanes[i].player] != nil || lanes[i].voice < 0 { lanes[i].status = "\(what) · comes in at a bar line"; return }
         let ok = seq.setPhrase(lanes[i].voice, play, when: 2)
+        if ok && seq.state.playing { lineChanging.insert(lanes[i].player) }
         propagate(lanes[i].player, seq, when: 2)
         lanes[i].status = ok ? (seq.state.playing ? "\(what) · at the next bar line" : what) : "Not taken: try again"
     }
@@ -816,7 +831,14 @@ final class ComposeModel: ObservableObject {
         let waiting = seq.state.voices.indices.contains(v) && seq.state.voices[v].varPending
         if v >= 0 { seq.cancelPending(v) }
         lanes[i].process.auto = false
-        if waiting, let back = lanes[i].history.popLast() { lanes[i].phrase = back }
+        if waiting {
+            let id = lanes[i].player
+            // a new line on its way: the one before it stays (a process's next stage alone leaves the line as written)
+            if lineChanging.contains(id), let back = lanes[i].history.popLast() { lanes[i].phrase = back }
+            if lanes[i].process.kind != .none, let now = seq.phrase(v) { lanes[i].process.stage = now }   // the stage sounding
+            lineChanging.remove(id)
+            propagate(id, seq, when: 2)                       // those following it: with what plays, not what was coming
+        }
         lanes[i].status = "Holding: it plays on as it is"
     }
     func undo(_ i: Int, _ seq: Sequencer) {
@@ -886,9 +908,10 @@ final class ComposeModel: ObservableObject {
     /// What was played on the keyboard in the last bars becomes the phrase.
     func take(_ i: Int, _ seq: Sequencer) async {
         guard seq.state.playing else { lanes[i].status = "Press Play, play on the keyboard, then Take"; return }
-        let bars = lanes[i].bars
+        let bars = lanes[i].bars, who = lanes[i].player
         seq.recordPattern(V.take, from: V.keys, bars: bars)
         try? await Task.sleep(for: .milliseconds(150))
+        guard lanes.indices.contains(i), lanes[i].player == who else { return }   // its player was removed meanwhile
         guard var p = seq.phrase(V.take), !p.isEmpty else {
             lanes[i].status = "Nothing was played in the last \(bars == 1 ? "bar" : "\(bars) bars")"
             return
@@ -908,6 +931,7 @@ final class ComposeModel: ObservableObject {
     }
     private func stageNow(_ i: Int, _ seq: Sequencer, when: Int32) {
         guard let p = lanes[i].phrase else { return }
+        lineChanging.remove(lanes[i].player)                 // what is on its way now is a stage of the line as written
         let s = lanes[i].process.apply(p)
         lanes[i].process.stage = s
         lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
@@ -1193,12 +1217,14 @@ final class ComposeModel: ObservableObject {
         guard let r = player(id)?.reading else { return "" }
         let steps = Sequencer.scaleSteps(seq.state.scale)
         let n = steps.count
-        let numerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
+        guard n > 0 else { return "" }
+        let numerals = ["I", "II", "III", "IV", "V", "VI", "VII"]
         func semis(_ d: Int) -> Int { steps[((d % n) + n) % n] + 12 * (d >= 0 ? d / n : -((-d + n - 1) / n)) }
         var out: [String] = []
         for ch in r.chords {
             let t = semis(ch.root + 2) - semis(ch.root), f = semis(ch.root + 4) - semis(ch.root)
-            var name = n == 7 ? numerals[ch.root] : "\(ch.root + 1)"
+            // a reading made in a scale of another size (the key has moved since) may name a degree this one lacks
+            var name = n == 7 && numerals.indices.contains(Int(ch.root)) ? numerals[Int(ch.root)] : "\(Int(ch.root) + 1)"
             if t == 3 { name = name.lowercased() }
             if t == 3 && f == 6 { name += "°" } else if t == 4 && f == 8 { name += "+" }
             if ch.seventh { name += "7" }
@@ -1278,7 +1304,7 @@ final class ComposeModel: ObservableObject {
         }
         guard held else { return }
         pedalFrom = seq.state.bar
-        keyNote += " · \(ComposeView.noteName(pc)) held below"
+        keyNote += " · \(ComposeModel.noteName(pc)) held below"
     }
     func keyBrighter(_ seq: Sequencer) {
         guard let m = Self.mode(seq.state.scale), let k = Self.modes.firstIndex(of: m), k > 0 else { keyNote = "As bright as it goes"; return }
@@ -1427,7 +1453,7 @@ final class ComposeModel: ObservableObject {
         for i in lanes.indices where lanes[i].player == 0 || player(lanes[i].player)?.technique == .second {
             guard let p = lanes[i].phrase, lanes[i].voice >= 0, s.voices.indices.contains(lanes[i].voice) else { continue }
             let q = p.reinterpreted(registerBase: s.voices[lanes[i].voice].registerBase, from: from, to: (m.tonic, m.pcs))
-            showing(i) { adoptNow(i, q, "Reheard in \(ComposeView.noteName(m.tonic)) \(Sequencer.scaleName(scale))", seq, remember: true) }
+            showing(i) { adoptNow(i, q, "Reheard in \(ComposeModel.noteName(m.tonic)) \(Sequencer.scaleName(scale))", seq, remember: true) }
         }
         scaleAhead = nil
         seq.setKey(tonic: m.tonic, scale: scale, .bar)
@@ -1448,17 +1474,17 @@ final class ComposeModel: ObservableObject {
     func exportScore(_ seq: Sequencer) -> [URL] {
         let s = seq.state
         var parts: [Score.Part] = []
-        for p in players {
+        for p in players where audible(p) {                       // what is heard: not the muted, held out or unsoloed
             let vs = voices(p, seq)
             if p.technique == .harmony, let h = p.reading, vs.count == 3 {
                 for (ph, part, v) in [(h.upper, "upper", vs[0]), (h.middle, "middle", vs[1]), (h.bass, "bass", vs[2])] where s.voices.indices.contains(v) {
                     parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: "\(p.name) \(part)", channel: p.channel))
                 }
-            } else if p.technique == .ostinato, let v = vs.first, s.voices.indices.contains(v), audible(p) {
+            } else if p.technique == .ostinato, let v = vs.first, s.voices.indices.contains(v) {
                 let o = p.ostinatoNow
                 let ph = o.phrase(steps: min(o.period, 128), bar: max(1, s.beatsPerBar) * Phrase.tpq, scaleSize: max(1, Sequencer.scaleSteps(s.scale).count))
                 parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))
-            } else if let ph = plays(p.id), let v = vs.first, s.voices.indices.contains(v), audible(p) {
+            } else if let ph = plays(p.id), let v = vs.first, s.voices.indices.contains(v) {
                 parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))
             }
         }
@@ -1596,7 +1622,7 @@ struct ComposeView: View {
                 .font(Typeface.text(15)).foregroundStyle(c.quiet)
                 .accessibilityIdentifier("compose.piece")
             Button { app.page = .perform } label: {
-                Text("\(ComposeView.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())  ·  \(Int(s.bpm.rounded())) bpm  ·  \(model.beatsPerBar)/4")
+                Text("\(ComposeModel.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())  ·  \(Int(s.bpm.rounded())) bpm  ·  \(model.beatsPerBar)/4")
                     .font(Typeface.text(15)).foregroundStyle(c.quiet).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1693,8 +1719,6 @@ struct ComposeView: View {
             }
         }
     }
-
-    static func noteName(_ pc: Int) -> String { ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((pc % 12) + 12) % 12] }
 }
 
 /// The ensemble's clock: processes moving by themselves, the key's motion, players coming in, voices found again
@@ -1949,7 +1973,7 @@ private struct PlayerPanel: View {
                                 .environment(\.palette, Palette.inkDark).environment(\.inkShell, true)
                         }
                     }
-                    PhasePanel(voice: v, transport: false)                   // directed on Performance
+                    PhasePanel(voice: v)                                     // directed on Performance
                 }
             }
         case .harmony:
@@ -2271,7 +2295,6 @@ private struct Roll: View {
 struct PhasePanel: View {
     let voice: Int
     var settingsOnly = false
-    var transport = true
     @EnvironmentObject var seq: Sequencer
     @Environment(\.palette) private var c
     @Environment(\.inkShell) private var ink
@@ -2289,16 +2312,6 @@ struct PhasePanel: View {
                     .accessibilityIdentifier("phase.offset")
                 Text(Self.state(v)).font(Typeface.text(14)).foregroundStyle(c.quiet)
                     .accessibilityIdentifier("phase.state")
-            }
-            if transport {
-            HStack(spacing: 6) {
-                if v.phaseState == 2 { act("Hold", "pause.fill") { seq.phase(voice, .hold) } }
-                else { act("Go", "play.fill") { seq.phase(voice, .go) } }
-                act("Step ahead", "chevron.right") { seq.phase(voice, .forward) }
-                act("Step behind", "chevron.left") { seq.phase(voice, .back) }
-                act("Return", "arrow.uturn.backward") { seq.phase(voice, .returnToUnison) }
-                act("Reverse", "arrow.left.arrow.right") { seq.phase(voice, .reverse) }
-            }
             }
             }
             HStack(alignment: .top, spacing: 28) {
@@ -2354,22 +2367,6 @@ struct PhasePanel: View {
             Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet)
             HStack(spacing: 6) { content() }
         }
-    }
-
-    private func act(_ name: String, _ icon: String, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 16))
-                Text(name).font(Typeface.text(12)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(c.ink)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .modifier(Boxed())
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityIdentifier("phase.\(name)")
     }
 }
 
@@ -2577,7 +2574,7 @@ struct KeyMenu: View {
                 Text(ink ? "KEY" : "key").font(Typeface.text(ink ? 10 : 12)).tracking(ink ? 2.2 : 0).foregroundStyle(c.quiet)
                 HStack(spacing: 6) {
                     let k = model.keyShown(s)
-                    Text("\(ComposeView.noteName(k.tonic)) \(Sequencer.scaleName(k.scale))").font(Typeface.text(20)).foregroundStyle(c.ink)
+                    Text("\(ComposeModel.noteName(k.tonic)) \(Sequencer.scaleName(k.scale))").font(Typeface.text(20)).foregroundStyle(c.ink)
                     Image(systemName: "chevron.down").font(.system(size: 12)).foregroundStyle(c.quiet)
                 }
                 Text(model.keyNote).font(Typeface.text(12)).foregroundStyle(model.keyMoves ? c.accent : c.quiet).lineLimit(1)
@@ -2605,14 +2602,14 @@ struct KeyPanel: View {
     var body: some View {
         let s = seq.state
         VStack(alignment: .leading, spacing: 14) {
-            Text("\(ComposeView.noteName(model.keyShown(s).tonic)) \(Sequencer.scaleName(model.keyShown(s).scale))").font(Typeface.title(24)).foregroundStyle(c.ink)
+            Text("\(ComposeModel.noteName(model.keyShown(s).tonic)) \(Sequencer.scaleName(model.keyShown(s).scale))").font(Typeface.title(24)).foregroundStyle(c.ink)
             Text("Changes land at the next bar line. The phrases keep their degrees, so they follow.")
                 .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
             let shown = model.keyShown(s)
             section("Choose the key") {
                 HStack(spacing: 4) {
                     ForEach(0..<12, id: \.self) { t in
-                        chip(ComposeView.noteName(t), shown.tonic == t, "key.tonic.\(t)") { model.keyChoose(seq, tonic: t, scale: nil) }
+                        chip(ComposeModel.noteName(t), shown.tonic == t, "key.tonic.\(t)") { model.keyChoose(seq, tonic: t, scale: nil) }
                     }
                 }
                 HStack(spacing: 4) {
@@ -2639,7 +2636,7 @@ struct KeyPanel: View {
                 }
                 HStack(spacing: 6) {
                     button("Relative") { model.keyRelative(seq) }
-                    button("Home: \(ComposeView.noteName(model.home.tonic)) \(Sequencer.scaleName(model.home.scale))") { model.keyHome(seq) }
+                    button("Home: \(ComposeModel.noteName(model.home.tonic)) \(Sequencer.scaleName(model.home.scale))") { model.keyHome(seq) }
                 }
                 HStack(spacing: 6) {
                     button("Move key") { model.keyMove(.transpose, seq) }
@@ -2854,7 +2851,8 @@ private struct OstinatoPanel: View {
                 }
                 HStack(alignment: .top, spacing: 24) {
                     group("Notes in the rhythm") {
-                        stepper("\(o.onsets.filter { $0 }.count)", "notes", o.pulses > 2, o.pulses < o.steps - 1) { d in
+                        let shown = o.onsets.filter { $0 }.count          // as drawn, or as spread: what − and + start from
+                        stepper("\(shown)", "notes", shown > 2, shown < o.steps - 1) { d in
                             set { if $0.ost.drawn != 0 { $0.ost.pulses = $0.ost.onsets.filter { $0 }.count }; $0.ost.drawn = 0; $0.ost.pulses += d }
                         }
                     }
@@ -3153,7 +3151,7 @@ private struct ScoreSurface: View {
                     .accessibilityElement(children: .contain).accessibilityIdentifier("score.detailsPanel")
             }
         }
-        .onChange(of: lane.phrase) { _, _ in focus = 0 }
+        .onChange(of: lane.phrase) { _, p in focus = max(0, min(focus, (p?.notes.count ?? 0) - 1)) }   // the note chosen stays chosen through an edit
         .onChange(of: model.lineShown) { _, _ in span = nil; taps = []; lastStroke = []; picked = nil; focus = 0 }
     }
 
@@ -4724,6 +4722,7 @@ extension ComposeModel {
     func takeAgain(_ i: Int) {
         guard form.indices.contains(i), let s = source(of: form[i]) else { return }
         form[i].saved = Self.strip(s)
+        form[i].territory = nil                                   // a new line: its territory is found again from it
     }
 
     // --- arrangements: what plays, kept in the piece under a name ---------------------------------------------
@@ -4750,13 +4749,15 @@ extension ComposeModel {
         arrangements.append(Arrangement(name: n, saved: s))
         return false
     }
-    func renameArrangement(_ id: UUID, _ name: String) {
+    /// False if not renamed: no name, or another arrangement has it.
+    @discardableResult func renameArrangement(_ id: UUID, _ name: String) -> Bool {
         let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, let i = arrangements.firstIndex(where: { $0.id == id }), !arrangements.contains(where: { $0.name == n && $0.id != id }) else { return }
+        guard !n.isEmpty, let i = arrangements.firstIndex(where: { $0.id == id }), !arrangements.contains(where: { $0.name == n && $0.id != id }) else { return false }
         let old = arrangements[i].name
         arrangements[i].name = n
         for k in form.indices where form[k].from == old { form[k].from = n }
         if arrangement == old { arrangement = n }
+        return true
     }
     func removeArrangement(_ id: UUID) {
         guard let i = arrangements.firstIndex(where: { $0.id == id }) else { return }
@@ -4778,18 +4779,29 @@ extension ComposeModel {
     func takeNow(_ i: Int) {
         guard form.indices.contains(i) else { return }
         form[i].saved = Self.strip(snapshotForSection())
+        form[i].territory = nil                                   // a new line: its territory is found again from it
     }
     func moveSection(_ i: Int, by d: Int) {
         let j = i + d
         guard form.indices.contains(i), form.indices.contains(j) else { return }
         form.swapAt(i, j)
-        if sectionPlaying == i { sectionPlaying = j } else if sectionPlaying == j { sectionPlaying = i }
+        func moved(_ k: Int) -> Int { k == i ? j : (k == j ? i : k) }   // every index that names a section follows it
+        sectionPlaying = sectionPlaying.map(moved)
+        sectionGoing = sectionGoing.map(moved)
+        loopSection = loopSection.map(moved)
+        territoryOpen = territoryOpen.map(moved)
+        if let t = transit { transit?.target = moved(t.target) }
     }
-    func removeSection(_ i: Int) {
+    func removeSection(_ i: Int, _ seq: Sequencer) {
         guard form.indices.contains(i) else { return }
+        if transit?.target == i || sectionGoing == i { endTransit(seq); sectionGoing = nil }   // the change was to it: none now
         form.remove(at: i)
-        if let k = sectionPlaying { sectionPlaying = k == i ? nil : (k > i ? k - 1 : k) }
-        sectionGoing = nil
+        func shifted(_ k: Int?) -> Int? { k.flatMap { $0 == i ? nil : ($0 > i ? $0 - 1 : $0) } }
+        sectionPlaying = shifted(sectionPlaying)
+        sectionGoing = shifted(sectionGoing)
+        loopSection = shifted(loopSection)
+        territoryOpen = shifted(territoryOpen)
+        if let t = transit, t.target > i { transit?.target = t.target - 1 }
     }
     func renameSection(_ i: Int, _ name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
@@ -4864,6 +4876,8 @@ extension ComposeModel {
     /// A transition left before it is done (another section asked for, or stopped): every player as it is set.
     func endTransit(_ seq: Sequencer) {
         guard transit != nil || bridge != nil || !heldOut.isEmpty else { return }
+        // a Dissolve or Suspend not yet arrived has not brought its section: it is no longer on its way
+        if let w = transit, w.way == .dissolve || w.way == .suspend, sectionGoing == w.target { sectionGoing = nil }
         transit = nil
         heldOut = []
         if bridge != nil {
@@ -5056,7 +5070,7 @@ struct FormView: View {
                 Spacer()
                 word("Earlier", id: "form.earlier.\(i)", quiet: true) { model.moveSection(i, by: -1) }.disabled(i == 0)
                 word("Later", id: "form.later.\(i)", quiet: true) { model.moveSection(i, by: 1) }.disabled(i == model.form.count - 1)
-                word("Remove", id: "form.remove.\(i)", quiet: true) { model.removeSection(i) }
+                word("Remove", id: "form.remove.\(i)", quiet: true) { model.removeSection(i, seq) }
             }
             HStack(alignment: .center, spacing: 22) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -5291,6 +5305,7 @@ struct ArrangementsRow: View {
                 field: $name,
                 choices: [.init(label: "Keep") {
                     let n = name.trimmingCharacters(in: .whitespaces)
+                    guard !n.isEmpty else { app.message = "Nothing kept: an arrangement needs a name"; return }
                     let replaced = model.keepArrangement(n)
                     app.message = replaced ? "“\(n)” replaced with what plays" : "Kept “\(n)”"
                 }])
@@ -5298,7 +5313,13 @@ struct ArrangementsRow: View {
         .ask(Binding(get: { holding != nil }, set: { if !$0 { holding = nil } }), palette: c) {
             Ask(title: holding?.name ?? "", message: "\(holding?.players ?? 0) player\(holding?.players == 1 ? "" : "s"). Rename it, replace it with what plays now, or remove it from the piece (its sections on Form stay as they are).",
                 field: $name,
-                choices: [.init(label: "Rename") { if let a = holding { model.renameArrangement(a.id, name) } },
+                choices: [.init(label: "Rename") {
+                              guard let a = holding else { return }
+                              let n = name.trimmingCharacters(in: .whitespaces)
+                              if !model.renameArrangement(a.id, n) {
+                                  app.message = n.isEmpty ? "Not renamed: an arrangement needs a name" : "Not renamed: there is already one called “\(n)”"
+                              }
+                          },
                           .init(label: "Replace with what plays") { if let a = holding { _ = model.keepArrangement(a.name); app.message = "“\(a.name)” replaced with what plays" } },
                           .init(label: "Remove", destructive: true) { if let a = holding { model.removeArrangement(a.id) } }])
         }
@@ -5606,11 +5627,15 @@ extension ComposeModel {
     func tryWear(_ seq: Sequencer, bars: Int = 64) {
         guard !wearing, case .success(let json) = seq.sceneWithLive(name: "Wear") else { return }
         wearing = true
+        let token = wearToken
         let who = players.map { (id: $0.id, name: $0.name, channel: $0.channel) }
         Task.detached(priority: .userInitiated) {
             let notes = Sequencer.render(json: json, bars: bars) ?? []
             let w = Wear(notes, bars: bars, players: who)
-            await MainActor.run { self.wear = w; self.wearing = false }
+            await MainActor.run {
+                if self.wearToken == token { self.wear = w }      // not if the line changed meanwhile
+                self.wearing = false
+            }
         }
     }
 }
@@ -5750,10 +5775,17 @@ extension ComposeModel {
         guard let scene = seq.sceneJSON, let token = seq.requestCapture() else { passageStatus = "Nothing to keep"; return }
         keeping = true
         passageStatus = "Keeping from the next bar line…"
+        let askedOf = piece
         Task { @MainActor in
             for _ in 0..<400 {
                 try? await Task.sleep(nanoseconds: 25_000_000)
                 guard let got = seq.takeCapture(token) else { continue }
+                // the engine's state goes with the scene and the piece it was asked of: not if either changed meanwhile
+                guard seq.sceneJSON == scene, piece == askedOf else {
+                    keeping = false
+                    passageStatus = "Not kept: the piece changed before the bar line came"
+                    return
+                }
                 let seed = (try? JSONSerialization.jsonObject(with: Data(scene.utf8)) as? [String: Any])?["seed"].map { "\($0)" } ?? ""
                 let name = "\(piece ?? "Untitled piece"), bar \(got.bar + 1)"
                 let k = Passage(name: name, piece: piece, bar: got.bar, seed: seed, tempo: seq.state.bpm, scene: scene, state: got.state,
@@ -6107,8 +6139,6 @@ extension ComposeModel {
         var readings: [Territory.Reading]
         var words: [String]
     }
-    /// The seven modes from brightest to darkest: a step along them changes one note of the scale.
-    static let brightness = ["lydian", "ionian", "mixolydian", "dorian", "aeolian", "phrygian", "locrian"]
 
     /// A place made from Home, always in one order (material, then rhythm or time on the line; harmony on the key and
     /// the readings), each operation seeded by the territory's seed and its step: the same place is the same music,
@@ -6149,11 +6179,11 @@ extension ComposeModel {
         }
         var tonic = t.tonic, scale = t.scale, readings = t.readings
         if y > 0 {                                                          // Harmony: the mode, then the key, one note at a time
-            if let i = brightness.firstIndex(of: t.scale) {
-                let darker = brightness.count - 1 - i, brighter = i
+            if let i = modes.firstIndex(of: t.scale) {
+                let darker = modes.count - 1 - i, brighter = i
                 let dir = brighter > darker ? -1 : darker > brighter ? 1 : (t.seed & 1 == 0 ? 1 : -1)
                 let room = dir < 0 ? brighter : darker, n = min(y, room)
-                scale = brightness[i + dir * n]
+                scale = modes[i + dir * n]
                 let beyond = y - n                                          // past the last mode: the tonic by fifths
                 tonic = ((t.tonic + (dir < 0 ? 7 : 5) * beyond) % 12 + 12) % 12
             } else {
@@ -6203,7 +6233,6 @@ extension ComposeModel {
         territoryEntry = form[i]
         let t = form[i].territory!
         territoryUndo = []
-        territoryTrail = [[t.x, t.y]]
         territorySent = [t.x, t.y]
         territorySounding = [t.x, t.y]
         territoryOpen = i
@@ -6219,8 +6248,6 @@ extension ComposeModel {
         if remember { territoryUndo.append([t.x, t.y]) }
         t.x = x; t.y = y
         form[i].territory = t
-        territoryTrail.append([x, y])
-        if territoryTrail.count > 24 { territoryTrail.removeFirst() }
         territoryApply(Self.realize(t, x, y), seq)
         territorySent = [x, y]
     }
@@ -6249,7 +6276,6 @@ extension ComposeModel {
         territoryEntry = nil
         loopSection = nil
         territoryUndo = []
-        territoryTrail = []
     }
     private func territoryApply(_ r: Realized, _ seq: Sequencer) {
         if r.tonic != homeTonic || r.scale != homeScale, let k = Self.scaleIndex(r.scale) {
@@ -6280,9 +6306,22 @@ extension ComposeModel {
     /// The section played from the one before it, so that its way in and its way out are heard.
     func hearInContext(_ i: Int, _ seq: Sequencer) {
         guard form.indices.contains(i) else { return }
-        if seq.state.playing { seq.stop() }
-        goToSection(max(0, i - 1), seq)
-        seq.play()
+        let from = max(0, i - 1)
+        contextAsk &+= 1
+        guard seq.state.playing else { goToSection(from, seq); seq.play(); return }
+        // Stop is a request to the real-time thread: the section is brought in, and played, only once the
+        // transport has stopped, or the change would be taken for one made while playing (and refused).
+        seq.stop()
+        let ask = contextAsk
+        func restart(_ tries: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+                guard let self, ask == self.contextAsk else { return }
+                if seq.state.playing && tries > 0 { restart(tries - 1); return }
+                self.goToSection(from, seq)
+                seq.play()
+            }
+        }
+        restart(60)
     }
 }
 

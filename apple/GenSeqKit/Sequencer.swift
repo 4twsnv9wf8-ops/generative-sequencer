@@ -285,7 +285,7 @@ public final class Sequencer: ObservableObject {
         didSet { midi.preview.instrument = previewInstrument; UserDefaults.standard.set(previewInstrument, forKey: "previewInstrument") }
     }
     @Published public var previewSound: Bool = UserDefaults.standard.bool(forKey: "previewSound") {
-        didSet { midi.preview.sounding = previewSound; UserDefaults.standard.set(previewSound, forKey: "previewSound") }
+        didSet { midi.previewNotes = previewSound; UserDefaults.standard.set(previewSound, forKey: "previewSound") }
     }
     /// What is heard of what the musician plays on a keyboard; remembered between launches.
     @Published public var inputMonitor: MidiIO.Monitor = MidiIO.Monitor(rawValue: Int32(UserDefaults.standard.object(forKey: "inputMonitor") as? Int ?? 1)) ?? .device {
@@ -321,7 +321,7 @@ public final class Sequencer: ObservableObject {
         gs_host_clock_out(host, UserDefaults.standard.bool(forKey: "sendsClock") ? 1 : 0)
         gs_host_clock_in(host, UserDefaults.standard.bool(forKey: "followsClock") ? 1 : 0)
         midi = try MidiIO()
-        midi.preview.sounding = UserDefaults.standard.bool(forKey: "previewSound")
+        midi.previewNotes = UserDefaults.standard.bool(forKey: "previewSound")
         midi.preview.instrument = UserDefaults.standard.object(forKey: "previewInstrument") as? Int ?? 1
         midi.monitor = MidiIO.Monitor(rawValue: Int32(UserDefaults.standard.object(forKey: "inputMonitor") as? Int ?? 1)) ?? .device
         gs_host_set_lookahead_ms(host, lookaheadMs)
@@ -331,9 +331,11 @@ public final class Sequencer: ObservableObject {
         midi.onSetupChanged = { [weak self] in Task { @MainActor in self?.refreshDestinations() } }
         refreshDestinations()
         thread.start()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        RunLoop.main.add(t, forMode: .common)                  // and while a slider, a list or a drawing is being dragged
+        timer = t
     }
 
     deinit {

@@ -4,16 +4,23 @@ import GenSeqKit
 @main
 struct NumerusApp: App {
     @StateObject private var model = AppModel()
-    @StateObject private var library = SceneLibrary()
     @StateObject private var compose = ComposeModel()
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             let c = Palette.of(Appearance(rawValue: appearance) ?? .light)
             Group {
-                if Screenshot.wants("plugin") {
+                #if DEBUG
+                let pluginView = Screenshot.wants("plugin")
+                #else
+                let pluginView = false
+                #endif
+                if pluginView {
+                    #if DEBUG
                     PluginPreviewView()                                   // --show plugin: the plug-in's view, as a host shows it
+                    #endif
                 } else if let seq = model.sequencer {
                     if let w = Screenshot.narrowWidth {                        // --width N: as in Split View, for a layout check
                         RootView().environmentObject(seq).frame(width: w)
@@ -33,16 +40,16 @@ struct NumerusApp: App {
                 }
             }
             .environmentObject(model)
-            .environmentObject(library)
             .environmentObject(compose)
             .environment(\.palette, c)
             .preferredColorScheme(c.scheme)
             .tint(c.accent)
             .onAppear {
-                model.library = library; model.start()
+                model.start()
                 if SelfTest.wanted { Task { await SelfTest.run(model); exit(0) } }
                 if Listening.wanted { Task { await Listening.run(model, compose) } }
             }
+            .onChange(of: phase) { _, p in if p != .active { compose.saveNow() } }   // the last changes, before it may be ended
         }
     }
 }
@@ -95,8 +102,6 @@ final class AppModel: ObservableObject {
     @Published var edited = false
     /// The scene as it was before each change (form, voices, definitions), the latest last.
     @Published private(set) var undoStack: [String] = []
-    /// The voice whose definition is being edited (VoiceEditor, over the performance page).
-    weak var library: SceneLibrary?
 
     var current: Preset? { presets.first { $0.id == currentID } }
 
@@ -151,10 +156,8 @@ final class AppModel: ObservableObject {
             }
             reloadLibrary()
             let id = PresetLibrary.userPrefix + url.lastPathComponent
-            library?.carryOver(from: currentID, to: id)
             currentID = id
             UserDefaults.standard.set(id, forKey: "currentScene")
-            library?.played(id)
             message = "Saved “\(name)”"
             edited = false
             return true
@@ -176,21 +179,6 @@ final class AppModel: ObservableObject {
             edited = true
             return true
         }
-    }
-
-    /// A new scene of the musician's own, written to their folder and opened.
-    @discardableResult
-    func create(_ json: String, name: String) -> Bool {
-        let url = PresetLibrary.freshURL(for: name)
-        do { try json.write(to: url, atomically: true, encoding: .utf8) } catch {
-            message = "Could not create: \(error.localizedDescription)"
-            return false
-        }
-        reloadLibrary()
-        guard let p = presets.first(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) else { return false }
-        open(p)
-        message = "Created “\(name)”"
-        return true
     }
 
     /// The scene as it was before the last change, playing on.
@@ -234,7 +222,6 @@ final class AppModel: ObservableObject {
         edited = false
         undoStack = []
         UserDefaults.standard.set(p.id, forKey: "currentScene")
-        library?.played(p.id)
         if wasPlaying || ProcessInfo.processInfo.arguments.contains("--autoplay") { seq.play() }   // --autoplay: for screenshots and tests
         if show { page = .perform }
     }

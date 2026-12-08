@@ -41,14 +41,14 @@ The `harmony` block changes the chord, and optionally the key or mode, at harmon
 | `weights` | "functional" | `weighted`: `functional` (strong pulls toward IV, V and I, few retrogressions), `uniform`, or a 7 × 7 table of from-degree × to-degree weights |
 | `commonTones` | 0.5 | `weighted`: extra weight per pitch shared with the current chord |
 | `direction` | "down" | `fifths`: `down` (I IV vii° iii vi ii V, the cycle of descending fifths) or `up` |
-| `move` | "chord" | `fifths`: move the chord root within the key (`chord`) or the key itself (`key`) |
+| `move` | "chord" | `fifths`: move the chord root within the key (`chord`) or the key itself (`key`). In a scale without seven notes the chord moves to the degree nearest a fifth away, never to itself |
 | `modes` | lydian … phrygian | `modal-drift`: the modes in order, brightest first; the tonic stays and the mode moves one step at a time |
 | `stay` | 0.5 | `modal-drift`: chance of staying at each boundary |
 | `phrase` | 4 | Bars in a phrase, for live changes quantised to the phrase |
 
 `relative` alternates between the key and its relative major or minor. `common-tone` moves to a different diatonic chord that shares at least one tone with the current one, chosen at random.
 
-**Chord symbols.** Roman numerals take their quality from the scale: in C major `ii` is D minor, `V7` the dominant seventh, `viiø7` half-diminished. If the numeral's case or mark contradicts the scale, the chord is built as written: `iv` in a major key is the borrowed minor subdominant, `V` in a minor key the major dominant. An accidental (`bVII`, `#iv°`) does the same; accidentals are measured from the major scale, so `bVI` and `bVII` are A♭ and B♭ in both C major and C minor. Suffixes: `7`, `maj7`, `9`, `sus2`, `sus4`, `add9`, `6`, `°`, `ø`, `+`. Bare numbers (`"5"`) are diatonic degrees counted from 1.
+**Chord symbols.** Roman numerals take their quality from the scale: in C major `ii` is D minor, `V7` the dominant seventh, `viiø7` half-diminished. If the numeral's case or mark contradicts the scale, the chord is built as written: `iv` in a major key is the borrowed minor subdominant, `V` in a minor key the major dominant. An accidental (`bVII`, `#iv°`) does the same; accidentals are measured from the major scale, so `bVI` and `bVII` are A♭ and B♭ in both C major and C minor. Suffixes: `7`, `maj7`, `9`, `sus2`, `sus4`, `add9`, `6`, `°`, `ø`, `+`. Bare numbers (`"5"`) are diatonic degrees counted from 1. This holds in any scale, not only seven-note ones: in an octatonic or pentatonic key a numeral whose chord the scale cannot build is built as written, and the root is taken as the nearest scale degree. Accidentals beyond a double sharp or double flat are rejected.
 
 **Following the harmony.** Each voice chooses how it follows the harmony. The scene's `chordFollow` is the default; a voice's own `chordFollow` overrides it, and the choice can be changed live.
 - `root` (default): the pattern moves with the chord root by the nearer way (V from I is down a fourth, not up a fifth) and stays inside the voice's range by octaves.
@@ -237,7 +237,7 @@ Notes are kept in the voice's range by octave. Modulation targets: `development`
 - `position`: `auto` (above or below the primary source by register) \| `above` \| `below` \| `either`. `spacing` (semitones, default 19): wider distance from the sources is discouraged. `maxLeap` (default 12).
 - `chordTones` (default 2 with a harmony, 1 without): weight of the current chord's tones.
 - `choice` (0–1, default 0.7): 0 always takes the best-scoring note (the same line under any seed); 1 chooses in proportion to the scores.
-- `duration` (`source` \| `gate`), `timing` (`performed` \| `logical`), `velocity` (relative to the source), `opening`: where the line opens on a perfect consonance (octave, fifth or unison): `composition` (default; the first note only), `cycle` (the first note of every cycle of the primary source, or of the line's own rhythm), or `none`.
+- `duration` (`source` \| `gate`), `timing` (`performed` \| `logical`), `velocity` (relative to the source), `opening`: where the line opens on a perfect consonance (octave, fifth or unison): `composition` (default; the first note only), `cycle` (the first note of every cycle of the primary source, or of the line's own rhythm), or `none`. When no perfect consonance lies in the line's range, the opening takes the nearest allowed consonance rather than falling silent.
 
 **`phasing`** (spec §11): available on any clocked voice.
 - `mode`:

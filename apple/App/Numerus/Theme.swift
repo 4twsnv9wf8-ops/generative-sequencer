@@ -237,13 +237,6 @@ struct Ask: View {
 }
 
 extension View {
-    /// A sheet's content under its `SheetBar`.
-    func sheetBar(_ title: String, leading: [SheetBar.Action] = [], trailing: [SheetBar.Action] = []) -> some View {
-        VStack(spacing: 0) {
-            SheetBar(title: title, leading: leading, trailing: trailing)
-            self.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
     /// An `Ask` shown as a sheet only as large as it needs.
     func ask(_ shown: Binding<Bool>, palette c: Palette, _ make: @escaping () -> Ask) -> some View {
         sheet(isPresented: shown) {

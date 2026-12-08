@@ -34,7 +34,14 @@ public final class MidiIO: @unchecked Sendable {
     }
     public var monitor: Monitor {
         get { Monitor(rawValue: OSAtomicAdd32(0, monitorMode)) ?? .device }
-        set { OSAtomicCompareAndSwap32Barrier(monitorMode.pointee, newValue.rawValue, monitorMode) }
+        set { OSAtomicCompareAndSwap32Barrier(monitorMode.pointee, newValue.rawValue, monitorMode); preview.sounding = previewNotes || newValue == .device }
+    }
+    private let previewAll = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+    /// Whether the preview sound plays the music sent. Off, it still sounds what the musician plays in when the
+    /// monitor is "On this iPad".
+    public var previewNotes: Bool {
+        get { OSAtomicAdd32(0, previewAll) != 0 }
+        set { OSAtomicCompareAndSwap32Barrier(previewAll.pointee, newValue ? 1 : 0, previewAll); preview.sounding = newValue || monitor == .device }
     }
     /// Messages from other apps and controllers: (host ns, port, bytes). Set before `start`.
     public var onInput: ((UInt64, [UInt8]) -> Void)?
@@ -47,6 +54,7 @@ public final class MidiIO: @unchecked Sendable {
         list = UnsafeMutableRawPointer.allocate(byteCount: listSize, alignment: 8).assumingMemoryBound(to: MIDIEventList.self)
         monitorList = UnsafeMutableRawPointer.allocate(byteCount: listSize, alignment: 8).assumingMemoryBound(to: MIDIEventList.self)
         monitorMode.initialize(to: Monitor.device.rawValue)
+        previewAll.initialize(to: 0)
         destLock.initialize(to: os_unfair_lock())
         var status = MIDIClientCreateWithBlock(name as CFString, &client) { [weak self] note in
             if note.pointee.messageID == .msgSetupChanged { self?.onSetupChanged?() }
@@ -69,6 +77,7 @@ public final class MidiIO: @unchecked Sendable {
         UnsafeMutableRawPointer(monitorList).deallocate()
         previewBuf.deallocate()
         monitorMode.deallocate()
+        previewAll.deallocate()
         destLock.deallocate()
     }
 
@@ -104,10 +113,14 @@ public final class MidiIO: @unchecked Sendable {
 
     /// Sends a batch from the engine. Each message becomes one MIDI 1.0 Universal MIDI Packet with its own timestamp.
     public func send(_ events: UnsafePointer<gs_midi>, count: Int) {
-        let mode = monitor
-        // the preview hears everything but monitoring that is off (a hardware synth plays it already)
+        let mode = monitor, all = previewNotes
+        // the preview hears the music when its sound is on; what is played in, when monitored here (or, with the
+        // sound on, monitored anywhere but off: then a hardware synth plays it already)
         var n = 0
-        for i in 0..<count where n < 4096 && !(events[i].port == UInt8(GS_MONITOR_PORT) && mode == .off) { previewBuf[n] = events[i]; n += 1 }
+        for i in 0..<count where n < 4096 {
+            let heard = events[i].port == UInt8(GS_MONITOR_PORT) ? mode == .device || (all && mode != .off) : all
+            if heard { previewBuf[n] = events[i]; n += 1 }
+        }
         preview.push(previewBuf, count: n)
         if mode == .out { sendMonitor(events, count: count) }
         // A one-word packet takes 16 bytes of the list: 1,024 of them fit in 64 KB with room to spare.

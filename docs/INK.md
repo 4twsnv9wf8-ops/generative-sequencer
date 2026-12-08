@@ -25,3 +25,7 @@ Variation is deterministic, seeded by each mark's musical identity rather than b
 shimmer while it animates. No paper texture, aging or hand-lettering; text is set type.
 
 Grounds: light (F5F3EE / 131313) and inverted (111111 / F0EDE6), vermilion for the play position.
+
+## Next
+
+The studies stay as an experiment. `INK_LINE.md` describes putting them to use as an Ink mode of Score: brushing part of a line (weight, thinning, smudge) through seeded phrase operations.

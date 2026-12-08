@@ -68,7 +68,7 @@ swift build -c release
 - **Its input:** the render thread hands it the same timed messages it sends over MIDI, through a lock-free ring.
 - **Timing:** the audio thread plays each message at its time, to the sample, a constant delay behind the MIDI. The messages come only the lookahead (15 ms) ahead of their time, less than the output's latency and buffer. The delay starts at two buffers' length and grows whenever a note would be late; on the simulator it settles at 20 ms.
 - **Mixing:** the audio session mixes with other apps (`.playback`, `.mixWithOthers`).
-- **Turning it off:** turn it off when the MIDI goes to a synth of its own.
+- **Turning it off:** turn it off when the MIDI goes to a synth of its own. A keyboard set to be heard "on this iPad" still sounds through it.
 
 **MIDI clock out:** "Send MIDI clock" in the MIDI menu (remembered) sends 24 clocks a quarter note to every destination and the virtual source, with Start on play and Stop on stop, in time with the notes as heard; a tempo change moves the clock with it, and a change of meter keeps it running. `gs_host_clock_out` is the C API.
 
@@ -84,7 +84,7 @@ The view looks like the app: it shares the app's palette and type (`Theme.swift`
 - **Performance:** the app's header (scene, tempo from the host, bar and beat, key and chord), the form in proportion (tap a section to go to it), each voice's roll of what it played with its Mute button (tap its name for density and octave), and the nine macros as the app's faders (a handle for the setting, a dot for what the music hears, a ring for where the form takes it).
 - **Scenes:** the musician's own and the bundled scenes, with tags, key and tempo, and a search.
 
-It is laid out 900 points wide and scaled to the host's window (down to 55%, then it scrolls sideways). What is set for the voices is saved with the host's session. `--show plugin` opens the app as a host of the plug-in (out of process, a transport at 100 BPM) showing its view, to check it on the simulator; `testPluginViewShots` takes its screenshots when `NUMERUS_SHOTS` is set. The view's requests are carried out by the render thread at its next block, so the engine's command queue keeps one producer.
+It is laid out 900 points wide and scaled to the host's window (down to 55%, then it scrolls sideways). What is set for the voices is saved with the host's session. `--show plugin` opens the app as a host of the plug-in (out of process, a transport at 100 BPM) showing its view, to check it on the simulator; `testPluginViewShots` takes its screenshots when `NUMERUS_SHOTS` is set. The view's requests are carried out by the render thread at its next block, so the engine's command queue keeps one producer. The macros the host sets (from its parameter thread or from automation on the render thread) are shared through atomic loads and stores (`genseq/atomic_c.h`), never locks.
 
 Not yet in the plug-in: editing a scene (its voices' definitions, its form), as the app does.
 

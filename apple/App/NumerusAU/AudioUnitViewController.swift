@@ -56,9 +56,11 @@ final class PluginModel: ObservableObject {
         self.au = au
         reloadScenes()
         sceneName = au.engine.sceneName
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        RunLoop.main.add(t, forMode: .common)                  // and while a slider or a list is being dragged
+        timer = t
     }
 
     deinit { timer?.invalidate() }
@@ -96,7 +98,8 @@ final class PluginModel: ObservableObject {
 
     func choose(_ p: Preset, tries: Int = 20) {
         switch au.engine.load(url: p.url, playing: state.playing) {
-        case .loaded: message = nil; sceneName = au.engine.sceneName; page = 0
+        case .loaded:                                          // its voices, form and name: the next poll takes them all
+            message = nil; sceneName = ""; page = 0
         case .waiting:
             guard tries > 0 else { message = "The last change is still arriving"; return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { MainActor.assumeIsolated { self.choose(p, tries: tries - 1) } }

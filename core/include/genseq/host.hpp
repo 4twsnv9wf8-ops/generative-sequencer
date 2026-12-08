@@ -127,7 +127,7 @@ private:
     int64_t capBar_ = 0;
     std::atomic<bool> resumeWanted_{false};      // the engine loaded next carries a state to go on from
     bool resumed_ = false;                       // the engine adopted does: its next Play goes on from it
-    bool playing_ = false;
+    std::atomic<bool> playing_{false};           // written by the real-time thread; load() reads it on the interface thread
     double bpm_ = 120.0;
     uint64_t anchorNs_ = 0;
     MusicalTime anchorT_ = 0, rendered_ = 0;

@@ -55,10 +55,10 @@ Numerus is a generative MIDI instrument for iPad (`docs/ARCHITECTURE.md`). This 
 ```sh
 cmake -S . -B build -G Ninja      # or omit -G Ninja
 cmake --build build
-./build/genseq-tests              # 233 test cases
+./build/genseq-tests              # 354 test cases
 ```
 
-The tests have been run with GCC 13, with Clang 18, and under GCC's AddressSanitizer and UBSan. Both compilers produce identical output.
+The tests have been run with GCC 13 and 14, with Apple clang 21, and under GCC's AddressSanitizer and UBSan. All produce identical output.
 
 ## Listen to a scene
 

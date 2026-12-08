@@ -1,3 +1,4 @@
+#if DEBUG                                                     // a tool for the simulator: not in the app as shipped
 import AVFoundation
 import AudioToolbox
 import CoreAudioKit
@@ -68,3 +69,4 @@ struct PluginPreviewView: View {
         func updateUIViewController(_ vc: UIViewController, context: Context) {}
     }
 }
+#endif

@@ -72,7 +72,7 @@ public final class PluginEngine: @unchecked Sendable {
         }
         guard ok != 0 else { return .failed(String(cString: err)) }
         sceneJSON = json
-        loads[0] &+= 1                                   // a new scene forgets the hand's macros: send them again
+        gs_atomic_add_long(loads, 1)                     // a new scene forgets the hand's macros: send them again
         return .loaded
     }
 
@@ -128,12 +128,12 @@ public final class PluginEngine: @unchecked Sendable {
     /// A macro from the host's parameter (any thread, the render thread included): sent at the next render block.
     public func setMacro(_ k: Int, _ v: Double) {
         guard k >= 0 && k < Self.macroCount else { return }
-        macroWant[k] = min(1, max(0, v))
+        gs_atomic_store_double(macroWant + k, min(1, max(0, v)))
     }
     /// What the host's parameter reads: the value set, else the scene's.
     public func macro(_ k: Int) -> Double {
         guard k >= 0 && k < Self.macroCount else { return 0.5 }
-        let w = macroWant[k]
+        let w = gs_atomic_load_double(macroWant + k)
         return w.isNaN ? state().macros[k] : w
     }
     public static func scaleName(_ i: Int) -> String { String(cString: gs_scale_name(Int32(i))) }
@@ -189,8 +189,9 @@ public final class PluginEngine: @unchecked Sendable {
     /// One render block. `beat`/`bpm`/`playing` from the host's musical context and transport, if it gives them.
     public func render(sampleTime: AUEventSampleTime, frames: AUAudioFrameCount, sampleRate: Double,
                        transport: (playing: Bool, beat: Double, bpm: Double)?) {
-        if loads[1] != loads[0] {                        // a scene came: the host's macros go on it again
-            loads[1] = loads[0]
+        let loaded = gs_atomic_load_long(loads)
+        if loads[1] != loaded {                          // a scene came: the host's macros go on it again
+            loads[1] = loaded
             macroSent.update(repeating: .nan, count: Self.macroCount)
         }
         if os_unfair_lock_trylock(reqLock) {
@@ -206,7 +207,7 @@ public final class PluginEngine: @unchecked Sendable {
             os_unfair_lock_unlock(reqLock)
         }
         for k in 0..<Self.macroCount {
-            let w = macroWant[k]
+            let w = gs_atomic_load_double(macroWant + k)
             if !w.isNaN && w != macroSent[k] { if gs_host_set_macro(host, Int32(k), w) != 0 { macroSent[k] = w } }
         }
         out.pointee.sampleTime = sampleTime

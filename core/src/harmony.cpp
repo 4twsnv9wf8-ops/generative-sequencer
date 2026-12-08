@@ -601,7 +601,8 @@ struct Search {
             int lo = 1 << 20, hi = -(1 << 20);
             FixedVector<int, kMaxVoicing> u;
             for (int i = first; i < n; ++i) { u.push_back(cur[static_cast<std::size_t>(i)]); lo = std::min(lo, cur[static_cast<std::size_t>(i)]); hi = std::max(hi, cur[static_cast<std::size_t>(i)]); }
-            std::sort(u.begin(), u.end());
+            for (std::size_t k = 1; k < u.size(); ++k)                          // insertion sort: at most 8 values
+                for (std::size_t j = k; j > 0 && u[j] < u[j - 1]; --j) std::swap(u[j], u[j - 1]);
             const int span = hi - lo;
             for (std::size_t k = 1; k < u.size(); ++k) {
                 const int g = u[k] - u[k - 1];

@@ -280,35 +280,6 @@ struct DragNumber: View {
     }
 }
 
-/// The tempo: swipe up to raise it, down to lower it, one BPM for every 6 points of travel.
-struct TempoReadout: View {
-    @EnvironmentObject var seq: Sequencer
-    @Environment(\.palette) private var c
-    let bpm: Double
-    @State private var dragStart: Double?
-    @State private var dragValue: Double?
-
-    var body: some View {
-        let shown = dragValue ?? bpm
-        Text(String(format: "%.0f", shown))
-            .font(Typeface.number(34))
-            .foregroundStyle(dragValue == nil ? c.ink : c.accent)
-            .frame(minWidth: 72, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 2)
-                .onChanged { g in
-                    let base = dragStart ?? bpm
-                    if dragStart == nil { dragStart = base }
-                    let v = min(300, max(20, (base - g.translation.height / 6).rounded()))
-                    if v != dragValue { dragValue = v; seq.setTempo(v) }
-                }
-                .onEnded { _ in dragStart = nil; dragValue = nil })
-            .accessibilityLabel("Tempo")
-            .accessibilityValue("\(Int(shown)) BPM")
-            .accessibilityAdjustableAction { d in seq.setTempo(min(300, max(20, bpm + (d == .increment ? 1 : -1)))) }
-    }
-}
-
 // MARK: Players
 
 /// The piece's players as they play: each one's notes scrolling past, with solo and mute; under a player whose
@@ -566,11 +537,6 @@ private struct Roll: View {
 
 extension View {
     /// Sheets and popovers are new presentations: they take the palette, objects and scheme again.
-    /// A sheet as large as a page (the editors and catalogs need the width), where the system offers it.
-    @ViewBuilder func pageSized() -> some View {
-        if #available(iOS 18.0, *) { self.presentationSizing(.page) } else { self.presentationDetents([.large]) }
-    }
-
     func themed(_ c: Palette) -> some View {
         self.environment(\.palette, c).preferredColorScheme(c.scheme).tint(c.accent)
     }

@@ -215,7 +215,7 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(inE.waitForExistence(timeout: 8), "the key did not move to E")
         if !beginning("Back to the scene's key").exists { beginning("Key: ").tap() }
         beginning("Back to the scene's key").tap()
-        XCTAssertTrue(beginning("Key: C ").waitForExistence(timeout: 8) || !inE.exists, "the key did not come back")
+        XCTAssertTrue(beginning("Key: A ").waitForExistence(timeout: 8), "the key did not come back")   // glass_canon: A aeolian
         if app.popovers.count > 0 { app.tap() }
 
         // a take: one bar, playing in the voice's place, then released
@@ -566,8 +566,19 @@ final class NumerusUITests: XCTestCase {
         plus.tap()
         let b = app.buttons["add.\(name)"].firstMatch
         XCTAssertTrue(b.waitForExistence(timeout: 5), "no \(name) to add")
+        // the player is there: one more player than before (a second of a kind is numbered). The players are the
+        // buttons named "player.…"; a player's settings use the same prefix, but as text.
+        let players = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.'"))
+        let before = players.count
         b.tap()
-        XCTAssertTrue(app.buttons["player.\(name)"].firstMatch.waitForExistence(timeout: 5) || name.count > 0)
+        if name == "Phase pair" {                       // a line-up: the melody and a Phase, in place of the players before
+            XCTAssertTrue(app.buttons["player.Phase"].firstMatch.waitForExistence(timeout: 5), "Phase pair did not join")
+            XCTAssertEqual(players.count, 2, "Phase pair did not replace the players")
+            return
+        }
+        let more = NSPredicate { _, _ in players.count > before }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: more, object: nil)], timeout: 5), .completed,
+                       "\(name) did not join")
     }
 
     /// The ensemble: players added, set live, removed; a line-up; the performance recorded and exported.
