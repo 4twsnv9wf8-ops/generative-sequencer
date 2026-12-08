@@ -197,7 +197,7 @@ independent material; channels are given 1, 2, 3 … in order of adding.
   The music is the same either way.
 - Pedal: every 2nd / 3rd / 4th note returns to the root an octave down, or a root held below as its own voice.
 - Panel (`OstinatoPanel`): the realized pattern, "Comes round every N bars", notes, order, rhythm, syncopation,
-  accents, octaves, pedal, delay; Develop / Stay, Stage back, Stage on, Turn round, As written, Another way, and how
+  pedal, delay, and behind **More** accents, octaves, the echoes' detail and whether it follows the Harmonize chords; Develop / Stay, Stage back, Stage on, Turn round, As written, Another way, and how
   many cycles each stage plays. Changes land at the next bar line.
 - Line-ups "Ostinato and bass" and "Through a delay". UI test `testOstinato`.
 - A rhythm drawn by hand: a row of sixteenths under the roll; a tap turns one on or off. What plays (turned,

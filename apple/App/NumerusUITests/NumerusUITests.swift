@@ -402,6 +402,13 @@ final class NumerusUITests: XCTestCase {
     }
 
     /// A player added from "+".
+    /// Opens a panel's refinements (Arrange: More), if they are not open.
+    private func more(_ panel: String) {
+        let b = app.buttons["\(panel).more"].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 5), "no More on \(panel)")
+        for _ in 0..<3 where !b.isHittable { app.swipeUp() }
+        if b.label == "More" { b.tap() }
+    }
     private func add(_ name: String) {
         to("Arrange")
         let plus = app.buttons["Add a player"].firstMatch
@@ -673,6 +680,7 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(button("Triplet eighths").waitForExistence(timeout: 5))
         XCTAssertTrue(button("Triplet eighths").isSelected, "Back kept the division tried")
         // the breath on a controller; a second layer interlocked with the first
+        more("pulse")
         tap("Expression (CC 11)")
         XCTAssertTrue(button("Expression (CC 11)").isSelected)
         tap("Two and a rest")
@@ -708,11 +716,13 @@ final class NumerusUITests: XCTestCase {
         keep("Without")
         add("Pulse")
         XCTAssertTrue(app.staticTexts["pulse.summary"].firstMatch.waitForExistence(timeout: 5), "no Pulse settings")
+        more("pulse")
         XCTAssertTrue(button("Held").isSelected, "a Pulse is not held through the piece at first")
         keep("With")
         open("Without")
         XCTAssertTrue(pulse.waitForExistence(timeout: 3), "the held Pulse did not come with “Without”")
         pulse.tap()
+        more("pulse")
         tap("This arrangement only")
         XCTAssertTrue(button("This arrangement only").isSelected)
         open("Without")
@@ -741,6 +751,7 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(button("Layer 2").waitForExistence(timeout: 3))
         tap("Triplet eighths")
         tap("The harmony")
+        more("pulse")
         tap("A triad")
         tap("Two and a rest")
         expectation(for: NSPredicate(format: "label CONTAINS '2 against 3'"), evaluatedWith: summary)
@@ -840,6 +851,7 @@ final class NumerusUITests: XCTestCase {
         tap("More notes")
         XCTAssertEqual(app.staticTexts["ostinato.notes"].firstMatch.label, "8")
         tap("Much")
+        more("ostinato")
         tap("Up every 3rd")
         tap("Every 2nd")
         tap("⅛.")
@@ -886,12 +898,14 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(roll.waitForExistence(timeout: 5))
         XCTAssertNotEqual(roll.value as? String, "0 echoes")
         XCTAssertEqual(app.buttons["ostinato.step.1"].firstMatch.value as? String, "note", "a drawn rhythm is not thinned for the echoes")
+        more("ostinato")
         tap("Clash")
         tap("Step aside")
         tap("Spread evenly")
         XCTAssertFalse(app.buttons["Spread evenly"].firstMatch.exists)
         add("Harmonize")
         app.buttons["player.Ostinato"].firstMatch.tap()
+        more("ostinato")
         let follow = app.buttons["Follow them"].firstMatch
         XCTAssertTrue(follow.waitForExistence(timeout: 5))
         tap("Stay in the key")

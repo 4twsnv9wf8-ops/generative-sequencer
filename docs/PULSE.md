@@ -33,6 +33,9 @@ Two engine additions:
   - its own breath (shape, length, depth, which destination).
 - **Breath lengths are counted in pulses, not bars,** so a breath stays the same musical length whatever the meter.
 - **Interlock:** layers can be offset by a number of pulses, so two layers share one pulse stream between them (the *Six Pianos* texture).
+- **On Arrange,** the panel shows the layers, The rings, Division, Figure, Plays and Breath, and (with two layers or
+  more) Begins later by, with Interlock. **More** opens the rest: Voicing, Register, Accent every, the breath's
+  length, depth and what it moves, and Through the piece (Held or This arrangement only).
 
 ### Divisions
 

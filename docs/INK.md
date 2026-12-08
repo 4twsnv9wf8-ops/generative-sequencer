@@ -1,6 +1,6 @@
 # Ink studies
 
-Compose → Surface → Studies. The same actual musical state drawn three ways, to judge how much of a human hand
+Debug builds only: Line → Studies (not in the app as shipped). The same actual musical state drawn three ways, to judge how much of a human hand
 the score should carry. Only the drawing differs; musical coordinates and touch targets stay exact.
 
 - A · The graphic score: the melody as line, mass and negative space; the cycle as a ring with a mass arc.

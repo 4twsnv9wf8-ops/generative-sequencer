@@ -41,7 +41,7 @@ struct ComposeView: View {
             surfaceTabs.padding(.top, 6)
             Group {
                 if surface == "controls" { LaneView(index: model.lineShown, title: model.laneTitle(model.lineShown), process: false).id(model.lineShown) }
-                else if surface == "studies" { StudiesView() }
+                else if surface == "studies" && Self.studies { StudiesView() }
                 else { ScoreSurface() }
             }
             .padding(.top, 14)
@@ -107,10 +107,18 @@ struct ComposeView: View {
         }
     }
 
+    /// The ink studies (docs/INK.md) were a design study: kept in debug builds, not in the app as shipped.
+    #if DEBUG
+    static let studies = true
+    #else
+    static let studies = false
+    #endif
+    private static let surfaces = [("score", "Score"), ("controls", "Controls")] + (studies ? [("studies", "Studies")] : [])
+
     private var surfaceTabs: some View {
         HStack(alignment: .center, spacing: 22) {
-            ForEach([("score", "Score"), ("controls", "Controls"), ("studies", "Studies")], id: \.0) { key, name in
-                let on = surface == key || (key == "score" && !["controls", "studies"].contains(surface))
+            ForEach(Self.surfaces, id: \.0) { key, name in
+                let on = surface == key || (key == "score" && !Self.surfaces.map(\.0).dropFirst().contains(surface))
                 Button { surface = key } label: {
                     Text(name).font(Typeface.text(16, on ? .semibold : .regular)).foregroundStyle(on ? c.ink : c.quiet)
                         .frame(minHeight: 44)

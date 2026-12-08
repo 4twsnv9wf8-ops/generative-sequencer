@@ -391,6 +391,7 @@ struct HarmonyPanel: View {
 struct PulsePanel: View {
     let id: Int
     @State private var layer = 0
+    @State private var more = false              // the refinements: voicing, register, accents, the breath's detail, held
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
@@ -428,12 +429,35 @@ struct PulsePanel: View {
                         Chip(text: Pulse.figures[i].name, on: l.figure == i) { edit(k) { $0.figure = i } }
                     }
                 }
-                HStack(alignment: .top, spacing: 24) {
-                    row("Plays") {
-                        ForEach(Pulse.pitchSources.indices, id: \.self) { i in
-                            Chip(text: Pulse.pitchSources[i], on: l.pitches == i) { edit(k) { $0.pitches = i } }
+                row("Plays") {
+                    ForEach(Pulse.pitchSources.indices, id: \.self) { i in
+                        Chip(text: Pulse.pitchSources[i], on: l.pitches == i) { edit(k) { $0.pitches = i } }
+                    }
+                }
+                row("Breath") {
+                    ForEach(Pulse.breathShapes.indices, id: \.self) { i in
+                        Chip(text: Pulse.breathShapes[i].name, on: l.drawn == nil && l.breath == i) { edit(k) { $0.breath = i; $0.drawn = nil } }
+                    }
+                    if l.drawn != nil { Chip(text: "Drawn", on: true) {} }
+                }
+                if ls.count > 1 {
+                    row("Begins later by (pulses)") {
+                        if k > 0, case let cells = Pulse.figures[min(Pulse.figures.count - 1, max(0, ls[0].figure))].cells, let off = Pulse.interlock(cells) {
+                            let n = cells.count
+                            // the Six Pianos texture: layer 1's figure, on its pulse, begun where it fills layer 1's rests
+                            let on = l.division == ls[0].division && l.figure == ls[0].figure && l.offset == (ls[0].offset + off) % n
+                            Chip(text: "Interlock with layer 1", on: on) {
+                                edit(k) { $0.division = ls[0].division; $0.figure = ls[0].figure; $0.offset = (ls[0].offset + off) % n }
+                            }
+                        }
+                        ForEach(0..<8, id: \.self) { n in
+                            Chip(text: "\(n)", on: l.offset == n) { edit(k) { $0.offset = n } }
                         }
                     }
+                }
+                Chip(text: more ? "Less" : "More", on: false) { more.toggle() }.fixedSize().accessibilityIdentifier("pulse.more")
+                if more {
+                HStack(alignment: .top, spacing: 24) {
                     row("Voicing") {
                         ForEach(Pulse.voicings.indices, id: \.self) { i in
                             Chip(text: Pulse.voicings[i], on: l.voicing == i) { edit(k) { $0.voicing = i } }
@@ -451,12 +475,6 @@ struct PulsePanel: View {
                             Chip(text: a == 0 ? "None" : "\(a)", on: l.accent == a || (a == 0 && l.accent < 2)) { edit(k) { $0.accent = a } }
                         }
                     }
-                }
-                row("Breath") {
-                    ForEach(Pulse.breathShapes.indices, id: \.self) { i in
-                        Chip(text: Pulse.breathShapes[i].name, on: l.drawn == nil && l.breath == i) { edit(k) { $0.breath = i; $0.drawn = nil } }
-                    }
-                    if l.drawn != nil { Chip(text: "Drawn", on: true) {} }
                 }
                 if l.drawn != nil || l.breath > 0 {
                     HStack(alignment: .top, spacing: 24) {
@@ -479,24 +497,10 @@ struct PulsePanel: View {
                         }
                     }
                 }
-                if ls.count > 1 {
-                    row("Begins later by (pulses)") {
-                        if k > 0, case let cells = Pulse.figures[min(Pulse.figures.count - 1, max(0, ls[0].figure))].cells, let off = Pulse.interlock(cells) {
-                            let n = cells.count
-                            // the Six Pianos texture: layer 1's figure, on its pulse, begun where it fills layer 1's rests
-                            let on = l.division == ls[0].division && l.figure == ls[0].figure && l.offset == (ls[0].offset + off) % n
-                            Chip(text: "Interlock with layer 1", on: on) {
-                                edit(k) { $0.division = ls[0].division; $0.figure = ls[0].figure; $0.offset = (ls[0].offset + off) % n }
-                            }
-                        }
-                        ForEach(0..<8, id: \.self) { n in
-                            Chip(text: "\(n)", on: l.offset == n) { edit(k) { $0.offset = n } }
-                        }
-                    }
-                }
                 row("Through the piece") {
                     Chip(text: "Held", on: p.heldThrough) { set { $0.pulseHeld = true } }
                     Chip(text: "This arrangement only", on: !p.heldThrough) { set { $0.pulseHeld = false } }
+                }
                 }
             }
             .fullScreenCover(isPresented: Binding(get: { model.pulseOpen == id }, set: { if !$0 && model.pulseOpen == id { model.pulseBack(seq) } })) {
@@ -534,6 +538,7 @@ struct PulsePanel: View {
 
 struct OstinatoPanel: View {
     let id: Int
+    @State private var more = false              // the refinements: accents, octaves, the echoes' detail, the chords
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
@@ -616,14 +621,6 @@ struct OstinatoPanel: View {
                     }
                 }
                 HStack(alignment: .top, spacing: 24) {
-                    Labelled("An accent every") {
-                        ForEach(Self.accents, id: \.0) { a in Chip(text: a.0, on: o.accents == a.1) { set { $0.ost.accents = a.1 } } }
-                    }
-                    Labelled("Octaves") {
-                        ForEach(Self.octaves, id: \.0) { a in Chip(text: a.0, on: o.octaves == a.1) { set { $0.ost.octaves = a.1 } } }
-                    }
-                }
-                HStack(alignment: .top, spacing: 24) {
                     Labelled("Pedal") {
                         ForEach([("None", 0), ("Every 2nd", 2), ("Every 3rd", 3), ("Every 4th", 4)], id: \.0) { k in
                             Chip(text: k.0, on: o.pedalEvery == k.1) { set { $0.ost.pedalEvery = k.1 } }
@@ -633,7 +630,19 @@ struct OstinatoPanel: View {
                     Labelled("Delay") {
                         ForEach(Self.delays, id: \.0) { d in Chip(text: d.0, on: p.delayTime == d.1) { set { $0.delayTime = d.1 } } }
                     }
-                    if p.delayTime > 0 {
+                }
+                Chip(text: more ? "Less" : "More", on: false) { more.toggle() }.fixedSize().accessibilityIdentifier("ostinato.more")
+                if more {
+                HStack(alignment: .top, spacing: 24) {
+                    Labelled("An accent every") {
+                        ForEach(Self.accents, id: \.0) { a in Chip(text: a.0, on: o.accents == a.1) { set { $0.ost.accents = a.1 } } }
+                    }
+                    Labelled("Octaves") {
+                        ForEach(Self.octaves, id: \.0) { a in Chip(text: a.0, on: o.octaves == a.1) { set { $0.ost.octaves = a.1 } } }
+                    }
+                }
+                if p.delayTime > 0 {
+                HStack(alignment: .top, spacing: 24) {
                         Labelled("Echoes heard") {
                             stepper("\(p.delayRepeats)", "echoes", p.delayRepeats > 1, p.delayRepeats < 4) { d in set { $0.delayRepeats += d } }
                         }
@@ -641,7 +650,7 @@ struct OstinatoPanel: View {
                             Chip(text: "Your delay", on: !p.delayMIDI) { set { $0.delayMIDI = false } }
                             Chip(text: "MIDI", on: p.delayMIDI) { set { $0.delayMIDI = true } }
                         }
-                    }
+                }
                 }
                 let harmonized = model.players.contains(where: { $0.technique == .harmony })
                 if p.delayTime > 0 || harmonized {
@@ -659,6 +668,7 @@ struct OstinatoPanel: View {
                             }
                         }
                     }
+                }
                 }
                 HStack(spacing: 8) {
                     act("Another way", "shuffle") { model.ostAnother(id, seq) }
