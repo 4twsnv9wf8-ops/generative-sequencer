@@ -171,7 +171,7 @@ Each stage can be used on its own. The stages run in order, A to D.
 
 - `apple/App/Numerus/Ensemble.swift`: `Technique`, `Player`, `EnsembleScene.json` (the scene: melody, keyboard,
   take, then each player's voices as `p<id>`; harmony as `p<id>u/m/b`), `LineUp`.
-- `ComposeModel` (ComposeView.swift): players, add / remove / line-up, `set` (written settings: the scene is written
+- `ComposeModel` (ComposeModel.swift): players, add / remove / line-up, `set` (written settings: the scene is written
   again) and `live` (channel, octave, mute, solo: at once), `sync` after each scene change (voice indices by id, live
   values applied again), `barTick` (players coming in where their source comes round), `propagate` (followers of a
   phrase take it, landing with it).

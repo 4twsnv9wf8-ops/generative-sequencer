@@ -45,7 +45,7 @@ The studies' "levels of hand" can show how far the line has moved from Home: the
 
 ## Code
 
-- **Draw with the Territory's `Brush`** (in `ComposeView.swift`), not the studies' separate copy. The audit found three Catmull–Rom and two noise implementations. They are merged during the ComposeView split, and the studies are pointed at the shared one.
+- **Draw with the shared `Brush`** (`Brush.swift`), not a separate copy. The audit found three Catmull–Rom and two noise implementations; the ComposeView split merged them into `Brush` (one `spline`, `sampled`, `through` and `path(through:)`; one `noise`, `unit` and `smooth`), and the studies draw with it. Their seeded irregularities therefore differ slightly from before the merge.
 - **Studies keep working unchanged until then.** They are not removed in audit tier 4.
 
 ## When

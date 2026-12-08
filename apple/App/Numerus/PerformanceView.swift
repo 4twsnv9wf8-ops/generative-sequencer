@@ -364,7 +364,7 @@ private struct DirectionStrip: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var c
-    @State private var dragging: Axis?
+    @State private var dragging: DirectionAxis?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -377,7 +377,7 @@ private struct DirectionStrip: View {
                 word("As written", "direction.reset") { compose.directionAsWritten(seq) }
             }
             .frame(minHeight: 44)
-            ForEach(Axis.allCases, id: \.self) { a in row(a) }
+            ForEach(DirectionAxis.allCases, id: \.self) { a in row(a) }
             HStack(spacing: 16) {
                 Text("Record a movement").font(Typeface.text(13)).foregroundStyle(c.quiet)
                 ForEach([4, 8, 16], id: \.self) { n in
@@ -402,12 +402,12 @@ private struct DirectionStrip: View {
         if let r = compose.directionRec {
             return r.start == nil ? "Recording from the next bar line" : "Recording: bar \(r.bar + 1) of \(r.bars)"
         }
-        let moving = compose.direction.lanes.compactMap { l in Axis(rawValue: l.axis).map { "\($0.name) (\(l.bars) bars)" } }
+        let moving = compose.direction.lanes.compactMap { l in DirectionAxis(rawValue: l.axis).map { "\($0.name) (\(l.bars) bars)" } }
         if !seq.state.playing && moving.isEmpty { return "Play to record a movement" }
         return moving.isEmpty ? "No movement recorded" : "Moving by itself: " + moving.joined(separator: ", ") + ". A hand on it holds it until its loop comes round."
     }
 
-    private func row(_ a: Axis) -> some View {
+    private func row(_ a: DirectionAxis) -> some View {
         let heard = a.heard(seq.state.macrosLive)
         let hand = compose.direction.value(a)
         let shown = dragging == a ? hand : heard

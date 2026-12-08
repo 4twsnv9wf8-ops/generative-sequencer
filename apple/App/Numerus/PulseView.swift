@@ -257,21 +257,14 @@ struct PulseView: View {
                 Text(pending ? "from the next bar line" : "sounding").font(Typeface.text(12, .medium))
                     .foregroundStyle(pending ? c.accent : c.quiet).accessibilityIdentifier("pulse.state")
                 HStack(spacing: 26) {
-                    word("Back", "pulse.back") { model.pulseBack(seq) }
-                    word("Undo", "pulse.undo") { model.pulseUndoEdit(seq) }.disabled(model.pulseUndo.isEmpty)
-                    word("Keep", "pulse.keep", strong: true) { model.pulseKeep() }
+                    ShellWord("Back", "pulse.back") { model.pulseBack(seq) }
+                    ShellWord("Undo", "pulse.undo") { model.pulseUndoEdit(seq) }.disabled(model.pulseUndo.isEmpty)
+                    ShellWord("Keep", "pulse.keep", strong: true) { model.pulseKeep() }
                 }
                 .padding(.top, 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .padding(.trailing, 48).padding(.bottom, 30)
         }
-    }
-    private func word(_ s: String, _ id: String, strong: Bool = false, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) {
-            Text(s.uppercased()).font(Typeface.text(14, strong ? .semibold : .medium)).tracking(3.5).foregroundStyle(strong ? c.accent : c.ink)
-                .frame(minWidth: 44, minHeight: 48).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityIdentifier(id).accessibilityLabel(s)
     }
 }

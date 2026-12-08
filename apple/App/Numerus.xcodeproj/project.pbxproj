@@ -16,6 +16,15 @@
 		A10000000000000000000021 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000021 /* SelfTest.swift */; };
 		A10000000000000000000017 /* Listening.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* Listening.swift */; };
 		A10000000000000000000060 /* PulseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000060 /* PulseView.swift */; };
+		A10000000000000000000069 /* Brush.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000069 /* Brush.swift */; };
+		A10000000000000000000061 /* ComposeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* ComposeModel.swift */; };
+		A10000000000000000000062 /* ArrangeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000062 /* ArrangeView.swift */; };
+		A10000000000000000000063 /* LineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000063 /* LineView.swift */; };
+		A10000000000000000000064 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000064 /* Controls.swift */; };
+		A10000000000000000000065 /* ScoreSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000065 /* ScoreSurface.swift */; };
+		A10000000000000000000066 /* InkStudies.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000066 /* InkStudies.swift */; };
+		A10000000000000000000067 /* FormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000067 /* FormView.swift */; };
+		A10000000000000000000068 /* TerritoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000068 /* TerritoryView.swift */; };
 		A10000000000000000000016 /* HarmonyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* HarmonyView.swift */; };
 		A10000000000000000000011 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* Theme.swift */; };
 		A10000000000000000000013 /* PerformanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* PerformanceView.swift */; };
@@ -48,6 +57,15 @@
 		A20000000000000000000021 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
 		A20000000000000000000017 /* Listening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Listening.swift; sourceTree = "<group>"; };
 		A20000000000000000000060 /* PulseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseView.swift; sourceTree = "<group>"; };
+		A20000000000000000000069 /* Brush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brush.swift; sourceTree = "<group>"; };
+		A20000000000000000000061 /* ComposeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeModel.swift; sourceTree = "<group>"; };
+		A20000000000000000000062 /* ArrangeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrangeView.swift; sourceTree = "<group>"; };
+		A20000000000000000000063 /* LineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineView.swift; sourceTree = "<group>"; };
+		A20000000000000000000064 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
+		A20000000000000000000065 /* ScoreSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreSurface.swift; sourceTree = "<group>"; };
+		A20000000000000000000066 /* InkStudies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InkStudies.swift; sourceTree = "<group>"; };
+		A20000000000000000000067 /* FormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormView.swift; sourceTree = "<group>"; };
+		A20000000000000000000068 /* TerritoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerritoryView.swift; sourceTree = "<group>"; };
 		A20000000000000000000016 /* HarmonyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarmonyView.swift; sourceTree = "<group>"; };
 		A20000000000000000000015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000011 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -158,6 +176,15 @@
 				A20000000000000000000021 /* SelfTest.swift */,
 				A20000000000000000000017 /* Listening.swift */,
 				A20000000000000000000060 /* PulseView.swift */,
+				A20000000000000000000069 /* Brush.swift */,
+				A20000000000000000000061 /* ComposeModel.swift */,
+				A20000000000000000000062 /* ArrangeView.swift */,
+				A20000000000000000000063 /* LineView.swift */,
+				A20000000000000000000064 /* Controls.swift */,
+				A20000000000000000000065 /* ScoreSurface.swift */,
+				A20000000000000000000066 /* InkStudies.swift */,
+				A20000000000000000000067 /* FormView.swift */,
+				A20000000000000000000068 /* TerritoryView.swift */,
 				A20000000000000000000043 /* PluginPreview.swift */,
 				A20000000000000000000015 /* Assets.xcassets */,
 				A20000000000000000000004 /* Info.plist */,
@@ -334,6 +361,15 @@
 				A10000000000000000000021 /* SelfTest.swift in Sources */,
 				A10000000000000000000017 /* Listening.swift in Sources */,
 				A10000000000000000000060 /* PulseView.swift in Sources */,
+				A10000000000000000000069 /* Brush.swift in Sources */,
+				A10000000000000000000061 /* ComposeModel.swift in Sources */,
+				A10000000000000000000062 /* ArrangeView.swift in Sources */,
+				A10000000000000000000063 /* LineView.swift in Sources */,
+				A10000000000000000000064 /* Controls.swift in Sources */,
+				A10000000000000000000065 /* ScoreSurface.swift in Sources */,
+				A10000000000000000000066 /* InkStudies.swift in Sources */,
+				A10000000000000000000067 /* FormView.swift in Sources */,
+				A10000000000000000000068 /* TerritoryView.swift in Sources */,
 				A10000000000000000000043 /* PluginPreview.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

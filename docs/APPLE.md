@@ -18,6 +18,23 @@ apple/App (Xcode project)     the iPad app, Numerus (SwiftUI), using GenSeqKit f
 Package.swift                 the Swift package (at the repository root, so it can reach core/)
 ```
 
+The app's Compose code, by file (`apple/App/Numerus/`):
+
+```
+ComposeModel.swift    the model: players, lanes, the piece, form, direction, wear, passages, territory
+ComposeView.swift     the Line and Arrange pages, and ComposeDriver (the ensemble's clock)
+LineView.swift        a lane, its roll and staff, phase, process and key panels
+ScoreSurface.swift    the Score surface, the phase ring, the growth field
+ArrangeView.swift     the player index, Add, a player's panel and each technique's panel
+PulseView.swift       the Pulse rings (docs/PULSE.md)
+FormView.swift        Form, sections, arrangements, the 64-bar wear view
+TerritoryView.swift   the territory, full screen (docs/TERRITORY.md)
+InkStudies.swift      the ink studies (docs/INK.md)
+Controls.swift        shared controls: Chip, Labelled, StepControl, BoxedAction, ShellWord
+Brush.swift           the one ink: seeded noise and the one Catmull–Rom spline
+Ensemble.swift        players and techniques written as a scene
+```
+
 ## Timing
 
 The real-time thread wakes every 2 ms, asking the scheduler for a real-time time-constraint policy.
