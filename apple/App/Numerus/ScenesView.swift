@@ -20,6 +20,7 @@ struct ScenesView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 StageHeading(page: .library)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18).padding(.bottom, 22)
+                QuickStart(open: compose.pieces.isEmpty).padding(.bottom, 40)
                 heading("Your pieces", "\(compose.pieces.count) piece\(compose.pieces.count == 1 ? "" : "s")", big: true)
                 HStack(alignment: .firstTextBaseline) {
                     Text(compose.pieces.isEmpty ? "Save the piece (Save…, at the top) to find it here."
@@ -144,6 +145,66 @@ struct ScenesView: View {
             Button { newName = k.name; renamingPassage = k } label: { Label("Rename…", systemImage: "pencil") }
             Button { newName = k.notes; notingPassage = k } label: { Label("Notes…", systemImage: "text.alignleft") }
             Button(role: .destructive) { compose.deletePassage(k) } label: { Label("Delete", systemImage: "trash") }
+        }
+    }
+}
+
+/// On the Library: a short guide to one piece from start to finish, with a change of harmony. Open while the
+/// Library has no pieces; a tap opens or closes it. (A full manual comes later.)
+struct QuickStart: View {
+    @Environment(\.palette) private var c
+    @State private var shown: Bool
+
+    init(open: Bool) { _shown = State(initialValue: open) }
+
+    private static let steps: [(String, String)] = [
+        ("Begin from chords",
+         "Library → New piece → From chords. Press Play: four chords sound, voiced by a Chords player."),
+        ("Write the chords",
+         "Line → Chords. Tap a chord to change it, its length, inversion or bass; + adds one after it. These chords are the piece's: every section plays them, in its own key."),
+        ("Add players",
+         "Arrange → + Add player: an Ostinato (it follows the chords' roots), a Pulse, a T-voice. The T-voice needs a line: under Its line, tap Derived from Chords."),
+        ("Keep the first arrangement",
+         "Arrange → Keep as an arrangement… and name it A."),
+        ("Change the harmony for a second",
+         "Perform → the key → choose another (say C Major). Back on Arrange, take a player out or add one, then Keep as an arrangement… as B. The same chords now sound in the new key."),
+        ("Lay out the form",
+         "Form → Add a section from: + A, + B, + A. Give each a Length and say how it goes Into the next (a cut, or over a few bars)."),
+        ("Play it",
+         "Perform → From the first. Drag along Direction to move how the players play; Keep this passage keeps a stretch you like."),
+        ("Save",
+         "Save… at the top. The piece comes back here with its chords, arrangements and form."),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { shown.toggle() } label: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Quick start").font(Typeface.title(26)).foregroundStyle(c.ink)
+                    Text("a piece that changes key, in eight steps").font(Typeface.text(14)).foregroundStyle(c.quiet).padding(.leading, 10)
+                    Spacer()
+                    Text(shown ? "Close" : "Open").font(Typeface.text(15, .medium)).foregroundStyle(c.ink)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("quickstart")
+            if shown {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, s in
+                        HStack(alignment: .firstTextBaseline, spacing: 14) {
+                            Text("\(i + 1)").font(Typeface.number(17)).foregroundStyle(c.quiet).frame(width: 22, alignment: .trailing)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(s.0).font(Typeface.text(16, .semibold)).foregroundStyle(c.ink)
+                                Text(s.1).font(Typeface.text(15)).foregroundStyle(c.ink).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.top, 12)
+                .accessibilityIdentifier("quickstart.steps")
+            }
         }
     }
 }

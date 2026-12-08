@@ -314,6 +314,15 @@ struct ArrangementsRow: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityAction(named: "Rename, replace or remove") { name = a.name; holding = a }
                     .accessibilityIdentifier("arrangement.\(a.name)")
+                // the same choices as holding it, in sight: rename, replace or remove, without playing it
+                Button { name = a.name; holding = a } label: {
+                    Text("⋯").font(Typeface.text(17)).foregroundStyle(c.quiet)
+                        .frame(minWidth: 28, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, -12)
+                .accessibilityLabel("Rename, replace or remove \(a.name)")
+                .accessibilityIdentifier("arrangement.more.\(a.name)")
             }
             Spacer()
             Button { name = model.nextArrangementName; keeping = true } label: {

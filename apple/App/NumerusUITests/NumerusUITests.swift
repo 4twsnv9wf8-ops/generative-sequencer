@@ -1624,6 +1624,26 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(arrangement("Form B").exists)
         tap("Form")
         XCTAssertTrue(app.buttons["form.section.1"].firstMatch.waitForExistence(timeout: 5), "the piece opened without its form")
+        // an arrangement removed from its ⋯, in sight (no hold); its section on Form stays
+        to("Arrange")
+        app.buttons["arrangement.more.Form B"].firstMatch.tap()
+        let remove = app.buttons.matching(NSPredicate(format: "label == 'Remove'")).firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        XCTAssertTrue(arrangement("Form B").waitForNonExistence(timeout: 5), "Form B not removed")
+        XCTAssertTrue(arrangement("Form A").exists)
+        tap("Form")
+        XCTAssertTrue(app.buttons["form.section.1"].firstMatch.waitForExistence(timeout: 5), "the section went with its arrangement")
+        // the quick start on the Library: closed while there are pieces; opens and closes
+        tap("Library")
+        let guide = app.buttons["quickstart"].firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["quickstart.steps"].exists)
+        guide.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["quickstart.steps"].firstMatch.waitForExistence(timeout: 5))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-quickstart.png"))
+        guide.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["quickstart.steps"].firstMatch.waitForNonExistence(timeout: 5))
         // leave no pieces behind
         tap("Library")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
