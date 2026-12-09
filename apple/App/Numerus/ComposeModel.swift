@@ -419,12 +419,14 @@ final class ComposeModel: ObservableObject {
     }
 
     /// The ensemble written as a scene and handed over: at the next bar line while playing, at once when stopped.
-    func rebuild(_ seq: Sequencer) {
+    /// An edit: the written chords go on from the chord they are at (D3), unless `harmonyFromStart` (a progression
+    /// begun again on purpose starts at its first chord).
+    func rebuild(_ seq: Sequencer, harmonyFromStart: Bool = false) {
         let json = ensembleJSON()
         guard json != seq.sceneJSON else { applyLive(seq); return }
         rebuilding = true
         defer { rebuilding = false; satieAgain = false }
-        if seq.state.playing { _ = seq.replace(json: json) }
+        if seq.state.playing { _ = seq.replace(json: json, harmonyInPlace: !harmonyFromStart) }
         else { _ = seq.load(json: json, keeping: true); restore(seq) }
     }
     /// After a load: every voice is given what it plays again, and what was set live.
@@ -809,7 +811,7 @@ final class ComposeModel: ObservableObject {
     /// The chords as written, changed: heard from the next bar line (the players already playing carry on). What is
     /// changed is what sounds: the piece's chords while what plays takes them (every section that takes them
     /// changes too), else what plays has of its own. Undoable.
-    func setChords(_ p: [ChordSpan]?, _ seq: Sequencer) {
+    func setChords(_ p: [ChordSpan]?, _ seq: Sequencer, fromStart: Bool = false) {
         let new = (p ?? []).isEmpty ? nil : p
         guard new != chords else { return }
         remember()
@@ -817,7 +819,7 @@ final class ComposeModel: ObservableObject {
         case nil: progression = new
         case .own?, .keyOnly?: ownChords = .own(new ?? [])                  // a progression begun here is its own
         }
-        rebuild(seq)
+        rebuild(seq, harmonyFromStart: fromStart)
     }
     private func remember() {
         progressionUndo.append(ChordsBefore(piece: progression, own: ownChords))
@@ -917,7 +919,7 @@ final class ComposeModel: ObservableObject {
     }
     /// The chords written, and a Chords player to voice them if there is none (D1: what is written is heard).
     func startChords(_ s: Starting, _ seq: Sequencer) {
-        setChords(s.chords(beatsPerBar), seq)
+        setChords(s.chords(beatsPerBar), seq, fromStart: true)        // begun again: from its first chord
         if !players.contains(where: { $0.technique == .chords }) { add(.chords, seq) }
     }
 

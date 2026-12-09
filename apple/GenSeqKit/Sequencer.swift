@@ -398,15 +398,17 @@ public final class Sequencer: ObservableObject {
     /// An edited scene in place of the playing one. Playing, it takes over at the next bar line without stopping
     /// (voices written the same play on; `section` if given, else the section playing). Stopped, it loads.
     /// A change of meter, or one while the last is still arriving, stops and starts again instead.
+    /// `harmonyInPlace`: an edit of the written chords: they go on from the chord they are at (docs/SECTION_HARMONY.md).
     @discardableResult
-    public func replace(json: String, goTo section: Int? = nil, over bars: Int = 0) -> Bool {
+    public func replace(json: String, goTo section: Int? = nil, over bars: Int = 0, harmonyInPlace: Bool = false) -> Bool {
         let was = state.playing
         if was {
-            switch change(json, section, bars) {
+            switch change(json, section, bars, harmonyInPlace) {
             case .applied: pendingChange = nil; return true
             case .busy:                                             // the last change is still arriving: this one follows it
                 guard Sequencer.checks(json) else { lastError = Sequencer.problem(json); return false }   // the queued one stays
-                pendingChange = (json, section ?? pendingChange?.section, bars)
+                // in place only if every change waiting is an edit: a section on its way begins at its first chord
+                pendingChange = (json, section ?? pendingChange?.section, bars, harmonyInPlace && (pendingChange?.inPlace ?? true))
                 sceneJSON = json
                 return true
             case .refused:                                          // another meter (stop and start again), or a bad scene
@@ -422,14 +424,17 @@ public final class Sequencer: ObservableObject {
         return true
     }
 
-    private var pendingChange: (json: String, section: Int?, bars: Int)?
+    private var pendingChange: (json: String, section: Int?, bars: Int, inPlace: Bool)?
     private enum Change { case applied, busy, refused }
 
-    private func change(_ json: String, _ section: Int?, _ bars: Int = 0) -> Change {
+    private func change(_ json: String, _ section: Int?, _ bars: Int = 0, _ inPlace: Bool = false) -> Change {
         if arriving != nil { return .busy }                         // the last one is not seen playing yet
         let before = voices.map(\.id)
         var err = [CChar](repeating: 0, count: 512)
-        guard gs_host_change_json_over(host, json, Int32(section ?? -1), Int32(max(0, bars)), &err, Int32(err.count)) == 1 else {
+        let ok = inPlace && section == nil && bars <= 0
+            ? gs_host_edit_json(host, json, &err, Int32(err.count))
+            : gs_host_change_json_over(host, json, Int32(section ?? -1), Int32(max(0, bars)), &err, Int32(err.count))
+        guard ok == 1 else {
             return String(cString: err).contains("still arriving") ? .busy : .refused
         }
         sceneJSON = json
@@ -804,7 +809,7 @@ public final class Sequencer: ObservableObject {
         if let p = pendingChange {
             if !next.playing { pendingChange = nil; _ = load(json: p.json, keeping: true) }
             else {
-                switch change(p.json, p.section, p.bars) {
+                switch change(p.json, p.section, p.bars, p.inPlace) {
                 case .applied: pendingChange = nil
                 case .busy: break
                 case .refused:                                      // another meter: stop and start again

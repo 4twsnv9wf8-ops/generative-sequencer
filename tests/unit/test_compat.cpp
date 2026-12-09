@@ -238,6 +238,12 @@ struct Player {
     }
     // a chord edit, as the app makes one (rebuild): the scene alone
     void edit(const std::vector<std::string>& tape) { hand(tape[0].substr(5)); }
+    // a chord edit with D3: the written chords go on from where they are
+    void editInPlace(const std::string& json) {
+        char err[256] = {};
+        CHECK(gs_host_edit_json(h, json.c_str(), err, sizeof err) == 1);
+        to(std::floor(static_cast<double>(ns - kT0) / bar) + 1.05);
+    }
     std::vector<Note> notes(int ch, double from, double to_, bool offs = false) const {
         std::vector<Note> v;
         for (const auto& m : out) {
@@ -343,4 +349,49 @@ TEST_CASE("section harmony: a section of one chord over the tonic holds it; A co
     CHECK_EQ(p.lowest(2, 16) % 12, 5);                                 // VI (F)
     CHECK_EQ(p.lowest(2, 18) % 12, 2);                                 // iv (D)
     CHECK(!p.notes(1, 6, 20).empty());                                 // the melody went on throughout
+}
+
+namespace {
+std::string replaced(std::string s, const std::string& a, const std::string& b) {
+    const auto k = s.find(a);
+    CHECK(k != std::string::npos);
+    if (k != std::string::npos) s.replace(k, a.size(), b);
+    return s;
+}
+}  // namespace
+
+TEST_CASE("section harmony (D3): a chord edited while the progression plays leaves it where it is") {
+    const auto A = tapeOf("10-sections-1");
+    const std::string a = A[0].substr(5);
+    const std::string vToVII = replaced(a, R"({"chord":"5","duration":"8 beats"})", R"({"chord":"7","duration":"8 beats"})");
+    Player same(A), kept(A), restarted(A);
+    same.to(12);
+    kept.to(4.5); kept.editInPlace(vToVII); kept.to(12);              // during iv (bars 4–5): its last chord made VII
+    restarted.to(4.5); restarted.edit({"load " + vToVII}); restarted.to(12);   // the same scene handed over as a new one
+    CHECK_EQ(kept.lowest(2, 5), 128);                                  // iv goes on: nothing struck at the edit
+    CHECK_EQ(kept.lowest(2, 6) % 12, 7);                               // then the edited chord, VII (G), in its place
+    CHECK_EQ(kept.lowest(2, 8) % 12, 9);                               // and round to i
+    CHECK_EQ(restarted.lowest(2, 5) % 12, 9);                          // without D3: from the first chord at the bar line
+    for (int ch : {1, 3, 4, 15}) {                                     // every line where it was
+        CHECK(!same.notes(ch, 4, 12).empty());
+        CHECK(times(same.notes(ch, 4, 12)) == times(kept.notes(ch, 4, 12)));
+    }
+}
+
+TEST_CASE("section harmony (D3): a chord shortened past where it has reached gives way to the next at the bar line") {
+    const auto A = tapeOf("10-sections-1");
+    const std::string shorter = replaced(A[0].substr(5), R"({"chord":"4","duration":"8 beats"})", R"({"chord":"4","duration":"4 beats"})");
+    Player p(A);
+    p.to(4.5); p.editInPlace(shorter); p.to(11);                      // iv began at bar 4; one bar now, so over at 5
+    CHECK_EQ(p.lowest(2, 5) % 12, 4);                                  // v (E) at once, at the bar line
+    CHECK_EQ(p.lowest(2, 7) % 12, 9);                                  // i two bars on
+    CHECK_EQ(p.lowest(2, 9) % 12, 5);                                  // then VI (i keeps its two bars)
+}
+
+TEST_CASE("section harmony (D3): a section with chords of its own still begins at its first chord") {
+    const auto A = tapeOf("10-sections-1"), B = tapeOf("10-sections-2");
+    Player p(A);
+    p.to(4.5); p.section(B); p.to(8);                                  // B lands at bar 5, mid A's iv
+    CHECK_EQ(p.lowest(2, 5) % 12, 9);                                  // i, B's first
+    CHECK_EQ(p.lowest(2, 7) % 12, 7);                                  // VII
 }

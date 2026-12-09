@@ -93,3 +93,10 @@ Both are left until the four simple ways have been lived with.
 
 A section can be developed away from what it was written with, without touching the arrangement it came from:
 see docs/TERRITORY.md. On Form, each row has **Enter its territory**, the departure glyph, and **Hear it in context**.
+
+## Chords at a section
+
+A section plays the chords its arrangement had when kept: the piece's chords (the default, and every earlier piece),
+its own, or none (the key alone). A section with other chords begins them at its first chord, at the switch point. A
+Chords player set the same way in both holds the tones the chords share through the boundary. A live edit of the
+chords keeps the progression's place. Details, tests and limits: `docs/SECTION_HARMONY.md`.

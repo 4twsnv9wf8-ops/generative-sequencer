@@ -10,7 +10,7 @@ control (tempo, meter, key, chords, solo and mute, directing processes, Record, 
 sections), and every page marks whether anything drifts or all holds; Form puts the piece's arrangements in order as sections, each with its key, tempo,
 meter, length and way into the next (a cut, or a transition over bars) (docs/UNIFIED.md, "Form and sections"). The
 ensemble's clock runs under every page. The engine and scene format are unchanged; the host's scene change takes a
-transition length (`EngineHost::change`, `gs_host_change_json_over`). Checkpoints: `checkpoint-before-collaborative`
+transition length (`EngineHost::change`, `gs_host_change_json_over`; live edits in place: `gs_host_edit_json`). Checkpoints: `checkpoint-before-collaborative`
 (before the new direction), `checkpoint-before-pruning` (before the first removals), `checkpoint-before-stages`
 (before the stages), `checkpoint-before-form` (before Form), `checkpoint-before-lines` (before Line chose whose
 line, Satie and Markov players, and the drifting/holding marks), `checkpoint-before-levels` (before material,

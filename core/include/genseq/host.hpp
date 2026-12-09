@@ -31,7 +31,8 @@ public:
     // Stopped, it is a load. Refused if a change is still arriving. With `bars` > 0 it is a transition over that
     // many bars from the next bar line (voices leaving fade out, voices arriving fade in, the structure changing
     // halfway); another meter is always a cut at the bar line, the music from its start.
-    bool change(const SceneConfig& scene, int formSection, std::string* error, int bars = 0);
+    // `harmonyInPlace`: an edit of the written chords: the progression goes on from where it is (D3).
+    bool change(const SceneConfig& scene, int formSection, std::string* error, int bars = 0, bool harmonyInPlace = false);
     const std::string& sceneName() const { return name_; }
     int voiceCount() const { return static_cast<int>(ids_.size()); }
     const std::string& voiceName(int i) const { return names_[static_cast<std::size_t>(i)]; }

@@ -2291,7 +2291,27 @@ void Engine::txAdopt(MusicalTime t, bool sideEffects) {
     binds_ = n.binds_;
     occOn_ = occOn_ || n.occOn_;
     const bool keyKept = tx_.formSection < 0 && n.scene_.keyHash == scene_.keyHash;   // (scenes swapped above)
-    if (!keyKept) {
+    // An edit of the written chords (D3, docs/SECTION_HARMONY.md): with a progression in both, in the same key, the
+    // progression goes on from the chord it is at, begun when it began; its length as now written says when it ends
+    // (already over: the next chord now). What is set live (a hold, tension, rate) stays. Anything else, a section
+    // with chords of its own included, starts the target's harmony from its first chord, as before.
+    const HarmonyConfig& nh = scene_.harmony;
+    const HarmonyConfig& oh = n.scene_.harmony;
+    const bool carry = !keyKept && tx_.harmonyInPlace && nh.mode == HarmonyConfig::Mode::Progression &&
+                       oh.mode == HarmonyConfig::Mode::Progression && !nh.items.empty() && !oh.items.empty() &&
+                       n.hstate_.baseTonic == hstate_.baseTonic && n.hstate_.baseScaleIndex == hstate_.baseScaleIndex;
+    if (carry) {
+        HarmonyState h = hstate_;
+        if (h.index >= static_cast<int>(nh.items.size())) h.index = 0;   // its place gone: the first chord
+        h.chordDur = harmonyTakeDuration(nh, h, barLen_);
+        if (h.chordStart + h.chordDur <= t) {
+            progressionStep(nh, h);
+            h.chordStart = t;
+            h.chordDur = harmonyTakeDuration(nh, h, barLen_);
+        }
+        h.next = h.hold ? kNever : h.chordStart + h.chordDur;
+        hstate_ = h;
+    } else if (!keyKept) {
         hstate_ = n.hstate_;
         if (hstate_.next != kNever) hstate_.next += t;
         hstate_.chordStart += t;

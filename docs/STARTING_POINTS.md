@@ -387,8 +387,8 @@ Seven-note behaviour stays as it is. In a scale of another size, chords are buil
   - its place (move it earlier or later, or remove it).
 
   "+" adds a chord after the selected one. There is also Undo, "Begin again from" a starting progression, and "No
-  chords". Each edit can be undone and rebuilds the scene, so the progression starts again from its first chord at
-  the next bar line.
+  chords". Each edit can be undone and is heard in place: the progression keeps its position (`docs/SECTION_HARMONY.md` §14).
+  "Begin again from" starts at its first chord.
 - **Chords player** (Arrange, first in Add): voice-leads the written progression with the chords engine. Settings:
   3–6 voices, spacing, common tones held, struck once a bar or on a pattern, and "Another voicing", which shifts the
   register. Its panel says how many chords there are and links back to the Chords surface.
@@ -409,7 +409,7 @@ Seven-note behaviour stays as it is. In a scale of another size, chords are buil
   refused with a message, rather than failing in the engine.
 
 Known limits, for hands-on evaluation:
-- Editing a chord restarts the progression from chord 1 at the next bar line.
+- Editing a chord keeps the progression in place only within the same key; a section with other chords begins at its first.
 - Over a borrowed chord, a derived line uses the nearest diatonic chord tones.
 - A Chords player is offered as a "Follows" source for a T-voice. It should not be.
 - Perform's strip does not show which written chord is sounding.

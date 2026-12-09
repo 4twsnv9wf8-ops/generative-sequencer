@@ -150,6 +150,10 @@ unsigned char* gs_host_record_smf(gs_host* h, int* length);
 int gs_host_change_json(gs_host* h, const char* json, int form_section, char* err, int len);
 /* The same, as a transition over `bars` bars from the next bar line (0: at once). Another meter is a cut. */
 int gs_host_change_json_over(gs_host* h, const char* json, int form_section, int bars, char* err, int len);
+/* An edit of the scene playing (as change_json with form_section -1, at the next bar line), in which the written
+   chords go on from the chord they are at rather than from their first: for a chord edited while it plays
+   (docs/SECTION_HARMONY.md, D3). A section with chords of its own is a change_json: it begins at its first. */
+int gs_host_edit_json(gs_host* h, const char* json, char* err, int len);
 int gs_host_load_file(gs_host* h, const char* path, char* err, int err_len);
 const char* gs_host_scene_name(const gs_host* h);
 int gs_host_voice_count(const gs_host* h);

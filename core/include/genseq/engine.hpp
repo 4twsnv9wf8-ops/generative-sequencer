@@ -353,6 +353,8 @@ struct TransitionConfig {
     enum class Curve : uint8_t { Linear, Smooth } curve = Curve::Smooth;
     int formSection = 0;             // where the target's form starts at the switch; −1: stays in the section
                                      // playing, at its place in it (an edit to the scene, not a new scene)
+    bool harmonyInPlace = false;     // an edit of the written chords (docs/SECTION_HARMONY.md, D3): with a progression
+                                     // in both, in the same key, it goes on from the chord it is at, not its first
 };
 
 struct EngineAccess;   // serialization (scene.cpp)

@@ -1,6 +1,6 @@
 # Harmony by section: review before building
 
-Status: review. Nothing here is built yet.
+Status: D1, D2 and D3 built (§14). §1–§13 are the review as approved.
 
 ## 1. The request
 
@@ -204,3 +204,127 @@ Harmonic material should develop the way the line does: varied, simplified (fewe
 that mirror the phrase operations (`STARTING_POINTS.md` §13), a harmonic territory beside the melodic one, and
 direction axes that act on harmony. None of it is designed here. The ownership above is meant to leave room for it:
 a section's own chords could later be produced by an operation on the piece's chords instead of written by hand.
+
+## 14. As built
+
+### D1 and D2: whose chords
+
+- **Data.** `Saved.chords: OwnChords?` (Ensemble.swift: `.own([ChordSpan])` or `.keyOnly`). Nil means the piece's
+  chords, which is what every earlier file decodes to. What plays has one (`ComposeModel.ownChords`).
+  - `keepArrangement` and "Take what plays now" keep it with the arrangement or section, as they keep its key.
+  - `bring` brings it back with the arrangement or section.
+  - A passage keeps it with the rest.
+  - `chords` is what sounds, and is what `ensembleJSON` writes.
+  - The piece's `progression` is never changed by a section.
+  - The copies of the piece's chords that arrangements carried since the chords commit are cleared on keeping
+    (`strip`), and never read.
+- **Chords surface (Line).** Three choices sit above the chords:
+  - **The piece's chords.** The note under the choices reads, in full and in ink: "You are editing the piece's chords,
+    its reference harmony. An edit is heard in every section and arrangement that takes them", followed by their
+    names.
+  - **Own chords here.** An immediate copy of what sounds, so nothing heard changes. The note says the piece's chords
+    are untouched, and how to keep the own chords (Keep as an arrangement…, or Take what plays now).
+  - **No chords here.** The key alone.
+
+  Every choice and every edit can be undone. Undo is cleared when a section or arrangement is brought in.
+- **Form and Arrange.** Each section says "the piece's chords", "its own chords (n)" or "no chords"
+  (`form.chords.<i>`). The arrangement dialog says the same.
+- **Harmonize** says what it does under its chords: "Its own chords, read from the melody: it does not follow the
+  chords written on Line." When written chords are present it adds, in ink, that two harmonies sound together.
+
+### D3: live edits keep their place; a section begins at its start
+
+- **Engine.** A new flag, `TransitionConfig.harmonyInPlace`, passed through `EngineHost::change(…, harmonyInPlace)`
+  and the new `gs_host_edit_json`. It applies when the change is an edit of the scene playing, both scenes have a
+  progression, and both are in the same key. In that case `txAdopt` keeps the harmony state, hold, tension and rate
+  included, and:
+  - keeps the chord index (the first chord if that index is gone);
+  - keeps when that chord began, and lets its new length decide when it ends;
+  - moves to the next chord at once if the edited chord is already over.
+
+  Without the flag nothing changed: a different progression starts at its first chord at the switch point.
+- **App.**
+  - `rebuild`, the path of every live edit, sends edits with the flag. This covers editing a chord, its length,
+    inversion or bass, adding, removing or moving one, and the three choices of whose chords.
+  - "Begin again from…" sends without the flag, so the progression it starts begins at its first chord.
+  - A section or arrangement brought in (`bring`) sends without the flag, so it begins at its first chord.
+  - In `Sequencer`, a change waiting behind another stays in place only if every change waiting is an edit.
+
+### Tests
+
+- **Compatibility.** The nine kept pieces make byte-identical engine calls (`tools/check-fixtures.sh`, "fixtures:
+  same"), and their 27 MIDI hashes over 64 bars are unchanged (`test_compat`).
+- **New fixture.** `10-sections`: A takes the piece's chords (i VI iv v); B has its own (i VII); C has one chord
+  over the tonic; then A again. Four new hashes (A and A again hash the same).
+- **Core tests.** In `test_compat.cpp`, on the app's own scenes and calls, played as the app plays a section change
+  or a live edit:
+  - a section with other chords brings them from its first chord, at the bar line;
+  - tones the chords share (A and C, from VI into i) are held through the boundary, neither released nor struck
+    again;
+  - compared with the same section change with unchanged chords, other chords change no rhythm. The melody, the
+    phasing voice, the Ostinato and the Pulse play note-on times that are identical. The Pulse and the Ostinato take
+    the new roots;
+  - a live chord edit leaves every line exactly where it was, melody pitches included;
+  - a section of one chord over the tonic sounds nothing else in the Chords player, and the Pulse stays on its root.
+    A comes back from the piece's first chord;
+  - D3: a chord edited during an earlier chord is heard in its place, and without the flag the progression restarts;
+  - D3: a chord shortened past where it has reached gives way to the next at the bar line;
+  - D3: a section with chords of its own still begins at its first chord.
+- **UI test.** `testSectionChords`:
+  - the piece's chords are said to reach "A";
+  - own chords for B, with one chord removed;
+  - the piece's chords are back, untouched;
+  - "No chords" for C;
+  - Form says whose chords each section plays;
+  - B, brought back, has its own three chords.
+
+### Found while testing (not changed: needs a decision)
+
+**A section's arrival starts the lines again, one bar in.** When a section arrives while playing, `bring` marks the
+arrival (`meterChanged`), and `sync` then calls `restore`. That sends every line again "at the next bar", for the
+melody, the phase voice, derived players and the Ostinato. So a line identical in both sections plays its first bar
+again one bar into the new section, and the Ostinato restarts its cycles there. This happens with or without chords,
+and has done since sections were built. The Pulse and the Chords player are not affected. The tests above compare
+against the same section change, so they measure only what the chords do.
+
+A fix:
+- send a line unchanged across the boundary in place, or not at all;
+- send a changed line from its start, at the arrival itself.
+
+This changes how every existing piece plays through its form, so it is left for your decision. (It does not touch
+the compatibility hashes, which play each section from a fresh load.)
+
+### Limits
+
+- **The same progression carries on across a boundary.** A section whose progression and key are the same as the one
+  before (A straight into A) carries on mid-progression; only different chords begin at their first. To always begin
+  at the first chord would need a "begin again on arrival" flag.
+- **D3 applies only in the same key.** An edit that also changes the key starts the chords at their first chord. Key
+  changes do not go through this path today.
+- **Own chords made during a section belong to what plays.** They are kept only by Keep as an arrangement… or Take
+  what plays now. The form then moves to the next section, and own chords not kept are gone with it, as any other
+  edit is.
+- **Undo is cleared when a section or arrangement is brought in.**
+- **Harmonize still makes its own reading next to written chords.** It now says so; nothing else changed.
+
+## 15. Future work (recorded, not designed)
+
+**Three relations of a harmony player to the harmony.** Harmonize does only one of these today: (b), generating
+harmony from the melody. The other two would be explicit choices:
+- **(a) Following the written harmony:** voicing the written chords against the melody.
+- **(b) Generating harmony from the melody:** today's behaviour.
+- **(c) Superimposing an independent harmonic interpretation, deliberately:** a reading meant to sound against the
+  written chords, and said to be one.
+
+**Harmonic rhythm as material.** These should become compositional operations like the line's, at the level of a
+section's chords and over a whole form:
+- changing durations;
+- suspending a harmony (holding a chord through what would follow);
+- accelerating or slowing harmonic movement;
+- redistributing harmonic time across a progression.
+
+The engine already has a live rate (`ratePermille`) and a hold. D3 keeps the progression's place through edits,
+which these operations would rely on.
+
+**Harmonic development** (§13) stays as recorded: development, simplification, expansion, departure and return, a
+harmonic territory, and direction acting on harmony.
