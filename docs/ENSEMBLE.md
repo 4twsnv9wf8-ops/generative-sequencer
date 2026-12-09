@@ -293,7 +293,7 @@ independent material; channels are given 1, 2, 3 … in order of adding.
   has no seed and does not lean. UI: `testVocabulary`.
 - **Starting from chords or a pulse.** A piece can begin from a line, from chords or from a pulse. Written chords
   are edited on Line's Chords surface. The Chords player voice-leads them, and up to four Pulse players can run
-  together. Players that need a line wait for one, or derive one from the chords. Details and limits are in
+  together, with up to four Drift players (`DRIFT.md`). Players that need a line wait for one, or derive one from the chords. Details and limits are in
   `STARTING_POINTS.md` §15a. UI: `testChordsPiece`, `testPulse`.
 
 ## 10. Decisions for you (answered)

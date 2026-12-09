@@ -408,6 +408,19 @@ def art_i_ostinato():
     return s
 
 
+def art_i_drift():
+    s = icon()
+    # three orbits, each with its sounding arc heavy at its own place, and a body on it
+    for j, (r, a0, a1) in enumerate([(23, -0.15, 0.08), (16, 0.35, 0.52), (9, 0.62, 0.9)]):
+        s.circle(40, 28, r, w=0.5, seed=470 + j, color=QUIET, wobble=0.3)
+        pts = [(40 + r * math.cos(2 * math.pi * (a0 + (a1 - a0) * t / 12) - math.pi / 2),
+                28 + r * math.sin(2 * math.pi * (a0 + (a1 - a0) * t / 12) - math.pi / 2)) for t in range(13)]
+        s.stroke(pts, w=2.2, seed=474 + j, taper=0.1)
+        b = a0 + (a1 - a0) * (0.4 + 0.2 * j)
+        s.dot(40 + r * math.cos(2 * math.pi * b - math.pi / 2), 28 + r * math.sin(2 * math.pi * b - math.pi / 2), 2.4, seed=478 + j)
+    return s
+
+
 def art_i_pulse():
     s = icon()
     for j, (r, k, n) in enumerate([(22, 3, 8), (14, 2, 5)]):

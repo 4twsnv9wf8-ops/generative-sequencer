@@ -13,7 +13,7 @@ place it is changed. It sits beside Controls and Touch; nothing they do was remo
 - Solid: established. Outlines: proposed (a Try in progress) or anticipated (a pending change).
 - Faint: the version before the last change.
 - Vermilion: active intervention — the candidate, the play position, the cycle's point.
-- Other voices (off by default): other lanes and phase copies as secondary lines, fine rings where onsets coincide.
+- Other voices (off by default): other lanes and phase copies as secondary lines, fine rings where onsets coincide; the chords written on Line as faint stacks of root, third and fifth, each as long as it lasts, with its numeral above.
 - The ring at the right is the cycle: one fine inner ring per repetition heard.
 
 ## Manipulating it

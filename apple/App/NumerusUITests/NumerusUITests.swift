@@ -521,8 +521,12 @@ final class NumerusUITests: XCTestCase {
             return
         }
         let more = NSPredicate { _, _ in players.count > before }
+        // a long panel can scroll the players out of view: back to the top before counting again
+        if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: more, object: nil)], timeout: 3) != .completed {
+            for _ in 0..<3 { app.swipeDown() }
+        }
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: more, object: nil)], timeout: 5), .completed,
-                       "\(name) did not join")
+                       "\(name) did not join: \(app.staticTexts["ensemble.noRoom"].firstMatch.exists ? app.staticTexts["ensemble.noRoom"].firstMatch.label : "no message")")
     }
 
     /// The ensemble: players added, set live, removed; a line-up; the performance recorded and exported.
@@ -718,6 +722,121 @@ final class NumerusUITests: XCTestCase {
         summary.tap()                                                      // to Perform, where it is directed
         XCTAssertTrue(button("Perform").isSelected)
         tap("Stop")
+    }
+
+    /// A Pulse's notes: which note one tone plays, which chord tone the harmony gives, and a cycle of its own notes;
+    /// and a piece begun from a pulse opens on Arrange with its own notes to change.
+    func testPulseNotes() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Pulse")
+        XCTAssertTrue(app.staticTexts["pulse.summary"].firstMatch.waitForExistence(timeout: 5), "no Pulse settings")
+        let tone = app.buttons["pulse.tone.4"].firstMatch
+        XCTAssertTrue(tone.waitForExistence(timeout: 3), "no choice of note for one tone")
+        XCTAssertTrue(app.buttons["pulse.tone.0"].firstMatch.isSelected, "one tone is not the tonic to begin with")
+        tone.tap()
+        XCTAssertTrue(tone.isSelected)
+        app.buttons["pulse.plays.2"].firstMatch.tap()
+        let third = app.buttons["pulse.chordtone.1"].firstMatch
+        XCTAssertTrue(third.waitForExistence(timeout: 3), "no choice of chord tone")
+        third.tap()
+        XCTAssertTrue(third.isSelected)
+        app.buttons["pulse.plays.3"].firstMatch.tap()
+        let first = app.buttons["pulse.note.0"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 3), "no notes of its own")
+        XCTAssertTrue(first.label.hasPrefix("1 "), first.label)
+        app.buttons["pulse.add.2"].firstMatch.tap()
+        app.buttons["pulse.add.4"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["pulse.note.2"].firstMatch.waitForExistence(timeout: 3), "a note added did not join the cycle")
+        first.tap()                                                         // the first taken out: 3 and 5 are left
+        XCTAssertTrue(app.buttons["pulse.note.2"].firstMatch.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["pulse.note.0"].firstMatch.label.hasPrefix("3 "), app.buttons["pulse.note.0"].firstMatch.label)
+        sleep(2)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, app.staticTexts["compose.error"].firstMatch.label)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-pulse-notes.png"))
+        // from a pulse: Arrange, its own notes
+        tap("Stop")
+        tap("Library")
+        app.buttons["library.new"].firstMatch.tap()
+        tap("From a pulse")
+        XCTAssertTrue(app.staticTexts["pulse.summary"].firstMatch.waitForExistence(timeout: 5), "a piece from a pulse did not open on its Pulse")
+        XCTAssertTrue(app.buttons["pulse.plays.3"].firstMatch.isSelected, "a piece from a pulse does not play notes of its own")
+        XCTAssertTrue(app.buttons["pulse.note.3"].firstMatch.exists, "not the four notes it begins with")
+    }
+
+    /// Drift: elements that return at their own periods. What each sounds and how often, on Arrange; on the orbits,
+    /// a drag along an orbit moves where it sounds, Undo takes it back, Keep keeps it, Back lets it go.
+    func testDrift() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Drift")
+        let summary = app.staticTexts["drift.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "no Drift settings")
+        XCTAssertTrue(summary.label.contains("every") && summary.label.contains("together again"), summary.label)
+        app.buttons["drift.note.4"].firstMatch.tap()                        // the fifth with the tonic: an interval
+        expectation(for: NSPredicate(format: "label CONTAINS '+'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 3)
+        let period = app.buttons["drift.period.0"].firstMatch
+        period.tap()
+        XCTAssertTrue(period.isSelected)
+        app.buttons["drift.period.5"].firstMatch.tap()
+        app.buttons["drift.at.0"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["drift.at.0"].firstMatch.isSelected)
+        tap("The orbits")
+        let orbit = app.descendants(matching: .any)["drift.orbit.0"].firstMatch
+        let centre = app.descendants(matching: .any)["drift.centre"].firstMatch
+        let line = app.staticTexts["drift.line.0"].firstMatch
+        XCTAssertTrue(orbit.waitForExistence(timeout: 5), "no orbits")
+        XCTAssertTrue(line.label.contains("at 0.0 s"), line.label)
+        // a drag along the first orbit, from its bottom a tenth of the way round
+        func drag() {
+            let o = app.coordinate(withNormalizedOffset: .zero)
+            let c = CGPoint(x: centre.frame.midX, y: centre.frame.midY)
+            let r = Double(c.y - orbit.frame.midY)
+            func at(_ f: Double) -> XCUICoordinate {
+                let a = f * 2 * .pi - .pi / 2
+                return o.withOffset(CGVector(dx: Double(c.x) + r * cos(a), dy: Double(c.y) + r * sin(a)))
+            }
+            at(0.5).press(forDuration: 0.05, thenDragTo: at(0.6), withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        drag()
+        expectation(for: NSPredicate(format: "NOT (label CONTAINS 'at 0.0 s')"), evaluatedWith: line)
+        waitForExpectations(timeout: 3)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-drift-orbits.png"))
+        app.buttons["drift.undo"].firstMatch.tap()
+        expectation(for: NSPredicate(format: "label CONTAINS 'at 0.0 s'"), evaluatedWith: line)
+        waitForExpectations(timeout: 3)
+        drag()
+        expectation(for: NSPredicate(format: "NOT (label CONTAINS 'at 0.0 s')"), evaluatedWith: line)
+        waitForExpectations(timeout: 3)
+        app.buttons["drift.keep"].firstMatch.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["drift.at.0"].firstMatch.isSelected, "the place moved on the orbits was not kept")
+        // Back lets go of what was tried
+        app.buttons["drift.at.0"].firstMatch.tap()
+        tap("The orbits")
+        XCTAssertTrue(orbit.waitForExistence(timeout: 5))
+        drag()
+        expectation(for: NSPredicate(format: "NOT (label CONTAINS 'at 0.0 s')"), evaluatedWith: line)
+        waitForExpectations(timeout: 3)
+        app.buttons["drift.back"].firstMatch.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["drift.at.0"].firstMatch.isSelected, "Back kept the place tried")
+        app.buttons["drift.add"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["drift.element.3"].firstMatch.waitForExistence(timeout: 3), "no fourth element")
+        sleep(2)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, app.staticTexts["compose.error"].firstMatch.label)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-drift.png"))
     }
 
     /// The Pulse surface: a tap on a ring moves it to the next division; a stroke round it draws its breath; Undo

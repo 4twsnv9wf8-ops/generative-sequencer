@@ -305,13 +305,15 @@ final class ComposeModel: ObservableObject {
     @Published var noRoom: String?
     func add(_ t: Technique, _ seq: Sequencer, rebuild: Bool = true, _ configure: (inout Player) -> Void = { _ in }) {
         guard players.count < Self.maxPlayers else { return }
-        let freePulse = Pulse.reservedIds.first { id in !players.contains { $0.id == id } }
-        if t == .pulse && freePulse == nil { noRoom = "Four Pulse players at most."; return }
+        // a Pulse or a Drift takes an id kept for it, so it is the same player in every section
+        let kept: ClosedRange<Int>? = t == .pulse ? Pulse.reservedIds : t == .drift ? Drift.reservedIds : nil
+        let free = kept.flatMap { r in r.first { id in !players.contains { $0.id == id } } }
+        if kept != nil && free == nil { noRoom = "Four \(t.name) players at most."; return }
         let used = Set(players.map(\.channel))
-        // a Pulse takes its channel from the top, away from the channels arrangements give their players
-        let ch = (t == .pulse ? Array((1...15).reversed()) : Array(1...15)).first { !used.contains($0) } ?? 15
+        // a Pulse or a Drift takes its channel from the top, away from the channels arrangements give their players
+        let ch = (kept != nil ? Array((1...15).reversed()) : Array(1...15)).first { !used.contains($0) } ?? 15
         let same = players.filter { $0.technique == t }.count
-        let pid = t == .pulse ? freePulse ?? nextId : nextId
+        let pid = free ?? nextId
         var p = Player(id: pid, technique: t, name: same == 0 ? t.name : "\(t.name) \(same + 1)", channel: ch, writtenChannel: ch)
         if same > 0 && t != .canon { p.octave = [0, 1, -1, 2, -2][same % 5] }   // not on top of the one already there
         if t == .tvoice && same == 1 { p.octave = 0; p.tint = 1 }
@@ -711,6 +713,7 @@ final class ComposeModel: ObservableObject {
             wear = nil
             territoryOpen = nil; territoryEntry = nil; territoryUndo = []; loopSection = nil
             pulseOpen = nil; pulseEntry = nil; pulseUndo = []; pulseLands = [:]
+            driftOpen = nil; driftEntry = nil; driftUndo = []; driftLands = [:]
             lineLane = 0
             livedBars = [:]
             lineChanging = []
@@ -768,6 +771,11 @@ final class ComposeModel: ObservableObject {
     var pulseEntry: [PulseLayer]?
     @Published var pulseUndo: [[PulseLayer]] = []
     var pulseLands: [Int: Double] = [:]
+    @Published var driftOpen: Int?
+    var driftEntry: [DriftElement]?
+    @Published var driftUndo: [[DriftElement]] = []
+    /// For an element changed while playing: the beat at which the change is written (the next bar line).
+    @Published var driftLands: [Int: Double] = [:]
     var contextAsk = 0                   // the latest "Hear it in context", so an earlier one waiting to restart gives way
     var territoryEntry: Section?
     @Published var territoryUndo: [[Int]] = []
@@ -857,7 +865,11 @@ final class ComposeModel: ObservableObject {
     func newPiece(_ app: AppModel, from start: Start = .line) {
         var second = Player(id: 1, technique: .tvoice, name: "T-voice", channel: 2, writtenChannel: 2)
         if start == .chords { second = Player(id: 1, technique: .chords, name: "Chords", channel: 2, writtenChannel: 2) }
-        if start == .pulse { second = Player(id: Pulse.reservedId, technique: .pulse, name: "Pulse", channel: 15, writtenChannel: 15) }
+        if start == .pulse {                                                  // its own notes, to be changed on Arrange
+            second = Player(id: Pulse.reservedId, technique: .pulse, name: "Pulse", channel: 15, writtenChannel: 15)
+            var l = PulseLayer(); l.pitches = 3; l.notes = [0, 2, 4, 2]
+            second.pulseLayers = [l]
+        }
         var fresh = Saved(players: [Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0), second],
                           lanes: [Lane(player: 0, voice: V.phrase, kind: .motif)], nextId: 2, selected: second.id, keyMoves: false,
                           keyRate: 8, keyMotion: KeyMotion.Settings(), tempo: 80, keyPedal: 0, piece: nil, beats: 4, tonic: 9,
@@ -867,7 +879,7 @@ final class ComposeModel: ObservableObject {
         piece = nil
         lineLane = 0
         ready = false
-        app.page = .line
+        app.page = start == .pulse ? .arrange : .line                       // a pulse's notes are chosen on Arrange
         prepare(app)
     }
     // --- the chords written on Line ------------------------------------------------------------------------------
@@ -1798,6 +1810,14 @@ final class ComposeModel: ObservableObject {
             if (try? Score.musicXML(parts, tonic: s.tonic, scale: s.scale, bpm: s.bpm).write(to: xml, atomically: true, encoding: .utf8)) != nil { out.append(xml) }
             if (try? Score.midiFile(parts, tonic: s.tonic, scale: s.scale, bpm: s.bpm).write(to: mid)) != nil { out.append(mid) }
         }
+        // every part, as the engine plays it from the start (chords, pulses, drifts and the rest that have no phrase
+        // of their own): only while stopped, as the score on Form
+        if !s.playing, players.contains(where: { audible($0) && !$0.technique.holdsPhrase && $0.technique != .ostinato && $0.technique != .harmony }),
+           let (sections, ps) = scoreMaterial(seq, current: true),
+           case .success(let xml) = Score.fullScore(sections: sections, parts: ps) {
+            let f = dir.appendingPathComponent("Numerus \(stamp) every part.musicxml")
+            if (try? xml.write(to: f, atomically: true, encoding: .utf8)) != nil { out.append(f) }
+        }
         if let rec = seq.recordingMIDI() {
             let f = dir.appendingPathComponent("Numerus \(stamp) performance.mid")
             if (try? rec.write(to: f)) != nil { out.append(f) }
@@ -1844,7 +1864,8 @@ final class ComposeModel: ObservableObject {
     /// Each section's material for the score: what it gives the engine from its start (its tape), its bars, and a
     /// name for each channel heard. Only while stopped: each section is set in turn, then the piece is put back as
     /// it was, undo histories included.
-    private func scoreMaterial(_ seq: Sequencer) -> (sections: [(name: String, tape: String, bars: Int)], parts: [(channel: Int, name: String)])? {
+    /// `current`: what plays now alone, for as many bars as its longest Drift period (8 at least, 64 at most).
+    private func scoreMaterial(_ seq: Sequencer, current: Bool = false) -> (sections: [(name: String, tape: String, bars: Int)], parts: [(channel: Int, name: String)])? {
         guard !seq.state.playing else { return nil }
         let back = snapshot(), was = sectionPlaying, tempo = seq.state.bpm
         let lanesBack = lanes, undoBack = progressionUndo, barBack = sectionBar
@@ -1863,7 +1884,12 @@ final class ComposeModel: ObservableObject {
                 } else { parts.append((p.channel, p.name)) }
             }
         }
-        if form.isEmpty {
+        if current {
+            let longest = players.filter { $0.technique == .drift }.flatMap(\.elements).map { Drift.valid($0).period }.max() ?? 0
+            let bpb = max(1, seq.state.beatsPerBar) * Drift.stepsPerBeat
+            take(sectionPlaying.flatMap { form.indices.contains($0) ? form[$0].name : nil } ?? arrangement ?? piece ?? "Arrangement",
+                 bars: min(64, max(8, (longest + bpb - 1) / bpb)), tempo: tempo)
+        } else if form.isEmpty {
             take(arrangement ?? piece ?? "Arrangement", bars: 8, tempo: tempo)
         } else {
             for k in form.indices {
@@ -2860,6 +2886,40 @@ extension ComposeModel {
     }
     func pulseKeep() { pulseClose() }
     private func pulseClose() { pulseOpen = nil; pulseEntry = nil; pulseUndo = []; pulseLands = [:] }
+
+    // --- the Drift surface (DriftView, docs/DRIFT.md): the orbits ------------------------------------------------
+    func driftOrbits(_ id: Int) {
+        guard let p = player(id), p.technique == .drift else { return }
+        driftEntry = p.elements; driftUndo = []; driftLands = [:]
+        driftOpen = id
+    }
+    /// An edit from the orbits: written at the next bar line, and one Undo; the elements changed show as pending.
+    func driftEdit(_ seq: Sequencer, _ f: (inout [DriftElement]) -> Void) {
+        guard let id = driftOpen, let p = player(id) else { return }
+        var x = p.elements
+        f(&x)
+        x = x.map(Drift.valid)
+        guard x != p.elements else { return }
+        driftUndo.append(p.elements)
+        if seq.state.playing {
+            let bpb = Double(max(1, seq.state.beatsPerBar)), at = (floor(seq.state.positionBeats / bpb) + 1) * bpb
+            for k in x.indices where !p.elements.indices.contains(k) || p.elements[k] != x[k] { driftLands[k] = at }
+        }
+        set(id, seq) { $0.driftElements = x }
+    }
+    func driftLanding(_ k: Int, _ pos: Double) -> Bool { driftLands[k].map { pos < $0 } ?? false }
+    func driftUndoEdit(_ seq: Sequencer) {
+        guard let id = driftOpen, let before = driftUndo.popLast() else { return }
+        driftLands = [:]
+        set(id, seq) { $0.driftElements = before }
+    }
+    /// Back to Arrange with the elements as they were when the orbits were opened.
+    func driftBack(_ seq: Sequencer) {
+        if let id = driftOpen, let e = driftEntry, player(id)?.elements != e { set(id, seq) { $0.driftElements = e } }
+        driftClose()
+    }
+    func driftKeep() { driftClose() }
+    private func driftClose() { driftOpen = nil; driftEntry = nil; driftUndo = []; driftLands = [:] }
 
     func territoryUndoMove(_ seq: Sequencer) {
         guard let p = territoryUndo.popLast() else { return }

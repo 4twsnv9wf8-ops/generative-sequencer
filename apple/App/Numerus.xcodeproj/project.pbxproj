@@ -16,6 +16,7 @@
 		A10000000000000000000021 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000021 /* SelfTest.swift */; };
 		A10000000000000000000017 /* Listening.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* Listening.swift */; };
 		A10000000000000000000060 /* PulseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000060 /* PulseView.swift */; };
+		A1000000000000000000007A /* DriftView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000007A /* DriftView.swift */; };
 		A1000000000000000000006A /* ChordsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000006A /* ChordsView.swift */; };
 		A10000000000000000000069 /* Brush.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000069 /* Brush.swift */; };
 		A10000000000000000000061 /* ComposeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* ComposeModel.swift */; };
@@ -58,6 +59,7 @@
 		A20000000000000000000021 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
 		A20000000000000000000017 /* Listening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Listening.swift; sourceTree = "<group>"; };
 		A20000000000000000000060 /* PulseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseView.swift; sourceTree = "<group>"; };
+		A2000000000000000000007A /* DriftView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriftView.swift; sourceTree = "<group>"; };
 		A2000000000000000000006A /* ChordsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000069 /* Brush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brush.swift; sourceTree = "<group>"; };
 		A20000000000000000000061 /* ComposeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeModel.swift; sourceTree = "<group>"; };
@@ -178,6 +180,7 @@
 				A20000000000000000000021 /* SelfTest.swift */,
 				A20000000000000000000017 /* Listening.swift */,
 				A20000000000000000000060 /* PulseView.swift */,
+				A2000000000000000000007A /* DriftView.swift */,
 				A2000000000000000000006A /* ChordsView.swift */,
 				A20000000000000000000069 /* Brush.swift */,
 				A20000000000000000000061 /* ComposeModel.swift */,
@@ -364,6 +367,7 @@
 				A10000000000000000000021 /* SelfTest.swift in Sources */,
 				A10000000000000000000017 /* Listening.swift in Sources */,
 				A10000000000000000000060 /* PulseView.swift in Sources */,
+				A1000000000000000000007A /* DriftView.swift in Sources */,
 				A1000000000000000000006A /* ChordsView.swift in Sources */,
 				A10000000000000000000069 /* Brush.swift in Sources */,
 				A10000000000000000000061 /* ComposeModel.swift in Sources */,

@@ -280,7 +280,43 @@ struct ScoreSurface: View {
         g.draw(Text(rounds == 0 ? "new" : "\(rounds)×").font(Typeface.number(11)).foregroundColor(c.quiet), at: CGPoint(x: cx, y: cy + R + 14))
     }
 
+    /// A chord's root as a degree of the key, read from its numeral ("4", "IV", "bVII", "V7"), and its alteration.
+    static func chordRoot(_ symbol: String) -> (degree: Int, alter: Int)? {
+        var t = Substring(symbol), alter = 0
+        while let ch = t.first, "b♭#♯".contains(ch) { alter += (ch == "b" || ch == "♭") ? -1 : 1; t = t.dropFirst() }
+        if let d = t.first?.wholeNumberValue, (1...7).contains(d) { return (d - 1, alter) }
+        let romans = ["VII", "III", "VI", "IV", "II", "V", "I"], values = [7, 3, 6, 4, 2, 5, 1]
+        let up = t.uppercased()
+        for (k, r) in romans.enumerated() where up.hasPrefix(r) { return (values[k] - 1, alter) }
+        return nil
+    }
+    /// The chords written on Line, faint, under the other voices: each a stack of root, third and fifth, as long as
+    /// it lasts, the progression begun with the phrase and gone round as often as the phrase is long.
+    private func chords(_ g: GraphicsContext, _ f: Frame) {
+        guard let cs = model.chords, !cs.isEmpty else { return }
+        let total = cs.reduce(0) { $0 + max(1, $1.beats) }
+        guard total > 0 else { return }
+        var t = 0.0, k = 0
+        let mid = Double(f.lo) + Double(f.rows) / 2
+        while t < Double(f.length) && k < 512 {
+            let span = cs[k % cs.count], len = Double(max(1, span.beats) * Phrase.tpq)
+            if let r = Self.chordRoot(span.symbol) {
+                // the octave that sets the stack's middle nearest the middle of the field
+                let third = Double(r.degree + 2) + Double(r.alter) * 0.5
+                let shift = ((mid - third) / 7).rounded() * 7
+                let x0 = f.x(t) + 1, x1 = f.x(min(Double(f.length), t + len)) - 1
+                for d in [0.0, 2, 4] {
+                    let y = f.y(Double(r.degree) + Double(r.alter) * 0.5 + d + shift)
+                    g.fill(Path(roundedRect: CGRect(x: x0, y: y - f.rowH * 0.3, width: max(1, x1 - x0), height: f.rowH * 0.6), cornerRadius: f.rowH * 0.3),
+                           with: .color(c.cells.opacity(d == 0 ? 0.22 : 0.12)))
+                }
+                g.draw(Text(span.symbol).font(Typeface.text(10)).foregroundStyle(c.cells.opacity(0.7)), at: CGPoint(x: x0 + 2, y: f.top - 8), anchor: .leading)
+            }
+            t += len; k += 1
+        }
+    }
     private func otherVoices(_ g: GraphicsContext, _ f: Frame, _ i: Int, _ lane: ComposeModel.Lane) {
+        chords(g, f)
         for k in model.lanes.indices where k != i {
             if let p = model.lanes[k].shown { draw(g, f, p, .other) }
         }

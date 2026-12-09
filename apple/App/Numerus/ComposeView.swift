@@ -54,7 +54,7 @@ struct ComposeView: View {
             if model.lanes.first?.phrase == nil {
                 HStack(spacing: 14) {
                     // with chords or a pulse, the piece plays without a line: only the players that need one wait
-                    let others = model.hasChords || model.players.contains { $0.technique == .pulse || $0.technique == .chords || $0.technique == .ostinato }
+                    let others = model.hasChords || model.players.contains { $0.technique == .pulse || $0.technique == .drift || $0.technique == .chords || $0.technique == .ostinato }
                     Text(others ? "No line: players that need one wait for a source." : "There is no line yet: the players have nothing to play.")
                         .font(Typeface.text(16)).foregroundStyle(c.ink)
                     Button { app.page = .line } label: {

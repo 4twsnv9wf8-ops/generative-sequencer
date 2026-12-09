@@ -64,7 +64,15 @@ Each layer chooses its own division of the beat. This is how 3-against-2, 5-agai
 Each layer compiles to one `isorhythm` voice marked `steady`, on its own channel, with ids `p<id>` (layer 1) and `p<id>l<k>`.
 - **Division:** eighths, triplet eighths, sixteenths, quintuplets, sextuplets, septuplets, quarters, dotted quarters, halves.
 - **Figure** (the talea, in pulses): every pulse; every other; two and a rest; three, two, one; five in eight.
-- **Plays:** one note, the Line's degrees, or the harmony (follows the chord root); **voicing** single, fifth or triad; **register** by octave.
+- **Plays:** **voicing** single, fifth or triad; **register** by octave. What it plays is one of:
+  - **One tone**, with **Which note**: a degree of the key, 1 to the octave above (the tonic unless chosen);
+  - **Its source's line**: the line's notes in order, one to each pulse that sounds;
+  - **The harmony** (follows the chord), with **Which chord tone**: root, third or fifth;
+  - **Its own notes**: a cycle of up to 16 degrees, from an octave below the tonic to an octave above, one to each
+    pulse that sounds. Tap a degree under *Add a note* to add it at the end; tap one of its notes to take it out; Clear
+    leaves the tonic. Written as the isorhythm's color, so it runs against the figure: three notes on a figure of
+    five pulses meet the same way every fifteen.
+  - A piece begun **From a pulse** plays its own notes (1 3 5 3) and opens on Arrange, where they are changed.
 - **Accent every** n pulses (off, 2, 4, 6, 8): the accent list is one strong velocity then n−1 soft ones, so the cycle runs in the layer's own pulses.
 - **Breath:** none, Swell, Rise, fall slowly, Swell, then quiet, or a drawn shape. One `drawn` modulation source per layer, period = breath length × the division, routed to that layer's voice only; depth Light/Medium/Deep; it moves loudness (velocity) or length (gate).
 - **Begins later by** 0–7 pulses (layers 2 and 3): the talea is rotated so the figure's last pulses come first. This is the first half of interlock.

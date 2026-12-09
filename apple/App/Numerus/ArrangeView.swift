@@ -93,7 +93,7 @@ struct AddPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add a player").font(Typeface.title(22)).foregroundStyle(c.ink)
-            ForEach(Technique.addable.filter { $0 != .pulse || model.players.filter { $0.technique == .pulse }.count < Pulse.reservedIds.count }, id: \.self) { t in
+            ForEach(Technique.addable.filter { t in t != .pulse && t != .drift || model.players.filter { $0.technique == t }.count < 4 }, id: \.self) { t in
                 row(t.name, t.about) { model.add(t, seq); close() }
             }
             Text("Or a line-up (the melody stays)").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
@@ -151,7 +151,7 @@ struct PlayerPanel: View {
                 }
                 HStack(alignment: .top, spacing: 24) {
                     let srcs = model.sources(for: p)
-                    if p.technique != .second && p.technique != .ostinato && p.technique != .coincide && p.technique != .chords && !srcs.isEmpty {
+                    if p.technique != .second && p.technique != .ostinato && p.technique != .coincide && p.technique != .chords && p.technique != .drift && !srcs.isEmpty {
                         Labelled("Follows") {
                             ForEach(srcs) { s in Chip(text: s.name, on: p.source == s.id) { model.set(id, seq) { $0.source = s.id } } }
                         }
@@ -253,6 +253,8 @@ struct PlayerPanel: View {
             }
         case .ostinato:
             OstinatoPanel(id: id)
+        case .drift:
+            DriftPanel(id: id)
         case .pulse:
             PulsePanel(id: id)
         case .chords:
@@ -451,6 +453,44 @@ struct PulsePanel: View {
                 row("Plays") {
                     ForEach(Pulse.pitchSources.indices, id: \.self) { i in
                         Chip(text: Pulse.pitchSources[i], on: l.pitches == i) { edit(k) { $0.pitches = i } }
+                            .accessibilityIdentifier("pulse.plays.\(i)")
+                    }
+                }
+                if l.pitches == 0 {
+                    row("Which note") {
+                        ForEach(0...7, id: \.self) { d in
+                            Chip(text: degreeName(d), on: (l.tone ?? 0) == d) { edit(k) { $0.tone = d } }
+                                .accessibilityIdentifier("pulse.tone.\(d)")
+                        }
+                    }
+                }
+                if l.pitches == 2 {
+                    row("Which chord tone") {
+                        ForEach(Pulse.chordTones.indices, id: \.self) { i in
+                            Chip(text: Pulse.chordTones[i], on: (l.chordTone ?? 0) == i) { edit(k) { $0.chordTone = i } }
+                                .accessibilityIdentifier("pulse.chordtone.\(i)")
+                        }
+                    }
+                }
+                if l.pitches == 3 {
+                    let own = Pulse.ownNotes(l)
+                    row("Its notes, in turn (tap one to take it out)") {
+                        ForEach(own.indices, id: \.self) { j in
+                            Chip(text: degreeName(own[j]), on: true) {
+                                edit(k) { var x = Pulse.ownNotes($0); if x.count > 1 { x.remove(at: j) }; $0.notes = x }
+                            }
+                            .accessibilityIdentifier("pulse.note.\(j)")
+                        }
+                        if own.count > 1 { Chip(text: "Clear", on: false) { edit(k) { $0.notes = [0] } }.accessibilityIdentifier("pulse.notes.clear") }
+                    }
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("pulse.notes")
+                    row("Add a note") {
+                        ForEach(Array(Pulse.noteRange), id: \.self) { d in
+                            Chip(text: degreeName(d), on: false) {
+                                edit(k) { var x = Pulse.ownNotes($0); if x.count < Pulse.maxNotes { x.append(d) }; $0.notes = x }
+                            }
+                            .accessibilityIdentifier("pulse.add.\(d)")
+                        }
                     }
                 }
                 row("Breath") {
@@ -544,6 +584,15 @@ struct PulsePanel: View {
         return s
     }
 
+    /// A scale degree as the musician reads it: its number in the scale (an arrow for the octave below or above)
+    /// and its note in the key now.
+    private func degreeName(_ d: Int) -> String {
+        let steps = Sequencer.scaleSteps(seq.state.scale)
+        let n = max(1, steps.count)
+        let i = ((d % n) + n) % n, oct = d < 0 ? "↓" : (d >= n ? "↑" : "")
+        let pc = seq.state.tonic + (steps.isEmpty ? 0 : steps[i])
+        return "\(i + 1)\(oct) \(ComposeModel.noteName(pc))"
+    }
     private func edit(_ k: Int, _ f: @escaping (inout PulseLayer) -> Void) {
         set { var x = $0.layers; guard x.indices.contains(k) else { return }; f(&x[k]); $0.pulseLayers = x }
     }

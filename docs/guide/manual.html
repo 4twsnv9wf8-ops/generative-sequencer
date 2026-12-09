@@ -299,7 +299,7 @@
       <p class="aside">In Edit and Move, <span class="k">Previous note</span>, <span class="k">Next note</span>,
         <span class="k">Higher</span>, <span class="k">Lower</span> (and <span class="k">Remove</span>) do the same by button.
         Edit and Move work on the line as written: not while it has a process. <span class="k">Other voices</span> shows
-        the other players faintly; <span class="k">Details</span>, more marks.</p>
+        the other players faintly, and the written chords as stacks with their numerals; <span class="k">Details</span>, more marks.</p>
     </div>
     <div>
       <h3>Trying</h3>
@@ -423,7 +423,7 @@
         <span class="chip">Glass</span><span class="chip">Chorale</span><span class="chip">Counterpoint</span></p>
       <h3 style="margin-top:3mm">N of 12 voices</h3>
       <p>The budget. Most players take one voice; Harmonize takes three; a Pulse one for each layer; an Ostinato up to
-        three (echoes to MIDI, a held pedal). What does not fit is refused, in vermilion. At most four Pulse players.</p>
+        three (echoes to MIDI, a held pedal); a Drift one for each element. What does not fit is refused, in vermilion. At most four Pulse and four Drift players.</p>
     </div>
     <div>
       <h3>Every player's panel</h3>
@@ -453,7 +453,7 @@
     <span class="right"><span class="folio">8</span></span></div>
 
   <div class="head"><div><h1>The players</h1>
-    <div class="expr quiet">Fourteen techniques. Each says, in a line, what it does; here is what it asks.</div></div></div>
+    <div class="expr quiet">Fifteen techniques. Each says, in a line, what it does; here is what it asks.</div></div></div>
 
   <div class="players">
     <div class="pl">{{art:i_melody}}<div><h3>Melody</h3><p class="says">The line made on Line.</p>
@@ -474,20 +474,22 @@
     <div class="pl">{{art:i_pulse}}<div><h3>Pulse <span class="who">Reich</span></h3><p class="says">A steady pulse in up to three breathing layers.</p>
       <p>For each layer: <span class="k">Division</span> (eighths to halves) · <span class="k">Figure</span>
         <span class="opts">Every pulse, Every other, Two and a rest, Three two one, Five in eight</span> ·
-        <span class="k">Plays</span> <span class="opts">One tone, Its source's line, The harmony</span> ·
+        <span class="k">Plays</span> <span class="opts">One tone</span> (<span class="k">Which note</span>),
+        <span class="opts">Its source's line, The harmony</span> (<span class="opts">Root, Third, Fifth</span>),
+        <span class="opts">Its own notes</span> (tap degrees to add them in turn, tap one to take it out) ·
         <span class="k">Breath</span> <span class="opts">Swell, Rise and fall slowly, Swell then quiet</span>, or drawn ·
         <span class="k">Begins later by</span> 0–7 pulses, or <span class="k">Interlock with layer 1</span>.
         <span class="k">The rings →</span> opens it full screen: tap a ring for its division, draw round it for its
         breath, pinch for its length, turn it to begin later. <span class="k">Through the piece</span>:
         <span class="opts">Held, or This arrangement only</span>.</p></div></div>
+    <div class="pl">{{art:i_drift}}<div><h3>Drift <span class="who">Eno</span></h3><p class="says">Notes and chords that return, each at its own unequal period.</p>
+      <p>Up to four elements, each a note or several together: <span class="k">Sounds</span> ·
+        <span class="k">Returns every</span> (seconds at the tempo) · <span class="k">Sounds for</span> ·
+        <span class="k">Sounds at</span>. The summary says when all come round together again.
+        <span class="k">The orbits →</span>: drag along an orbit to move where it sounds, drag the end of its arc for how
+        long, pinch for its period. Held through the piece, as a Pulse.</p></div></div>
     <div class="pl">{{art:i_tvoice}}<div><h3>T-voice <span class="who">Pärt</span></h3><p class="says">Each note answered by a tone of the triad.</p>
       <p><span class="k">Its tones</span> <span class="opts">Below, Above, Alternating</span></p></div></div>
-    <div class="pl">{{art:i_counter}}<div><h3>Counter-line</h3><p class="says">A line against its source, by the rules of counterpoint.</p>
-      <p><span class="k">Position</span> <span class="opts">Below, Above</span> · <span class="k">Rules</span>
-        <span class="opts">Strict, Moderate, Free</span> · <span class="k">Against</span> <span class="opts">Its source, Everyone</span></p></div></div>
-    <div class="pl">{{art:i_canon}}<div><h3>Canon</h3><p class="says">Its source again, later, in another octave.</p>
-      <p><span class="k">Later by</span> <span class="opts">1, 2, 3 beats; 1 bar; 6 beats; 2 bars</span> ·
-        <span class="k">Octave from its source</span> <span class="opts">2 below to 2 above</span></p></div></div>
   </div>
   <div class="foot"><span>2 Arrange · The players, I</span><span class="folio">8</span></div>
 </section>
@@ -499,6 +501,12 @@
     <span class="right"><span class="folio">9</span></span></div>
 
   <div class="players">
+    <div class="pl">{{art:i_counter}}<div><h3>Counter-line</h3><p class="says">A line against its source, by the rules of counterpoint.</p>
+      <p><span class="k">Position</span> <span class="opts">Below, Above</span> · <span class="k">Rules</span>
+        <span class="opts">Strict, Moderate, Free</span> · <span class="k">Against</span> <span class="opts">Its source, Everyone</span></p></div></div>
+    <div class="pl">{{art:i_canon}}<div><h3>Canon</h3><p class="says">Its source again, later, in another octave.</p>
+      <p><span class="k">Later by</span> <span class="opts">1, 2, 3 beats; 1 bar; 6 beats; 2 bars</span> ·
+        <span class="k">Octave from its source</span> <span class="opts">2 below to 2 above</span></p></div></div>
     <div class="pl">{{art:i_phase}}<div><h3>Phase <span class="who">Reich</span></h3><p class="says">A copy of its source drifts out of line and back.</p>
       <p>Hold its ring, then turn it: the copy glides to where you leave it. <span class="k">Drift</span>
         <span class="opts">Gliding, By steps</span>; how far each step drifts, how often, how long it stays.
@@ -692,7 +700,7 @@
         <dt>CHORD</dt><dd>The chord sounding, as a numeral.</dd>
         <dt>Record</dt><dd>Starts at the bar (<i>From the bar</i>, then <i>Recording</i>); starts Play if stopped. Tap
           again to stop.</dd>
-        <dt>Export</dt><dd>MusicXML and MIDI of what the audible players play now, and of the recording if there is one.</dd>
+        <dt>Export</dt><dd>MusicXML and MIDI of what the audible players play now, and of the recording if there is one. Stopped, also every part (chords, pulses, drifts) as the engine plays them.</dd>
         <dt>Keep this passage</dt><dd>While playing: keeps the moment from the next bar line for the Library.</dd>
       </dl>
       <h3 style="margin-top:3mm">Sections</h3>
@@ -790,7 +798,7 @@
       <dl class="ctl">
         <dt>From a line</dt><dd>Melody and a T-voice.</dd>
         <dt>From chords</dt><dd>Melody and a Chords player, on a tonal progression.</dd>
-        <dt>From a pulse</dt><dd>Melody and a Pulse.</dd>
+        <dt>From a pulse</dt><dd>Melody and a Pulse playing notes of its own; it opens on Arrange.</dd>
       </dl>
       <h3 style="margin-top:3mm">Quick start</h3>
       <p>At the top: a piece that changes key, in eight steps. Open when the Library is empty.</p>

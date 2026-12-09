@@ -5,9 +5,9 @@ import GenSeqKit
 /// source, MIDI channel and register. The ensemble is written as a scene; a change is handed to the engine at the
 /// next bar line, and players that did not change play straight on.
 enum Technique: Int, CaseIterable, Codable {
-    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide, satie, markov, pulse, chords
+    case melody, tvoice, counter, canon, phase, harmony, process, second, ostinato, coincide, satie, markov, pulse, chords, drift
 
-    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence", "Satie", "Markov", "Pulse", "Chords"][rawValue] }
+    var name: String { ["Melody", "T-voice", "Counter-line", "Canon", "Phase", "Harmonize", "Process", "Second melody", "Ostinato", "Coincidence", "Satie", "Markov", "Pulse", "Chords", "Drift"][rawValue] }
     var about: String {
         ["The line made on Line.",
          "Pärt: each note answered by a tone of the triad.",
@@ -22,7 +22,8 @@ enum Technique: Int, CaseIterable, Codable {
          "Satie: its source as a motif, with silences between.",
          "Learns its source’s manner; plays a line of its own.",
          "Reich: a steady pulse in up to three breathing layers.",
-         "Your chords, voice-led: the progression written on Line."][rawValue]
+         "Your chords, voice-led: the progression written on Line.",
+         "Eno: notes and chords that return, each at its own unequal period."][rawValue]
     }
     /// Players that play a phrase the app hands them (the others are made by the engine from their source).
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
@@ -31,7 +32,7 @@ enum Technique: Int, CaseIterable, Codable {
     /// Players silent until their source has a line (docs/STARTING_POINTS.md §6).
     var needsLine: Bool { needsPhraseSource || self == .tvoice || self == .counter || self == .canon }
     /// Added from "+" (the melody is always there).
-    static let addable: [Technique] = [.chords, .ostinato, .pulse, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide, .satie, .markov]
+    static let addable: [Technique] = [.chords, .ostinato, .pulse, .drift, .tvoice, .counter, .canon, .phase, .harmony, .process, .second, .coincide, .satie, .markov]
 }
 
 struct Player: Identifiable, Equatable, Codable {
@@ -98,7 +99,10 @@ struct Player: Identifiable, Equatable, Codable {
     var layers: [PulseLayer] { pulseLayers ?? [PulseLayer()] }
     // Pulse: held through the piece (on unless switched off): it plays on, unchanged, through every section
     var pulseHeld: Bool?
-    var heldThrough: Bool { technique == .pulse && (pulseHeld ?? true) }
+    var heldThrough: Bool { (technique == .pulse || technique == .drift) && (pulseHeld ?? true) }
+    // Drift: its elements (one to four), each returning at its own period (docs/DRIFT.md)
+    var driftElements: [DriftElement]?
+    var elements: [DriftElement] { driftElements ?? Drift.defaults }
     // Chords: how it voices the written progression (docs/STARTING_POINTS.md §10)
     var chVoices: Int?                   // 3 … 6 (nil: 4), the bass included
     var chSpacing: Int?                  // 0 close, 1 open, 2 spread
@@ -137,7 +141,7 @@ struct Player: Identifiable, Equatable, Codable {
         case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
              delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear, satieManner, satieDevelops, mkKeys,
-             mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld, chVoices, chSpacing, chCommon, chStrike, chTurn,
+             mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld, driftElements, chVoices, chSpacing, chCommon, chStrike, chTurn,
              phPace, phRest, phSteps
     }
 
@@ -148,6 +152,7 @@ struct Player: Identifiable, Equatable, Codable {
         case .harmony: return ["p\(id)u", "p\(id)m", "p\(id)b"]
         case .ostinato: return ["p\(id)"] + (delayMIDI && delayTime > 0 ? ["p\(id)e"] : []) + (pedalHeld ? ["p\(id)p"] : [])
         case .pulse: return layers.indices.map { Pulse.voiceId(id, $0) }
+        case .drift: return elements.indices.map { Drift.voiceId(id, $0) }
         default: return ["p\(id)"]
         }
     }
@@ -431,6 +436,7 @@ enum EnsembleScene {
         case .second: return [steps("p\(p.id)", p.name, ch, "A3", ["A1", "A5"], degree: -7)]
         case .satie: return [satie(p, ch, line)]
         case .pulse: return p.layers.indices.map { Pulse.voice(p, $0, ch, line: line) }
+        case .drift: return p.elements.indices.map { Drift.voice(p, $0, ch) }
         case .chords:
             // the timeline's chords voiced with voice leading; Another voicing moves the range it starts from
             let shift = [0, 4, -3, 7, -5][((p.chTurn ?? 0) % 5 + 5) % 5]
@@ -478,7 +484,10 @@ enum EnsembleScene {
 struct PulseLayer: Codable, Equatable {
     var division = 0                     // Pulse.divisions
     var figure = 0                       // Pulse.figures
-    var pitches = 0                      // 0 one tone, 1 its source's line, 2 the harmony's root
+    var pitches = 0                      // 0 one tone, 1 its source's line, 2 the harmony, 3 its own notes
+    var tone: Int?                       // one tone: the scale degree it plays (0 the tonic; nil: the tonic)
+    var chordTone: Int?                  // the harmony: 0 the chord's root, 1 its third, 2 its fifth (nil: root)
+    var notes: [Int]?                    // its own notes: a cycle of scale degrees, one to each pulse that sounds
     var voicing = 0                      // 0 one note, 1 with its fifth, 2 a triad
     var octave = 0                       // −2 … 2 from the layer's register
     var accent = 4                       // an accent every n of its pulses (0: none)
@@ -532,7 +541,13 @@ enum Pulse {
     ]
     static let breathLengths = [8, 12, 16, 24, 32, 48, 64, 96, 128]
     static let accents = [0, 2, 3, 4, 5, 6, 7, 8]
-    static let pitchSources = ["One tone", "Its source’s line", "The harmony"]
+    static let pitchSources = ["One tone", "Its source’s line", "The harmony", "Its own notes"]
+    static let chordTones = ["Root", "Third", "Fifth"]
+    /// The degrees a layer's own notes may be chosen from: an octave below the tonic to an octave above.
+    static let noteRange = -7...7
+    static let maxNotes = 16
+    /// A layer's own notes, as written or, if none, the tonic alone.
+    static func ownNotes(_ l: PulseLayer) -> [Int] { (l.notes ?? []).isEmpty ? [0] : Array(l.notes!.prefix(maxNotes)) }
     static let voicings = ["One note", "With its fifth", "A triad"]
 
     static func voiceId(_ player: Int, _ layer: Int) -> String { layer == 0 ? "p\(player)" : "p\(player)l\(layer)" }
@@ -544,7 +559,14 @@ enum Pulse {
         let l = p.layers[k]
         let d = divisions[min(divisions.count - 1, max(0, l.division))]
         let stack = [[0], [0, 4], [0, 2, 4]][min(2, max(0, l.voicing))]
-        var color: [Any] = [stack.count == 1 ? stack[0] : stack]
+        func voiced(_ x: Int) -> Any { stack.count == 1 ? x as Any : stack.map { x + $0 } as Any }
+        var color: [Any] = [voiced(0)]
+        switch l.pitches {
+        case 0: color = [voiced(l.tone ?? 0)]
+        case 2: color = [voiced([0, 2, 4][min(2, max(0, l.chordTone ?? 0))])]
+        case 3: color = ownNotes(l).map(voiced)
+        default: break
+        }
         if l.pitches == 1, let line, let m = EnsembleScene.motif(line, stretch: 1) {
             let degrees = m.notes.compactMap { $0 as? Int }
             if !degrees.isEmpty { color = degrees.prefix(32).map { x in stack.count == 1 ? x as Any : stack.map { x + $0 } as Any } }
@@ -598,6 +620,91 @@ enum Pulse {
             }
         }
         return (s, r, cc)
+    }
+}
+
+/// One element of a Drift player (docs/DRIFT.md): what it sounds (a note, an interval or a chord, as scale degrees
+/// sounded together), how often it returns (its period), how long it sounds, and where in its period it sounds.
+/// Times are in steps of a 48th note, twelve to the beat, so they follow the tempo and the ratios between periods
+/// never change.
+struct DriftElement: Codable, Equatable {
+    var notes: [Int] = [0]
+    var period = 282
+    var length = 48
+    var offset = 0
+    var octave = 0                       // −2 … 2 from A3
+    var level = 1                        // 0 soft, 1 medium, 2 loud
+    var follow = 0                       // 0 the key, 1 the chord's root, 2 neither: fixed
+}
+
+enum Drift {
+    /// Ids kept for Drift players, as for Pulse: the same voices in every section, so a held Drift plays on.
+    static let reservedIds = 1000...1003      // far above the ids players are given in turn
+    static let maxElements = 4
+    static let stepsPerBeat = 12
+    static let minPeriod = 24                     // two beats
+    static let maxPeriod = 12 * 256               // 256 beats
+    static let follows = ["The key", "The chord’s root", "Fixed"]
+    static let levels = ["Soft", "Medium", "Loud"]
+    /// Periods to choose from, in beats: unequal, so they seldom meet.
+    static let periods: [Double] = [8, 11.5, 15.25, 17.75, 19.5, 23.5, 25.75, 29.25, 31.75, 37.5, 41.25, 53, 67.5]
+    static let lengths: [Double] = [0.5, 1, 2, 3, 4, 6, 8, 12]
+    static let defaults: [DriftElement] = [
+        DriftElement(notes: [0], period: 282, length: 48, offset: 0, octave: 0),
+        DriftElement(notes: [2], period: 351, length: 60, offset: 90, octave: 0),
+        DriftElement(notes: [-7, -3], period: 381, length: 72, offset: 200, octave: 0),
+    ]
+
+    static func voiceId(_ player: Int, _ k: Int) -> String { k == 0 ? "p\(player)" : "p\(player)d\(k)" }
+    /// An element as it can play: a period in range, a length within it, an offset that keeps the sound in it.
+    static func valid(_ e: DriftElement) -> DriftElement {
+        var x = e
+        x.period = min(maxPeriod, max(minPeriod, x.period))
+        x.length = min(x.period - 1, min(4096, max(1, x.length)))
+        x.offset = min(x.period - x.length, max(0, x.offset))
+        x.notes = Array(Set(x.notes.isEmpty ? [0] : x.notes)).sorted().prefix(8).map { $0 }
+        return x
+    }
+    /// Its rhythm: silence until its place, the sound, silence to the end of its period (rests in pieces the
+    /// engine takes, at most 4096 steps each).
+    static func talea(_ e: DriftElement) -> [Any] {
+        let x = valid(e)
+        func rest(_ n: Int) -> [Any] {
+            var out: [Any] = [], left = n
+            while left > 0 { let k = min(4096, left); out.append("r\(k)"); left -= k }
+            return out
+        }
+        return rest(x.offset) + [x.length as Any] + rest(x.period - x.offset - x.length)
+    }
+    static func voice(_ p: Player, _ k: Int, _ ch: Int) -> [String: Any] {
+        let e = valid(p.elements[k])
+        let reg = ["A1", "A2", "A3", "A4", "A5"][min(4, max(0, 2 + e.octave))]
+        let vel = [56, 76, 96][min(2, max(0, e.level))]
+        let color: Any = e.notes.count == 1 ? e.notes[0] as Any : e.notes as Any
+        return ["id": voiceId(p.id, k), "name": k == 0 ? p.name : "\(p.name): \(k + 1)", "engine": "isorhythm", "port": 0,
+                "channel": ch, "step": "1/48", "steady": true, "mono": e.notes.count == 1, "gate": 1.0,
+                "register": reg, "range": ["A0", "C8"], "velocity": [vel, vel],
+                "chordFollow": ["key", "root", "fixed"][min(2, max(0, e.follow))],
+                "isorhythm": ["color": [color], "talea": talea(e)]]
+    }
+    /// Seconds for a number of steps at a tempo.
+    static func seconds(_ steps: Int, bpm: Double) -> Double { Double(steps) / Double(stepsPerBeat) * 60 / max(1, bpm) }
+    static func time(_ s: Double) -> String {
+        if s >= 3600 { return String(format: "%.1f h", s / 3600) }
+        if s >= 60 { let t = Int(s.rounded()); return String(format: "%d:%02d", t / 60, t % 60) }
+        return s < 10 ? String(format: "%.1f s", s) : "\(Int(s.rounded())) s"
+    }
+    /// Steps until every element sounds as it began, all together again (nil: longer than four days at 80).
+    static func together(_ es: [DriftElement]) -> Int? {
+        func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
+        var l = 1
+        for e in es {
+            let p = valid(e).period
+            let (m, o) = (l / gcd(l, p)).multipliedReportingOverflow(by: p)
+            if o || m > 12 * 80 * 60 * 24 * 4 { return nil }
+            l = m
+        }
+        return l
     }
 }
 
