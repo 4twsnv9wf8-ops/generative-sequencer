@@ -192,7 +192,7 @@ struct FormView: View {
                 if model.source(of: s) != nil {
                     word("Take again from \(s.from)", id: "form.again.\(i)", quiet: true) { model.takeAgain(i) }
                 }
-                word("Enter its territory", id: "form.territory.\(i)") { model.enterTerritory(i, seq) }
+                word("Enter its territory", id: "form.territory.\(i)") { if let m = model.enterTerritory(i, seq) { app.message = m } }
                 DepartureGlyph(territory: s.territory)
                 word("Hear it in context", id: "form.context.\(i)", quiet: true) { model.hearInContext(i, seq) }
                 word("Take what plays now", id: "form.now.\(i)", quiet: true) { model.takeNow(i) }

@@ -413,4 +413,6 @@ Known limits, for hands-on evaluation:
 - Over a borrowed chord, a derived line uses the nearest diatonic chord tones.
 - A Chords player is offered as a "Follows" source for a T-voice. It should not be.
 - Perform's strip does not show which written chord is sounding.
-- In a piece with no line, Territory moves only the key and mode.
+- A section with no line has no territory: Enter its territory says so ("Not opened: … has no line") and opens
+  nothing. (This note once said such a piece would move only in key and mode; it never did. `enterTerritory`
+  needs the section's first lane phrase as Home.)

@@ -2791,11 +2791,15 @@ extension ComposeModel {
 
     // --- the editor ---------------------------------------------------------------------------------------
     /// The section's territory opened: it plays from its start and loops; its Home is taken the first time.
-    func enterTerritory(_ i: Int, _ seq: Sequencer) {
-        guard form.indices.contains(i) else { return }
+    /// Opens the section's territory; or, when the section has no line to start from, says so (nil: opened).
+    @discardableResult
+    func enterTerritory(_ i: Int, _ seq: Sequencer) -> String? {
+        guard form.indices.contains(i) else { return nil }
         if form[i].territory == nil {
             let s = form[i].saved
-            guard let home = s.lanes.first?.phrase else { return }
+            guard let home = s.lanes.first?.phrase else {
+                return "Not opened: “\(form[i].name)” has no line, and its territory starts from one. Make a line on Line, then Take what plays now."
+            }
             let readings = s.players.filter { $0.technique == .harmony }.map { Territory.Reading(player: $0.id, settings: $0.harmony) }
             form[i].territory = Territory(home: home, tonic: s.tonic ?? 9, scale: s.scale ?? "aeolian", readings: readings,
                                           seed: .random(in: 1...UInt32.max))
@@ -2810,6 +2814,7 @@ extension ComposeModel {
         if seq.state.playing { seq.stop() }
         goToSection(i, seq)
         seq.play()
+        return nil
     }
     var territory: Territory? { territoryOpen.flatMap { form.indices.contains($0) ? form[$0].territory : nil } }
     /// To a place: made from Home and heard from the next beat, the line going on where it was.

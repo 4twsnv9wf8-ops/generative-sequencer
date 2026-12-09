@@ -1656,6 +1656,31 @@ final class NumerusUITests: XCTestCase {
         tap("Stop")
     }
 
+    /// A section with no line (a piece begun from chords): Enter its territory opens nothing, and says why.
+    func testTerritoryNoLine() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Library", wait: 10)
+        app.buttons["library.new"].firstMatch.tap()
+        tap("From chords")
+        to("Arrange")
+        app.buttons["arrangement.keep"].firstMatch.tap()
+        let field = app.textFields["ask.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        replaceText(field, with: "Chords only")
+        app.buttons.matching(NSPredicate(format: "label == 'Keep'")).firstMatch.tap()
+        tap("Form")
+        app.buttons["form.add.Chords only"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["form.section.0"].firstMatch.waitForExistence(timeout: 5))
+        tap("form.territory.0")
+        let m = app.staticTexts["app.message"].firstMatch
+        XCTAssertTrue(m.waitForExistence(timeout: 5))
+        XCTAssertTrue(m.label.hasPrefix("Not opened:"), m.label)
+        XCTAssertTrue(m.label.contains("has no line"), m.label)
+        XCTAssertFalse(app.descendants(matching: .any)["territory.place"].firstMatch.exists)
+    }
+
     /// The territory: entered from Form, a place the same music whichever way it is reached, Undo, Home, Back
     /// leaving the section as it was, Keep leaving its departure on Form.
     func testTerritory() {
