@@ -252,7 +252,7 @@ def art_form():
 
 
 def art_direction():
-    s = Svg(420, 150)
+    s = Svg(460, 150)
     rows = [("Activity", "restrained", "intense", 0.62), ("Independence", "together", "apart", 0.35),
             ("Stability", "wandering", "resolving", 0.5), ("Pace", "slow", "quick", 0.74)]
     for i, (n, lo, hi, v) in enumerate(rows):
@@ -266,12 +266,18 @@ def art_direction():
 
 
 def art_ways():
-    """The ways from one section into the next: cut, crossfade, dissolve, suspend."""
-    s = Svg(560, 110)
-    labels = ["Cut", "Crossfade", "Dissolve", "Suspend"]
+    """The ways from one section into the next: a cut, then the four ways over bars."""
+    s = Svg(640, 110)
+    labels = ["Cut", "Crossfade", "Accumulate", "Dissolve", "Suspend"]
     for i, n in enumerate(labels):
-        x0 = 10 + i * 140
-        s.text(x0, 100, n, size=11)
+        x0 = 6 + i * 128
+        s.text(x0, 100, n, size=13)
+        if n == "Accumulate":
+            s.stroke([(x0, 50), (x0 + 40, 50)], w=6, seed=165, taper=0.03)
+            for k in range(3):
+                s.stroke([(x0 + 46 + k * 18, 34 + k * 8), (x0 + 110, 34 + k * 8)], w=1.4, seed=166 + k, taper=0.02, color=QUIET)
+            s.stroke([(x0 + 46, 58), (x0 + 110, 58)], w=6, seed=169, taper=0.03, color=QUIET)
+            continue
         if n == "Cut":
             s.stroke([(x0, 50), (x0 + 50, 50)], w=6, seed=160, taper=0.03)
             s.stroke([(x0 + 54, 50), (x0 + 110, 50)], w=6, seed=161, taper=0.03, color=QUIET)
@@ -369,6 +375,269 @@ def art_lands():
     s.text(40, 74, "you ask", size=9.5, color=QUIET)
     s.text(110, 74, "it lands", size=9.5, color=RED, anchor="middle")
     s.dot(52, 38, 3.2, seed=241)
+    return s
+
+
+# --- the manual: one small sign for each technique, 80 × 56 ---------------------------------------------------------
+
+def icon():
+    return Svg(80, 56)
+
+
+def art_i_melody():
+    s = icon()
+    pts = [(6, 40), (18, 26), (30, 32), (44, 14), (58, 24), (74, 18)]
+    s.stroke(pts, w=1.8, seed=401)
+    for k, p in enumerate(pts[1:-1]):
+        s.dot(p[0], p[1], 2.6, seed=402 + k)
+    return s
+
+
+def art_i_chords():
+    s = icon()
+    for j, x in enumerate([14, 40, 66]):
+        for k, y in enumerate([[40, 30, 20], [38, 28, 16], [42, 32, 22]][j]):
+            s.dot(x, y, 3, seed=410 + j * 3 + k)
+        s.line((x, 12), (x, 48), w=0.5, seed=420 + j, color=QUIET, taper=0)
+    return s
+
+
+def art_i_ostinato():
+    s = icon()
+    ring(40, 28, 20, 8, euclid(3, 8), 430, s, big=3.2)
+    return s
+
+
+def art_i_pulse():
+    s = icon()
+    for j, (r, k, n) in enumerate([(22, 3, 8), (14, 2, 5)]):
+        ring(40, 28, r, n, euclid(k, n), 440 + j, s, big=2.8 - j * 0.4)
+    return s
+
+
+def art_i_tvoice():
+    s = icon()
+    xs = [10, 24, 38, 52, 66]
+    ys = [30, 24, 28, 20, 26]
+    s.stroke(list(zip(xs, ys)), w=1.4, seed=450)
+    for k, (x, y) in enumerate(zip(xs, ys)):
+        s.dot(x, y, 2.4, seed=451 + k)
+        s.dot(x + 3, y + (12 if k % 2 == 0 else -12), 2, seed=460 + k, color=QUIET)
+    return s
+
+
+def art_i_counter():
+    s = icon()
+    s.stroke([(6, 34), (22, 22), (40, 26), (58, 14), (74, 20)], w=1.6, seed=470)
+    s.stroke([(6, 22), (22, 36), (40, 32), (58, 44), (74, 38)], w=1.2, seed=471, color=QUIET)
+    return s
+
+
+def art_i_canon():
+    s = icon()
+    p = [(0, 22), (10, 14), (20, 18), (30, 8), (40, 14)]
+    s.stroke([(x + 4, y + 4) for x, y in p], w=1.6, seed=480)
+    s.stroke([(x + 30, y + 26) for x, y in p], w=1.2, seed=481, color=QUIET)
+    return s
+
+
+def art_i_phase():
+    s = icon()
+    s.circle(40, 28, 22, w=0.9, seed=490)
+    s.circle(40, 28, 14, w=0.7, seed=491, color=QUIET)
+    for i in [0, 3, 5, 8, 11]:
+        a = -math.pi / 2 + 2 * math.pi * i / 12
+        s.dot(40 + 22 * math.cos(a), 28 + 22 * math.sin(a), 2.4, seed=492 + i)
+        b = a + 0.35
+        s.dot(40 + 14 * math.cos(b), 28 + 14 * math.sin(b), 1.8, seed=505 + i, color=QUIET)
+    return s
+
+
+def art_i_harmonize():
+    s = icon()
+    for j, (x, y) in enumerate([(12, 12), (32, 8), (52, 14), (70, 10)]):
+        s.dot(x, y, 2.6, seed=520 + j)
+        for k in range(3):
+            s.dot(x, y + 14 + k * 9 + (j % 2) * 2, 1.9, seed=530 + j * 3 + k, color=QUIET)
+    return s
+
+
+def art_i_process():
+    s = icon()
+    for r, n in enumerate([1, 2, 3, 4]):
+        for k in range(n):
+            s.stroke([(8 + k * 17, 12 + r * 11), (20 + k * 17, 12 + r * 11)], w=4.2, seed=540 + r * 5 + k, taper=0.04, breathe=0.1)
+    return s
+
+
+def art_i_second():
+    s = icon()
+    s.stroke([(6, 18), (24, 10), (42, 16), (60, 8), (74, 12)], w=1.6, seed=560)
+    s.stroke([(6, 44), (20, 38), (36, 46), (54, 36), (74, 42)], w=1.6, seed=561)
+    return s
+
+
+def art_i_coincidence():
+    s = icon()
+    a = [0, 3, 6, 9, 12]
+    b = [0, 4, 8, 12]
+    for k in range(13):
+        x = 8 + k * 5.3
+        if k in a:
+            s.dot(x, 16, 2.2, seed=570 + k)
+        if k in b:
+            s.dot(x, 40, 2.2, seed=590 + k, color=QUIET)
+        if k in a and k in b:
+            s.line((x, 20), (x, 36), w=1.4, seed=610 + k, color=RED, taper=0)
+    return s
+
+
+def art_i_satie():
+    s = icon()
+    s.stroke([(6, 30), (14, 22), (22, 26)], w=1.6, seed=620)
+    s.stroke([(46, 30), (54, 20), (62, 26)], w=1.6, seed=621)
+    s.text(34, 34, "", size=18, family="Bravura", anchor="middle", color=QUIET)
+    s.text(72, 34, "", size=18, family="Bravura", anchor="middle", color=QUIET)
+    return s
+
+
+def art_i_markov():
+    s = icon()
+    spots = [(14, 34), (32, 16), (50, 36), (68, 18)]
+    for k in range(3):
+        a, b = spots[k], spots[k + 1]
+        s.stroke([a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 8), b], w=0.8, seed=630 + k, color=QUIET)
+    s.stroke([spots[2], (40, 50), (16, 44), spots[0]], w=0.6, seed=634, color=QUIET)
+    for k, (x, y) in enumerate(spots):
+        s.dot(x, y, 3, seed=640 + k)
+    return s
+
+
+# --- the manual: larger figures ---------------------------------------------------------------------------------
+
+def art_territory():
+    """Home at the centre, four terraces out; Harmony up, Rhythm right, Material down, Time left; a place, in vermilion."""
+    s = Svg(300, 300)
+    c = 150
+    for k in range(4, 0, -1):
+        r = 26 * k
+        pts = [(c, c - r), (c + r, c), (c, c + r), (c - r, c)]
+        s.stroke(pts, w=0.8 if k < 4 else 1.1, seed=700 + k, color=QUIET if k < 4 else INK, closed=True, smooth_it=False, taper=0)
+    s.hair((c, c - 118), (c, c + 118), color=RULE, w=0.6, dash="2 3")
+    s.hair((c - 118, c), (c + 118, c), color=RULE, w=0.6, dash="2 3")
+    s.dot(c, c, 4, seed=710)
+    s.text(c, 18, "Harmony", size=11, anchor="middle")
+    s.text(c, 292, "Material", size=11, anchor="middle")
+    s.text(296, c + 4, "Rhythm", size=11, anchor="end")
+    s.text(4, c + 4, "Time", size=11)
+    s.text(c, c + 13, "Home", size=7.5, color=QUIET, anchor="middle")
+    x, y = c + 26, c - 52
+    s.dot(x, y, 5, seed=711, color=RED)
+    s.add(f'<rect x="{fmt(x + 9)}" y="{fmt(y - 10)}" width="38" height="13" fill="#F8F7F2"/>')
+    s.text(x + 11, y, "H2 · R1", size=9.5, color=RED)
+    return s
+
+
+def art_voicelead():
+    """Four voices led through four chords: each moves as little as it can."""
+    s = Svg(640, 120)
+    chords = [[57, 60, 64, 69], [57, 60, 65, 69], [57, 62, 65, 69], [55, 62, 65, 71]]
+    names = ["i", "♭VI", "iv", "V⁷"]
+    xs = [60, 220, 380, 540]
+    def y(p):
+        return 112 - (p - 52) * 4.6
+    for v in range(4):
+        pts = []
+        for k, x in enumerate(xs):
+            pts += [(x - 50, y(chords[k][v])), (x + 50, y(chords[k][v]))]
+        s.stroke(pts, w=1.1 if v else 1.5, seed=900 + v, color=INK if v in (0, 3) else QUIET, taper=0.02, breathe=0.25)
+    for k, x in enumerate(xs):
+        for v in range(4):
+            s.dot(x, y(chords[k][v]), 3.6, seed=920 + k * 4 + v)
+        s.text(x, 14, names[k], size=17, family="Bodoni 72 Oldstyle", anchor="middle")
+    return s
+
+
+def art_fifths():
+    """The keys round the circle of fifths; the key now in vermilion, Up a fifth one step on."""
+    s = Svg(240, 240)
+    names = ["C", "G", "D", "A", "E", "B", "F♯", "D♭", "A♭", "E♭", "B♭", "F"]
+    c, r = 120, 84
+    s.circle(c, c, r, w=0.8, seed=940, color=QUIET)
+    for k, n in enumerate(names):
+        a = -math.pi / 2 + 2 * math.pi * k / 12
+        x, y = c + r * math.cos(a), c + r * math.sin(a)
+        now = n == "A"
+        s.dot(x, y, 5 if now else 3, seed=950 + k, color=RED if now else INK)
+        s.text(c + (r + 18) * math.cos(a), c + (r + 18) * math.sin(a) + 4, n, size=12, anchor="middle",
+               family="Bodoni 72 Oldstyle", color=RED if now else INK)
+    a0, a1 = -math.pi / 2 + 2 * math.pi * 3 / 12, -math.pi / 2 + 2 * math.pi * 4 / 12
+    arc = [(c + (r - 14) * math.cos(a0 + (a1 - a0) * t / 8), c + (r - 14) * math.sin(a0 + (a1 - a0) * t / 8)) for t in range(9)]
+    s.stroke(arc, w=1.1, seed=970, color=QUIET, taper=0.1)
+    s.text(c, c - 4, "Up a fifth", size=9.5, color=QUIET, anchor="middle")
+    s.text(c, c + 12, "Down a fifth", size=9.5, color=QUIET, anchor="middle")
+    return s
+
+
+def art_grow():
+    """Grow cells and Build up: the two processes, stage by stage."""
+    s = Svg(560, 130)
+    s.text(0, 14, "Grow cells", size=17)
+    for r in range(4):
+        y = 30 + r * 24
+        for k in range(r + 1):
+            s.stroke([(4 + k * 30, y), (28 + k * 30, y)], w=5, seed=720 + r * 5 + k, taper=0.04, breathe=0.1)
+    s.text(300, 14, "Build up", size=17)
+    pat = [1, 0, 1, 1, 0, 1, 0, 1]
+    order = [1, 4, 6]
+    for r in range(4):
+        y = 30 + r * 24
+        filled = set(order[:r])
+        for k in range(8):
+            x = 304 + k * 30
+            if pat[k] or k in filled:
+                s.dot(x + 6, y, 4.2, seed=740 + r * 8 + k, color=RED if (k in filled and k == (order[r - 1] if r else -1)) else INK)
+            else:
+                s.dot(x + 6, y, 3.6, seed=780 + r * 8 + k, hollow=True, color=QUIET, sw=0.8)
+    return s
+
+
+def art_over64():
+    """The strip Over 64 bars draws: each bar new, transformed, a return, a repeat, or silent."""
+    s = Svg(640, 70)
+    kinds = "NNNNRRTTNRRRTTSSRRNNTTRRRRSSNTTTRRNNRRTTRRSRRTTNNRRRRTTSSRRTTRRRR"
+    for k, ch in enumerate(kinds[:64]):
+        x = 4 + k * 9.9
+        if ch == "N":
+            s.add(f'<rect x="{fmt(x)}" y="18" width="7.6" height="26" fill="{INK}"/>')
+        elif ch == "T":
+            s.add(f'<rect x="{fmt(x)}" y="18" width="7.6" height="26" fill="{QUIET}"/>')
+        elif ch == "R":
+            s.add(f'<rect x="{fmt(x)}" y="18" width="7.6" height="26" fill="none" stroke="{INK}" stroke-width="0.8"/>')
+        else:
+            s.hair((x, 31), (x + 7.6, 31), color=RULE, w=0.8)
+        if k % 8 == 0:
+            s.text(x, 60, str(k + 1), size=8.5, color=QUIET, family="Bodoni 72 Oldstyle", style="italic")
+    return s
+
+
+def art_listens():
+    """One player listens to another: makes room, or swells."""
+    s = Svg(320, 90)
+    s.dot(24, 30, 6, seed=800)
+    s.text(36, 34, "Ostinato", size=11)
+    s.dot(220, 30, 6, seed=801)
+    s.text(232, 34, "Melody", size=11)
+    s.stroke([(100, 30), (150, 24), (206, 30)], w=1.1, seed=802, color=QUIET)
+    s.stroke([(198, 25), (206, 30), (198, 35)], w=1.1, seed=803, color=QUIET, smooth_it=False, taper=0)
+    s.text(150, 16, "makes room", size=9.5, color=QUIET, anchor="middle")
+    for k in range(7):
+        h = [10, 10, 4, 3, 4, 10, 10][k]
+        s.add(f'<rect x="{fmt(20 + k * 12)}" y="{fmt(70 - h)}" width="7" height="{fmt(h)}" fill="{INK}"/>')
+    for k in range(7):
+        h = [0, 0, 12, 14, 12, 0, 0][k]
+        if h:
+            s.add(f'<rect x="{fmt(216 + k * 12)}" y="{fmt(70 - h)}" width="7" height="{fmt(h)}" fill="{QUIET}"/>')
     return s
 
 

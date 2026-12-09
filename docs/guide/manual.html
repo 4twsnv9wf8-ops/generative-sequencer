@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Numerus — Manual</title><!--CSS-->
+<style>
+  /* the manual's own parts */
+  .cover { justify-content: space-between; }
+  .cover .word { font-size: 92pt; font-weight: 200; letter-spacing: -0.045em; line-height: 0.9; margin: 6mm 0 0 -1.5mm; }
+  .cover .sub { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4mm; }
+  .cover .art.cover svg { width: 128mm; margin: 0 auto; }
+  .programme { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 8mm; row-gap: 1mm; border-top: 0.6pt solid var(--rule);
+               padding-top: 3mm; }
+  .programme div { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 0.4pt dotted var(--rule); padding: 0.8mm 0; }
+  .programme i { font-family: var(--serif); font-size: 11pt; }
+
+  .head { display: grid; grid-template-columns: 1fr auto; align-items: end; margin-bottom: 5mm; }
+  .head h1 { font-size: 34pt; }
+  .head .sign { font-family: var(--music); font-size: 40pt; line-height: 1; color: var(--quiet); }
+  .head .expr { margin-top: 1mm; }
+  .bignum { font-size: 64pt; font-weight: 200; letter-spacing: -0.05em; line-height: 0.8; margin-right: 4mm; }
+  .stagehead { display: flex; align-items: flex-end; }
+
+  section h3 { margin-top: 1mm; }
+  .blk { margin-bottom: 4.5mm; }
+  dl.ctl { grid-template-columns: 31mm 1fr; row-gap: 1.3mm; font-size: 8.9pt; }
+  dl.ctl.wide { grid-template-columns: 40mm 1fr; }
+  .opts { color: var(--quiet); }
+  .opts b { font-weight: 400; color: var(--ink); }
+
+  .four { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm 9mm; }
+  .four .idea { display: grid; grid-template-columns: 24mm 1fr; gap: 4mm; align-items: start; }
+  .four .idea figure svg { width: 24mm; }
+
+  .players { border-top: 0.6pt solid var(--rule); }
+  .pl { display: grid; grid-template-columns: 22mm 1fr; column-gap: 5mm; padding: 3mm 0 2.6mm; border-bottom: 0.6pt solid var(--rule); }
+  .pl figure svg { width: 22mm; }
+  .pl h3 { display: flex; gap: 3mm; align-items: baseline; margin: 0 0 0.6mm; font-size: 11pt; }
+  .pl h3 .who { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 10.5pt; color: var(--quiet); }
+  .pl p { margin: 0 0 0.8mm; font-size: 8.9pt; }
+  .pl .says { font-family: var(--serif); font-style: italic; font-size: 10.5pt; }
+
+  .mock { display: flex; align-items: baseline; gap: 5mm; border: 0.6pt solid var(--rule); background: var(--surface); padding: 3mm 4mm;
+          font-size: 8.6pt; margin: 2mm 0 1mm; }
+  .mock .mk { font-size: 12pt; }
+  .mock .st span { margin-right: 3.5mm; color: var(--quiet); } .mock .st span b { font-weight: 400; font-size: 6.5pt; margin-right: 1mm; }
+  .mock .st .on { color: var(--ink); border-bottom: 1.1pt solid var(--ink); }
+  .mock .play { display: inline-block; width: 3mm; height: 3mm; background: var(--ink); vertical-align: -0.3mm; }
+  .mock .r { margin-left: auto; display: flex; gap: 4mm; }
+  .callouts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3mm; font-size: 7.6pt; color: var(--quiet); margin-bottom: 5mm; }
+  .callouts b { display: block; color: var(--ink); font-weight: 500; font-size: 8.2pt; }
+
+  .chips { display: inline-flex; gap: 1.2mm; flex-wrap: wrap; }
+  .chip { border: 0.6pt solid var(--rule); padding: 0.2mm 1.6mm; font-size: 7.8pt; white-space: nowrap; }
+  .chip.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+  .numerals { font-family: var(--serif); font-size: 15pt; display: flex; gap: 2.2mm; align-items: baseline; flex-wrap: wrap; }
+  .numerals span { border: 0.6pt solid var(--rule); padding: 0.6mm 2.4mm 0.2mm; }
+  .numerals span.sel { border-color: var(--ink); border-width: 1pt; }
+
+  .limit { display: grid; grid-template-columns: 8mm 1fr; gap: 2mm; margin-bottom: 3mm; }
+  .limit .g { font-family: var(--music); font-size: 16pt; line-height: 1.1; color: var(--quiet); }
+  .ex { display: grid; grid-template-columns: 6mm 1fr; row-gap: 1.2mm; }
+  .ex i { font-family: var(--serif); font-size: 11pt; }
+  .big-art svg { max-height: 74mm; width: auto !important; margin: 0 auto; }
+  figure.art.territory svg { width: 84mm; margin: 0 auto; }
+  figure.art.fifths svg { width: 62mm; }
+</style></head>
+<body>
+
+<!-- ============================================================ cover -->
+<section class="page cover">
+  <div class="bar"><span class="mark">numerus</span><span class="caps">The manual</span>
+    <span class="right"><span>1.0 · for iPad</span></span></div>
+  <div>
+    <div class="word">numerus</div>
+    <div class="sub"><span class="expr">a generative instrument, in four stages</span>
+      <span class="caps">Line · Arrange · Form · Perform</span></div>
+  </div>
+  {{art:cover}}
+  <div>
+    <div class="programme">
+      <div><span>Ideas</span><i>2</i></div>
+      <div><span>2 Arrange</span><i>7</i></div>
+      <div><span>4 Perform</span><i>13</i></div>
+      <div><span>The top bar, Settings, sound</span><i>3</i></div>
+      <div><span>The players</span><i>8</i></div>
+      <div><span>Library</span><i>15</i></div>
+      <div><span>1 Line</span><i>4</i></div>
+      <div><span>3 Form</span><i>11</i></div>
+      <div><span>Limits</span><i>16</i></div>
+    </div>
+    <p class="aside" style="margin-top:3mm">The quick start makes a whole piece in eight steps. This manual is for looking things up: every page, and
+      what each control does, in the words the app uses. Labels are in <span class="k">medium</span>, as they read on screen.</p>
+  </div>
+</section>
+
+<!-- ============================================================ ideas -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span><span class="caps">Ideas</span>
+    <span class="right"><span class="folio">2</span></span></div>
+
+  <div class="head"><div><h1>Ideas</h1>
+    <div class="expr quiet">Four things the app makes, and the rules they keep.</div></div>
+    <span class="sign">&#xE047;</span></div>
+
+  <div class="four blk">
+    <div class="idea">{{art:i_melody}}<div><h3>A piece</h3>
+      <p>What plays now — players, their lines and settings, key and its motion, tempo, meter — with its arrangements and
+        its form. <span class="k">Save…</span> keeps it in the Library; what you were doing also survives a restart.</p></div></div>
+    <div class="idea">{{art:i_chords}}<div><h3>An arrangement</h3>
+      <p>A named snapshot of what plays, kept inside the piece. Tap it on Arrange to hear it. It is who plays, and how:
+        the part you build sections from.</p></div></div>
+    <div class="idea">{{art:form_small}}<div><h3>A section</h3>
+      <p>A copy of an arrangement placed in the form, with its own length and way into the next. Changing the
+        arrangement later leaves the section alone until you <span class="k">Take again from</span> it.</p></div></div>
+    <div class="idea">{{art:i_ostinato}}<div><h3>A passage</h3>
+      <p>A moment kept exactly, from a bar line, to hear again: the engine's whole state. For listening, not for
+        editing.</p></div></div>
+  </div>
+
+  <hr>
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h3>Everything lands on the bar line</h3>
+      <p>A new line, a key, an arrangement, a section: asked for while it plays, each comes in at the next bar line;
+        stopped, at once. While a change waits, the rule under it is vermilion. Two exceptions: moves in a section's
+        territory land on the next beat, and Perform's chord buttons land when <span class="k">Changes:</span> says.</p>
+      {{art:lands}}
+      <h3 style="margin-top:4mm">Through a section's arrival</h3>
+      <p>A player whose line, beats and process are the same in both sections plays straight on: its phrase, its
+        phase, its ostinato's cycle are not begun again. What is new comes in at the bar line after the arrival.</p>
+    </div>
+    <div>
+      <h3>Three kinds of chords</h3>
+      <dl class="ctl">
+        <dt>The piece's chords</dt><dd>Written on Line → Chords. Every arrangement and section that takes them plays
+          them, in its own key.</dd>
+        <dt>Its own, or none</dt><dd>An arrangement or section can have <span class="k">Own chords here</span>, or
+          <span class="k">No chords here</span>: the key alone.</dd>
+        <dt>Harmonize's</dt><dd>The Harmonize player reads its own chords from the melody, apart from the written ones.</dd>
+        <dt>Live</dt><dd>Perform's chord buttons choose a chord while it plays.</dd>
+      </dl>
+      <h3 style="margin-top:3mm">Drifting, moving, holding</h3>
+      <dl class="ctl">
+        <dt>Drifting</dt><dd>A player that changes by itself: Phase, Ostinato, Satie, Markov, a line that grows cells or
+          builds up.</dd>
+        <dt>Moving</dt><dd>A phase copy gliding to where it was sent.</dd>
+        <dt>Holding <span class="quiet">‖</span></dt><dd>Stays as it is until moved. (Line's <span class="k">Hold</span> is
+          different: it cancels a change that waits.)</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="foot"><span>Ideas</span><span class="folio">2</span></div>
+</section>
+
+<!-- ============================================================ top bar, settings -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span><span class="caps">The top bar · Settings · Sound</span>
+    <span class="right"><span class="folio">3</span></span></div>
+
+  <div class="head"><div><h1>The top bar</h1>
+    <div class="expr quiet">The same on every page. The piece goes on playing under all of them.</div></div>
+    <span class="sign">&#xE040;</span></div>
+
+  <div class="mock"><span class="mk">numerus</span>
+    <span class="st"><span class="on"><b>1</b>Line</span><span><b>2</b>Arrange</span><span><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span><span class="play"></span></span><span>3 : 2</span><span class="expr" style="font-size:9.5pt">drifting 2/3</span>
+    <span class="r"><span>Library</span><span>Save…</span><span>Settings · MIDI 1</span></span></div>
+  <div class="callouts">
+    <div><b>The stages</b>Line, Arrange, Form, Perform: left to right, the order of the work.</div>
+    <div><b>Play / Stop</b>The black square.</div>
+    <div><b>3 : 2</b>Bar and beat, now.</div>
+    <div><b>drifting · holding</b>Shown when a player has a process; <i>d/n</i> drifting. Tap: Perform.</div>
+    <div><b>Library</b>Your pieces and passages. Not a stage.</div>
+    <div><b>Save…</b>Names and keeps the piece; <span class="k">Replace</span> or <span class="k">Save as a new piece</span> once it has a name.</div>
+  </div>
+  <p>Every page opens with its number, its name, a sentence on what it is for, and <span class="k">Next →</span>.
+    Messages come up in a black bar at the foot of the screen; tap to dismiss. They go after three seconds; one that
+    begins <span class="k">Not</span> (<i>Not saved</i>, <i>Not kept</i>) stays twenty, and means nothing was lost.</p>
+
+  <hr>
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h2>Settings</h2>
+      <dl class="ctl">
+        <dt>MIDI out</dt><dd>Always the virtual source “Numerus”, for other apps to listen to; and a check for each
+          destination found. <span class="k">Refresh</span> looks again.</dd>
+        <dt>Preview sound</dt><dd>The built-in synth, on or off: <span class="opts"><b>Sine</b>, <b>Electric piano</b> (the
+          default), <b>Soft mallets</b></span>.</dd>
+        <dt>Hear what you play</dt><dd>A MIDI keyboard's notes: <span class="opts"><b>Off: my synth plays it</b>,
+          <b>On this iPad</b>, <b>Sent to MIDI out</b></span>.</dd>
+        <dt>Send MIDI clock</dt><dd>24 to the quarter, with Start and Stop, to every destination.</dd>
+        <dt>Follow MIDI clock in</dt><dd>Incoming Start and Stop play and stop it; its tempo follows.</dd>
+        <dt>Appearance</dt><dd><span class="opts"><b>Paper</b> (light) or <b>Studio</b> (dark)</span>.</dd>
+      </dl>
+    </div>
+    <div>
+      <h2>Sound</h2>
+      <p>Numerus is heard on the iPad through its preview sound, with nothing connected. For your own instruments it
+        sends MIDI: each player on its own channel. New players take the lowest free channel; Pulse players take the
+        highest.</p>
+      <p>A Pulse layer's breath can move loudness, length, or a controller: Expression (CC 11), Breath (CC 2), Volume
+        (CC 7), or pressure.</p>
+      <div class="note"><p style="margin:0">With Settings showing <span class="k">MIDI n</span>, n destinations are chosen.
+        Turn the preview sound off if your synth plays the same notes.</p></div>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <hr>
+  <h3>Signs, everywhere</h3>
+  <div class="signs" style="grid-template-columns: 7mm 1fr 7mm 1fr 7mm 1fr 7mm 1fr; column-gap:2mm; margin-bottom:3mm">
+    <span class="s"><span class="dot"></span></span><span>a player playing</span>
+    <span class="s"><span class="dot open"></span></span><span>a player waiting to come in</span>
+    <span class="s">‖</span><span><span class="k">holding</span>: a process paused; <span class="k">Go</span> lets it move</span>
+    <span class="s"><span class="hand"></span></span><span>vermilion: now, or a change waiting — nothing else</span>
+    <span class="s">⋯</span><span>more about this one (or hold it)</span>
+    <span class="s">→</span><span>to the next stage, or the page named</span>
+    <span class="s">×</span><span>remove</span>
+    <span class="s" style="font-size:8.5pt">− +</span><span>a step down or up</span>
+  </div>
+  <div class="foot"><span>The top bar · Settings · Sound</span><span class="folio">3</span></div>
+</section>
+
+<!-- ============================================================ line: controls -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span class="on"><b>1</b>Line</span><span><b>2</b>Arrange</span><span><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">4</span></span></div>
+
+  <div class="head"><div class="stagehead"><span class="bignum">1</span><div><h1>Line</h1>
+    <div class="expr quiet">Make the line: generate it, shape it, develop it, or take it from the keyboard.</div></div></div>
+    <span class="sign">&#xE1D5;</span></div>
+  <div style="margin:-1mm 0 4mm">{{art:line}}</div>
+
+  <p>Under the heading: the piece's name, length and players, then key · bpm · meter (tap it to set them on Perform).
+    With a second melody there is <span class="k">Whose line</span>: Melody, or a second melody's own. Three tabs:
+    <span class="k">Controls</span>, <span class="k">Score</span>, <span class="k">Chords</span>.</p>
+
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h2>Controls</h2>
+      <dl class="ctl">
+        <dt>Staff / Roll</dt><dd>The line as notation, or as a piano roll.</dd>
+        <dt>Material</dt><dd class="opts"><b>Motif</b> · <b>Ostinato</b> · <b>Bass line</b></dd>
+        <dt>Character</dt><dd class="opts"><b>Contemplative</b> · <b>Driving</b> · <b>Sparse</b> · <b>Tender</b></dd>
+        <dt>Length</dt><dd class="opts"><b>1 bar</b> · <b>2 bars</b> · <b>4 bars</b></dd>
+      </dl>
+      <p class="aside">These set what <span class="k">Generate</span> makes next. The status line names what was done; it is
+        vermilion while a change waits for the bar line.</p>
+      <h3 style="margin-top:4mm">Undo, Keep</h3>
+      <p><span class="k">Undo</span> goes back up to 64 steps, for each line. <span class="k">Keep</span> puts the line
+        among Kept lines (page 5).</p>
+    </div>
+    <div>
+      <h2>To the line</h2>
+      <dl class="ctl">
+        <dt>Generate</dt><dd>A new line, with the settings.</dd>
+        <dt>More like this</dt><dd>The same shape — rhythm, contour, plan — said another way.</dd>
+        <dt>Take from keyboard</dt><dd>What you played on a MIDI keyboard in the last bars becomes the line. Play must be
+          running.</dd>
+        <dt>Develop</dt><dd>One audible step: sequence, ornament, fragment… named in the status.</dd>
+        <dt>Simplify</dt><dd>Plainer; or <i>As simple as it can be</i>.</dd>
+        <dt>Answer</dt><dd>Question and answer.</dd>
+        <dt>Augment</dt><dd>Half speed, twice as long, within 8 bars.</dd>
+        <dt>Diminish</dt><dd>Twice the speed, stated twice: the same length.</dd>
+        <dt>Hold</dt><dd>Cancels the change that waits. <i>It plays on as it is.</i></dd>
+      </dl>
+    </div>
+  </div>
+  <hr>
+  <h2>A process <span class="say quiet">for the melody, a second melody, or a Process player</span></h2>
+  <div class="cols c2" style="gap:10mm">
+    <div>{{art:grow}}</div>
+    <dl class="ctl">
+      <dt>Process</dt><dd><span class="opts"><b>As it is</b> · <b>Grow cells</b>: Glass; cells grow back to the
+        phrase · <b>Build up</b>: Reich; a note in place of a rest, one at a time</span></dd>
+      <dt>Each stage plays</dt><dd>1 to 8 times.</dd>
+      <dt>At the end</dt><dd class="opts"><b>Turn back</b> · <b>Stop</b></dd>
+      <dt>Another order</dt><dd>For Build up: the rests fill in another order.</dd>
+    </dl>
+  </div>
+  <div class="foot"><span>1 Line · Controls · A process</span><span class="folio">4</span></div>
+</section>
+
+<!-- ============================================================ line: score, over 64, kept -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span class="on"><b>1</b>Line</span><span><b>2</b>Arrange</span><span><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">5</span></span></div>
+
+  <h2>Score <span class="say quiet">the line as a graphic score, to touch</span></h2>
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <dl class="ctl">
+        <dt>Edit</dt><dd>Tap a note to remove it, a space to add one; drag a note up or down. At once.</dd>
+        <dt>Draw</dt><dd>Draw a contour; the line follows it.</dd>
+        <dt>Tap</dt><dd>Tap a rhythm; higher taps are louder.</dd>
+        <dt>Move</dt><dd>Hold a note, drag it up or down.</dd>
+        <dt>Select</dt><dd>Drag across the part to work on. <span class="k">Whole phrase</span> clears it.</dd>
+      </dl>
+      <p class="aside">In Edit and Move, <span class="k">Previous note</span>, <span class="k">Next note</span>,
+        <span class="k">Higher</span>, <span class="k">Lower</span> (and <span class="k">Remove</span>) do the same by button.
+        Edit and Move work on the line as written: not while it has a process. <span class="k">Other voices</span> shows
+        the other players faintly; <span class="k">Details</span>, more marks.</p>
+    </div>
+    <div>
+      <h3>Trying</h3>
+      <p>Draw, Tap and Move make a trial: the rail reads <span class="k">Trying</span>, and what.</p>
+      <dl class="ctl">
+        <dt>Another way</dt><dd>The same gesture, another result.</dd>
+        <dt>Keep</dt><dd>Accepts it.</dd>
+        <dt>Back</dt><dd>Returns to what played before trying began; nothing is left in Undo.</dd>
+      </dl>
+      <p class="aside">The rail also has Generate, More like this, Develop, Simplify, Answer, Augment, Diminish, Hold, Undo.
+        At the end of the line a ring marks the phrase; a fine ring is added each time it comes round unchanged.</p>
+    </div>
+  </div>
+
+  <hr>
+  <h2>Over 64 bars <span class="say quiet">below every tab</span></h2>
+  <p><span class="k">Play it through</span> plays the whole ensemble, offline, for 64 bars from the start, and draws what
+    each bar was. A summary follows, a line for each player, and the range of pitches used.</p>
+  {{art:over64}}
+  <div class="signs" style="grid-template-columns: 7mm 1fr 7mm 1fr 7mm 1fr 7mm 1fr 7mm 1fr; column-gap:1mm; font-size:8.4pt; margin:1mm 0 4mm">
+    <span class="s">■</span><span>new</span><span class="s quiet">■</span><span>transformed</span><span class="s">□</span><span>returns, or repeats</span>
+    <span class="s quiet">—</span><span>silent</span><span></span><span></span>
+  </div>
+
+  <hr>
+  <div class="cols c21" style="gap:10mm">
+    <div>
+      <h2>Kept lines</h2>
+      <p>Lines you kept, as cards. <span class="k">Melody</span> puts one on the melody; <span class="k">Second</span>, on a
+        second melody (added if need be); <span class="k">×</span> removes it.</p>
+      <p><span class="k">New material leans</span> — <span class="opts"><b>Standard</b> · <b>Blend</b> · <b>Mine</b></span> —
+        bends Generate and the app's other choices toward your kept lines: it makes one, four or twelve candidates and
+        takes the nearest to yours. <span class="k">What it has learned</span> describes your vocabulary;
+        <span class="k">Start learning again</span> forgets it.</p>
+    </div>
+    <div style="display:flex; align-items:center">{{art:i_markov}}</div>
+  </div>
+  <div class="foot"><span>1 Line · Score · Over 64 bars · Kept lines</span><span class="folio">5</span></div>
+</section>
+
+<!-- ============================================================ line: chords -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span class="on"><b>1</b>Line</span><span><b>2</b>Arrange</span><span><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">6</span></span></div>
+
+  <div class="head"><div><h1>Chords</h1>
+    <div class="expr quiet">The piece's written progression. Every change is heard from the next bar line.</div></div>
+    <span class="sign">&#xE1D2;</span></div>
+
+  <div class="numerals blk"><span>i</span><span class="sel">♭VI</span><span>iv</span><span>V⁷</span><span class="quiet" style="border-style:dashed">+</span></div>
+
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h3>The cards</h3>
+      <p>Each chord is a card: its numeral (lower case when minor), its length, its voicing. Tap one to open it;
+        <span class="k">+</span> adds a chord after the one chosen.</p>
+      <dl class="ctl">
+        <dt>Chord</dt><dd>The scale's own chords, then the borrowed: ♭II ♭III iv ♭VI ♭VII V⁷.</dd>
+        <dt>Shape</dt><dd class="opts"><b>Triad</b> · <b>7</b> · <b>sus2</b> · <b>sus4</b> · <b>add9</b> · <b>6</b></dd>
+        <dt>Length</dt><dd>− and +.</dd>
+        <dt>Inversion</dt><dd class="opts"><b>Let it choose</b> · <b>Root</b> · <b>First</b> · <b>Second</b> · <b>Third</b> (sevenths)</dd>
+        <dt>Bass</dt><dd>The chord's own, or any degree of the scale.</dd>
+        <dt>Order</dt><dd><span class="k">← Earlier</span>, <span class="k">Later →</span>, <span class="k">Remove</span>.</dd>
+      </dl>
+      <h3 style="margin-top:3mm">Begin again from…</h3>
+      <p class="opts"><b>Tonal</b> · <b>Modal</b> · <b>Descending</b> · <b>Over a pedal</b> · <b>Common tones</b> ·
+        <b>One chord</b>. And <span class="k">Undo</span>.</p>
+    </div>
+    <div>
+      <h3>Whose chords</h3>
+      <p>Shown once there are chords, arrangements or sections.</p>
+      <dl class="ctl">
+        <dt>The piece's chords</dt><dd>Edits are heard in every section and arrangement that takes them; the app names
+          them.</dd>
+        <dt>Own chords here</dt><dd>A copy for what plays now; the piece's are untouched.</dd>
+        <dt>No chords here</dt><dd>The key alone.</dd>
+      </dl>
+      <div class="note"><p style="margin:0">Own chords, or none, are kept only by <span class="k">Keep as an arrangement…</span>
+        on Arrange or <span class="k">Take what plays now</span> on Form.</p></div>
+      <h3 style="margin-top:4mm">Who hears them</h3>
+      <p>Chords are heard only if a player voices them. With none: <i>Not heard: no player voices them</i>, and
+        <span class="k">Add a Chords player</span>. Otherwise the page names who voices them; every player that follows
+        the harmony follows them.</p>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <h3>Voice-led</h3>
+  <p class="aside">A Chords player moves each voice as little as it can from chord to chord; <span class="k">Common tones</span>
+    says how firmly a shared note is held.</p>
+  <div style="margin:2mm 0 4mm">{{art:voicelead}}</div>
+  <div class="foot"><span>1 Line · Chords</span><span class="folio">6</span></div>
+</section>
+
+<!-- ============================================================ arrange -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span><b>1</b>Line</span><span class="on"><b>2</b>Arrange</span><span><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">7</span></span></div>
+
+  <div class="head"><div class="stagehead"><span class="bignum">2</span><div><h1>Arrange</h1>
+    <div class="expr quiet">Decide who plays with the line, and how each of them plays.</div></div></div>
+    <span class="sign">&#xE1D7;</span></div>
+  <div style="width:110mm; margin:-4mm 0 -8mm">{{art:ensemble}}</div>
+
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h3>Arrangements</h3>
+      <p>A strip of names. Tap one: it plays in place of what plays, at the next bar line (at once if stopped). Hold it,
+        or tap <span class="k">⋯</span>: <span class="k">Rename</span>, <span class="k">Replace with what plays</span>,
+        <span class="k">Remove</span> — its sections on Form stay as they are. <span class="k">Keep as an arrangement…</span>
+        names what plays now; a name already used is replaced.</p>
+      <h3 style="margin-top:3mm">The ensemble</h3>
+      <p>Each player's name, then its channel, <i>solo</i> or <i>muted</i>, <i>coming in</i> or <i>waits for a line</i>,
+        and its motion. Filled: sounding. Open: silent. Dash: muted. Tap a player to open its panel. Under the list, one
+        line says how they relate (<i>Ostinato makes room for Melody</i>).</p>
+      <h3 style="margin-top:3mm">+ Add player</h3>
+      <p>Up to eight players, the melody included. Or <span class="k">a line-up</span> (the melody stays):</p>
+      <p class="chips"><span class="chip">Ostinato and bass</span><span class="chip">Through a delay</span><span class="chip">Interference</span>
+        <span class="chip">Phase pair</span><span class="chip">Canon trio</span><span class="chip">Tintinnabuli</span>
+        <span class="chip">Glass</span><span class="chip">Chorale</span><span class="chip">Counterpoint</span></p>
+      <h3 style="margin-top:3mm">N of 12 voices</h3>
+      <p>The budget. Most players take one voice; Harmonize takes three; a Pulse one for each layer; an Ostinato up to
+        three (echoes to MIDI, a held pedal). What does not fit is refused, in vermilion. At most four Pulse players.</p>
+    </div>
+    <div>
+      <h3>Every player's panel</h3>
+      <dl class="ctl">
+        <dt>Name</dt><dd>With what it does in a line, and <span class="k">Remove</span> (not the melody).</dd>
+        <dt>Follows</dt><dd>Its source: which player's line it takes.</dd>
+        <dt>Channel</dt><dd>1–16.</dd>
+        <dt>Octave</dt><dd>−3 to +3.</dd>
+        <dt>Its line</dt><dd>For a player that needs one and has none: <span class="k">Derived from Chords</span>, or
+          <span class="k">Write one on Line →</span>. Silent until it has one.</dd>
+      </dl>
+      <h3 style="margin-top:3mm">Listens to</h3>
+      <p>One row for each other player: <span class="opts"><b>Not</b> · <b>Makes room</b> · <b>Swells</b></span>, then
+        <span class="opts"><b>A little</b> · <b>Much</b></span>. One way only; the other direction is shown quietly. Up to
+        twelve relations.</p>
+      {{art:listens}}
+      <p class="aside">Mute and solo are on Perform.</p>
+    </div>
+  </div>
+  <div class="foot"><span>2 Arrange</span><span class="folio">7</span></div>
+</section>
+
+<!-- ============================================================ players I -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span><b>1</b>Line</span><span class="on"><b>2</b>Arrange</span><span><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">8</span></span></div>
+
+  <div class="head"><div><h1>The players</h1>
+    <div class="expr quiet">Fourteen techniques. Each says, in a line, what it does; here is what it asks.</div></div></div>
+
+  <div class="players">
+    <div class="pl">{{art:i_melody}}<div><h3>Melody</h3><p class="says">The line made on Line.</p>
+      <p><span class="k">Line →</span>; a process (page 4).</p></div></div>
+    <div class="pl">{{art:i_chords}}<div><h3>Chords</h3><p class="says">Your chords, voice-led: the progression written on Line.</p>
+      <p><span class="k">Voices</span> 3–6 · <span class="k">Spacing</span> <span class="opts">Close, Open, Spread</span> ·
+        <span class="k">Common tones</span> <span class="opts">Loosely, Kept, Firmly</span> · <span class="k">Struck</span>
+        <span class="opts">Held, Each bar, Each beat</span> · <span class="k">Another voicing</span> ·
+        <span class="k">The chords →</span></p></div></div>
+    <div class="pl">{{art:i_ostinato}}<div><h3>Ostinato <span class="who">Frahm</span></h3><p class="says">A few notes in cycles that slowly develop.</p>
+      <p>Draw its <span class="k">Rhythm</span> by tapping sixteenths, or <span class="k">Spread evenly</span>; it shows how
+        often it comes round. <span class="k">Notes</span> <span class="opts">Root and fifth, Triad, Seventh, Suspended,
+        Five notes</span> · <span class="k">Order</span> <span class="opts">Up, Up and down, Leaping</span> ·
+        <span class="k">Turn</span> · <span class="k">Syncopation</span> · <span class="k">Pedal</span>
+        <span class="opts">every 2nd, 3rd, 4th</span>, <span class="k">Held below</span> · <span class="k">Delay</span>
+        <span class="opts">⅛, ⅛., ¼, ¼.</span> as part of the rhythm. Under <span class="k">More</span>: accents, octaves,
+        echoes, a note against an echo, and whether it follows a Harmonize player's chords. Written chords: it follows their roots.</p></div></div>
+    <div class="pl">{{art:i_pulse}}<div><h3>Pulse <span class="who">Reich</span></h3><p class="says">A steady pulse in up to three breathing layers.</p>
+      <p>For each layer: <span class="k">Division</span> (eighths to halves) · <span class="k">Figure</span>
+        <span class="opts">Every pulse, Every other, Two and a rest, Three two one, Five in eight</span> ·
+        <span class="k">Plays</span> <span class="opts">One tone, Its source's line, The harmony</span> ·
+        <span class="k">Breath</span> <span class="opts">Swell, Rise and fall slowly, Swell then quiet</span>, or drawn ·
+        <span class="k">Begins later by</span> 0–7 pulses, or <span class="k">Interlock with layer 1</span>.
+        <span class="k">The rings →</span> opens it full screen: tap a ring for its division, draw round it for its
+        breath, pinch for its length, turn it to begin later. <span class="k">Through the piece</span>:
+        <span class="opts">Held, or This arrangement only</span>.</p></div></div>
+    <div class="pl">{{art:i_tvoice}}<div><h3>T-voice <span class="who">Pärt</span></h3><p class="says">Each note answered by a tone of the triad.</p>
+      <p><span class="k">Its tones</span> <span class="opts">Below, Above, Alternating</span></p></div></div>
+    <div class="pl">{{art:i_counter}}<div><h3>Counter-line</h3><p class="says">A line against its source, by the rules of counterpoint.</p>
+      <p><span class="k">Position</span> <span class="opts">Below, Above</span> · <span class="k">Rules</span>
+        <span class="opts">Strict, Moderate, Free</span> · <span class="k">Against</span> <span class="opts">Its source, Everyone</span></p></div></div>
+    <div class="pl">{{art:i_canon}}<div><h3>Canon</h3><p class="says">Its source again, later, in another octave.</p>
+      <p><span class="k">Later by</span> <span class="opts">1, 2, 3 beats; 1 bar; 6 beats; 2 bars</span> ·
+        <span class="k">Octave from its source</span> <span class="opts">2 below to 2 above</span></p></div></div>
+  </div>
+  <div class="foot"><span>2 Arrange · The players, I</span><span class="folio">8</span></div>
+</section>
+
+<!-- ============================================================ players II -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span><b>1</b>Line</span><span class="on"><b>2</b>Arrange</span><span><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">9</span></span></div>
+
+  <div class="players">
+    <div class="pl">{{art:i_phase}}<div><h3>Phase <span class="who">Reich</span></h3><p class="says">A copy of its source drifts out of line and back.</p>
+      <p>Hold its ring, then turn it: the copy glides to where you leave it. <span class="k">Drift</span>
+        <span class="opts">Gliding, By steps</span>; how far each step drifts, how often, how long it stays.
+        <span class="k">Open the phase space →</span>: full screen, with <span class="k">Drift / Hold</span>,
+        <span class="k">Step behind</span>, <span class="k">Step ahead</span>, <span class="k">Return</span>,
+        <span class="k">Reverse</span>.</p></div></div>
+    <div class="pl">{{art:i_harmonize}}<div><h3>Harmonize</h3><p class="says">Its source in chords, three parts below it.</p>
+      <p><span class="k">Style</span> <span class="opts">Plain, Modal, Rich, Pedal</span> · <span class="k">Texture</span>
+        <span class="opts">Held, Pulsed</span> · <span class="k">A chord every</span> <span class="opts">Bar, Half bar</span> ·
+        <span class="k">Another reading</span>. Makes its own chords from the melody; does not follow the written ones.</p></div></div>
+    <div class="pl">{{art:i_process}}<div><h3>Process</h3><p class="says">Its source under a process: cells grow, or build up.</p>
+      <p>A field of stages: tap one, or hold and drag through them, to go there.</p></div></div>
+    <div class="pl">{{art:i_second}}<div><h3>Second melody</h3><p class="says">A line of its own: a bass or a second melody.</p>
+      <p><span class="k">Its line →</span> opens it on Line; a process, as Melody.</p></div></div>
+    <div class="pl">{{art:i_coincidence}}<div><h3>Coincidence</h3><p class="says">Sounds only where two players' rhythms meet.</p>
+      <p><span class="k">Listens to</span> … <span class="k">and</span> … · <span class="k">Where they meet it plays</span>
+        <span class="opts">Root below, Higher note, Lower note</span> · <span class="k">They meet</span>
+        <span class="opts">Together, Within a 32nd</span>. Drag a cycle in the drawing, or <span class="k">Earlier</span> /
+        <span class="k">Later</span>, to move where they meet.</p></div></div>
+    <div class="pl">{{art:i_satie}}<div><h3>Satie</h3><p class="says">Its source as a motif, with silences between.</p>
+      <p><span class="k">Manner</span> <span class="opts">Gymnopédie, Gnossienne, Ogive</span> · <span class="k">Develops</span>
+        <span class="opts">Never, Sometimes, Often</span></p></div></div>
+    <div class="pl">{{art:i_markov}}<div><h3>Markov</h3><p class="says">Learns its source's manner; plays a line of its own.</p>
+      <p><span class="k">Learns from</span> <span class="opts">Its source, The keyboard</span> · <span class="k">Looks back</span>
+        <span class="opts">One note, Two notes</span> · <span class="k">Its line</span> <span class="opts">Loops, Slowly, Always new</span> ·
+        <span class="k">Strays</span> <span class="opts">Never, A little, Often</span></p></div></div>
+  </div>
+
+  <div class="foot"><span>2 Arrange · The players, II</span><span class="folio">9</span></div>
+</section>
+
+<!-- ============================================================ ostinato & pulse surfaces -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span><b>1</b>Line</span><span class="on"><b>2</b>Arrange</span><span><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">10</span></span></div>
+
+  <div class="head"><div><h1>Cycles</h1>
+    <div class="expr quiet">Three players go round, against the bar. Each can be played by hand.</div></div></div>
+
+  <div class="cols c3" style="gap:8mm">
+    <div><div style="width:46mm">{{art:ostinato}}</div>
+      <h3>Ostinato</h3>
+      <p>Its notes on a roll, the delay's echoes drawn faintly. Below, its rhythm as a row of sixteenths: tap one to
+        make it a note or a rest. <span class="k">Spread evenly</span> lets go of the drawing. It says how often it
+        comes round.</p></div>
+    <div><div style="width:46mm">{{art:pulse}}</div>
+      <h3>The rings</h3>
+      <p>Each Pulse layer is a ring. Tap one for its division; draw round it for its breath; pinch for its length; turn it
+        to begin it later. <span class="k">Back</span>, <span class="k">Undo</span>, <span class="k">Keep</span>.</p></div>
+    <div><div style="width:46mm">{{art:phase}}</div>
+      <h3>Phase</h3>
+      <p>The source outside, the copy inside; the vermilion hand is now. Hold the ring and turn it to send the copy
+        ahead or behind; it glides there. The phase space shows the same, full screen.</p></div>
+  </div>
+  <hr>
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h3>Ostinato, further</h3>
+      <dl class="ctl">
+        <dt>Notes in the rhythm</dt><dd>How many sixteenths sound, spread evenly.</dd>
+        <dt>Sixteenths in it</dt><dd>The cycle's length, 5 to 32: it need not fit the bar, so it comes round against it.</dd>
+        <dt>Turn</dt><dd>Starts the rhythm one sixteenth later.</dd>
+        <dt>Pedal</dt><dd>Every 2nd, 3rd or 4th; <span class="k">Held below</span> holds it.</dd>
+        <dt>Each stage plays</dt><dd>1, 2, 3, 4, 6 or 8 times before it develops.</dd>
+        <dt>Another way</dt><dd>Another version, with the same settings.</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Pulse, further</h3>
+      <dl class="ctl">
+        <dt>Voicing, Register</dt><dd>One note, a fifth or a triad; by octave.</dd>
+        <dt>Accent every</dt><dd>A stressed pulse, every n.</dd>
+        <dt>Breath length, Depth</dt><dd>How many pulses one breath lasts; <span class="opts">Light, Medium, Deep</span>.</dd>
+        <dt>It moves</dt><dd class="opts"><b>Loudness</b> · <b>Length</b> · <b>Expression (CC 11)</b> · <b>Breath (CC 2)</b> ·
+          <b>Volume (CC 7)</b> · <b>Pressure</b></dd>
+      </dl>
+      <p class="aside">Pulse changes land at the next bar line. <span class="k">Through the piece: Held</span> (the default)
+        makes it the piece's, not an arrangement's: it goes on unbroken through every section, and through a Suspend.</p>
+    </div>
+  </div>
+  <div class="foot"><span>2 Arrange · Rings</span><span class="folio">10</span></div>
+</section>
+
+<!-- ============================================================ form -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span><b>1</b>Line</span><span><b>2</b>Arrange</span><span class="on"><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">11</span></span></div>
+
+  <div class="head"><div class="stagehead"><span class="bignum">3</span><div><h1>Form</h1>
+    <div class="expr quiet">Put arrangements in order as sections, to give the piece its shape.</div></div></div>
+    <span class="sign">&#xE047;</span></div>
+  <div style="width:150mm; margin:-1mm 0 2mm">{{art:form}}</div>
+
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h3>A section</h3>
+      <p>Number and name (tap to rename), <i>playing</i> when it is the one now; key · bpm · meter · players, its chords,
+        and which arrangement it came from. <span class="k">Earlier</span>, <span class="k">Later</span>,
+        <span class="k">Remove</span>.</p>
+      <dl class="ctl">
+        <dt>Length</dt><dd>− / +: by one bar up to eight, then by four, up to 256; or <span class="k">Until moved on</span>.</dd>
+        <dt>Into the next</dt><dd class="opts"><b>Cut</b> · <b>Over 1 bar</b> · <b>2</b> · <b>4</b> · <b>8 bars</b>. The last
+          section, if the form stays on it: <b>The end</b>.</dd>
+        <dt>Take again from…</dt><dd>Copies the arrangement into the section again, as it is kept now.</dd>
+        <dt>Take what plays now</dt><dd>Writes what plays over the section.</dd>
+        <dt>Hear it in context</dt><dd>Plays from the section before.</dd>
+        <dt>Enter its territory</dt><dd>Next page. A small diamond shows where it stands (<i>H2 · R1</i>, or <i>Home</i>).</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Ways into the next</h3>
+      <p>Over a bar or more, a way (drawn below):</p>
+      <dl class="ctl" style="margin-top:2mm">
+        <dt>Crossfade</dt><dd>The one gives way to the other. Same meter only; otherwise a cut at the bar line.</dd>
+        <dt>Accumulate</dt><dd>The next arrives, its new players coming in one at a time.</dd>
+        <dt>Dissolve</dt><dd>Players not in the next leave one at a time; then it arrives.</dd>
+        <dt>Suspend</dt><dd>Everything rests over a held fifth in the next key; then it arrives.</dd>
+      </dl>
+    </div>
+  </div>
+  <div style="margin:3mm 0 1mm">{{art:ways}}</div>
+  <hr>
+  <div class="cols c3" style="gap:8mm">
+    <div><h3>Add a section from</h3><p><span class="k">+</span> and an arrangement's name. <span class="k">After the last
+      section</span>: <span class="opts"><b>Stay on it</b> · <b>Again from the first</b></span>.</p></div>
+    <div><h3>Sections / Score</h3><p>Score draws every part through every section. Tap a bar to play the form from that
+      section. Brought up to date only while stopped.</p></div>
+    <div><h3>Full score</h3><p>One MusicXML file, every part through every section, to the share sheet. While stopped.
+      <span class="k">Play it on Perform →</span></p></div>
+  </div>
+  <div class="foot"><span>3 Form</span><span class="folio">11</span></div>
+</section>
+
+<!-- ============================================================ territory -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span><b>1</b>Line</span><span><b>2</b>Arrange</span><span class="on"><b>3</b>Form</span><span><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">12</span></span></div>
+
+  <div class="head"><div><h1>Territory</h1>
+    <div class="expr quiet">Every section has a country around it. Walk out from Home, and listen.</div></div></div>
+
+  <div class="cols c2" style="gap:10mm; align-items:start">
+    <div>{{art:territory}}</div>
+    <div>
+      <p>The section loops from its start. Home is the middle. Each terrace outward is one step further from Home;
+        four steps at most, in all.</p>
+      <dl class="ctl">
+        <dt>Up · Harmony</dt><dd>The mode changes, then the key.</dd>
+        <dt>Right · Rhythm</dt><dd>Syncopation, then displacement; up to three steps.</dd>
+        <dt>Down · Material</dt><dd>Steps of development.</dd>
+        <dt>Left · Time</dt><dd>Augmentation: ×3/2, ×2, ×3.</dd>
+      </dl>
+      <h3 style="margin-top:3mm">By hand</h3>
+      <p>Touch or drag to a place: heard from the next beat. Two fingers: spread goes out a terrace, pinch comes back
+        toward Home, turning walks round the terrace.</p>
+      <p>The readout gives the place (<i>H2 · R1</i>), its distance from Home, the changes in words, and whether it is
+        <i>sounding</i> or comes <i>from the next beat</i>.</p>
+    </div>
+  </div>
+  <hr>
+  <dl class="ctl">
+    <dt>Keep</dt><dd>Saves the place in the section: it plays there in the form.</dd>
+    <dt>Back</dt><dd>Lets go of what was tried.</dd>
+    <dt>Home · Undo</dt><dd>Back to the middle; back one move.</dd>
+    <dt>Inverted / Light</dt><dd>The field dark or light.</dd>
+  </dl>
+  <p class="aside">Territory changes the lead line only. Time leaves out the end of lines longer than eight bars. A piece
+    with no line moves only in key and mode.</p>
+  <div class="foot"><span>3 Form · Territory</span><span class="folio">12</span></div>
+</section>
+
+<!-- ============================================================ perform I -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span><b>1</b>Line</span><span><b>2</b>Arrange</span><span><b>3</b>Form</span><span class="on"><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">13</span></span></div>
+
+  <div class="head"><div class="stagehead"><span class="bignum">4</span><div><h1>Perform</h1>
+    <div class="expr quiet">Play the piece and steer it live.</div></div></div>
+    <span class="sign">&#xE53E;</span></div>
+
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h3>The header</h3>
+      <dl class="ctl">
+        <dt>Tempo</dt><dd>30–240: drag up or down, or − / +. Locked while following MIDI clock (<i>clock in</i>).</dd>
+        <dt>Meter</dt><dd>2 to 9 quarters.</dd>
+        <dt>CHORD</dt><dd>The chord sounding, as a numeral.</dd>
+        <dt>Record</dt><dd>Starts at the bar (<i>From the bar</i>, then <i>Recording</i>); starts Play if stopped. Tap
+          again to stop.</dd>
+        <dt>Export</dt><dd>MusicXML and MIDI of what the audible players play now, and of the recording if there is one.</dd>
+        <dt>Keep this passage</dt><dd>While playing: keeps the moment from the next bar line for the Library.</dd>
+      </dl>
+      <h3 style="margin-top:3mm">Sections</h3>
+      <p>Where the form is (<i>A: bar 3 of 8</i>, <i>To B at the bar line</i>). Tap a section's name to go there at the
+        bar line — vermilion until it arrives. <span class="k">From the first</span>, <span class="k">Next section →</span>,
+        <span class="k">Set on Form</span>.</p>
+      <div style="margin:6mm 0 0 6mm">{{art:fifths}}</div>
+    </div>
+    <div>
+      <h3>KEY</h3>
+      <p>Tap it. Changes land at the bar line; phrases keep their degrees, so they follow.</p>
+      <dl class="ctl">
+        <dt>Choose the key</dt><dd>Twelve tonics; the seven modes; harmonic and melodic minor; major and minor
+          pentatonic.</dd>
+        <dt>Direct it</dt><dd class="opts"><b>Brighter</b> · <b>Darker</b> · <b>Up a fifth</b> · <b>Down a fifth</b> ·
+          <b>Relative</b> · <b>Home</b></dd>
+        <dt>Move key</dt><dd>Carries the music into another key.</dd>
+        <dt>Rehear</dt><dd>Keeps the melody's notes and finds another key that holds them.</dd>
+        <dt>Let it move by itself</dt><dd><span class="k">Every</span> 2–32 bars, with the melody, or irregularly ·
+          <span class="k">How far</span> · <span class="k">Drawn home</span> · <span class="k">Arrivals</span>
+          <span class="opts">Clear, Veiled</span> · <span class="k">Moves</span> <span class="opts">Carried, Either, Reheard</span></dd>
+        <dt>Through an arrival</dt><dd>The Harmonize bass holds nothing, a shared note, or the new fifth.</dd>
+        <dt>Open</dt><dd>No home note: <span class="opts"><b>Pentatonic</b> · <b>Whole tone</b> · <b>Octatonic</b></span>.</dd>
+      </dl>
+      <h3 style="margin-top:3mm">Harmony</h3>
+      <p>Chord buttons — the scale's own, then ♭II ♭III iv ♭VI ♭VII V⁷ — and <span class="k">Resolve</span>; with the
+        harmony moving by itself, <span class="k">Next chord</span> and <span class="k">Hold / Resume</span>.
+        <span class="k">Changes:</span> <span class="opts">At once, On the next beat, On the next bar, When the chord
+        changes, On the next phrase</span>.</p>
+    </div>
+  </div>
+  <div class="foot"><span>4 Perform</span><span class="folio">13</span></div>
+</section>
+
+<!-- ============================================================ perform II -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span>
+    <span class="stages"><span><b>1</b>Line</span><span><b>2</b>Arrange</span><span><b>3</b>Form</span><span class="on"><b>4</b>Perform</span></span>
+    <span class="right"><span class="folio">14</span></span></div>
+
+  <h2>Direction <span class="say quiet">how the players play. Drag along a line; double-tap it to go back.</span></h2>
+  <div style="width:130mm; margin: 2mm 0 3mm">{{art:direction}}</div>
+  <dl class="ctl wide">
+    <dt>Activity</dt><dd>Fewer notes and more silence, down to none; or fuller.</dd>
+    <dt>Independence</dt><dd>Tighter, plainer timing; or looser, with more ornament and choice.</dd>
+    <dt>Stability</dt><dd>More tension and wandering harmony; or a pull toward stable notes and chords.</dd>
+    <dt>Pace</dt><dd>Players develop and the harmony moves more slowly; or sooner.</dd>
+  </dl>
+  <p>Each line reads out in words (<i>as written</i>, <i>a little intense</i>, <i>fully slow</i>).
+    <span class="k">As written</span> brings every line back to the middle. <span class="k">Recall</span> brings every
+    process to its beginning, and every Satie motif to its first statement.</p>
+  <div class="note"><p style="margin:0"><span class="k">Record a movement</span> — <span class="opts">4, 8 or 16 bars</span>,
+    while playing — records your hand from the next bar line, then loops it. A hand on a line holds it until the loop comes
+    round. It is kept with the piece. <span class="k">Cancel</span>; <span class="k">Forget the movement</span>.</p></div>
+
+  <hr>
+  <div class="cols c21" style="gap:10mm">
+    <div>
+      <h2>Players</h2>
+      <p>A row for each: name, motion, technique and channel, its notes going by, <span class="k">Solo</span> and
+        <span class="k">Mute</span>.</p>
+      <p>Under a player with a process — Phase, Ostinato, a line that grows cells or builds up:</p>
+      <dl class="ctl">
+        <dt>Back · Ahead</dt><dd>One step back, or on.</dd>
+        <dt>Go / Hold</dt><dd>Let it drift by itself, or stop it where it is.</dd>
+        <dt>Reverse</dt><dd>Turn its direction round.</dd>
+        <dt>Return</dt><dd>To unison, or the beginning.</dd>
+      </dl>
+      <p>For every process at once: <span class="k">Hold all</span>, <span class="k">Go all</span>,
+        <span class="k">Return all</span>.</p>
+    </div>
+    <div style="padding-top:8mm">{{art:i_phase}}
+      <p class="expr quiet" style="font-size:10.5pt; margin-top:3mm">‖ holding<br>● drifting<br><span class="red">|</span> now</p></div>
+  </div>
+  <div class="foot"><span>4 Perform · Direction · Players</span><span class="folio">14</span></div>
+</section>
+
+<!-- ============================================================ library -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span><span class="caps">Library</span>
+    <span class="right"><span class="folio">15</span></span></div>
+
+  <div class="head"><div><h1>Library</h1>
+    <div class="expr quiet">The pieces you have saved. Open one to go on with it.</div></div>
+    <span class="sign">&#xE048;</span></div>
+
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <h3>Your pieces</h3>
+      <p>Tap one to open it on Line, with its arrangements and form. Each shows its players, key, tempo, how many
+        arrangements and sections, and when it was saved; <i>Open now</i> marks the one you are in. Hold one:
+        <span class="k">Rename…</span>, <span class="k">Delete…</span> (it asks first).</p>
+      <h3 style="margin-top:3mm">New piece</h3>
+      <p>Unsaved changes are lost; it says so. Each begins in A aeolian at 80 bpm.</p>
+      <dl class="ctl">
+        <dt>From a line</dt><dd>Melody and a T-voice.</dd>
+        <dt>From chords</dt><dd>Melody and a Chords player, on a tonal progression.</dd>
+        <dt>From a pulse</dt><dd>Melody and a Pulse.</dd>
+      </dl>
+      <h3 style="margin-top:3mm">Quick start</h3>
+      <p>At the top: a piece that changes key, in eight steps. Open when the Library is empty.</p>
+    </div>
+    <div>
+      <h3>Passages</h3>
+      <p>Tap one to open it on Perform; Play goes on from its bar. Each shows the bar it begins from, its tempo, its
+        seed. Hold: <span class="k">Rename…</span>, <span class="k">Notes…</span>, <span class="k">Delete</span> (at once).</p>
+      <h3 style="margin-top:3mm">Listening examples</h3>
+      <p>Six passages, put among yours the first time. Delete one and it stays deleted.</p>
+      <div class="ex">
+        <i>1</i><span>Drift <span class="quiet">— Reich</span></span>
+        <i>2</i><span>Cells <span class="quiet">— Glass</span></span>
+        <i>3</i><span>Gymnopédie <span class="quiet">— Satie</span></span>
+        <i>4</i><span>Rewriting <span class="quiet">— Markov, in 5/4</span></span>
+        <i>5</i><span>Delay <span class="quiet">— Frahm</span></span>
+        <i>6</i><span>Chorale <span class="quiet">— Pärt, and counterpoint</span></span>
+      </div>
+      <h3 style="margin-top:4mm">On the iPad</h3>
+      <p>Files › On My iPad › Numerus: <span class="path" style="display:inline">Pieces</span> and
+        <span class="path" style="display:inline">Passages</span>, one file each, to copy off or back.</p>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <div style="width:100%; opacity:0.95">{{art:line}}</div>
+  <div class="foot"><span>Library</span><span class="folio">15</span></div>
+</section>
+
+<!-- ============================================================ limits -->
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span><span class="caps">Limits</span>
+    <span class="right"><span class="folio">16</span></span></div>
+
+  <div class="head"><div><h1>Limits</h1>
+    <div class="expr quiet">What it does not do, said plainly.</div></div>
+    <span class="sign">&#xE4C0;</span></div>
+
+  <div class="cols c2" style="gap:10mm">
+    <div>
+      <div class="limit"><span class="g">&#xE4C0;</span><div><h3>A changed line comes in a bar late</h3>
+        <p>At a section's arrival, a player whose line changes takes it up at the bar line after the arrival is
+          seen — in practice one bar after.</p></div></div>
+      <div class="limit"><span class="g">&#xE4C0;</span><div><h3>Passages keep the machine, not your hand</h3>
+        <p>What you did after the capture — a Hold, a line moved, a section asked for — is not kept. What the app does
+          by itself at bar lines is done again, not replayed. The synth's settings are not kept. A passage cannot be
+          kept while a section is changing.</p></div></div>
+      <div class="limit"><span class="g">&#xE4C0;</span><div><h3>Scores show the writing, not the performance</h3>
+        <p>The Form score and the full score play each section from its own start: no transitions, no live moves. Both
+          are made only while stopped.</p></div></div>
+      <div class="limit"><span class="g">&#xE4C0;</span><div><h3>Undo starts again</h3>
+        <p>Bringing in a section or arrangement clears Undo. Own chords made during a section are lost unless kept.</p></div></div>
+    </div>
+    <div>
+      <div class="limit"><span class="g">&#xE4C0;</span><div><h3>A change of meter starts again</h3>
+        <p>Nothing plays straight through it, and Crossfade needs the same meter on both sides.</p></div></div>
+      <div class="limit"><span class="g">&#xE4C0;</span><div><h3>Territory moves the lead line</h3>
+        <p>Only the lead line. Time leaves out the end of a line longer than eight bars.</p></div></div>
+      <div class="limit"><span class="g">&#xE4C0;</span><div><h3>Perform's chord buttons</h3>
+        <p>They do not show which written chord is sounding; CHORD gives it as a numeral.</p></div></div>
+      <div class="limit"><span class="g">&#xE4C0;</span><div><h3>Twelve voices, eight players</h3>
+        <p>What does not fit is refused rather than thinned.</p></div></div>
+    </div>
+  </div>
+
+  <div class="spacer"></div>
+  <div style="text-align:center; margin-bottom:6mm">
+    <div style="font-family:var(--music); font-size:30pt; color:var(--ink); line-height:1">&#xE4C0;</div>
+    <div class="expr" style="font-size:22pt; margin-top:2mm">fine</div>
+  </div>
+  <div class="foot"><span>Set in Helvetica Neue and Bodoni; musical signs in Bravura (SIL Open Font License). Drawings made for this manual.</span><span class="folio">16</span></div>
+</section>
+</body></html>
