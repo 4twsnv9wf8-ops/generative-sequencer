@@ -415,7 +415,28 @@ final class ComposeModel: ObservableObject {
                 if s[v].octave != p.octave { seq.setVoice(v, .octave, Double(p.octave)) }
                 if s[v].muted == audible(p) { seq.setMuted(voice: v, !audible(p)) }
             }
+            if p.technique == .phase, let v = voices(p, seq).first { phasePace(p, v, seq) }
         }
+    }
+    /// A Phase player's pace as kept with it, given to its voice each time what is live is set (a pace never set
+    /// is left as the scene writes it; the scene is written the same either way, so a pace changed never restarts
+    /// the voice). The engine takes the same pace again without interrupting anything. By steps: a step at once,
+    /// then the pace's wait; gliding: each step over the pace, then the rest in place.
+    private func phasePace(_ p: Player, _ v: Int, _ seq: Sequencer) {
+        guard p.phPace != nil || p.phRest != nil || p.phSteps != nil else { return }
+        let bpb = Double(max(1, beatsPerBar)), q = { (bars: Double) in Int((bars * bpb * 96).rounded()) }
+        seq.phase(v, .mode, p.bySteps ? 1 : 0)
+        if p.bySteps { seq.phase(v, .holdTime, q(p.pace)) }
+        else { seq.phase(v, .transition, q(p.pace)); seq.phase(v, .holdTime, q(p.rest)) }
+    }
+    /// A Phase player's pace, kept with it and heard at once.
+    func setPhase(_ id: Int, _ seq: Sequencer, _ change: (inout Player) -> Void) {
+        guard let i = pi(id) else { return }
+        change(&players[i])
+        if players[i].phPace == nil { players[i].phPace = players[i].pace }       // set once, all three are kept
+        if players[i].phRest == nil { players[i].phRest = players[i].rest }
+        if players[i].phSteps == nil { players[i].phSteps = players[i].bySteps }
+        applyLive(seq)
     }
 
     /// The ensemble written as a scene and handed over: at the next bar line while playing, at once when stopped.

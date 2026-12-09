@@ -105,6 +105,13 @@ struct Player: Identifiable, Equatable, Codable {
     var chCommon: Int?                   // common tones kept: 0 loosely, 1 (nil), 2 firmly
     var chStrike: Int?                   // 0 held (nil), 1 struck each bar, 2 each beat
     var chTurn: Int?                     // Another voicing: the same chords from another position (0 …)
+    // Phase: its pace, kept with the player and given to the engine live (the scene is written the same either way)
+    var phPace: Double?                  // bars a step: the glide's length, or the wait between steps (nil: 4)
+    var phRest: Double?                  // gliding: bars it stays in place after each step (nil: 4)
+    var phSteps: Bool?                   // moves by whole steps at once (nil: glides)
+    var pace: Double { phPace ?? 4 }
+    var rest: Double { phRest ?? 4 }
+    var bySteps: Bool { phSteps ?? false }
     var chordVoices: Int { chVoices ?? 4 }
     var spacing: Int { chSpacing ?? 0 }
     var commonTones: Int { chCommon ?? 1 }
@@ -130,7 +137,8 @@ struct Player: Identifiable, Equatable, Codable {
         case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
              delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear, satieManner, satieDevelops, mkKeys,
-             mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld, chVoices, chSpacing, chCommon, chStrike, chTurn
+             mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld, chVoices, chSpacing, chCommon, chStrike, chTurn,
+             phPace, phRest, phSteps
     }
 
     /// The ids of its voices in the scene; the first is the one others follow.

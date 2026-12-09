@@ -2007,14 +2007,29 @@ void Engine::phaseControl(Voice& v, PhaseOp op, int32_t value, MusicalTime t) {
             break;
         }
         case PhaseOp::Mode: {
+            const auto mode = value ? PhasingConfig::Mode::Discrete : PhasingConfig::Mode::Continuous;
+            if (pc.mode == mode) break;                           // as it is: nothing interrupted
             const bool moving = v.phaseAuto;
             settle();
             pc.mode = value ? PhasingConfig::Mode::Discrete : PhasingConfig::Mode::Continuous;
             if (moving) v.phaseNext = t;
             break;
         }
-        case PhaseOp::Transition: pc.transition = clampv<MusicalTime>(static_cast<MusicalTime>(value) * kQuarter / 96, kQuarter / 4, 256 * kQuarter); break;
-        case PhaseOp::HoldTime: pc.hold = clampv<MusicalTime>(static_cast<MusicalTime>(value) * kQuarter / 96, 0, 256 * kQuarter); break;
+        // from a sixteenth to 1024 quarters a step (256 bars of 4/4: minutes a step at any tempo). Drifting by itself,
+        // a new pace is taken at once: a glide under way stops where it is and the next begins at the new pace; a
+        // hold under way is counted again from where it began.
+        case PhaseOp::Transition: {
+            const MusicalTime old = pc.transition;
+            pc.transition = clampv<MusicalTime>(static_cast<MusicalTime>(value) * kQuarter / 96, kQuarter / 4, 1024 * kQuarter);
+            if (pc.transition != old && v.phaseAuto && v.phaseStage == 1 && !v.phaseReturn) { settle(); v.phaseNext = t; }
+            break;
+        }
+        case PhaseOp::HoldTime: {
+            const MusicalTime old = pc.hold;
+            pc.hold = clampv<MusicalTime>(static_cast<MusicalTime>(value) * kQuarter / 96, 0, 1024 * kQuarter);
+            if (v.phaseAuto && v.phaseStage == 0 && !v.phaseReturn && v.phaseNext != kNever) v.phaseNext = std::max(t, v.phaseNext - old + pc.hold);
+            break;
+        }
         case PhaseOp::Reverse: {
             pc.direction = pc.direction >= 0 ? -1 : 1;
             const bool moving = v.phaseStage == 1 && !v.phaseReturn;

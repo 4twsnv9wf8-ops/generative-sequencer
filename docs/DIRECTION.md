@@ -560,8 +560,17 @@ The prototype is judged by the brief's own measures:
 - **Phase** (a player): a copy of its source's phrase drifts against it. *Gliding* moves the copy smoothly
   over a set time (Reich's *Piano Phase*); *By steps* jumps a whole sixteenth at a time. Go lets it drift by itself
   (each step drifts over its time, then stays in place for its hold); Hold stops it where it is; Step ahead and Step
-  behind move one step; Return glides (or jumps) back to unison; Reverse changes direction. Drift and hold times run
-  from ½ to 16 bars. The offset is shown in steps. A new phrase lands in both voices at the same bar and keeps the
+  behind move one step; Return glides (or jumps) back to unison; Reverse changes direction. The offset is shown in
+  steps.
+  - *Pace*: the time each step takes, from ¼ bar to 256 bars (at 80 bpm in 4/4, ¾ s to 12 min 48 s a step), shown in
+    bars and in seconds at the tempo. Gliding, it is the glide's length, and *Then stays in place for* (none to 32
+    bars) pauses after each step; set it to none for an unbroken drift. By steps, it is the wait between jumps. A
+    step is a sixteenth: at 128 bars a step (6 min 24 s at 80 bpm) the copy is at most 20 ms off after 40 s (less, as the
+    glide eases in), about where the two parts are first heard to part. A new pace is taken at once, mid-glide or mid-wait (the glide under way stops
+    where it is and the next begins at the new pace).
+  - The pace is kept with the player (saved with the piece, its arrangements and sections) and given to the engine
+    live each time what is live is set again; the scene is written the same whatever the pace, so changing it never
+    restarts the copy. A piece made before keeps 4 bars and 4 bars, as the scene writes it. A new phrase lands in both voices at the same bar and keeps the
   offset. Several phasing players can drift against the same melody, each directed on its own.
 - **Process** (each voice): a process runs on the phrase stage by stage, and each stage lands exactly where the
   voice's pattern comes round (the voice's cycle, not the bar line, since a stage can change the length).

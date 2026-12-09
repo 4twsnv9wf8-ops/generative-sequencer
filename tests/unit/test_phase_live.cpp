@@ -158,3 +158,53 @@ TEST_CASE("phase, drawn to a place: it glides to the offset asked for, stays the
     CHECK(std::abs(snap().phase_offset) < 1e-6);
     gs_host_destroy(h);
 }
+
+TEST_CASE("phase, its pace: minutes a step or a beat a step, a new pace taken at once while it drifts") {
+    gs_host* h = gs_host_create();
+    char err[256];
+    REQUIRE(gs_host_load_file(h, GENSEQ_SOURCE_DIR "/presets/compose.json", err, 256) == 1);
+    uint64_t ns = 1'000'000;
+    auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, nullptr, nullptr); };
+    auto snap = [&] { gs_snapshot s{}; gs_host_snapshot(h, &s); return s.voices[kPhase]; };
+    const int bar = 4 * 96;                                             // 4/4, in 1/96 of a quarter
+    run(0.05);
+    gs_phrase p = quarters(0);
+    REQUIRE(gs_host_voice_set_phrase(h, 0, &p, 2) == 1);
+    REQUIRE(gs_host_voice_set_phrase(h, kPhase, &p, 2) == 1);
+    gs_host_play(h);
+    run(0.5);
+
+    // very slow: 128 bars a step (80 bpm: 6 min 24 s), no hold. After 40 s it has barely begun to part.
+    REQUIRE(gs_host_voice_phase(h, kPhase, 6, 128 * bar) == 1);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 7, 0) == 1);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 0, 0) == 1);
+    run(40);
+    CHECK(std::abs(snap().phase_transition - 512.0) < 1e-9);           // kept, not clamped to 64 bars
+    const double slow = snap().phase_offset;
+    CHECK(slow > 0.0);
+    CHECK(slow < 0.15);                                                 // a sixteenth's worth would be 1.0
+    CHECK_EQ(int(snap().phase_state), 2);
+
+    // faster, mid-glide: taken at once, not after the slow step ends six minutes on
+    REQUIRE(gs_host_voice_phase(h, kPhase, 6, 96) == 1);               // a beat a step
+    run(6);                                                             // 8 beats
+    CHECK(snap().phase_offset > slow + 5.0);
+    CHECK(snap().phase_offset < slow + 9.0);
+
+    // a long hold shortened while it waits: counted from where the hold began
+    REQUIRE(gs_host_voice_phase(h, kPhase, 5, 1) == 1);                // by steps
+    REQUIRE(gs_host_voice_phase(h, kPhase, 7, 256 * bar) == 1);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 1, 0) == 1);
+    REQUIRE(gs_host_voice_phase(h, kPhase, 0, 0) == 1);
+    run(0.1);
+    const double jumped = snap().phase_offset;
+    run(6);
+    CHECK(std::abs(snap().phase_offset - jumped) < 1e-9);               // waiting out a 256-bar hold
+    REQUIRE(gs_host_voice_phase(h, kPhase, 7, bar) == 1);              // a bar: the next step at once (more than a bar has passed)
+    run(0.1);
+    CHECK(std::abs(snap().phase_offset - jumped - 1.0) < 1e-6);
+    run(3.0);                                                           // and one a bar from then on
+    CHECK(std::abs(snap().phase_offset - jumped - 2.0) < 1e-6);
+    gs_host_stop(h); run(0.1);
+    gs_host_destroy(h);
+}

@@ -152,15 +152,22 @@ struct PhasePanel: View {
     let voice: Int
     var settingsOnly = false
     @EnvironmentObject var seq: Sequencer
+    @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
     @Environment(\.inkShell) private var ink
-    private static let drifts: [Double] = [0.5, 1, 2, 4, 8, 16]      // bars
-    private static let holds: [Double] = [0, 0.5, 1, 2, 4, 8]        // bars
+    // bars a step, from a beat (in 4/4) to 256 bars: at 80 bpm, ¾ s to over 12 minutes a step
+    static let paces: [Double] = [0.25, 0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256]
+    static let rests: [Double] = [0, 0.5, 1, 2, 4, 8, 16, 32]         // bars
+
+    private var player: Player? { model.players.first { $0.technique == .phase && model.voices($0, seq).first == voice } }
 
     var body: some View {
         let v = seq.state.voices.indices.contains(voice) ? seq.state.voices[voice] : EngineState.VoiceState()
         let bpb = Double(max(1, seq.state.beatsPerBar))
-        let discrete = v.phaseMode == 2
+        let p = player
+        let discrete = p?.bySteps ?? (v.phaseMode == 2)
+        let pace = p?.pace ?? (discrete ? v.phaseHold : v.phaseTransition) / bpb
+        let rest = p?.rest ?? v.phaseHold / bpb
         VStack(alignment: .leading, spacing: 14) {
             if !settingsOnly {
             HStack(alignment: .firstTextBaseline, spacing: 16) {
@@ -172,14 +179,21 @@ struct PhasePanel: View {
             }
             HStack(alignment: .top, spacing: 28) {
                 Labelled(fixed: false, "Drift") {
-                    Chip(text: "Gliding", on: !discrete) { seq.phase(voice, .mode, 0) }
-                    Chip(text: "By steps", on: discrete) { seq.phase(voice, .mode, 1) }
+                    Chip(text: "Gliding", on: !discrete) { set { $0.phSteps = false } }
+                    Chip(text: "By steps", on: discrete) { set { $0.phSteps = true } }
                 }
-                Labelled(fixed: false, discrete ? "Each step takes" : "Each step drifts over") {
-                    stepper(v.phaseTransition / bpb, Self.drifts, "drift") { seq.phase(voice, .transition, Int($0 * bpb * 96)) }
+                Labelled(fixed: false, discrete ? "A step every" : "Each step drifts over") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        stepper(pace, Self.paces, "drift") { b in set { $0.phPace = b } }
+                        Text(Self.seconds(pace * bpb * 60 / max(1, seq.state.bpm)) + " a step")
+                            .font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.leading, 44)
+                            .accessibilityIdentifier("phase.drift.time")
+                    }
                 }
-                Labelled(fixed: false, "Then stays in place for") {
-                    stepper(v.phaseHold / bpb, Self.holds, "hold") { seq.phase(voice, .holdTime, Int($0 * bpb * 96)) }
+                if !discrete {
+                    Labelled(fixed: false, "Then stays in place for") {
+                        stepper(rest, Self.rests, "hold") { b in set { $0.phRest = b } }
+                    }
                 }
             }
         }
@@ -202,7 +216,17 @@ struct PhasePanel: View {
         }
     }
     static func bars(_ b: Double) -> String {
-        b == 0 ? "no time" : b == 0.5 ? "½ bar" : b == 1 ? "1 bar" : "\(Int(b)) bars"
+        b == 0 ? "no time" : b == 0.25 ? "¼ bar" : b == 0.5 ? "½ bar" : b == 1 ? "1 bar" : "\(Int(b)) bars"
+    }
+    /// A length as it is heard: "1.5 s", "40 s", "6 min 24 s".
+    static func seconds(_ s: Double) -> String {
+        if s < 10 { return String(format: "%.1f s", s) }
+        let n = Int(s.rounded())
+        return n < 60 ? "\(n) s" : n % 60 == 0 ? "\(n / 60) min" : "\(n / 60) min \(n % 60) s"
+    }
+    /// The pace, kept with the player and heard at once.
+    private func set(_ change: @escaping (inout Player) -> Void) {
+        if let p = player { model.setPhase(p.id, seq, change) }
     }
 
     private func stepper(_ now: Double, _ choices: [Double], _ id: String, _ set: @escaping (Double) -> Void) -> some View {

@@ -1828,9 +1828,17 @@ final class NumerusUITests: XCTestCase {
         add("Canon")
         add("Phase")
         XCTAssertTrue(app.buttons["Shorter drift"].firstMatch.waitForExistence(timeout: 5), "no phase settings")
-        app.buttons["Shorter drift"].firstMatch.tap()
-        app.buttons["Shorter drift"].firstMatch.tap()
-        app.buttons["Shorter drift"].firstMatch.tap()                  // ½ bar
+        // its pace: from a beat a step to minutes a step, said in time as well as bars
+        let pace = app.staticTexts["phase.drift"].firstMatch, paceTime = app.staticTexts["phase.drift.time"].firstMatch
+        let slower = app.buttons["Longer drift"].firstMatch, faster = app.buttons["Shorter drift"].firstMatch
+        XCTAssertEqual(pace.label, "4 bars")
+        for _ in 0..<20 where slower.isEnabled { slower.tap() }
+        XCTAssertEqual(pace.label, "256 bars")
+        XCTAssertTrue(paceTime.label.contains("min") && paceTime.label.hasSuffix("a step"), "the slowest pace in time: \(paceTime.label)")
+        for _ in 0..<20 where faster.isEnabled { faster.tap() }
+        XCTAssertEqual(pace.label, "¼ bar")
+        slower.tap()                                                      // ½ bar
+        XCTAssertEqual(pace.label, "½ bar")
         onStage("Phase: ahead")
         let off = app.staticTexts["phase.offset"].firstMatch
         XCTAssertTrue(off.waitForExistence(timeout: 3))
