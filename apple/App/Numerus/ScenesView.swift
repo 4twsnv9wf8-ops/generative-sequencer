@@ -164,16 +164,16 @@ struct QuickStart: View {
          "Line → Chords. Tap a chord to change it, its length, inversion or bass; + adds one after it. These chords are the piece's: every section plays them, in its own key, unless it has chords of its own (step 5)."),
         ("Add players",
          "Arrange → + Add player: an Ostinato (it follows the chords' roots), a Pulse, a T-voice. The T-voice needs a line: under Its line, tap Derived from Chords."),
-        ("Keep the first arrangement",
-         "Arrange → Keep as an arrangement… and name it A."),
-        ("Change the harmony for a second",
+        ("Keep it as A",
+         "Arrange → Keep as an arrangement… and name it A. An arrangement is who plays, and how: a part to build sections from."),
+        ("Change the harmony for B",
          "Perform → the key → choose another (say C Major). Back on Arrange, take a player out or add one, then Keep as an arrangement… as B. The same chords now sound in the new key. Or give B chords of its own: Line → Chords → Own chords here, change them, then Keep."),
         ("Lay out the form",
-         "Form → Add a section from: + A, + B, + A. Give each a Length and say how it goes Into the next (a cut, or over a few bars)."),
+         "Form → Add a section from: + A, + B, + A. Give each a Length and say how it goes Into the next (a cut, or over a few bars). Score shows the whole piece written out."),
         ("Play it",
          "Perform → From the first. Drag along Direction to move how the players play; Keep this passage keeps a stretch you like."),
         ("Save",
-         "Save… at the top. The piece comes back here with its chords, arrangements and form."),
+         "Save… at the top. The piece comes back here with its chords, arrangements and form. If it cannot be written, it says Not saved, and nothing saved before is lost."),
     ]
 
     var body: some View {
