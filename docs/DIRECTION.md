@@ -555,7 +555,7 @@ The prototype is judged by the brief's own measures:
 - Undo is the page's own history of phrases for each voice, so it always matches what is drawn.
 - Phrase times are in ticks (480 to the quarter). The generator still thinks in sixteenths, but nothing stored is
   tied to that grid, so notation and finer rhythm can come later without changing the representation.
-- **Hear what you play** (MIDI menu): a keyboard is heard on this iPad, sent to MIDI out, or not at all. "On this iPad" is heard even when Preview sound is off. Sent to MIDI
+- **Hear what you play** (Settings menu): a keyboard is heard on this iPad, sent to MIDI out, or not at all. "On this iPad" is heard even when Preview sound is off. Sent to MIDI
   out, it never goes back to the device it came from, so a synth with its own keys does not double.
 - **Phase** (a player): a copy of its source's phrase drifts against it. *Gliding* moves the copy smoothly
   over a set time (Reich's *Piano Phase*); *By steps* jumps a whole sixteenth at a time. Go lets it drift by itself

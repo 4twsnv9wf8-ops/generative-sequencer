@@ -40,7 +40,7 @@ Use a sentence-case, human name for every control, for example "Phrase length", 
 
 ## Navigation
 
-Show only pages that exist. As built, the top bar shows the stages in order, Line → Arrange → Form → Perform, then the transport, Library, Save…, MIDI out and Settings.
+Show only pages that exist. As built, the top bar shows the stages, numbered in order (1 Line, 2 Arrange, 3 Form, 4 Perform), then the transport, Library, Save… and Settings (MIDI out, preview sound, clock, appearance).
 
 ## Performance page
 

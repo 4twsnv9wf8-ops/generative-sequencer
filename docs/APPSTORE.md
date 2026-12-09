@@ -95,7 +95,7 @@ Every scene plays the same way from the same seed, or never the same way twice.
 
 ## Notes for the reviewer
 
-Press Play: Numerus is heard through its built-in preview sound, a simple synth that is on by default ("Preview sound" in the MIDI out menu). It is made to drive other synths over MIDI. To hear that during review, use one of these:
+Press Play: Numerus is heard through its built-in preview sound, a simple synth that is on by default ("Preview sound" in the Settings menu). It is made to drive other synths over MIDI. To hear that during review, use one of these:
 - **A synth app on the same iPad:** open one that receives MIDI, choose "Numerus" as its MIDI input, then press Play in Numerus.
 - **A plug-in host:** in AUM, add Numerus as a MIDI processor and route it to any instrument.
 

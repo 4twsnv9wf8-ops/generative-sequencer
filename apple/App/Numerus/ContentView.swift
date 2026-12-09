@@ -2,7 +2,7 @@ import SwiftUI
 import GenSeqKit
 import CoreMIDI
 
-/// The window: the wordmark, the stages in order, the transport, the library, Save…, MIDI out and appearance;
+/// The window: the wordmark, the stages in order, the transport, the library, Save… and Settings (MIDI, appearance);
 /// then the page.
 struct RootView: View {
     @EnvironmentObject var app: AppModel
@@ -54,18 +54,14 @@ private struct TopBar: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.palette) private var c
     @Environment(\.inkShell) private var ink
-    @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
             Text("numerus").font(Typeface.text(22, .semibold)).foregroundStyle(c.ink).fixedSize()
             Spacer(minLength: 16)
-            // the stages, in order: 1 Line → 2 Arrange → 3 Form → 4 Perform
-            HStack(spacing: 8) {
-                ForEach(AppModel.Page.stages, id: \.self) { p in
-                    if p != .line { Text("→").font(Typeface.text(14)).foregroundStyle(c.quiet).accessibilityHidden(true) }
-                    tab(p)
-                }
+            // the stages, in order and numbered: 1 Line, 2 Arrange, 3 Form, 4 Perform
+            HStack(spacing: 22) {
+                ForEach(AppModel.Page.stages, id: \.self) { p in tab(p) }
             }
             .fixedSize()
             Spacer(minLength: 16)
@@ -75,13 +71,6 @@ private struct TopBar: View {
                 tab(.library)
                 if let seq = app.sequencer { SavePiece(seq: seq) }
                 if let seq = app.sequencer { MidiMenu(seq: seq) }
-                Menu {
-                    Picker("Appearance", selection: $appearance) {
-                        ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
-                    }
-                } label: {
-                    Text("Settings").font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 8).frame(minHeight: 44)
-                }
             }
             .fixedSize()
         }
@@ -219,7 +208,8 @@ struct StageHeading: View {
 }
 
 
-/// Where the notes go: the app's own virtual source always, and any destinations chosen here.
+/// Settings, in the top bar: where the notes go (the app's own virtual source always, and any destinations chosen
+/// here), the preview sound, what a keyboard plays into, MIDI clock, and the appearance.
 ///
 /// It watches only the settings it shows, never the whole sequencer: that changes thirty times a second while
 /// playing, and a menu rebuilt under the finger loses its taps.
@@ -233,16 +223,19 @@ struct MidiMenu: View {
     @State private var clock = false
     @State private var follow = false
     @State private var monitor = MidiIO.Monitor.device
+    @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
     var body: some View {
         Menu {
-            Text("Always: the virtual source “Numerus”")
-            if destinations.isEmpty { Text("No MIDI destinations") }
-            ForEach(destinations) { d in
-                Button {
-                    if seq.selectedDestinations.contains(d.id) { seq.selectedDestinations.remove(d.id) } else { seq.selectedDestinations.insert(d.id) }
-                } label: {
-                    Label(d.name, systemImage: selected.contains(d.id) ? "checkmark" : "")
+            Section("MIDI out") {
+                Text("Always: the virtual source “Numerus”")
+                if destinations.isEmpty { Text("No MIDI destinations") }
+                ForEach(destinations) { d in
+                    Button {
+                        if seq.selectedDestinations.contains(d.id) { seq.selectedDestinations.remove(d.id) } else { seq.selectedDestinations.insert(d.id) }
+                    } label: {
+                        Label(d.name, systemImage: selected.contains(d.id) ? "checkmark" : "")
+                    }
                 }
             }
             Toggle("Preview sound", isOn: Binding(get: { preview }, set: { seq.previewSound = $0 }))
@@ -257,8 +250,11 @@ struct MidiMenu: View {
             Toggle("Send MIDI clock", isOn: Binding(get: { clock }, set: { seq.sendsClock = $0 }))
             Toggle("Follow MIDI clock in", isOn: Binding(get: { follow }, set: { seq.followsClock = $0 }))
             Button("Refresh") { seq.refreshDestinations() }
+            Picker("Appearance", selection: $appearance) {
+                ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
+            }
         } label: {
-            Text(selected.isEmpty ? "MIDI out" : "MIDI out · \(selected.count)")
+            Text(selected.isEmpty ? "Settings" : "Settings · MIDI \(selected.count)")
                 .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 10).frame(minHeight: 44)
         }
         .onReceive(seq.$destinations) { destinations = $0 }

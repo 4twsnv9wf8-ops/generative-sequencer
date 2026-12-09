@@ -161,10 +161,10 @@ final class NumerusUITests: XCTestCase {
     func testPreviewSoundChoice() {
         tap("Play")                                                   // while it plays, as it is used
         for name in ["Soft mallets", "Sine", "Electric piano"] {        // ends as the default
-            tap("MIDI out")
+            tap("Settings")
             tap(name)
             sleep(1)
-            tap("MIDI out")
+            tap("Settings")
             let b = button(name)
             XCTAssertTrue(b.waitForExistence(timeout: 3))
             XCTAssertTrue(b.isSelected, "\(name) is not shown as chosen")

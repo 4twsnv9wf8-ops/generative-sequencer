@@ -63,8 +63,8 @@ The Paper and Studio palettes are no longer reached. Light and dark choose the i
 ## Stages
 
 The app is four stages in order, and the Library, which is not a stage. The top bar shows them as
-**1 Line → 2 Arrange → 3 Form → 4 Perform**; then the transport (play or stop, bar : beat: on every page, since the
-piece plays under all of them), the Library, **Save…**, MIDI out and Settings.
+**1 Line  2 Arrange  3 Form  4 Perform**, numbered, without arrows; then the transport (play or stop, bar : beat: on every page, since the
+piece plays under all of them), the Library, **Save…** and Settings (MIDI out, preview sound, clock and appearance in one menu).
 
 Each page opens with its heading: the stage's number and name, what it is for in one sentence, what it needs and
 what it hands on, and the way to the next stage (**Arrange →**).
@@ -252,5 +252,5 @@ A pass on Arrange only, to be carried to Line, Form and Perform once it has been
   Division, phase and the rest stay in words. The ostinato's rhythm was already drawn.
 - **Width.** Two columns within a player would wrap the long rows of options. Instead, for comparison only, the
   ensemble can sit beside the open player (launched with `-arrangeSide YES`); the default is unchanged.
-- The header (status, Library, Save…, MIDI out, Settings) is unchanged: it is on every page, so it waits for the
-  direction to be approved.
+- The header (status, Library, Save…, Settings) was simplified later: the arrows between the stages are gone, and
+  MIDI out and Settings are one menu, Settings.
