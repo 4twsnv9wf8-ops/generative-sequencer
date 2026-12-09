@@ -198,6 +198,10 @@ final class NumerusUITests: XCTestCase {
             let png = XCUIScreen.main.screenshot().pngRepresentation
             XCTAssertNoThrow(try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")))
         }
+        // a piece put in the Library beforehand (docs/APPSTORE.md), if there is one: chords, players and a form
+        tap("Library", wait: 10)
+        let piece = app.buttons["piece.\(ProcessInfo.processInfo.environment["NUMERUS_SHOTS_PIECE"] ?? "Sections")"].firstMatch
+        if piece.waitForExistence(timeout: 5) { piece.tap() }
         to("Line")
         tap("Play")
         stillPlaying()

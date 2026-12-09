@@ -13,16 +13,25 @@ What is ready in the repository, what only the developer account can do, and a d
 - **Icon:** 1024 × 1024 in light, dark and tinted (`apple/App/Icon`).
 - **iPad:** iPad only (device family 2), every orientation, iOS 17 or later.
 - **Archive:** `xcodebuild archive` in Release succeeds. The archive holds the app, the plug-in and both manifests.
-- **Screenshots:** `docs/appstore/screenshots` holds five shots at 2048 × 2732 with no alpha channel, a size App Store Connect takes for the 13-inch iPad display.
-  - The pages now shot: Line, Arrange, Form, Perform, Library (`1-line` … `5-library`). The shots in the folder
-    are of the retired scene interface and must be taken again before an upload.
-  - To take them again (status bar at 9:41):
+- **Screenshots:** `docs/appstore/screenshots` holds five shots at 2064 × 2752 with no alpha channel, the size of the
+  13-inch iPad display (iPad Pro 13-inch, M5). They are of the current interface, taken 2026-12-08: Line, Arrange,
+  Form, Perform and Library (`1-line` … `5-library`), with the piece "Sections" open and playing (chords of its own
+  in B and C, an Ostinato, a Pulse and a Phase player, four sections).
+  - To take them again (status bar at 9:41). First put six of the fixture pieces in the simulator's Library, then shoot:
     ```
+    xcrun simctl install <sim> .build/xcode-uitest/Build/Products/Debug-iphonesimulator/Numerus.app
+    python3 tools/appstore_pieces.py "$(xcrun simctl get_app_container <sim> studio.numerus.Numerus data)" \
+      tests/golden/ensemble/{10-sections,3-gymnopedie,6-chorale,9-chords,7-pulse,1-drift}.piece.json
     xcrun simctl status_bar <sim> override --time 9:41 --batteryState charged --batteryLevel 100
-    TEST_RUNNER_NUMERUS_SHOTS=$PWD/docs/appstore/screenshots xcodebuild test -project apple/App/Numerus.xcodeproj \
-      -scheme NumerusUITests -destination 'id=<sim>' -only-testing:NumerusUITests/NumerusUITests/testAppStoreScreenshots
+    TEST_RUNNER_NUMERUS_SHOTS=$PWD/docs/appstore/screenshots xcodebuild test-without-building -project apple/App/Numerus.xcodeproj \
+      -scheme NumerusUITests -destination 'id=<sim>' -derivedDataPath .build/xcode-uitest \
+      -only-testing:NumerusUITests/NumerusUITests/testAppStoreScreenshots
     ```
-  - `<sim>` must be a 13-inch iPad simulator. The test skips itself when `NUMERUS_SHOTS` is not set.
+  - `<sim>` must be a 13-inch iPad simulator; use one the other UI tests do not run on, since the pieces stay in its
+    Library. The test opens "Sections" (or `TEST_RUNNER_NUMERUS_SHOTS_PIECE`) if it is there, and skips itself when
+    `NUMERUS_SHOTS` is not set.
+  - The pieces' tempo in the Library reads 80 for each: the fixtures were saved that way. Their passages show their
+    real tempi.
 - **Privacy policy:** a draft is in `docs/PRIVACY.md`.
 
 ## Only the account holder can do
@@ -48,50 +57,52 @@ What is ready in the repository, what only the developer account can do, and a d
 
 ## Draft listing
 
-**Subtitle** (30 characters at most): Generative MIDI composer
+**Subtitle** (30 characters at most, this is 24): Generative MIDI composer
 
-**Promotional text:** Scenes that compose themselves: canons, phasing, Markov chains, cellular automata and Satie-like harmony, played to your synths over MIDI.
+**Promotional text** (170 characters at most, this is 169): Write a line, then let an ensemble play it: canons, phasing, ostinatos, pulses, chords and Markov lines. Give it a form and steer it live, sent to your synths over MIDI.
 
 **Description:**
 
-Numerus is a composition instrument for iPad. It writes music as it plays and sends it over MIDI to your synths, apps and hardware. A simple built-in sound lets you hear it straight away.
+Numerus is a composition instrument for iPad. You make a line, and an ensemble of players makes a piece from it, playing as it goes and sending the music over MIDI to your synths, apps and hardware. A simple built-in sound lets you hear it straight away.
 
-A scene is a small ensemble of voices, each with its own way of making music:
-- Turing-style looping sequences and additive processes
-- Tintinnabuli, canons and counterpoint
-- Euclidean rhythms and phasing clocks
-- Markov chains that learn from what you play into them
-- Cellular automata
-- Chords that move through functional or modal progressions
+A piece is made in four stages:
+- **Line.** Generate a melody, shape it, develop, simplify, answer, augment or diminish it, or play it in from a keyboard. Read it on a staff or a piano roll. Write the chords: each one's length, inversion and bass.
+- **Arrange.** Choose who plays with the line, and how each of them plays:
+  - a T-voice (after Pärt);
+  - a counter-line and a canon;
+  - a phase voice that drifts out of line and back (after Reich);
+  - an ostinato of slowly developing cycles;
+  - a pulse in breathing layers;
+  - growing cells and additive processes;
+  - a Markov player that learns the line's manner;
+  - a Satie-like motif with silences;
+  - a Chords player that voice-leads your progression.
+  Keep what you hear as an arrangement.
+- **Form.** Put arrangements in order as sections, each with its own length and key, and its own chords if you want. Say how each goes into the next: a cut, or over a few bars.
+- **Perform.** Play the piece and steer it live:
+  - change the key, the chord or the harmony at the bar line;
+  - move how the players play: Activity, Independence, Stability and Pace;
+  - record those movements, and keep passages you like.
 
-Shape it while it plays:
-- **Nine macros:** Memory, Density, Complexity, Evolution, Tension, Space, Motion, Phrase length and Resolution.
-- **Key and harmony:** change the key, mode and harmony, quantised to the bar.
-- **Voices:** mute, mutate, or take a phrase and loop it.
-- **Form:** give a scene sections, so it grows, peaks and closes over minutes.
-- **Automation:** record macro movements and loop them.
+Every piece plays the same way from the same seed, or never the same way twice.
 
 **Included:**
-- 37 scenes to start from;
-- 55 scales, including all of Messiaen's modes;
-- a voice catalog for building your own scenes;
-- a form editor.
+- six example pieces to listen to and take apart;
+- a quick start, a piece that changes key in eight steps;
+- 55 scales and modes, including all of Messiaen's modes.
 
 **MIDI:**
 - **Outputs:** a virtual MIDI source and any Core MIDI destination, including USB, Bluetooth and network sessions.
 - **MIDI clock:** sends clock, or follows clock with Song Position.
-- **Recording:** records to standard MIDI files, one track per voice.
+- **Files:** records a performance to a standard MIDI file, one track per player, and exports the lines as MusicXML.
 
-**AUv3:** Numerus is also a MIDI plug-in for AUM, Logic Pro, Cubasis and other hosts:
+**AUv3:** Numerus is also a MIDI plug-in for AUM, Logic Pro, Cubasis and other hosts. It plays 35 generative scenes:
 - it follows the host's transport and position, to the sample;
-- its macros are automatable parameters;
-- your own scenes are there too.
+- its nine macros are automatable parameters.
 
-Every scene plays the same way from the same seed, or never the same way twice.
+**Keywords** (100 characters at most, this is 95): generative,sequencer,midi,auv3,algorithmic,composition,minimalism,ostinato,canon,markov,ambient
 
-**Keywords** (100 characters at most): generative,sequencer,midi,auv3,algorithmic,composition,ambient,markov,euclidean,arpeggiator
-
-**Category:** Music; secondary: none, or Productivity.
+**Category:** Music; secondary: none.
 
 ## Notes for the reviewer
 

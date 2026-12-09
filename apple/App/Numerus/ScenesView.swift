@@ -161,7 +161,7 @@ struct QuickStart: View {
         ("Begin from chords",
          "Library → New piece → From chords. Press Play: four chords sound, voiced by a Chords player."),
         ("Write the chords",
-         "Line → Chords. Tap a chord to change it, its length, inversion or bass; + adds one after it. These chords are the piece's: every section plays them, in its own key."),
+         "Line → Chords. Tap a chord to change it, its length, inversion or bass; + adds one after it. These chords are the piece's: every section plays them, in its own key, unless it has chords of its own (step 5)."),
         ("Add players",
          "Arrange → + Add player: an Ostinato (it follows the chords' roots), a Pulse, a T-voice. The T-voice needs a line: under Its line, tap Derived from Chords."),
         ("Keep the first arrangement",
