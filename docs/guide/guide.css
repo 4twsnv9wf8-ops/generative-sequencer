@@ -1,0 +1,90 @@
+/* The guide's one style: the app's ink shell on paper. Paper #F8F7F2, ink #141414; vermilion only for "now" and for
+   a hand's intervention. Helvetica Neue as in the app; Bodoni 72 Oldstyle italic for the marks a score writes in
+   italic (tempo, expression, bar numbers); Bravura (the app's music font) for musical signs. Pages are 3:4, the iPad's
+   own shape. */
+@font-face { font-family: "Bravura"; src: url("BRAVURA_URL"); }
+
+:root {
+  --paper: #F8F7F2; --surface: #EEEDE7; --ink: #141414; --quiet: #656460; --rule: #CBC9C3; --faint: #E4E2DB;
+  --red: #A43D2A;
+  --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --serif: "Bodoni 72 Oldstyle", "Bodoni 72", Didot, serif;
+  --music: "Bravura";
+}
+@page { size: 210mm 280mm; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--paper); }
+body { font-family: var(--sans); color: var(--ink); font-size: 9.4pt; line-height: 1.46; -webkit-print-color-adjust: exact;
+       print-color-adjust: exact; font-variant-numeric: tabular-nums; }
+
+.page { width: 210mm; height: 280mm; padding: 13mm 15mm 12mm; position: relative; overflow: hidden; page-break-after: always;
+        display: flex; flex-direction: column; }
+.page:last-child { page-break-after: auto; }
+
+/* the top bar, as the app's */
+.bar { display: flex; align-items: baseline; gap: 6mm; border-bottom: 0.6pt solid var(--rule); padding-bottom: 3mm; margin-bottom: 7mm;
+       font-size: 9pt; color: var(--quiet); }
+.bar .mark { font-size: 13pt; color: var(--ink); letter-spacing: -0.01em; margin-right: 4mm; }
+.bar .stages { display: flex; gap: 5mm; }
+.bar .stages span b { font-weight: 400; font-size: 7pt; margin-right: 1.2mm; }
+.bar .stages .on { color: var(--ink); border-bottom: 1.2pt solid var(--ink); padding-bottom: 1mm; }
+.bar .right { margin-left: auto; display: flex; gap: 5mm; }
+.bar .folio { font-family: var(--serif); font-style: italic; font-size: 14pt; color: var(--ink); }
+
+/* type */
+h1 { font-weight: 300; font-size: 40pt; line-height: 1.0; letter-spacing: -0.03em; margin: 0 0 3mm; }
+h2 { font-weight: 300; font-size: 25pt; line-height: 1.05; letter-spacing: -0.025em; margin: 0 0 2mm; display: flex; align-items: baseline; gap: 4mm; }
+h2 .n { font-size: 12pt; color: var(--quiet); letter-spacing: 0; }
+h2 .say { font-size: 10.5pt; letter-spacing: 0; font-weight: 400; color: var(--ink); }
+h3 { font-weight: 500; font-size: 10.5pt; margin: 0 0 1.2mm; letter-spacing: -0.005em; }
+p { margin: 0 0 2.2mm; }
+.caps { text-transform: uppercase; letter-spacing: 0.16em; font-size: 6.6pt; color: var(--quiet); font-weight: 400; }
+.expr { font-family: var(--serif); font-style: italic; font-size: 12.5pt; color: var(--ink); }
+.expr.quiet { color: var(--quiet); }
+.quiet { color: var(--quiet); }
+.red { color: var(--red); }
+.m { font-family: var(--music); font-size: 15pt; line-height: 0; position: relative; top: 0.12em; }
+.k { font-weight: 500; }                        /* an on-screen label, as it reads in the app */
+.path { font-size: 7.4pt; letter-spacing: 0.08em; text-transform: uppercase; color: var(--quiet); margin-bottom: 1.2mm; }
+.path i { font-style: normal; color: var(--ink); padding: 0 0.6mm; }
+hr { border: 0; border-top: 0.6pt solid var(--rule); margin: 4mm 0; }
+.rule-top { border-top: 0.6pt solid var(--rule); padding-top: 3.5mm; }
+
+figure.art { margin: 0; }
+figure.art svg { width: 100%; height: auto; display: block; }
+
+/* bars: steps laid out as bars of a score, bar numbers in italic above each barline */
+.bars { display: grid; grid-template-columns: 1fr 1fr; column-gap: 0; row-gap: 0; border-top: 0.6pt solid var(--rule); }
+.bars .b { position: relative; padding: 5.5mm 6mm 5mm 6mm; border-left: 0.7pt solid var(--ink); border-bottom: 0.6pt solid var(--rule); min-height: 39mm; }
+.bars .b:nth-child(2n) { border-right: 0.7pt solid var(--ink); }
+.bars .b .no { position: absolute; top: -2.2mm; left: -1.2mm; background: var(--paper); padding: 0 1.2mm; font-family: var(--serif);
+               font-style: italic; font-size: 11pt; line-height: 1; }
+.bars .b.final { border-right: 0; }
+.bars .b.final::after { content: ""; position: absolute; right: 0; top: 0; bottom: -0.6pt; width: 3.4mm;
+                        border-left: 0.7pt solid var(--ink); border-right: 2.6pt solid var(--ink); }
+.bars .b .glyph { position: absolute; right: 6mm; top: 4mm; font-family: var(--music); font-size: 20pt; line-height: 1; color: var(--quiet); }
+
+/* columns */
+.cols { display: grid; gap: 7mm; }
+.c2 { grid-template-columns: 1fr 1fr; } .c3 { grid-template-columns: 1fr 1fr 1fr; } .c4 { grid-template-columns: repeat(4, 1fr); }
+.c12 { grid-template-columns: 1fr 2fr; } .c21 { grid-template-columns: 2fr 1fr; }
+
+/* a definition list in the app's manner: a label, then what it does */
+dl.ctl { display: grid; grid-template-columns: 34mm 1fr; column-gap: 5mm; row-gap: 1.6mm; margin: 0 0 3mm; }
+dl.ctl dt { font-weight: 500; }
+dl.ctl dd { margin: 0; }
+dl.ctl dt.sub { font-weight: 400; color: var(--quiet); }
+
+/* signs: the legend of marks */
+.signs { display: grid; grid-template-columns: 9mm 1fr; row-gap: 1.8mm; align-items: baseline; }
+.signs .s { text-align: center; font-size: 11pt; }
+.dot { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: 50%; background: var(--ink); }
+.dot.open { background: transparent; border: 0.8pt solid var(--ink); }
+.hand { display: inline-block; width: 0; height: 4mm; border-left: 1.4pt solid var(--red); vertical-align: -0.6mm; }
+
+.note { border-left: 1.4pt solid var(--red); padding: 0.4mm 0 0.4mm 3.5mm; }
+.aside { font-size: 8.3pt; color: var(--quiet); }
+.foot { margin-top: auto; display: flex; justify-content: space-between; align-items: baseline; font-size: 7.4pt; color: var(--quiet);
+        border-top: 0.6pt solid var(--rule); padding-top: 2.5mm; }
+.foot .folio { font-family: var(--serif); font-style: italic; font-size: 11pt; color: var(--ink); }
+.spacer { flex: 1; }

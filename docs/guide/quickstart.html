@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Numerus — Quick start</title><!--CSS-->
+<style>
+  .title { display: grid; grid-template-columns: 1fr 56mm; gap: 8mm; align-items: end; margin-bottom: 4mm; }
+  .title .expr { margin-top: 3mm; }
+  .stage { padding-top: 3mm; }
+  .stage .n { font-size: 30pt; font-weight: 200; letter-spacing: -0.03em; line-height: 1; }
+  .stage .nm { font-size: 14pt; font-weight: 300; letter-spacing: -0.015em; margin: 1mm 0 2mm; }
+  .stage figure { height: 24mm; display: flex; align-items: center; margin: 2mm 0 3mm; }
+  .stage figure svg { max-height: 24mm; }
+  .title { margin-top: -2mm; }
+  .ring figure svg { width: 52mm; height: 52mm; margin: 0 0 0 auto; }
+  .bars .b { min-height: 0; padding: 5mm 6mm 3.5mm; }
+  .bars p { font-size: 8.9pt; }
+  h1 { font-size: 34pt; }
+</style></head>
+<body>
+
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span><span class="caps">Quick start</span>
+    <span class="right"><span>1.0</span><span class="folio">1</span></span></div>
+
+  <div class="title">
+    <div>
+      <h1>A piece that<br>changes key,<br>in eight bars.</h1>
+      <div class="expr">Andante, con moto <span class="quiet">— about ten minutes, from nothing to a saved piece.</span></div>
+    </div>
+    <div class="ring">{{art:ostinato}}</div>
+  </div>
+  <div style="margin: -2mm 0 5mm">{{art:line}}</div>
+
+  <div class="bars">
+    <div class="b"><span class="no">1</span><span class="glyph">&#xE1D5;</span>
+      <h3>Begin from chords</h3>
+      <div class="path">Library <i>→</i> New piece <i>→</i> From chords</div>
+      <p>Press <span class="k">Play</span>. Four chords sound, voiced by a Chords player.</p></div>
+    <div class="b"><span class="no">2</span><span class="glyph">&#xE1D2;</span>
+      <h3>Write the chords</h3>
+      <div class="path">Line <i>→</i> Chords</div>
+      <p>Tap a chord to change it, its length, inversion or bass; <span class="k">+</span> adds one after it. These are the
+        piece's chords: every section plays them, in its own key, unless it has chords of its own.</p></div>
+    <div class="b"><span class="no">3</span><span class="glyph">&#xE1D7;</span>
+      <h3>Add players</h3>
+      <div class="path">Arrange <i>→</i> + Add player</div>
+      <p>An <span class="k">Ostinato</span> (it follows the chords' roots), a <span class="k">Pulse</span>, a
+        <span class="k">T-voice</span>. The T-voice needs a line: under <span class="k">Its line</span>, tap
+        <span class="k">Derived from Chords</span>.</p></div>
+    <div class="b"><span class="no">4</span><span class="glyph">&#xE040;</span>
+      <h3>Keep it as A</h3>
+      <div class="path">Arrange <i>→</i> Keep as an arrangement…</div>
+      <p>Name it <span class="k">A</span>. An arrangement is who plays, and how: a part to build sections from.</p></div>
+    <div class="b"><span class="no">5</span><span class="glyph">&#xE262;</span>
+      <h3>Change the harmony for B</h3>
+      <div class="path">Perform <i>→</i> Key</div>
+      <p>Choose another key (say C Major). On Arrange, take a player out or add one, then keep it as
+        <span class="k">B</span>. Or give B chords of its own: Line → Chords → <span class="k">Own chords here</span>.</p></div>
+    <div class="b"><span class="no">6</span><span class="glyph">&#xE047;</span>
+      <h3>Lay out the form</h3>
+      <div class="path">Form <i>→</i> Add a section from</div>
+      <p><span class="k">+ A</span>, <span class="k">+ B</span>, <span class="k">+ A</span>. Give each a
+        <span class="k">Length</span> and say how it goes <span class="k">Into the next</span>. <span class="k">Score</span>
+        shows the whole piece written out.</p></div>
+    <div class="b"><span class="no">7</span><span class="glyph">&#xE53E;</span>
+      <h3>Play it</h3>
+      <div class="path">Perform <i>→</i> From the first</div>
+      <p>Drag along <span class="k">Direction</span> to move how the players play. <span class="k">Keep this passage</span>
+        keeps a stretch you like, exactly, to hear again.</p></div>
+    <div class="b final"><span class="no">8</span><span class="glyph">&#xE4C0;</span>
+      <h3>Save</h3>
+      <div class="path">Save… <i>(top bar)</i></div>
+      <p>The piece comes back from the Library with its chords, arrangements and form. If it cannot be written, it says
+        <span class="k">Not saved</span>, and nothing saved before is lost.</p></div>
+  </div>
+
+  <div class="foot"><span>Arrangements: tap one on Arrange to play it; hold it (or ⋯) to rename, replace with what plays, or remove.</span>
+    <span class="expr quiet" style="font-size:10pt">fine</span></div>
+</section>
+
+<section class="page">
+  <div class="bar"><span class="mark">numerus</span><span class="caps">Quick start</span>
+    <span class="right"><span>1.0</span><span class="folio">2</span></span></div>
+
+  <h1 style="font-size:30pt">The instrument at a glance</h1>
+  <div class="expr quiet" style="margin-bottom:6mm">Four stages, left to right: the line, who plays it, in what order, and how, live.</div>
+
+  <div class="cols c4 rule-top">
+    <div class="stage"><div class="n">1</div><div class="nm">Line</div>{{art:line_small}}
+      <p>The material: a line generated, shaped, developed or played in; and the piece's chords.</p></div>
+    <div class="stage"><div class="n">2</div><div class="nm">Arrange</div>{{art:ensemble_small}}
+      <p>Who plays with the line, and how: up to eight players. Kept as arrangements.</p></div>
+    <div class="stage"><div class="n">3</div><div class="nm">Form</div>{{art:form_small}}
+      <p>Sections made from arrangements, each with a length and a way into the next. A score of it all.</p></div>
+    <div class="stage"><div class="n">4</div><div class="nm">Perform</div>{{art:direction_small}}
+      <p>Play it and steer it: tempo, key, chords, the four directions, each player's process.</p></div>
+  </div>
+
+  <hr>
+  <div class="cols c2" style="gap:12mm">
+    <div>
+      <h3>Everything lands on the bar line</h3>
+      <p>What you ask for while it plays (a new line, a key, a section) comes in at the next bar line, so the music
+        never stumbles. Stopped, it happens at once.</p>
+      {{art:lands}}
+      <div style="height:4mm"></div>
+      <h3>A line goes on through a section</h3>
+      <p>When the next section arrives, a player whose line is the same in both plays straight on: its phrase, its
+        phase, its ostinato's cycle are not begun again. What changes comes in after the arrival.</p>
+      <div style="width:44mm; margin:7mm 0 0 8mm">{{art:pulse}}</div>
+    </div>
+    <div>
+      <h3>Signs</h3>
+      <div class="signs">
+        <span class="s"><span class="dot"></span></span><span>a player playing</span>
+        <span class="s"><span class="dot open"></span></span><span>a player waiting to come in</span>
+        <span class="s">‖</span><span><span class="k">holding</span>: a process paused where it is; <span class="k">Go</span> lets it move again</span>
+        <span class="s"><span class="hand"></span></span><span>vermilion: now, or your hand on the music, and nothing else</span>
+        <span class="s" style="font-size:9pt">3 : 2</span><span>bar and beat, at the top</span>
+        <span class="s">⋯</span><span>more about this one (or hold it)</span>
+        <span class="s">→</span><span>on to the next stage</span>
+      </div>
+      <div style="height:5mm"></div>
+      <h3>Where things are kept</h3>
+      <p><span class="k">Library</span>: your pieces, the passages you kept, and listening examples. On the iPad in
+        Files › On My iPad › Numerus, one file each, to copy off.</p>
+      <p class="aside">It sounds on the iPad through its own preview sound. For your synths, choose MIDI destinations in
+        <span class="k">Settings</span>; other apps can listen to the MIDI source “Numerus”.</p>
+    </div>
+  </div>
+
+  <div class="spacer"></div>
+  <div class="foot"><span>The manual has every page and control.</span><span class="folio">2</span></div>
+</section>
+</body></html>
