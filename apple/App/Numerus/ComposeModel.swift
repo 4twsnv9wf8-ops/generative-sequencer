@@ -450,16 +450,49 @@ final class ComposeModel: ObservableObject {
         if seq.state.playing { _ = seq.replace(json: json, harmonyInPlace: !harmonyFromStart) }
         else { _ = seq.load(json: json, keeping: true); restore(seq) }
     }
-    /// After a load: every voice is given what it plays again, and what was set live.
+    /// After a load: every voice is given what it plays again, and what was set live. On a section's arrival, the
+    /// players going on as they were (`goingOn`) are not: they play on from where they are.
     func restore(_ seq: Sequencer) {
+        if !seq.state.playing { goingOn = [] }                  // stopped (before an arrival came, say): a fresh load
         sync(seq)
         entering.removeAll()
         for i in lanes.indices where lanes[i].player == 0 || player(lanes[i].player)?.technique == .second {
-            if let p = lanes[i].shown, lanes[i].voice >= 0 { _ = seq.setPhrase(lanes[i].voice, p, when: 2) }
+            if !goingOn.contains(lanes[i].player), let p = lanes[i].shown, lanes[i].voice >= 0 { _ = seq.setPhrase(lanes[i].voice, p, when: 2) }
             propagate(lanes[i].player, seq, when: 2)
         }
-        for p in players where p.technique == .ostinato { if let v = voices(p, seq).first { sendOst(p, v, seq, when: 2) } }
+        for p in players where p.technique == .ostinato && !goingOn.contains(p.id) { if let v = voices(p, seq).first { sendOst(p, v, seq, when: 2) } }
         applyLive(seq)
+        goingOn = []
+    }
+    /// On a section's arrival: the players that go on through it as they were. Each is the same player with the same
+    /// line (its process where it was; an ostinato, the same cycle), its voices written the same in both scenes, so the
+    /// engine keeps them playing; one whose line is another's goes on only if that one does. In another meter none
+    /// does: the engine starts afresh. Docs/SECTION_HARMONY.md §14.
+    private var goingOn: Set<Int> = []
+    private func playersGoingOn(_ oldPlayers: [Player], _ oldLanes: [Lane], before: String?, after: String) -> Set<Int> {
+        func voices(_ json: String?) -> (beats: Int, byId: [String: NSDictionary])? {
+            guard let d = json?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let vs = o["voices"] as? [[String: Any]] else { return nil }
+            var m: [String: NSDictionary] = [:]
+            for v in vs { if let id = v["id"] as? String { m[id] = v as NSDictionary } }
+            return ((o["beatsPerBar"] as? Int) ?? 4, m)
+        }
+        guard let a = voices(before), let b = voices(after), a.beats == b.beats else { return [] }
+        func laneOf(_ p: Player) -> Int? { p.lane ?? (p.id == 0 ? 0 : nil) }
+        var going: Set<Int> = []
+        for np in players {
+            guard let op = oldPlayers.first(where: { $0.id == np.id }), op.technique == np.technique,
+                  !np.voiceIds.isEmpty, op.voiceIds == np.voiceIds,
+                  np.voiceIds.allSatisfy({ id in a.byId[id].map { x in b.byId[id].map { x == $0 } ?? false } ?? false }) else { continue }
+            if let l = laneOf(np) {
+                guard let ol = laneOf(op), oldLanes.indices.contains(ol), lanes.indices.contains(l),
+                      oldLanes[ol].shown == lanes[l].shown, oldLanes[ol].process.kind == lanes[l].process.kind else { continue }
+            }
+            if np.technique == .ostinato && op.ostinatoNow != np.ostinatoNow { continue }
+            if np.technique.needsPhraseSource && !going.contains(np.source) { continue }
+            going.insert(np.id)
+        }
+        return going
     }
     /// The scene playing changed: each lane's voice by its new index, and what was set live set again.
     func sync(_ seq: Sequencer) {
@@ -556,6 +589,10 @@ final class ComposeModel: ObservableObject {
     /// What a player plays changed: those that take their phrase from it follow, landing with it.
     private func propagate(_ id: Int, _ seq: Sequencer, when: Int32) {
         for f in players where f.source == id && entering[f.id] == nil {
+            if goingOn.contains(f.id) {                                   // a section arrived: it plays on, as do its own
+                if f.technique == .phase { propagate(f.id, seq, when: when) }
+                continue
+            }
             switch f.technique {
             case .phase:
                 if let v = voices(f, seq).first, let ph = plays(id) { _ = seq.setPhrase(v, ph, when: when, inPlace: auditioning) }
@@ -621,6 +658,7 @@ final class ComposeModel: ObservableObject {
         guard b != beatsPerBar else { return }
         beatsPerBar = b
         meterChanged = seq.state.playing
+        goingOn = []                                           // another meter: nothing goes on
         meterKey = (seq.state.tonic % 12, seq.state.scale)
         rebuild(seq)
     }
@@ -758,32 +796,49 @@ final class ComposeModel: ObservableObject {
         return u
     }
     private static func pieceFile(_ id: UUID) -> URL { pieceFolder.appendingPathComponent("\(id.uuidString).json") }
-    private static func writePiece(_ p: Piece) -> Bool {
-        guard let d = try? JSONEncoder().encode(p) else { return false }
-        return (try? d.write(to: pieceFile(p.id), options: .atomic)) != nil
+    #if DEBUG
+    /// `-failWrites`: every piece and passage written fails, as a full disk would (the failure paths, tested).
+    static var failWrites = ProcessInfo.processInfo.arguments.contains("-failWrites")
+    #endif
+    /// Written whole or not at all (atomic: a file already there stays as it was if the write fails).
+    private static func writeFile(_ d: Data, _ url: URL) throws {
+        #if DEBUG
+        if failWrites { throw CocoaError(.fileWriteOutOfSpace) }
+        #endif
+        try d.write(to: url, options: .atomic)
     }
+    private static func writePiece(_ p: Piece) throws { try writeFile(JSONEncoder().encode(p), pieceFile(p.id)) }
+    /// What a failed write says: the reason as the system gives it.
+    private static func reason(_ e: Error) -> String { (e as NSError).localizedFailureReason ?? e.localizedDescription }
     private static func loadPieces() -> [Piece] {
         if let d = UserDefaults.standard.data(forKey: piecesKey), let old = try? JSONDecoder().decode([Piece].self, from: d) {
-            if old.allSatisfy(writePiece) { UserDefaults.standard.removeObject(forKey: piecesKey) }
+            if old.allSatisfy({ (try? writePiece($0)) != nil }) { UserDefaults.standard.removeObject(forKey: piecesKey) }
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: pieceFolder, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }
             .compactMap { try? JSONDecoder().decode(Piece.self, from: Data(contentsOf: $0)) }
             .sorted { $0.date > $1.date }
     }
-    private func savePiece(_ p: Piece) { _ = Self.writePiece(p) }
-
-    /// The ensemble as it is now, under a name: a piece of that name is replaced, else a new one is added.
-    func savePiece(_ name: String, _ seq: Sequencer) {
+    /// The ensemble as it is now, under a name: a piece of that name is replaced, else a new one is added. Nil when it
+    /// is written; else what to tell the musician. The Library changes only once the file is written: if it is not,
+    /// the piece saved before under that name (its file) is as it was, and what plays is untouched.
+    func savePiece(_ name: String, _ seq: Sequencer) -> String? {
         let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty else { return }
+        guard !n.isEmpty else { return "Not saved: a piece needs a name" }
+        let was = piece
         piece = n
         let s = seq.state
         var p = Piece(name: n, date: Date(), key: "\(Self.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())",
                       tempo: Int(s.bpm.rounded()), players: players.count, saved: snapshot())
-        if let i = pieces.firstIndex(where: { $0.name == n }) { p.id = pieces[i].id; pieces.remove(at: i) }   // same file
+        let i = pieces.firstIndex { $0.name == n }
+        if let i { p.id = pieces[i].id }                                         // same file
+        do { try Self.writePiece(p) } catch {
+            piece = was
+            return "Not saved: “\(n)” could not be written (\(Self.reason(error))). \(i == nil ? "Nothing was added to the Library" : "The copy saved before is unchanged"); the piece is still here to save again."
+        }
+        if let i { pieces.remove(at: i) }
         pieces.insert(p, at: 0)
-        savePiece(p)
+        return nil
     }
     /// A piece opened: its players, phrases, key motion and tempo, played from the next load of the scene.
     func open(_ p: Piece, _ app: AppModel) {
@@ -944,12 +999,16 @@ final class ComposeModel: ObservableObject {
         if !players.contains(where: { $0.technique == .chords }) { add(.chords, seq) }
     }
 
-    func renamePiece(_ p: Piece, to name: String) {
+    /// Nil when renamed (its file written); else what to tell the musician, the piece as it was.
+    func renamePiece(_ p: Piece, to name: String) -> String? {
         let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, let i = pieces.firstIndex(where: { $0.id == p.id }) else { return }
+        guard !n.isEmpty, let i = pieces.firstIndex(where: { $0.id == p.id }) else { return nil }
+        var q = pieces[i]
+        q.name = n
+        do { try Self.writePiece(q) } catch { return "Not renamed: “\(pieces[i].name)” could not be written (\(Self.reason(error))). It is unchanged." }
         if piece == pieces[i].name { piece = n }
-        pieces[i].name = n
-        savePiece(pieces[i])
+        pieces[i] = q
+        return nil
     }
     func deletePiece(_ p: Piece) {
         pieces.removeAll { $0.id == p.id }
@@ -2153,10 +2212,11 @@ extension ComposeModel {
             sectionGoing = i
             if i == nil { sectionPlaying = nil }
             sectionBar = -1
-            meterChanged = true                                                      // on arrival: every line given again
+            meterChanged = true                                  // on arrival: each line given again, but those going on
             meterKey = (homeTonic, Self.scaleIndex(homeScale) ?? 0)
             sectionTempo = s.tempo
             let json = ensembleJSON()
+            goingOn = playersGoingOn(oldPlayers, oldLanes, before: seq.sceneJSON, after: json)
             _ = seq.replace(json: json, over: over)
         } else {
             sectionPlaying = i
@@ -2494,7 +2554,7 @@ extension ComposeModel {
         for f in files where f.lastPathComponent.hasSuffix(".passage") {
             guard let d = try? Data(contentsOf: f), let k = try? JSONDecoder().decode(Passage.self, from: d),
                   !seeded.contains(k.id.uuidString) else { continue }
-            try? d.write(to: passageFolder.appendingPathComponent("\(k.id.uuidString).json"), options: .atomic)
+            guard (try? writeFile(d, passageFolder.appendingPathComponent("\(k.id.uuidString).json"))) != nil else { continue }   // tried again next time
             seeded.insert(k.id.uuidString)
         }
         UserDefaults.standard.set(Array(seeded), forKey: "listeningSeeded")
@@ -2506,10 +2566,10 @@ extension ComposeModel {
             .compactMap { try? JSONDecoder().decode(Passage.self, from: Data(contentsOf: $0)) }
             .sorted { $0.date > $1.date }
     }
-    private func write(_ k: Passage) {
+    private func write(_ k: Passage) throws {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let d = try? enc.encode(k) { try? d.write(to: Self.passageFolder.appendingPathComponent("\(k.id.uuidString).json"), options: .atomic) }
+        try Self.writeFile(enc.encode(k), Self.passageFolder.appendingPathComponent("\(k.id.uuidString).json"))
     }
     /// Keeps what plays from the next bar line: the engine writes its state there; the app's state goes with it.
     func keepPassage(_ seq: Sequencer) {
@@ -2534,9 +2594,12 @@ extension ComposeModel {
                 let name = "\(piece ?? "Untitled piece"), bar \(got.bar + 1)"
                 let k = Passage(name: name, piece: piece, bar: got.bar, seed: seed, tempo: seq.state.bpm, scene: scene, state: got.state,
                                 saved: snapshot(), section: sectionPlaying, sectionBar: sectionBar)
-                write(k)
-                passages.insert(k, at: 0)
                 keeping = false
+                do { try write(k) } catch {
+                    passageStatus = "Not kept: the passage could not be written (\(Self.reason(error))). Nothing was added to the Library."
+                    return
+                }
+                passages.insert(k, at: 0)
                 passageStatus = "Kept: \(name). In the Library, under Passages."
                 return
             }
@@ -2568,16 +2631,24 @@ extension ComposeModel {
         passageStatus = "Opened: \(k.name). Play goes on from bar \(k.bar + 1) as it was kept."
         app.page = .perform
     }
-    func renamePassage(_ k: Passage, _ name: String) {
+    /// Nil when renamed (its file written); else what to tell the musician, the passage as it was.
+    func renamePassage(_ k: Passage, _ name: String) -> String? {
         let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, let i = passages.firstIndex(where: { $0.id == k.id }) else { return }
-        passages[i].name = n
-        write(passages[i])
+        guard !n.isEmpty, let i = passages.firstIndex(where: { $0.id == k.id }) else { return nil }
+        var q = passages[i]
+        q.name = n
+        do { try write(q) } catch { return "Not renamed: “\(passages[i].name)” could not be written (\(Self.reason(error))). It is unchanged." }
+        passages[i] = q
+        return nil
     }
-    func notePassage(_ k: Passage, _ notes: String) {
-        guard let i = passages.firstIndex(where: { $0.id == k.id }) else { return }
-        passages[i].notes = notes
-        write(passages[i])
+    /// Nil when the notes are written; else what to tell the musician, the notes as they were.
+    func notePassage(_ k: Passage, _ notes: String) -> String? {
+        guard let i = passages.firstIndex(where: { $0.id == k.id }) else { return nil }
+        var q = passages[i]
+        q.notes = notes
+        do { try write(q) } catch { return "Notes not kept: “\(q.name)” could not be written (\(Self.reason(error))). They are as they were." }
+        passages[i] = q
+        return nil
     }
     func deletePassage(_ k: Passage) {
         try? FileManager.default.removeItem(at: Self.passageFolder.appendingPathComponent("\(k.id.uuidString).json"))

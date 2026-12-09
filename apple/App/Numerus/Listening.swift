@@ -178,7 +178,7 @@ enum Listening {
             }
             try? describe(e, model).write(to: dir.appendingPathComponent("\(e.slug).txt"), atomically: true, encoding: .utf8)
             print("LISTENING \(e.slug) done: midi \(midi?.count ?? 0) bytes, passage \(model.passages.contains { $0.piece == e.name } ? "kept" : "MISSING")")
-            model.savePiece(e.name, seq)
+            _ = model.savePiece(e.name, seq)
         }
         print("LISTENING DONE")
     }
@@ -376,10 +376,83 @@ enum Fixtures {
     }
 }
 
+// MARK: - Continuity across sections (docs/SECTION_HARMONY.md §14)
+
+/// `-continuity <dir> -fixturePieces <dir>`, for the simulator: the kept 10-sections piece (A, B with chords of its own,
+/// C a pedal, A again: the same players and lines throughout) is played straight through its form, in real time, with
+/// sections of 5, 3, 7 and 5 bars (not a multiple of any line's or ostinato's cycle), and recorded; then played again
+/// as one section of A, unbroken, for as long. Both recordings are written to <dir> (form.mid, ref.mid) with the bars
+/// at which sections arrive; tools/check-continuity.sh compares them voice by voice.
+@MainActor
+enum Continuity {
+    static var wanted: Bool { ProcessInfo.processInfo.arguments.contains("-continuity") }
+    static let bars = [5, 3, 7, 5]
+
+    static func run(_ app: AppModel, _ model: ComposeModel) async {
+        try? await Task.sleep(for: .seconds(2))
+        guard let seq = app.sequencer, let out = Listening.arg("-continuity"), let from = Listening.arg("-fixturePieces") else {
+            print("CONTINUITY FAIL no sequencer or folder"); return
+        }
+        let dir = URL(fileURLWithPath: out, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        guard let d = try? Data(contentsOf: URL(fileURLWithPath: from).appendingPathComponent("10-sections.piece.json")),
+              var piece = try? dec.decode(ComposeModel.Piece.self, from: d), var form = piece.saved.form, form.count == bars.count else {
+            print("CONTINUITY FAIL 10-sections.piece.json not read"); return
+        }
+        let tempo = 240.0
+        piece.saved.tempo = tempo
+        // the ostinato's cycle three beats long, across the bar lines: a cycle begun again shows in when its notes fall
+        func across(_ s: inout ComposeModel.Saved) {
+            for i in s.players.indices where s.players[i].technique == .ostinato { s.players[i].ost.steps = 12; s.players[i].ost.pulses = 5 }
+        }
+        across(&piece.saved)
+        for k in form.indices { form[k].bars = bars[k]; form[k].saved.tempo = tempo; across(&form[k].saved) }
+        piece.saved.form = form
+        var ref = piece
+        var one = form[0]
+        one.bars = 999
+        ref.saved.form = [one]
+        // the same form with a line of its own in B: new material, which must still come in
+        var changed = piece
+        var other = form
+        other[1].saved.lanes[0].phrase = Phrase.generate(.motif, .driving, bars: 2, beatsPerBar: 4, shape: 3, surface: 12)
+        changed.saved.form = other
+        let total = bars.reduce(0, +) + 3
+        if !(app.current?.id.hasSuffix("compose.json") ?? false), let p = app.presets.first(where: { $0.id.hasSuffix("compose.json") }) {
+            app.open(p)
+        }
+        // one run a launch (`-continuityRun form`, `ref` or `changed`), so that each starts from the same fresh app
+        let run = Listening.arg("-continuityRun") ?? "form"
+        for (name, p) in [("form", piece), ("ref", ref), ("changed", changed)] where name == run {
+            if seq.state.playing { seq.stop() }
+            app.page = .line
+            model.open(p, app)
+            model.prepare(app)
+            try? await Task.sleep(for: .milliseconds(500))
+            seq.record(true)
+            model.playForm(seq)
+            var waited = 0
+            while !(seq.state.playing && seq.state.bar < 2) && waited < 100 { try? await Task.sleep(for: .milliseconds(50)); waited += 1 }   // the last run's bar gone
+            while seq.state.bar < total && waited < 1200 { try? await Task.sleep(for: .milliseconds(50)); waited += 1 }
+            seq.stop()
+            seq.record(false)
+            guard let midi = seq.recordingMIDI() else { print("CONTINUITY FAIL \(name): nothing recorded"); return }
+            do { try midi.write(to: dir.appendingPathComponent("\(name).mid")) }
+            catch { print("CONTINUITY FAIL \(name).mid not written"); return }
+            print("CONTINUITY RECORDED \(name) \(seq.state.bar) bars")
+        }
+        let arrivals = bars.dropLast().reduce(into: [0]) { $0.append($0.last! + $1) }.dropFirst()
+        try? arrivals.map(String.init).joined(separator: " ").write(to: dir.appendingPathComponent("arrivals.txt"), atomically: true, encoding: .utf8)
+        print("CONTINUITY DONE arrivals at bars \(arrivals.map(String.init).joined(separator: ", ")) (from 0)")
+    }
+}
+
 extension ComposeModel {
     /// The piece as it stands, as a saved piece is (a fixed date, so the files compare).
     fileprivate func fixturePiece(_ name: String, _ seq: Sequencer) -> Piece {
-        savePiece(name, seq)
+        _ = savePiece(name, seq)
         var p = pieces.first { $0.name == name }!
         p.date = Date(timeIntervalSince1970: 0)
         p.id = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!

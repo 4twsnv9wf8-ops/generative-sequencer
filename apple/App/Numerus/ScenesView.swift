@@ -47,17 +47,17 @@ struct ScenesView: View {
         .scrollIndicators(.hidden)
         .ask(Binding(get: { renamingPiece != nil }, set: { if !$0 { renamingPiece = nil } }), palette: c) {
             Ask(title: "Rename", field: $newName,
-                choices: [.init(label: "Rename") { if let p = renamingPiece { compose.renamePiece(p, to: newName) }; renamingPiece = nil }],
+                choices: [.init(label: "Rename") { if let p = renamingPiece, let m = compose.renamePiece(p, to: newName) { app.message = m }; renamingPiece = nil }],
                 cancel: { renamingPiece = nil })
         }
         .ask(Binding(get: { renamingPassage != nil }, set: { if !$0 { renamingPassage = nil } }), palette: c) {
             Ask(title: "Rename", field: $newName,
-                choices: [.init(label: "Rename") { if let k = renamingPassage { compose.renamePassage(k, newName) }; renamingPassage = nil }],
+                choices: [.init(label: "Rename") { if let k = renamingPassage, let m = compose.renamePassage(k, newName) { app.message = m }; renamingPassage = nil }],
                 cancel: { renamingPassage = nil })
         }
         .ask(Binding(get: { notingPassage != nil }, set: { if !$0 { notingPassage = nil } }), palette: c) {
             Ask(title: "Notes", message: "What you hear in it (docs/LISTENING.md has the questions).", field: $newName,
-                choices: [.init(label: "Keep") { if let k = notingPassage { compose.notePassage(k, newName) }; notingPassage = nil }],
+                choices: [.init(label: "Keep") { if let k = notingPassage, let m = compose.notePassage(k, newName) { app.message = m }; notingPassage = nil }],
                 cancel: { notingPassage = nil })
         }
         .ask($starting, palette: c) {

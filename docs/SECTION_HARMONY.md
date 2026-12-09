@@ -278,21 +278,46 @@ a section's own chords could later be produced by an operation on the piece's ch
   - Form says whose chords each section plays;
   - B, brought back, has its own three chords.
 
-### Found while testing (not changed: needs a decision)
+### Lines going on through a section's arrival (fixed after 8e1078d)
 
-**A section's arrival starts the lines again, one bar in.** When a section arrives while playing, `bring` marks the
-arrival (`meterChanged`), and `sync` then calls `restore`. That sends every line again "at the next bar", for the
-melody, the phase voice, derived players and the Ostinato. So a line identical in both sections plays its first bar
-again one bar into the new section, and the Ostinato restarts its cycles there. This happens with or without chords,
-and has done since sections were built. The Pulse and the Chords player are not affected. The tests above compare
-against the same section change, so they measure only what the chords do.
+**What it was.** When a section arrived while playing, `bring` marked the arrival (`meterChanged`), and `sync` then
+called `restore`, which sent every line again "at the next bar": the melody, the phase voice, derived players and the
+Ostinato. A line identical in both sections played its first bar again one bar into the new section, phase
+relationships began again in unison, and the Ostinato restarted its cycle there. The Pulse and the Chords player were
+not affected.
 
-A fix:
-- send a line unchanged across the boundary in place, or not at all;
-- send a changed line from its start, at the arrival itself.
+**What it does now.** On arrival, a player goes on as it was, and is sent nothing, when all of these hold
+(`ComposeModel.playersGoingOn`):
+- the same player (id and technique) is in both sections;
+- its voices are written the same in both scenes, so the engine keeps them playing (the engine already kept such a
+  voice; it was the app that started it again);
+- its line is the same (`shown`: the phrase, or the stage of its process), with the same kind of process; the process
+  goes on where it was, as before;
+- an Ostinato's cycle is the same (pattern, stage of development, delay);
+- a player whose line is another's (Phase, Process, Harmony, Satie) goes on only if that one does;
+- the meter is the same (another meter is a fresh engine: everything is sent again, as before).
 
-This changes how every existing piece plays through its form, so it is left for your decision. (It does not touch
-the compatibility hashes, which play each section from a fresh load.)
+Anything else is sent again as before: new material comes in at the next bar line after the arrival is seen (in
+practice the bar after the arrival). The key, the tempo, what is set live and which voice holds the chords are set on
+every arrival, as before. Chords and pitches that follow the chords change with the section; only where a line is in
+its cycle is kept.
+
+**Behaviour that changes.** Pieces whose sections share players and lines now play those lines straight through each
+boundary. Before, they started again one bar in. A piece recorded through its form before this change will differ
+from one bar after each arrival in those voices. The checkpoint before the change is the tag
+`checkpoint-section-continuity-pre`.
+
+**Tested** by `tools/check-continuity.sh` (a debug build in the simulator, about a minute in real time). It plays the
+kept 10-sections piece (A, B with chords of its own, C a pedal, A again) straight through its form. The sections are
+5, 3, 7 and 5 bars, not a multiple of the 8-bar line, and the Ostinato's cycle is set to three beats, so it crosses
+bar lines. The whole performance is recorded as MIDI and compared voice by voice with A played unbroken for as long.
+1. Melody, Phase, Ostinato and Pulse must start every note at the same tick. Their pitches may differ: they follow
+   the chords.
+2. The same form with a line of its own in B: Melody and Phase must take the new line within the bar after B arrives,
+   while Ostinato and Pulse still go on unchanged.
+
+Before the fix, check 1 failed: Melody and Phase were out of place from bar 13, and the Ostinato from bar 11. The
+per-section fixtures (`tools/check-fixtures.sh`) are unchanged: they load each section fresh, where nothing goes on.
 
 ### Limits
 

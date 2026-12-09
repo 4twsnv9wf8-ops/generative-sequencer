@@ -106,7 +106,12 @@ pieces**: tap one to open it on Line (with its arrangements and form); hold it t
 says how many arrangements and sections it holds, when it was saved and its tempo. **New piece** (after asking,
 since what plays is not kept unless saved) starts over on Line with a melody and a T-voice, A aeolian at 80. Pieces are
 kept on the iPad, one file each in Numerus/Pieces (Files, On My iPad), newest first; those kept before as one
-`composePieces` setting are moved into files the first time the app opens, and the setting is removed. Pieces saved before arrangements were kept in the piece open with none; a
+`composePieces` setting are moved into files the first time the app opens, and the setting is removed. A piece is
+written whole or not at all, and the Library changes only once it is written. If writing fails (a full iPad, say),
+the message says **Not saved**, with the reason. A piece saved before under that name is unchanged, a new one is not
+listed, and what plays is untouched, so Save can be tried again. That message stays until tapped. A rename that cannot
+be written leaves the piece as it was, and says so. UI test: `testSaveFailure`, run with `-failWrites`, a debug-only
+argument that makes every write fail. Pieces saved before arrangements were kept in the piece open with none; a
 section made from such a piece can still be taken again from it. The engine scenes are no
 longer opened on their own: the scene interface (`--scene`, the voice sheets, saving scenes) was retired in audit
 tier 4. The bundled scenes remain for the renderer, the self-test and the plug-in.

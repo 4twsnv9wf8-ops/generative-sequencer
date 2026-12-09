@@ -43,7 +43,10 @@ struct RootView: View {
                     .padding(.horizontal, 18).frame(minHeight: 44).background(c.ink)
                     .padding(.bottom, 28)
                     .transition(.opacity)
-                    .task(id: m) { try? await Task.sleep(for: .seconds(3)); if app.message == m { app.message = nil } }
+                    .accessibilityIdentifier("app.message")
+                    .onTapGesture { app.message = nil }
+                    // what was not saved stays until read (tapped away, or 20 s); the rest goes after 3 s
+                    .task(id: m) { try? await Task.sleep(for: .seconds(m.hasPrefix("Not ") ? 20 : 3)); if app.message == m { app.message = nil } }
             }
         }
         .animation(.easeOut(duration: 0.2), value: app.message)
@@ -171,11 +174,11 @@ private struct SavePiece: View {
                 message: "What plays now (the players, their lines and settings, the key and its motion, the tempo and the meter), the arrangements kept on Arrange, and the sections on Form. Open it again from the Library.",
                 field: $name,
                 choices: model.piece.map { old in
-                    [.init(label: "Replace “\(old)”") { model.savePiece(old, seq); app.message = "Saved “\(old)”" },
+                    [.init(label: "Replace “\(old)”") { app.message = model.savePiece(old, seq) ?? "Saved “\(old)”" },
                      .init(label: "Save as a new piece") {
                          let n = name == old ? "\(old) 2" : name
-                         model.savePiece(n, seq); app.message = "Saved “\(n)”" }]
-                } ?? [.init(label: "Save") { model.savePiece(name, seq); app.message = "Saved “\(name)”" }])
+                         app.message = model.savePiece(n, seq) ?? "Saved “\(n)”" }]
+                } ?? [.init(label: "Save") { app.message = model.savePiece(name, seq) ?? "Saved “\(name)”" }])
         }
     }
 }

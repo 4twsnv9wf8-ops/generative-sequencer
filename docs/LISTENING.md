@@ -16,7 +16,9 @@ keeps with it everything else that made the music at that moment:
 | the tempo and the seed | the seed is the scene's (every Compose ensemble has the same one, so it does not tell passages apart: the state does) |
 
 A passage is a file, named after the piece and its bar, in **Library › Passages** and in Files (On My iPad › Numerus ›
-Passages), so it can be copied off the iPad. Hold it to rename it, write notes, or delete it.
+Passages), so it can be copied off the iPad. Hold it to rename it, write notes, or delete it. It is listed only once
+its file is written. If the write fails, Perform says **Not kept**, with the reason, and nothing is added. A rename
+or notes that cannot be written leave the passage as it was, and say so (UI test: `testSaveFailure`).
 
 **Opening** one puts the piece back as it was and the engine at that bar line; **Play** goes on from there and plays
 what it played then: the same notes at the same times through the same MIDI channels (engine test:

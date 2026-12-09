@@ -75,6 +75,69 @@ final class NumerusUITests: XCTestCase {
         tap("Line")
     }
 
+    /// Saving that fails (`-failWrites`: every write fails, as a full disk would): never reported as saved, nothing
+    /// added to the Library, the copy saved before kept; a passage not kept says so. Then, writing again, the Library
+    /// read afresh holds the piece as first saved, and nothing of the failed saves.
+    func testSaveFailure() {
+        func save(_ name: String) {
+            tap("Save the piece")
+            let field = app.textFields["ask.field"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            replaceText(field, with: name)
+            app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap()
+        }
+        func message(_ prefix: String, file: StaticString = #filePath, line: UInt = #line) {
+            let m = app.staticTexts["app.message"].firstMatch
+            XCTAssertTrue(m.waitForExistence(timeout: 5), "no message", file: file, line: line)
+            XCTAssertTrue(m.label.hasPrefix(prefix), "“\(m.label)” is not “\(prefix)…”", file: file, line: line)
+            m.tap()
+        }
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        save("Kept piece")
+        message("Saved “Kept piece”")
+
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble", "-failWrites"]
+        app.launch()
+        tap("Line", wait: 10)
+        add("Canon")
+        save("Kept piece")                                   // over the one saved: fails, that one kept
+        message("Not saved: “Kept piece” could not be written")
+        save("Lost piece")                                   // a new one: fails, nothing added
+        message("Not saved: “Lost piece” could not be written")
+        tap("Library")
+        XCTAssertTrue(app.buttons["piece.Kept piece"].firstMatch.waitForExistence(timeout: 5), "the piece saved before is gone")
+        XCTAssertFalse(app.buttons["piece.Lost piece"].firstMatch.exists, "a piece not written is listed")
+        tap("Play")
+        tap("Perform")
+        tap("Keep this passage")
+        let status = app.staticTexts["passage.status"].firstMatch
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Not kept: the passage could not be written'"), evaluatedWith: status)
+        waitForExpectations(timeout: 10)
+        tap("Stop")
+
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Library", wait: 10)
+        let kept = app.buttons["piece.Kept piece"].firstMatch
+        XCTAssertTrue(kept.waitForExistence(timeout: 5), "the piece saved before is gone")
+        XCTAssertFalse(app.buttons["piece.Lost piece"].firstMatch.exists, "a piece not written is listed")
+        kept.tap()
+        to("Arrange")
+        XCTAssertTrue(app.buttons["player.Melody"].firstMatch.waitForExistence(timeout: 10), "the piece did not open")
+        XCTAssertFalse(app.buttons["player.Canon"].firstMatch.exists, "the piece holds what a failed save had")
+        tap("Library")
+        kept.press(forDuration: 1.2)
+        tap("Delete…")
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
+    }
+
     /// Performance as the stage for the Compose piece: its players, mute and solo there and on Compose, no scene saving.
     func testStage() {
         app.terminate()

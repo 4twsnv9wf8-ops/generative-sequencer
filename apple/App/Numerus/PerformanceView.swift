@@ -96,7 +96,8 @@ private struct Header: View {
                 .accessibilityIdentifier("passage.keep")
             }
             if !compose.passageStatus.isEmpty {
-                Text(compose.passageStatus).font(Typeface.text(13)).foregroundStyle(c.quiet).accessibilityIdentifier("passage.status")
+                Text(compose.passageStatus).font(Typeface.text(13)).foregroundStyle(compose.passageStatus.hasPrefix("Not ") ? c.ink : c.quiet)
+                    .accessibilityIdentifier("passage.status")
             }
         }
         .sheet(isPresented: Binding(get: { !exported.isEmpty }, set: { if !$0 { exported = [] } })) {

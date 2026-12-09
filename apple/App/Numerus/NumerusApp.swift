@@ -50,6 +50,7 @@ struct NumerusApp: App {
                 #if DEBUG
                 if Listening.wanted { Task { await Listening.run(model, compose) } }
                 if Fixtures.wanted { Task { await Fixtures.run(model, compose); exit(0) } }
+                if Continuity.wanted { Task { await Continuity.run(model, compose); exit(0) } }
                 #endif
             }
             .onChange(of: phase) { _, p in if p != .active { compose.saveNow() } }   // the last changes, before it may be ended
