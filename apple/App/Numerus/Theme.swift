@@ -199,6 +199,8 @@ struct Ask: View {
     var placeholder = "Name"
     let choices: [Choice]
     var cancel: () -> Void = {}
+    /// If given, a shuffle beside the field puts in what it returns: another name each time.
+    var suggest: (() -> String)? = nil
     @Environment(\.palette) private var c
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
@@ -210,12 +212,24 @@ struct Ask: View {
                 Text(message).font(Typeface.text(15)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
             }
             if let field {
-                TextField(placeholder, text: field)
-                    .font(Typeface.text(18)).foregroundStyle(c.ink)
-                    .padding(.vertical, 8)
-                    .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
-                    .focused($focused)
-                    .accessibilityIdentifier("ask.field")
+                HStack(alignment: .center, spacing: 12) {
+                    TextField(placeholder, text: field)
+                        .font(Typeface.text(18)).foregroundStyle(c.ink)
+                        .padding(.vertical, 8)
+                        .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
+                        .focused($focused)
+                        .accessibilityIdentifier("ask.field")
+                    if let suggest {
+                        Button { field.wrappedValue = suggest() } label: {
+                            Image(systemName: "shuffle").font(.system(size: 17, weight: .regular)).foregroundStyle(c.ink)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Any name")
+                        .accessibilityHint("Puts in a name chosen at random; tap again for another")
+                        .accessibilityIdentifier("ask.suggest")
+                    }
+                }
             }
             HStack(spacing: 10) {
                 Button("Cancel") { cancel(); dismiss() }.buttonStyle(OutlineButtonStyle())

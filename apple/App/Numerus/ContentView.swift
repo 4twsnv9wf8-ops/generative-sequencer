@@ -178,8 +178,54 @@ private struct SavePiece: View {
                      .init(label: "Save as a new piece") {
                          let n = name == old ? "\(old) 2" : name
                          app.message = model.savePiece(n, seq) ?? "Saved “\(n)”" }]
-                } ?? [.init(label: "Save") { app.message = model.savePiece(name, seq) ?? "Saved “\(name)”" }])
+                } ?? [.init(label: "Save") { app.message = model.savePiece(name, seq) ?? "Saved “\(name)”" }],
+                suggest: { PieceName.any(besides: Set(model.pieces.map(\.name)).union([name])) })
         }
+    }
+}
+
+/// A name chosen at random for a piece: one word, or two or three in a few shapes ("Slow Harbour", "Salt and
+/// Ember", "Lanterns of the North"). Never one of the pieces already kept, nor the name in the field.
+enum PieceName {
+    static let adjectives = [
+        "Slow", "Quiet", "Distant", "Pale", "Low", "Late", "Early", "Still", "Bright", "Hollow", "Open", "Small", "Long",
+        "Faint", "Warm", "Cold", "Blue", "Grey", "Golden", "Silver", "Wandering", "Patient", "Folded", "Unfinished",
+        "Endless", "Gentle", "Restless", "Hidden", "Northern", "Southern", "Winter", "Summer", "Second", "Last", "First",
+        "Lucid", "Tidal", "Woven", "Turning", "Falling", "Rising", "Drifting", "Paper", "Glass", "Iron", "Velvet",
+    ]
+    static let nouns = [
+        "Harbour", "Lantern", "Ember", "Orchard", "Tide", "Meadow", "River", "Window", "Garden", "Bell", "Field", "Shore",
+        "Mirror", "Lighthouse", "Thread", "Circle", "Pulse", "Echo", "Hours", "Rain", "Snow", "Moth", "Heron", "Salt",
+        "Stone", "Cloud", "Morning", "Evening", "Night", "Weather", "Machine", "Clock", "Room", "Staircase", "Island",
+        "Signal", "Lullaby", "Hymn", "Canon", "Ground", "Chorale", "Fugue", "Song", "Letter", "Map", "Compass", "Ladder",
+        "Forest", "Valley", "Harvest", "Ash", "Glow", "Spiral", "Mill", "Wheel", "Kite", "Feather", "Ribbon", "Lamp",
+    ]
+    static let plurals = ["Lanterns", "Bells", "Songs", "Letters", "Gardens", "Windows", "Rivers", "Islands", "Mirrors",
+                          "Herons", "Moths", "Clocks", "Rooms", "Ladders", "Kites", "Feathers", "Signals", "Hymns"]
+    static let places = ["the North", "the Sea", "the Hours", "Morning", "the Valley", "Glass", "Distance", "the Garden",
+                         "Small Things", "Rain", "the River", "Light", "Stone", "the Mill", "Snow", "Return"]
+
+    static func one<G: RandomNumberGenerator>(using g: inout G) -> String {
+        let a = adjectives.randomElement(using: &g)!, n = nouns.randomElement(using: &g)!
+        var m = nouns.randomElement(using: &g)!
+        while m == n { m = nouns.randomElement(using: &g)! }
+        switch Int.random(in: 0..<10, using: &g) {
+        case 0, 1: return n                                                  // Harbour
+        case 2, 3, 4: return "\(a) \(n)"                                     // Slow Harbour
+        case 5, 6: return "\(n) and \(m)"                                    // Salt and Ember
+        case 7: return "\(plurals.randomElement(using: &g)!) of \(places.randomElement(using: &g)!)"   // Lanterns of the North
+        case 8: return "The \(a) \(n)"                                       // The Hollow Bell
+        default: return "\(a) \(n), \(m)"                                    // Still Water, Heron
+        }
+    }
+
+    static func any(besides taken: Set<String>) -> String {
+        var g = SystemRandomNumberGenerator()
+        for _ in 0..<50 {
+            let n = one(using: &g)
+            if !taken.contains(n) { return n }
+        }
+        return one(using: &g)
     }
 }
 

@@ -75,6 +75,33 @@ final class NumerusUITests: XCTestCase {
         tap("Line")
     }
 
+    /// Save's shuffle puts in a name chosen at random, another each time, and the piece is saved under it.
+    func testPieceName() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        tap("Save the piece")
+        let field = app.textFields["ask.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let shuffle = app.buttons["ask.suggest"].firstMatch
+        XCTAssertTrue(shuffle.waitForExistence(timeout: 5))
+        let before = field.value as? String ?? ""
+        shuffle.tap()
+        let first = field.value as? String ?? ""
+        XCTAssertFalse(first.isEmpty)
+        XCTAssertNotEqual(first, before)
+        shuffle.tap()
+        let second = field.value as? String ?? ""
+        XCTAssertFalse(second.isEmpty)
+        XCTAssertNotEqual(second, first)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-piecename.png"))
+        app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap()
+        let m = app.staticTexts["app.message"].firstMatch
+        XCTAssertTrue(m.waitForExistence(timeout: 5))
+        XCTAssertEqual(m.label, "Saved “\(second)”")
+    }
+
     /// Saving that fails (`-failWrites`: every write fails, as a full disk would): never reported as saved, nothing
     /// added to the Library, the copy saved before kept; a passage not kept says so. Then, writing again, the Library
     /// read afresh holds the piece as first saved, and nothing of the failed saves.
