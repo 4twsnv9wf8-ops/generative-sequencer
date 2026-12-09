@@ -100,3 +100,39 @@ A section plays the chords its arrangement had when kept: the piece's chords (th
 its own, or none (the key alone). A section with other chords begins them at its first chord, at the switch point. A
 Chords player set the same way in both holds the tones the chords share through the boundary. A live edit of the
 chords keeps the progression's place. Details, tests and limits: `docs/SECTION_HARMONY.md`.
+
+## The full score
+
+**Full score** on Form, under the sections, writes every part through every section as one MusicXML file and offers
+it to share (Files, Mail, a notation app). It is the deterministic engine's own playing, not a recording: what you
+would hear playing the form from the first section without touching anything.
+
+How it is made:
+- For each section in turn, the app sets the section and records what it gives the engine (the same tape the
+  compatibility fixtures use). The core (`gs_render_score`) plays each tape offline from its start, for the
+  section's bars (8 for a section set to "until moved on"), and notates every MIDI channel heard as a part. Players
+  that share a channel share a part, named "A / B". The piece is then put back as it was.
+- At each section: a rehearsal mark with the section's name on the top part, the tempo where it
+  changes, and the key and time signature where they change.
+- Notated on a sixteenth grid. A note shorter than the gap to the next one, where that gap is a quarter or less, is
+  written to the next onset with a staccato dot when it sounds half the value or less; so a pulse reads as staccato
+  eighths, not sixteenths and rests. Notes struck together are one chord; a tone held across a chord change is tied.
+- A part spanning more than two octaves, from below G3 to above G4, gets a grand staff split at middle C. Otherwise
+  one staff, bass clef when the part sits low.
+- Parts that play nothing in any section are left out.
+
+Limits:
+- Only while stopped (the control says so while playing). Writing it sets each section in turn.
+- Each section is played from its own start, as if chosen fresh: a process, a Markov player's learning and a
+  progression's place do not carry over from the section before, and transitions (Accumulate, Dissolve, Suspend,
+  Crossfade) are not written. Each section starts on a new bar.
+- What is set live while playing (direction movements, a line changed mid-section, a keyboard) is not in it; for a
+  performance as it happened, record it and use Export on Perform.
+- Within the sixteenth grid, timing that drifts (phase, humanised onsets) is rounded.
+- A lane's undo history is kept to its last 16 steps, as when the piece is saved; a chord edit cannot be undone
+  across it.
+
+Tests: `tests/unit/test_compat.cpp` ("full score: …", from the kept Sections and Chords pieces' tapes: every
+heard note struck, ties paired, key, meter and tempo changes marked); `testSectionChords` (written while stopped,
+not while playing, offered to share, the arrangement as it was afterwards). The output validates against the
+MusicXML 4.0 schema.

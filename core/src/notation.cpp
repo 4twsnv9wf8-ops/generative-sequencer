@@ -544,4 +544,306 @@ std::vector<uint8_t> scoreMidiFile(const std::vector<NotePart>& parts, const Not
     return f;
 }
 
+// --- the full score ------------------------------------------------------------------------------------------
+namespace {
+
+// What sounds on a staff between two moments: its pitches, and for each whether it is struck there (else held on
+// from before) and whether it was played short (staccato).
+struct Seg { int at = 0, end = 0; std::vector<int16_t> pitches; std::vector<bool> struck, stacc; };
+struct CNote { int16_t midi = 60; int8_t letter = 0, octave = 4, alter = 0; int8_t accidental = kNoAccidental; bool tieStart = false, tieEnd = false, stacc = false; };
+struct CEvent {
+    int at = 0, dur = 0;
+    std::size_t measure = 0;
+    NoteType type = NoteType::Quarter;
+    uint8_t dots = 0;
+    bool rest = true, wholeRest = false;
+    std::vector<CNote> notes;
+    int beam = -1;
+};
+struct SMeasure { int start = 0, length = 0, num = 4, den = 4, fifths = 0; std::size_t section = 0; bool first = false; };
+
+bool sameMode(const NotationKey& a, const NotationKey& b) {
+    const char* x = modeOf(a); const char* y = modeOf(b);
+    return (!x && !y) || (x && y && std::strcmp(x, y) == 0);
+}
+
+// The notes on the grid, cut wherever one begins or ends; a stretch with nothing new is one segment. A note played
+// shorter than the time to the next entry on its staff, when that is a quarter or less, is written to reach it, and
+// marked staccato when it was played half that or less: a pulse of short notes reads as eighths, not as sixteenths
+// and rests.
+std::vector<Seg> segmentsOf(const std::vector<ScoreNote>& played, int total) {
+    constexpr int g = kScoreGrid;
+    struct N { int at, len; int16_t midi; bool stacc; };
+    auto q = [](int x) { return static_cast<int>(std::lround(static_cast<double>(x) / g)) * g; };
+    std::vector<N> notes;
+    for (const auto& n : played) {
+        const int a = q(n.at);
+        int e = q(n.at + n.len);
+        if (e <= a) e = a + g;
+        notes.push_back({a, e - a, n.midi, false});
+    }
+    std::stable_sort(notes.begin(), notes.end(), [](const N& a, const N& b) { return a.at < b.at; });
+    for (std::size_t i = 0, j = 0; i < notes.size(); ++i) {
+        while (j < notes.size() && notes[j].at <= notes[i].at) ++j;          // the next entry after this one
+        if (j >= notes.size()) break;
+        const int gap = notes[j].at - notes[i].at;
+        if (notes[i].len < gap && gap <= kPhraseTPQ) {
+            notes[i].stacc = notes[i].len * 2 <= gap;
+            notes[i].len = gap;
+        }
+    }
+    std::vector<int> cuts{0, total};
+    for (const auto& n : notes) {
+        if (n.at < total) cuts.push_back(n.at);
+        if (n.at + n.len < total) cuts.push_back(n.at + n.len);
+    }
+    std::sort(cuts.begin(), cuts.end());
+    cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+    std::vector<Seg> out;
+    std::vector<N> active;
+    std::size_t next = 0;
+    for (std::size_t i = 0; i + 1 < cuts.size(); ++i) {
+        const int a = cuts[i], b = cuts[i + 1];
+        active.erase(std::remove_if(active.begin(), active.end(), [a](const N& n) { return n.at + n.len <= a; }), active.end());
+        for (; next < notes.size() && notes[next].at <= a; ++next)
+            if (notes[next].at + notes[next].len > a) active.push_back(notes[next]);
+        struct H { int16_t midi; bool struck, stacc; };
+        std::vector<H> here;
+        for (const auto& n : active) {
+            auto it = std::find_if(here.begin(), here.end(), [&](const H& h) { return h.midi == n.midi; });
+            const bool st = n.at == a;
+            if (it == here.end()) here.push_back({n.midi, st, st && n.stacc});
+            else if (st) { it->struck = true; it->stacc = it->stacc || n.stacc; }
+        }
+        std::sort(here.begin(), here.end(), [](const H& x, const H& y) { return x.midi < y.midi; });
+        Seg s; s.at = a; s.end = b;
+        for (const auto& h : here) { s.pitches.push_back(h.midi); s.struck.push_back(h.struck); s.stacc.push_back(h.stacc); }
+        const bool fresh = std::any_of(s.struck.begin(), s.struck.end(), [](bool v) { return v; });
+        if (!out.empty() && out.back().end == a && out.back().pitches == s.pitches && !fresh) { out.back().end = b; continue; }
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+// A staff's segments in the measures' values: cut at the bar lines and the meter's beats, tied where cut, spelled
+// in each measure's key, with accidentals and beams.
+std::vector<CEvent> staffEvents(const std::vector<Seg>& segs, const std::vector<SMeasure>& ms) {
+    std::vector<CEvent> out;
+    std::vector<std::pair<int, int>> pieces;
+    std::size_t m0 = 0;
+    for (std::size_t si = 0; si < segs.size(); ++si) {
+        const Seg& sg = segs[si];
+        const Seg* nx = si + 1 < segs.size() && segs[si + 1].at == sg.end ? &segs[si + 1] : nullptr;
+        const bool rest = sg.pitches.empty();
+        const std::size_t first = out.size();
+        while (m0 < ms.size() && ms[m0].start + ms[m0].length <= sg.at) ++m0;
+        for (std::size_t mi = m0; mi < ms.size() && ms[mi].start < sg.end; ++mi) {
+            const SMeasure& m = ms[mi];
+            const int s = std::max(sg.at, m.start), e = std::min(sg.end, m.start + m.length);
+            if (e <= s) continue;
+            const int beat = m.den == 4 ? kPhraseTPQ : kPhraseTPQ / 2;
+            const int beats = m.length / beat;
+            const Meter mt{beat, beat == kPhraseTPQ && beats >= 4 && beats % 2 == 0 ? m.length / 2 : 0, m.length};
+            if (rest && s == m.start && e == m.start + m.length) {
+                CEvent ev; ev.at = s; ev.dur = e - s; ev.wholeRest = true; ev.type = NoteType::Whole; ev.measure = mi;
+                out.push_back(ev);
+                continue;
+            }
+            pieces.clear();
+            split(s - m.start, e - m.start, mt, pieces);
+            for (auto [a, b] : pieces) {
+                CEvent ev;
+                ev.at = m.start + a; ev.dur = b - a; ev.rest = rest; ev.measure = mi;
+                if (!valueOf(ev.dur, ev.type, ev.dots)) { ev.type = NoteType::N64; ev.dots = 0; }
+                for (int16_t p : sg.pitches) { CNote n; n.midi = p; ev.notes.push_back(n); }
+                out.push_back(std::move(ev));
+            }
+        }
+        if (rest) continue;
+        for (std::size_t k = first; k < out.size(); ++k)
+            for (std::size_t j = 0; j < sg.pitches.size(); ++j) {
+                CNote& n = out[k].notes[j];
+                n.tieEnd = k > first || !sg.struck[j];
+                n.stacc = k == first && sg.stacc[j];
+                if (k + 1 < out.size()) n.tieStart = true;
+                else if (nx) {
+                    auto it = std::find(nx->pitches.begin(), nx->pitches.end(), n.midi);
+                    n.tieStart = it != nx->pitches.end() && !nx->struck[static_cast<std::size_t>(it - nx->pitches.begin())];
+                }
+            }
+    }
+    // spelled in the measure's key; accidentals against its signature, to the end of the measure
+    std::array<int8_t, 7 * 12> state{};
+    std::size_t measure = SIZE_MAX;
+    for (CEvent& ev : out) {
+        const KeySpelling ks(ms[ev.measure].fifths);
+        if (ev.measure != measure) {
+            measure = ev.measure;
+            for (int i = 0; i < 7 * 12; ++i) state[static_cast<std::size_t>(i)] = ks.keyAlter[static_cast<std::size_t>(i % 7)];
+        }
+        for (CNote& n : ev.notes) {
+            const auto pc = static_cast<std::size_t>(floorMod(n.midi, 12));
+            n.letter = ks.letter[pc]; n.alter = ks.alter[pc];
+            n.octave = static_cast<int8_t>((n.midi - n.alter - kNat[static_cast<std::size_t>(n.letter)]) / 12 - 1);
+            const auto slot = static_cast<std::size_t>(n.letter + 7 * std::clamp<int>(n.octave, 0, 11));
+            if (!n.tieEnd && state[slot] != n.alter) n.accidental = n.alter;
+            state[slot] = n.alter;
+        }
+    }
+    // beams: eighths and shorter, together within a beat
+    int id = 0;
+    auto beamable = [&](std::size_t k) { return !out[k].rest && beamsOf(out[k].type) > 0; };
+    for (std::size_t i = 0; i < out.size();) {
+        if (!beamable(i)) { ++i; continue; }
+        const SMeasure& m = ms[out[i].measure];
+        const int beat = m.den == 4 ? kPhraseTPQ : kPhraseTPQ / 2;
+        const int bt = (out[i].at - m.start) / beat;
+        std::size_t j = i + 1;
+        while (j < out.size() && beamable(j) && out[j].measure == out[i].measure && (out[j].at - m.start) / beat == bt) ++j;
+        if (j - i >= 2) { for (std::size_t k = i; k < j; ++k) out[k].beam = id; ++id; }
+        i = j;
+    }
+    return out;
+}
+
+void writeEvents(std::string& x, const std::vector<CEvent>& evs, std::size_t& e, std::size_t mi, int staff, int staves) {
+    static const char* kType[] = {"whole", "half", "quarter", "eighth", "16th", "32nd", "64th"};
+    static const char* kAcc[] = {"flat-flat", "flat", "natural", "sharp", "double-sharp"};
+    for (; e < evs.size() && evs[e].measure == mi; ++e) {
+        const CEvent& ev = evs[e];
+        auto tail = [&]() {
+            add(x, "<voice>%d</voice>", staff);
+            if (!ev.wholeRest) add(x, "<type>%s</type>", kType[static_cast<int>(ev.type)]);
+            for (int d = 0; d < ev.dots; ++d) x += "<dot/>";
+        };
+        if (ev.rest) {
+            x += "      <note>";
+            x += ev.wholeRest ? "<rest measure=\"yes\"/>" : "<rest/>";
+            add(x, "<duration>%d</duration>", ev.dur / U);
+            tail();
+            if (staves > 1) add(x, "<staff>%d</staff>", staff);
+            x += "</note>\n";
+            continue;
+        }
+        for (std::size_t j = 0; j < ev.notes.size(); ++j) {
+            const CNote& n = ev.notes[j];
+            x += "      <note>";
+            if (j > 0) x += "<chord/>";
+            add(x, "<pitch><step>%c</step>", "CDEFGAB"[n.letter]);
+            if (n.alter) add(x, "<alter>%d</alter>", n.alter);
+            add(x, "<octave>%d</octave></pitch>", n.octave);
+            add(x, "<duration>%d</duration>", ev.dur / U);
+            if (n.tieEnd) x += "<tie type=\"stop\"/>";
+            if (n.tieStart) x += "<tie type=\"start\"/>";
+            tail();
+            if (n.accidental != kNoAccidental) add(x, "<accidental>%s</accidental>", kAcc[n.accidental + 2]);
+            if (staves > 1) add(x, "<staff>%d</staff>", staff);
+            if (j == 0 && ev.beam >= 0) {
+                const bool hasPrev = e > 0 && evs[e - 1].beam == ev.beam, hasNext = e + 1 < evs.size() && evs[e + 1].beam == ev.beam;
+                for (int lv = 1; lv <= beamsOf(ev.type); ++lv) {
+                    const bool p = hasPrev && beamsOf(evs[e - 1].type) >= lv, q = hasNext && beamsOf(evs[e + 1].type) >= lv;
+                    const char* what = p && q ? "continue" : p ? "end" : q ? "begin" : hasNext ? "forward hook" : "backward hook";
+                    add(x, "<beam number=\"%d\">%s</beam>", lv, what);
+                }
+            }
+            if (n.tieStart || n.tieEnd || (j == 0 && n.stacc)) {
+                x += "<notations>";
+                if (n.tieEnd) x += "<tied type=\"stop\"/>";
+                if (n.tieStart) x += "<tied type=\"start\"/>";
+                if (j == 0 && n.stacc) x += "<articulations><staccato/></articulations>";
+                x += "</notations>";
+            }
+            x += "</note>\n";
+        }
+    }
+}
+}  // namespace
+
+std::string fullScoreMusicXML(const std::vector<ScorePart>& parts, const std::vector<ScoreSection>& sections) {
+    // the measures: each section's bars in its own meter and key
+    std::vector<SMeasure> ms;
+    for (std::size_t si = 0; si < sections.size(); ++si) {
+        const ScoreSection& sec = sections[si];
+        const int bar = std::max(2 * kScoreGrid, sec.bar / kScoreGrid * kScoreGrid);
+        const int fifths = keyFifths(sec.key);
+        for (int s = sec.start; s < sec.start + sec.length; s += bar) {
+            SMeasure m;
+            m.start = s; m.length = std::min(bar, sec.start + sec.length - s);
+            m.den = m.length % kPhraseTPQ == 0 ? 4 : 8;
+            if (m.length % (kWhole / m.den) != 0) m.den = 16;
+            m.num = m.length / (kWhole / m.den);
+            m.fifths = fifths; m.section = si; m.first = s == sec.start;
+            ms.push_back(m);
+        }
+    }
+    if (ms.empty()) return {};
+    const int total = ms.back().start + ms.back().length;
+
+    std::vector<const ScorePart*> heard;
+    for (const auto& p : parts) if (!p.notes.empty()) heard.push_back(&p);
+    const int div = kPhraseTPQ / U;
+    std::string x;
+    x += "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n"
+         "<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n"
+         "<score-partwise version=\"4.0\">\n"
+         "  <identification><encoding><software>Numerus</software></encoding></identification>\n"
+         "  <part-list>\n";
+    for (std::size_t i = 0; i < heard.size(); ++i)
+        add(x, "    <score-part id=\"P%zu\"><part-name>%s</part-name></score-part>\n", i + 1, escaped(heard[i]->name).c_str());
+    x += "  </part-list>\n";
+
+    for (std::size_t pi = 0; pi < heard.size(); ++pi) {
+        const ScorePart& part = *heard[pi];
+        int lo = 127, hi = 0; long sum = 0;
+        for (const auto& n : part.notes) { lo = std::min<int>(lo, n.midi); hi = std::max<int>(hi, n.midi); sum += n.midi; }
+        const int avg = static_cast<int>(sum / static_cast<long>(part.notes.size()));
+        const int staves = hi - lo > 24 && lo < 55 && hi > 67 ? 2 : 1;      // wide across both clefs: a grand staff
+        std::vector<ScoreNote> upper, lower;
+        for (const auto& n : part.notes) ((staves == 2 && n.midi < 60) ? lower : upper).push_back(n);
+        const std::vector<CEvent> e1 = staffEvents(segmentsOf(upper, total), ms);
+        const std::vector<CEvent> e2 = staves == 2 ? staffEvents(segmentsOf(lower, total), ms) : std::vector<CEvent>{};
+        const bool bass = staves == 1 && avg < 55;
+        add(x, "  <part id=\"P%zu\">\n", pi + 1);
+        std::size_t i1 = 0, i2 = 0;
+        for (std::size_t mi = 0; mi < ms.size(); ++mi) {
+            const SMeasure& m = ms[mi];
+            const SMeasure* pm = mi ? &ms[mi - 1] : nullptr;
+            const ScoreSection& sec = sections[m.section];
+            add(x, "    <measure number=\"%zu\">\n", mi + 1);
+            const bool keyNew = !pm || pm->fifths != m.fifths || (m.first && pm->section != m.section && !sameMode(sec.key, sections[pm->section].key));
+            const bool timeNew = !pm || pm->num != m.num || pm->den != m.den;
+            if (keyNew || timeNew) {
+                x += "      <attributes>";
+                if (!pm) add(x, "<divisions>%d</divisions>", div);
+                if (keyNew) {
+                    add(x, "<key><fifths>%d</fifths>", m.fifths);
+                    if (const char* md = modeOf(sec.key)) add(x, "<mode>%s</mode>", md);
+                    x += "</key>";
+                }
+                if (timeNew) add(x, "<time><beats>%d</beats><beat-type>%d</beat-type></time>", m.num, m.den);
+                if (!pm) {
+                    if (staves == 2) x += "<staves>2</staves><clef number=\"1\"><sign>G</sign><line>2</line></clef><clef number=\"2\"><sign>F</sign><line>4</line></clef>";
+                    else x += bass ? "<clef><sign>F</sign><line>4</line></clef>" : "<clef><sign>G</sign><line>2</line></clef>";
+                }
+                x += "</attributes>\n";
+            }
+            if (pi == 0 && m.first) {
+                add(x, "      <direction placement=\"above\"><direction-type><rehearsal>%s</rehearsal></direction-type></direction>\n", escaped(sec.name).c_str());
+                const int bpm = static_cast<int>(sec.bpm + 0.5);
+                if (!pm || bpm != static_cast<int>(sections[pm->section].bpm + 0.5))
+                    add(x, "      <direction placement=\"above\"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>%d</per-minute></metronome></direction-type><sound tempo=\"%d\"/></direction>\n", bpm, bpm);
+            }
+            writeEvents(x, e1, i1, mi, 1, staves);
+            if (staves == 2) {
+                add(x, "      <backup><duration>%d</duration></backup>\n", m.length / U);
+                writeEvents(x, e2, i2, mi, 2, staves);
+            }
+            x += "    </measure>\n";
+        }
+        x += "  </part>\n";
+    }
+    x += "</score-partwise>\n";
+    return x;
+}
+
 } // namespace genseq

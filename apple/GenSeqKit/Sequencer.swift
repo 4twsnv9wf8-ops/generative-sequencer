@@ -252,7 +252,7 @@ public struct EngineState: Sendable {
 }
 
 /// A note a voice played: from `start` to `end` (nil: still sounding), in quarter notes.
-public struct SceneError: Error, Sendable { public let message: String }
+public struct SceneError: Error, Sendable { public let message: String; public init(message: String) { self.message = message } }
 
 public struct NoteSpan: Sendable, Equatable {
     public let note: UInt8

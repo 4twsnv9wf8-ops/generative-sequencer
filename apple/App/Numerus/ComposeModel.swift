@@ -1727,6 +1727,54 @@ final class ComposeModel: ObservableObject {
         }
         return out
     }
+    /// The full score (docs/FORM.md, "The full score"): every part through every section of the form (or the
+    /// arrangement as set, with no form), as the engine plays each from its start, written as one MusicXML file.
+    /// Only while stopped: each section is set in turn to give its material, then the piece is put back as it was.
+    func fullScore(_ seq: Sequencer) -> Result<URL, SceneError> {
+        guard !seq.state.playing else { return .failure(SceneError(message: "Stop first: the score is written from each section's start")) }
+        let back = snapshot(), was = sectionPlaying, tempo = seq.state.bpm
+        var sections: [(name: String, tape: String, bars: Int)] = []
+        var parts: [(channel: Int, name: String)] = []
+        func take(_ name: String, bars: Int, tempo t: Double) {
+            seq.tape = []
+            _ = seq.load(json: ensembleJSON())
+            restore(seq)
+            seq.setTempo(t)
+            sections.append((name, (seq.tape ?? []).joined(separator: "\n") + "\n", bars))
+            seq.tape = nil
+            for p in players where !p.muted && (1...16).contains(p.channel) {
+                if let i = parts.firstIndex(where: { $0.channel == p.channel }) {
+                    if !parts[i].name.components(separatedBy: " / ").contains(p.name) { parts[i].name += " / " + p.name }
+                } else { parts.append((p.channel, p.name)) }
+            }
+        }
+        if form.isEmpty {
+            take(arrangement ?? piece ?? "Arrangement", bars: 8, tempo: tempo)
+        } else {
+            for k in form.indices {
+                goToSection(k, seq)
+                take(form[k].name, bars: form[k].bars > 0 ? form[k].bars : 8, tempo: form[k].saved.tempo ?? tempo)
+            }
+            apply(back, keepForm: true)                       // the piece as it was before
+            sectionPlaying = was; sectionGoing = nil
+            _ = seq.load(json: ensembleJSON())
+            restore(seq)
+            seq.setTempo(tempo)
+        }
+        parts.sort { $0.channel < $1.channel }
+        switch Score.fullScore(sections: sections, parts: parts) {
+        case .failure(let e): return .failure(e)
+        case .success(let xml):
+            let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateTimeSeparator(.space))
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("full score", isDirectory: true)
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let name = (piece ?? "Numerus").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            let f = dir.appendingPathComponent("\(name) \(stamp) full score.musicxml")
+            do { try xml.write(to: f, atomically: true, encoding: .utf8) } catch { return .failure(SceneError(message: "Not written: \(error.localizedDescription)")) }
+            return .success(f)
+        }
+    }
     /// Recording what the ensemble plays: from the next bar line until stopped.
     func record(_ seq: Sequencer) {
         let on = seq.state.recording == .off

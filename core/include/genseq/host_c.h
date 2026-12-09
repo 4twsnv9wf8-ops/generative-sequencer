@@ -306,6 +306,16 @@ int gs_score_recording_musicxml(const unsigned char* smf, int length, int tonic,
                                 char* out, int cap, int* parts);
 int gs_score_midi(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, const int* channels,
                   int n, int tonic, int scale, double bpm, uint8_t* out, int cap);
+/* One line of a tape (Sequencer.tape: a call the app made to the engine, written as text) applied to the host.
+   1 if understood and done; 0 with the reason in err. */
+int gs_host_tape(gs_host* h, const char* line, char* err, int err_len);
+/* The full score (docs/FORM.md, "The full score"). Each section is a tape (its lines separated by newlines: the
+   scene loaded fresh and every call after it), played offline in a host of its own for its bars, one after the
+   other; every note is kept, by channel. The parts are written in the order given, each the notes of its channel
+   (1–16) under its name; other channels are left out. Each section is marked with its name, in the key, meter and
+   tempo it plays in. Returns MusicXML to free with gs_free; NULL with the reason in err. */
+char* gs_render_score(const char* const* tapes, const char* const* section_names, const int* bars, int n_sections,
+                      const int* channels, const char* const* part_names, int n_parts, char* err, int err_len);
 /* Harmonize (harmonize.hpp): a reading of the melody in the scale (an index), in a style (0 plain, 1 modal, 2 rich,
    3 pedal; + 16 veiled: no tonic confirmed at the ends, seconds for thirds) and texture (0 held, 1 pulsed), a chord every slot_len ticks; seed 0 the plainest, others other readings.
    The chords come back as three phrases below the melody. 0 if the melody is empty. */

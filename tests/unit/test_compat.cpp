@@ -28,90 +28,13 @@ struct Hash {
     void mix(uint64_t x) { for (int k = 0; k < 8; ++k) { h ^= (x >> (8 * k)) & 0xFF; h *= 1099511628211ull; } }
 };
 
-int fromHex(char c) { return c <= '9' ? c - '0' : c - 'a' + 10; }
-
-// One tape line applied to the host. Returns false if the line is not understood or the call fails.
+// One tape line applied to the host (gs_host_tape, the same the full score uses). Returns false if the line is not
+// understood or the call fails.
 bool apply(gs_host* h, const std::string& line, std::string& why) {
-    std::istringstream in(line);
-    std::string op;
-    in >> op;
     char err[512] = {0};
-    if (op == "load" || op == "reload") {
-        std::string json = line.substr(op.size() + 1);
-        int ok = op == "load" ? gs_host_load_json(h, json.c_str(), err, sizeof err) : gs_host_reload_json(h, json.c_str(), err, sizeof err);
-        if (!ok) why = err;
-        return ok == 1;
-    }
-    if (op == "phrase") {
-        int v, when, inPlace;
-        in >> v >> when >> inPlace;
-        gs_phrase p{};
-        int count, kind, character;
-        in >> count >> p.length >> p.bar >> kind >> character >> p.shape >> p.surface;
-        p.count = static_cast<uint16_t>(count);
-        p.kind = static_cast<uint8_t>(kind);
-        p.character = static_cast<uint8_t>(character);
-        for (int i = 0; i < count && i < GS_PHRASE_NOTES; ++i) {
-            int degree, alter, vel, gate;
-            in >> degree >> alter >> vel >> gate >> p.notes[i].at >> p.notes[i].len;
-            p.notes[i].degree = static_cast<int16_t>(degree);
-            p.notes[i].alter = static_cast<int8_t>(alter);
-            p.notes[i].vel = static_cast<uint8_t>(vel);
-            p.notes[i].gate = static_cast<uint16_t>(gate);
-        }
-        return (inPlace ? gs_host_voice_set_phrase_in_place(h, v, &p, when) : gs_host_voice_set_phrase(h, v, &p, when)) == 1;
-    }
-    if (op == "ostinato") {
-        int v, when;
-        std::string hex;
-        in >> v >> when >> hex;
-        gs_ostinato o{};
-        if (hex.size() != 2 * sizeof o) { why = "ostinato size"; return false; }
-        auto* b = reinterpret_cast<uint8_t*>(&o);
-        for (size_t i = 0; i < sizeof o; ++i) b[i] = static_cast<uint8_t>(fromHex(hex[2 * i]) * 16 + fromHex(hex[2 * i + 1]));
-        return gs_host_voice_set_ostinato(h, v, &o, when) == 1;
-    }
-    if (op == "chords") {
-        int v, chordVoice, slot, withPhrase, n;
-        in >> v >> chordVoice >> slot >> withPhrase >> n;
-        std::vector<int8_t> roots;
-        for (int i = 0; i < n; ++i) { int r; in >> r; roots.push_back(static_cast<int8_t>(r)); }
-        gs_host_voice_chords(h, v, chordVoice, slot, roots.empty() ? nullptr : roots.data(), n, withPhrase);
-        return true;   // following the key alone answers 0 when there is nothing to follow: as in the app, not a failure
-    }
-    if (op == "select") {
-        int q;
-        in >> q;
-        std::string symbol;
-        in >> symbol;
-        gs_host_harmony_select(h, symbol.c_str(), q);
-        return true;
-    }
-    double a = 0, b = 0, c = 0, d = 0;
-    in >> a >> b >> c >> d;
-    int ia = static_cast<int>(a), ib = static_cast<int>(b), ic = static_cast<int>(c), id = static_cast<int>(d);
-    if (op == "tempo") gs_host_set_tempo(h, a);
-    else if (op == "macro") gs_host_set_macro(h, ia, b);
-    else if (op == "lfo") gs_host_macro_lfo(h, ia, ib, c, d);
-    else if (op == "autolane") gs_host_auto_lane(h, ia, ib);
-    else if (op == "mute") gs_host_mute(h, ia, ib);
-    else if (op == "voice") gs_host_voice_set(h, ia, ib, ic);
-    else if (op == "phase") gs_host_voice_phase(h, ia, ib, ic);
-    else if (op == "pattern") gs_host_voice_pattern(h, ia, ib);
-    else if (op == "lock") gs_host_voice_lock(h, ia, ib, ic);
-    else if (op == "follow") gs_host_voice_follow(h, ia, ib);
-    else if (op == "pulses") gs_host_voice_pulses(h, ia, ib);
-    else if (op == "motiflock") gs_host_voice_motif_lock(h, ia, ib);
-    else if (op == "markov") gs_host_voice_markov(h, ia, ib, ic, id);
-    else if (op == "gravity") gs_host_set_gravity(h, a);
-    else if (op == "chromaticism") gs_host_set_chromaticism(h, a);
-    else if (op == "tension") gs_host_set_harmony_tension(h, a);
-    else if (op == "rate") gs_host_set_harmony_rate(h, a);
-    else if (op == "budget") gs_host_set_tension_budget(h, a);
-    else if (op == "key") gs_host_set_key(h, ia, ib, ic);
-    else if (op == "harmony") gs_host_harmony(h, ia, ib);
-    else { why = "unknown op " + op; return false; }
-    return true;
+    const bool ok = gs_host_tape(h, line.c_str(), err, sizeof err) == 1;
+    if (!ok) why = err;
+    return ok;
 }
 
 void sink(void* ctx, const gs_midi* events, int count) {
@@ -394,4 +317,112 @@ TEST_CASE("section harmony (D3): a section with chords of its own still begins a
     p.to(4.5); p.section(B); p.to(8);                                  // B lands at bar 5, mid A's iv
     CHECK_EQ(p.lowest(2, 5) % 12, 9);                                  // i, B's first
     CHECK_EQ(p.lowest(2, 7) % 12, 7);                                  // VII
+}
+
+// The full score (docs/FORM.md, "The full score"): the sections of a kept piece, from the app's own tapes, played
+// offline one after the other and written as MusicXML, every part.
+namespace {
+std::string readTape(const std::string& name) {
+    std::ifstream f(std::string(GENSEQ_SOURCE_DIR) + "/tests/golden/ensemble/" + name + ".tape");
+    std::stringstream b;
+    b << f.rdbuf();
+    return b.str();
+}
+std::size_t count(const std::string& s, const std::string& what) {
+    std::size_t n = 0;
+    for (std::size_t i = s.find(what); i != std::string::npos; i = s.find(what, i + what.size())) ++n;
+    return n;
+}
+std::string scoreOf(const std::vector<std::string>& tapes, const std::vector<const char*>& names, const std::vector<int>& bars) {
+    std::vector<const char*> t;
+    for (const auto& s : tapes) t.push_back(s.c_str());
+    const int channels[] = {1, 2, 3, 4, 15};
+    const char* parts[] = {"Melody", "Chords", "Ostinato", "Phase", "Pulse"};
+    char err[256] = {0};
+    char* x = gs_render_score(t.data(), names.data(), bars.data(), static_cast<int>(t.size()), channels, parts, 5, err, sizeof err);
+    if (!x) { std::printf("  gs_render_score: %s\n", err); return {}; }
+    std::string s(x);
+    gs_free(x);
+    return s;
+}
+}  // namespace
+
+TEST_CASE("full score: every part through every section, as played") {
+    std::vector<std::string> tapes;
+    for (int k = 1; k <= 4; ++k) tapes.push_back(readTape("10-sections-" + std::to_string(k)));
+    const std::string s = scoreOf(tapes, {"A", "B", "C", "A"}, {8, 8, 8, 8});
+    REQUIRE(!s.empty());
+    if (const char* o = std::getenv("GENSEQ_SCORE_OUT")) { std::ofstream f(o); f << s; }   // to look at it
+    const std::size_t parts = count(s, "<score-part ");
+    CHECK(parts >= 4);                                             // the players heard (a silent one is left out)
+    CHECK_EQ(count(s, "<measure "), parts * 32);                    // four sections of eight bars, in every part
+    CHECK_EQ(count(s, "<measure "), count(s, "</measure>"));
+    CHECK_EQ(count(s, "<rehearsal>"), std::size_t{4});              // a mark at each section, on the top part
+    CHECK(s.find("<rehearsal>C</rehearsal>") != std::string::npos);
+    CHECK_EQ(count(s, "<key>"), parts);                             // one key throughout: written once a part
+    CHECK(count(s, "<chord/>") > 0);                                // the Chords player's chords, as chords
+    CHECK_EQ(count(s, "<tie type=\"start\"/>"), count(s, "<tie type=\"stop\"/>"));   // every tie arrives
+    CHECK(s.find("<part-name>Chords</part-name>") != std::string::npos);
+    CHECK(scoreOf(tapes, {"A", "B", "C", "A"}, {8, 8, 8, 8}) == s);   // the same piece, the same score
+
+    // every note heard is written: the notes struck in the score, against the note-ons of the same sections
+    std::size_t heard = 0;
+    for (const auto& tape : tapes) {
+        gs_host* h = gs_host_create();
+        std::vector<gs_midi> out;
+        const uint64_t t0 = 1000000;
+        std::istringstream lines(tape);
+        std::string line, why;
+        while (std::getline(lines, line)) {
+            if (line.empty()) continue;
+            apply(h, line, why);
+            if (line.rfind("load", 0) == 0) gs_host_process(h, t0, sink, &out);
+        }
+        out.clear();
+        uint64_t ns = t0;
+        gs_host_process(h, ns, sink, &out);
+        gs_host_play(h);
+        gs_host_process(h, ns, sink, &out);
+        gs_snapshot snap{};
+        gs_host_snapshot(h, &snap);
+        const uint64_t end = t0 + static_cast<uint64_t>(60e9 / snap.bpm * snap.beats_per_bar * 8);
+        while (ns < end) { ns += 4000000; gs_host_process(h, ns, sink, &out); }
+        gs_host_destroy(h);
+        for (const auto& m : out) {
+            const int ch = (m.bytes[0] & 0x0F) + 1;
+            if (m.host_ns < end && (m.bytes[0] & 0xF0) == 0x90 && m.bytes[2] > 0 && (ch <= 4 || ch == 15)) ++heard;
+        }
+    }
+    std::size_t struck = 0;
+    for (std::size_t i = s.find("<note>"); i != std::string::npos; i = s.find("<note>", i + 6)) {
+        const std::size_t e = s.find("</note>", i);
+        const std::string n = s.substr(i, e - i);
+        if (n.find("<pitch>") != std::string::npos && n.find("<tie type=\"stop\"/>") == std::string::npos) ++struck;
+    }
+    std::printf("  full score: %zu parts, %zu notes heard, %zu struck in the score\n", parts, heard, struck);
+    CHECK(heard > 0);
+    CHECK(struck <= heard);                                         // two of a pitch on one sixteenth are written once
+    CHECK(struck * 100 >= heard * 95);
+}
+
+TEST_CASE("full score: a section in another key and meter is marked where it changes") {
+    // the chords piece (9); the pulse piece (7) moved to E minor in 3/4 at 120; then the first again
+    auto swap = [](std::string s, const std::string& a, const std::string& b) {
+        for (std::size_t i = s.find(a); i != std::string::npos; i = s.find(a, i + b.size())) s.replace(i, a.size(), b);
+        return s;
+    };
+    std::string other = readTape("7-pulse-0");
+    other = swap(swap(swap(other, "\"beatsPerBar\":4", "\"beatsPerBar\":3"), "\"tonic\":\"A\"", "\"tonic\":\"E\""), "\"tempo\":80", "\"tempo\":120");
+    const std::vector<std::string> tapes = {readTape("9-chords-0"), other, readTape("9-chords-0")};
+    const std::string s = scoreOf(tapes, {"I", "II", "I"}, {4, 4, 4});
+    REQUIRE(!s.empty());
+    CHECK_EQ(count(s, "<rehearsal>"), std::size_t{3});
+    CHECK(s.find("<rehearsal>II</rehearsal>") != std::string::npos);
+    const std::size_t parts = count(s, "<score-part ");
+    CHECK_EQ(count(s, "<measure "), parts * 12);
+    CHECK_EQ(count(s, "<key><fifths>1</fifths>"), parts);          // into E minor at II, in every part
+    CHECK_EQ(count(s, "<key><fifths>0</fifths>"), parts * 2);      // A minor at the start, and back at I
+    CHECK_EQ(count(s, "<time><beats>3</beats>"), parts);
+    CHECK_EQ(count(s, "<per-minute>"), std::size_t{3});             // 80, 120, 80: on the top part
+    CHECK(s.find("<per-minute>120</per-minute>") != std::string::npos);
 }

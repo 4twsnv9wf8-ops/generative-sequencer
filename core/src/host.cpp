@@ -6,6 +6,10 @@
 #include "genseq/keymotion.hpp"
 #include "genseq/vocabulary.hpp"
 #include <vector>
+#include <algorithm>
+#include <array>
+#include <sstream>
+#include <string>
 #include <cmath>
 #include <chrono>
 #include <cstring>
@@ -1523,3 +1527,183 @@ unsigned char* gs_host_record_smf(gs_host* h, int* length) {
 }
 void gs_host_clock_out(gs_host* h, int on) { if (h) h->h.clockOut(on != 0); }
 void gs_host_clock_in(gs_host* h, int on) { if (h) h->h.clockIn(on != 0); }
+
+// --- tapes, and the full score -------------------------------------------------------------------------------
+namespace {
+int tapeHex(char c) { return c <= '9' ? c - '0' : c - 'a' + 10; }
+bool tapeApply(gs_host* h, const std::string& line, std::string& why) {
+    std::istringstream in(line);
+    std::string op;
+    in >> op;
+    char err[512] = {0};
+    if (op == "load" || op == "reload") {
+        if (line.size() <= op.size()) { why = "no scene"; return false; }
+        const std::string json = line.substr(op.size() + 1);
+        const int ok = op == "load" ? gs_host_load_json(h, json.c_str(), err, sizeof err) : gs_host_reload_json(h, json.c_str(), err, sizeof err);
+        if (!ok) why = err;
+        return ok == 1;
+    }
+    if (op == "phrase") {
+        int v = 0, when = 0, inPlace = 0;
+        in >> v >> when >> inPlace;
+        gs_phrase p{};
+        int count = 0, kind = 0, character = 0;
+        in >> count >> p.length >> p.bar >> kind >> character >> p.shape >> p.surface;
+        p.count = static_cast<uint16_t>(std::clamp(count, 0, GS_PHRASE_NOTES));
+        p.kind = static_cast<uint8_t>(kind);
+        p.character = static_cast<uint8_t>(character);
+        for (int i = 0; i < count && i < GS_PHRASE_NOTES; ++i) {
+            int degree = 0, alter = 0, vel = 0, gate = 0;
+            in >> degree >> alter >> vel >> gate >> p.notes[i].at >> p.notes[i].len;
+            p.notes[i].degree = static_cast<int16_t>(degree);
+            p.notes[i].alter = static_cast<int8_t>(alter);
+            p.notes[i].vel = static_cast<uint8_t>(vel);
+            p.notes[i].gate = static_cast<uint16_t>(gate);
+        }
+        return (inPlace ? gs_host_voice_set_phrase_in_place(h, v, &p, when) : gs_host_voice_set_phrase(h, v, &p, when)) == 1;
+    }
+    if (op == "ostinato") {
+        int v = 0, when = 0;
+        std::string hex;
+        in >> v >> when >> hex;
+        gs_ostinato o{};
+        if (hex.size() != 2 * sizeof o) { why = "ostinato size"; return false; }
+        auto* b = reinterpret_cast<uint8_t*>(&o);
+        for (std::size_t i = 0; i < sizeof o; ++i) b[i] = static_cast<uint8_t>(tapeHex(hex[2 * i]) * 16 + tapeHex(hex[2 * i + 1]));
+        return gs_host_voice_set_ostinato(h, v, &o, when) == 1;
+    }
+    if (op == "chords") {
+        int v = 0, chordVoice = 0, slot = 0, withPhrase = 0, n = 0;
+        in >> v >> chordVoice >> slot >> withPhrase >> n;
+        std::vector<int8_t> roots;
+        for (int i = 0; i < n; ++i) { int r = 0; in >> r; roots.push_back(static_cast<int8_t>(r)); }
+        gs_host_voice_chords(h, v, chordVoice, slot, roots.empty() ? nullptr : roots.data(), n, withPhrase);
+        return true;   // following the key alone answers 0 when there is nothing to follow: as in the app, not a failure
+    }
+    if (op == "select") {
+        int q = 0;
+        std::string symbol;
+        in >> q >> symbol;
+        gs_host_harmony_select(h, symbol.c_str(), q);
+        return true;
+    }
+    double a = 0, b = 0, c = 0, d = 0;
+    in >> a >> b >> c >> d;
+    const int ia = static_cast<int>(a), ib = static_cast<int>(b), ic = static_cast<int>(c), id = static_cast<int>(d);
+    if (op == "tempo") gs_host_set_tempo(h, a);
+    else if (op == "macro") gs_host_set_macro(h, ia, b);
+    else if (op == "lfo") gs_host_macro_lfo(h, ia, ib, c, d);
+    else if (op == "autolane") gs_host_auto_lane(h, ia, ib);
+    else if (op == "mute") gs_host_mute(h, ia, ib);
+    else if (op == "voice") gs_host_voice_set(h, ia, ib, ic);
+    else if (op == "phase") gs_host_voice_phase(h, ia, ib, ic);
+    else if (op == "pattern") gs_host_voice_pattern(h, ia, ib);
+    else if (op == "lock") gs_host_voice_lock(h, ia, ib, ic);
+    else if (op == "follow") gs_host_voice_follow(h, ia, ib);
+    else if (op == "pulses") gs_host_voice_pulses(h, ia, ib);
+    else if (op == "motiflock") gs_host_voice_motif_lock(h, ia, ib);
+    else if (op == "markov") gs_host_voice_markov(h, ia, ib, ic, id);
+    else if (op == "gravity") gs_host_set_gravity(h, a);
+    else if (op == "chromaticism") gs_host_set_chromaticism(h, a);
+    else if (op == "tension") gs_host_set_harmony_tension(h, a);
+    else if (op == "rate") gs_host_set_harmony_rate(h, a);
+    else if (op == "budget") gs_host_set_tension_budget(h, a);
+    else if (op == "key") gs_host_set_key(h, ia, ib, ic);
+    else if (op == "harmony") gs_host_harmony(h, ia, ib);
+    else { why = "unknown op " + op; return false; }
+    return true;
+}
+void collect(void* ctx, const gs_midi* events, int count) {
+    auto* out = static_cast<std::vector<gs_midi>*>(ctx);
+    out->insert(out->end(), events, events + count);
+}
+}  // namespace
+
+int gs_host_tape(gs_host* h, const char* line, char* err, int err_len) {
+    if (!h || !line) return report(false, "nothing to apply", err, err_len);
+    std::string why;
+    const bool ok = tapeApply(h, line, why);
+    return report(ok, why, err, err_len);
+}
+
+char* gs_render_score(const char* const* tapes, const char* const* section_names, const int* bars, int n_sections,
+                      const int* channels, const char* const* part_names, int n_parts, char* err, int err_len) {
+    using namespace genseq;
+    if (!tapes || n_sections <= 0) { report(false, "no sections", err, err_len); return nullptr; }
+    std::vector<ScorePart> parts(static_cast<std::size_t>(std::max(0, n_parts)));
+    std::array<int, 16> partOf; partOf.fill(-1);
+    for (int i = 0; i < n_parts; ++i) {
+        parts[static_cast<std::size_t>(i)].name = part_names && part_names[i] ? part_names[i] : "Part";
+        const int ch = channels ? channels[i] : i + 1;
+        if (ch >= 1 && ch <= 16 && partOf[static_cast<std::size_t>(ch - 1)] < 0) partOf[static_cast<std::size_t>(ch - 1)] = i;
+    }
+    std::vector<ScoreSection> sections;
+    int32_t start = 0;
+    for (int s = 0; s < n_sections; ++s) {
+        gs_host* h = gs_host_create();
+        std::vector<gs_midi> out;
+        constexpr uint64_t t0 = 1000000;                       // as the compatibility test plays a tape
+        std::istringstream lines(tapes[s] ? tapes[s] : "");
+        std::string line, why;
+        while (std::getline(lines, line)) {
+            if (line.empty()) continue;
+            if (!tapeApply(h, line, why)) {
+                gs_host_destroy(h);
+                report(false, "section " + std::to_string(s + 1) + ": " + line.substr(0, 12) + " " + why, err, err_len);
+                return nullptr;
+            }
+            if (line.rfind("load", 0) == 0 || line.rfind("reload", 0) == 0) gs_host_process(h, t0, collect, &out);
+        }
+        out.clear();
+        uint64_t ns = t0;
+        gs_host_process(h, ns, collect, &out);
+        gs_host_play(h);
+        gs_host_process(h, ns, collect, &out);
+        gs_snapshot snap{};
+        gs_host_snapshot(h, &snap);
+        const double bpm = snap.bpm > 0 ? snap.bpm : 80;
+        const int beatsPerBar = std::max(1, snap.beats_per_bar);
+        const int nBars = std::max(1, bars ? bars[s] : 8);
+        const double beatNs = 60e9 / bpm;
+        const uint64_t end = t0 + static_cast<uint64_t>(beatNs * beatsPerBar * nBars);
+        while (ns < end) { ns += 4000000; gs_host_process(h, ns, collect, &out); }
+        gs_host_destroy(h);
+
+        const int32_t length = nBars * beatsPerBar * kPhraseTPQ;
+        auto tick = [&](uint64_t t) {
+            return start + std::min<int32_t>(length, static_cast<int32_t>(std::llround(static_cast<double>(t - t0) / beatNs * kPhraseTPQ)));
+        };
+        std::array<int32_t, 16 * 128> on; on.fill(-1);
+        auto close = [&](std::size_t k, int32_t at) {
+            const int part = partOf[k / 128];
+            if (part >= 0 && at > on[k]) parts[static_cast<std::size_t>(part)].notes.push_back({on[k], at - on[k], static_cast<int16_t>(k % 128)});
+            on[k] = -1;
+        };
+        for (const gs_midi& m : out) {
+            if (m.host_ns < t0 || m.len < 3) continue;
+            const uint8_t kind = m.bytes[0] & 0xF0;
+            if (kind != 0x90 && kind != 0x80) continue;
+            const std::size_t k = static_cast<std::size_t>(m.bytes[0] & 0x0F) * 128 + (m.bytes[1] & 0x7F);
+            if (m.host_ns >= end) { if (on[k] >= 0) close(k, start + length); continue; }
+            const int32_t at = tick(m.host_ns);
+            if (kind == 0x90 && m.bytes[2] > 0) { if (on[k] >= 0) close(k, at); on[k] = at; }
+            else if (on[k] >= 0) close(k, at);
+        }
+        for (std::size_t k = 0; k < on.size(); ++k) if (on[k] >= 0) close(k, start + length);
+
+        ScoreSection sec;
+        sec.name = section_names && section_names[s] ? section_names[s] : std::to_string(s + 1);
+        sec.start = start; sec.length = length;
+        sec.key = NotationKey{snap.tonic, snap.scale};
+        sec.bar = beatsPerBar * kPhraseTPQ;
+        sec.bpm = bpm;
+        sections.push_back(sec);
+        start += length;
+    }
+    const std::string x = fullScoreMusicXML(parts, sections);
+    if (x.empty()) { report(false, "nothing to write", err, err_len); return nullptr; }
+    char* r = static_cast<char*>(std::malloc(x.size() + 1));
+    if (!r) return nullptr;
+    std::memcpy(r, x.c_str(), x.size() + 1);
+    return r;
+}

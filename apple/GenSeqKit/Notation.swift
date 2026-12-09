@@ -105,4 +105,22 @@ public enum Score {
             return Data(buf)
         }
     }
+
+    /// The full score (docs/FORM.md, "The full score"): each section's tape (what the engine was given for it,
+    /// `Sequencer.tape`) played offline from its start for its bars, every part on its channel, as one MusicXML file.
+    /// `parts`: a name for each MIDI channel heard (1–16). A failure carries the engine's reason.
+    public static func fullScore(sections: [(name: String, tape: String, bars: Int)], parts: [(channel: Int, name: String)]) -> Result<String, SceneError> {
+        let tapes = sections.map { strdup($0.tape) }, names = sections.map { strdup($0.name) }, pnames = parts.map { strdup($0.name) }
+        defer { (tapes + names + pnames).forEach { free($0) } }
+        let bars = sections.map { Int32($0.bars) }, chans = parts.map { Int32($0.channel) }
+        let t: [UnsafePointer<CChar>?] = tapes.map { $0.map { UnsafePointer($0) } }
+        let n: [UnsafePointer<CChar>?] = names.map { $0.map { UnsafePointer($0) } }
+        let p: [UnsafePointer<CChar>?] = pnames.map { $0.map { UnsafePointer($0) } }
+        var err = [CChar](repeating: 0, count: 512)
+        guard let out = gs_render_score(t, n, bars, Int32(sections.count), chans, p, Int32(parts.count), &err, Int32(err.count)) else {
+            return .failure(SceneError(message: String(cString: err)))
+        }
+        defer { gs_free(out) }
+        return .success(String(cString: out))
+    }
 }

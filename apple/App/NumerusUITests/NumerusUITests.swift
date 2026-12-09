@@ -906,7 +906,25 @@ final class NumerusUITests: XCTestCase {
         stillPlaying()
         XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused: \(app.staticTexts["compose.error"].firstMatch.label)")
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-section-chords.png"))
+        // the full score: only while stopped; written, offered to share, and B as it was afterwards
+        tap("Form")
+        let score = app.buttons["form.score"].firstMatch, scoreNote = app.staticTexts["form.score.note"].firstMatch
+        XCTAssertTrue(score.waitForExistence(timeout: 5))
+        XCTAssertFalse(score.isEnabled, "the full score can be asked for while playing")
         tap("Stop")
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: score)
+        waitForExpectations(timeout: 3)
+        score.tap()
+        let share = app.otherElements["ActivityListView"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 10), "no share sheet for the full score: \(scoreNote.label)")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-full-score.png"))
+        if app.buttons["Close"].firstMatch.exists { app.buttons["Close"].firstMatch.tap() }
+        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap() }
+        XCTAssertTrue(share.waitForNonExistence(timeout: 5))
+        chords()
+        XCTAssertTrue(app.buttons["chords.chord.2"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["chords.chord.3"].firstMatch.exists, "after the full score, B is not as it was")
+        XCTAssertTrue(app.buttons["chords.owner.own"].firstMatch.isSelected)
     }
 
     func testSatieMarkov() {

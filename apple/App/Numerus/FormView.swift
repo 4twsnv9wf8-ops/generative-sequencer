@@ -10,6 +10,8 @@ struct FormView: View {
     @Environment(\.palette) private var c
     @State private var renaming: Int?
     @State private var newName = ""
+    @State private var shared: [URL] = []           // the full score, to share
+    @State private var scoreNote = ""
 
     var body: some View {
         ScrollView {
@@ -45,12 +47,29 @@ struct FormView: View {
                             word("Play it on Perform →", id: "form.toPerform") { app.page = .perform }
                         }
                         .padding(.top, 18)
+                        HStack(alignment: .firstTextBaseline, spacing: 14) {
+                            word("Full score", id: "form.score", quiet: seq.state.playing) {
+                                switch model.fullScore(seq) {
+                                case .success(let u): scoreNote = ""; shared = [u]
+                                case .failure(let e): scoreNote = e.message
+                                }
+                            }
+                            .disabled(seq.state.playing)
+                            Text(seq.state.playing ? "Stop to write it" : (scoreNote.isEmpty ? "every part through every section, as MusicXML" : scoreNote))
+                                .font(Typeface.text(13)).foregroundStyle(c.quiet)
+                                .accessibilityIdentifier("form.score.note")
+                            Spacer()
+                        }
+                        .padding(.top, 6)
                     }
                 }
             }
             .padding(.horizontal, 48).padding(.top, 22).padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
+        .sheet(isPresented: Binding(get: { !shared.isEmpty }, set: { if !$0 { shared = [] } })) {
+            ShareSheet(items: shared).ignoresSafeArea()
+        }
         .fullScreenCover(isPresented: Binding(get: { model.territoryOpen != nil }, set: { if !$0 && model.territoryOpen != nil { model.territoryBack(seq) } })) {
             TerritoryView().environmentObject(seq).environmentObject(model)
         }
