@@ -12,6 +12,7 @@ struct FormView: View {
     @State private var newName = ""
     @State private var shared: [URL] = []           // the full score, to share
     @State private var scoreNote = ""
+    @State private var showScore = false            // the score on Form, in place of the sections
 
     var body: some View {
         ScrollView {
@@ -33,11 +34,25 @@ struct FormView: View {
                         Text("No sections yet. Add the first from one of the piece’s arrangements.")
                             .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.top, 22)
                     }
-                    ForEach(Array(model.form.enumerated()), id: \.element.id) { i, s in
-                        row(i, s)
-                        Rectangle().fill(c.rule).frame(height: 1)
+                    if !model.form.isEmpty {
+                        HStack(spacing: 6) {
+                            Chip(text: "Sections", on: !showScore) { showScore = false }
+                                .accessibilityIdentifier("form.view.sections")
+                            Chip(text: "Score", on: showScore) { showScore = true; model.refreshScore(seq) }
+                                .accessibilityIdentifier("form.view.score")
+                            Spacer()
+                        }
+                        .padding(.top, 10)
                     }
-                    adding.padding(.top, 22)
+                    if showScore && !model.form.isEmpty {
+                        scoreView.padding(.top, 10)
+                    } else {
+                        ForEach(Array(model.form.enumerated()), id: \.element.id) { i, s in
+                            row(i, s)
+                            Rectangle().fill(c.rule).frame(height: 1)
+                        }
+                        adding.padding(.top, 22)
+                    }
                     if !model.form.isEmpty {
                         HStack(spacing: 6) {
                             Text("After the last section").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.trailing, 8)
@@ -77,6 +92,23 @@ struct FormView: View {
             Ask(title: "Rename the section", field: $newName,
                 choices: [.init(label: "Rename") { if let i = renaming { model.renameSection(i, newName) } }])
         }
+    }
+
+    /// The score on Form (docs/FORM.md, "The score on Form"): brought up to date whenever the form is stopped.
+    private var scoreView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(seq.state.playing && !model.scoreCurrent ? "Stop to bring it up to date"
+                 : (!model.scoreNote.isEmpty ? model.scoreNote : "Tap a bar to play the form from its section"))
+                .font(Typeface.text(13)).foregroundStyle(c.quiet)
+                .accessibilityIdentifier("form.score.state")
+            if let s = model.score {
+                FormScore(score: s, playing: seq.state.playing ? model.sectionPlaying : nil) { model.playForm(from: $0, seq) }
+                    .opacity(model.scoreCurrent ? 1 : 0.45)
+            }
+        }
+        .onAppear { model.refreshScore(seq) }
+        .onChange(of: model.form) { _, _ in model.refreshScore(seq) }
+        .onChange(of: seq.state.playing) { _, p in if !p { model.refreshScore(seq) } }
     }
 
     private var adding: some View {
@@ -496,5 +528,413 @@ struct WearView: View {
         .accessibilityLabel("The \(w.bars) bars, each new, transformed, returning, repeating or silent")
         .accessibilityValue(w.summary)
         .accessibilityIdentifier("line.wear.strip")
+    }
+}
+
+// MARK: - The score on Form
+
+/// Where everything of the score on Form sits: systems of whole measures across the width, each with every part's
+/// staves, and in each measure one column a moment, shared by every staff, so what sounds together lines up.
+struct ScoreLayout {
+    static let sp: CGFloat = 6                                   // a staff space
+    static let nameWidth: CGFloat = 92
+    struct System {
+        var measures: Range<Int>
+        var x: [Int: CGFloat] = [:]                              // a moment (tick) → its column
+        var measureX: [CGFloat] = []                             // each measure's left edge, and the last one's right
+        var contentLeft: CGFloat = 0                             // after the clefs and signatures
+        var height: CGFloat = 0
+        var staffTops: [[CGFloat]] = []                          // part → staff → its top line
+
+        func measure(at x: CGFloat) -> Int? {
+            for (k, m) in measures.enumerated() where k + 1 < measureX.count && x < measureX[k + 1] { return m }
+            return measures.isEmpty ? nil : measures.upperBound - 1
+        }
+    }
+
+    /// The systems for this width.
+    static func systems(_ s: FullScore, width: CGFloat) -> [System] {
+        guard !s.measures.isEmpty, width > nameWidth + 120 else { return [] }
+        let sp = Self.sp
+        // the staves, top to bottom: room above for the rehearsal mark and tempo, a gap within a grand staff and between parts
+        var tops: [[CGFloat]] = []
+        var y = sp * 10
+        for p in s.parts {
+            var t: [CGFloat] = []
+            for k in p.staves.indices { t.append(y); y += sp * 4 + (k + 1 < p.staves.count ? sp * 8 : 0) }
+            tops.append(t)
+            y += sp * 10
+        }
+        let height = y - sp * 3
+        // each measure's moments: where any staff begins something
+        var onsets = [[Int]](repeating: [], count: s.measures.count)
+        var accidentals = Set<Int>(), dotted = Set<Int>()
+        for p in s.parts {
+            for st in p.staves {
+                for e in st.events where e.measure < s.measures.count {
+                    onsets[e.measure].append(e.at)
+                    if e.notes.contains(where: { $0.accidental != nil }) { accidentals.insert(e.at) }
+                    if e.dots > 0 { dotted.insert(e.at) }
+                }
+            }
+        }
+        for m in s.measures.indices {
+            onsets[m].append(s.measures[m].start)
+            onsets[m] = Array(Set(onsets[m])).sorted()
+        }
+        func columns(_ m: Int) -> [CGFloat] {
+            let ms = s.measures[m], os = onsets[m]
+            return os.indices.map { i in
+                let next = i + 1 < os.count ? os[i + 1] : ms.start + ms.length
+                let q = Double(next - os[i]) / Double(Phrase.tpq)
+                return sp * (1.7 + 2.4 * CGFloat(q.squareRoot())) + (accidentals.contains(os[i]) ? sp * 1.3 : 0) + (dotted.contains(os[i]) ? sp * 0.6 : 0)
+            }
+        }
+        func keyWidth(_ fifths: Int) -> CGFloat { CGFloat(abs(fifths)) * sp * 1.1 + (fifths == 0 ? 0 : sp * 0.6) }
+        func header(_ m: Int) -> CGFloat {                       // clef, key, and the time if it is new here
+            nameWidth + sp * 4 + keyWidth(s.measures[m].fifths) + (s.measures[m].timeNew ? sp * 3 : 0)
+        }
+        func inner(_ m: Int, first: Bool) -> CGFloat {           // a change of time or key within the system
+            let ms = s.measures[m]
+            guard !first else { return 0 }
+            let keyRoom = ms.keyNew ? keyWidth(ms.fifths == 0 ? (m > 0 ? s.measures[m - 1].fifths : 0) : ms.fifths) + sp : 0
+            return (ms.timeNew ? sp * 3 : 0) + keyRoom
+        }
+        let natural = s.measures.indices.map { m in sp * 1.4 + columns(m).reduce(0, +) + sp * 0.6 }
+        var out: [System] = []
+        var m = 0
+        while m < s.measures.count {
+            let avail = width - header(m) - sp
+            var used: CGFloat = 0, end = m
+            while end < s.measures.count {
+                let w = natural[end] + inner(end, first: end == m)
+                if end > m && used + w > avail { break }
+                used += w; end += 1
+            }
+            var sys = System(measures: m..<end)
+            sys.height = height
+            sys.staffTops = tops
+            sys.contentLeft = header(m)
+            var scale = max(0.5, avail / max(1, used))
+            if end == s.measures.count && scale > 1.4 { scale = 1 }   // the last system, not stretched far
+            var x = sys.contentLeft
+            for k in m..<end {
+                sys.measureX.append(x)
+                x += inner(k, first: k == m)
+                let cs = columns(k)
+                x += sp * 1.4 * scale
+                for (i, o) in onsets[k].enumerated() { sys.x[o] = x; x += cs[i] * scale }
+                x += sp * 0.6 * scale
+            }
+            sys.measureX.append(x)
+            out.append(sys)
+            m = end
+        }
+        return out
+    }
+}
+
+/// The score on Form (docs/FORM.md, "The score on Form"): every part through every section, as the engine plays each
+/// from its start, drawn system by system. Read only; a bar tapped plays the form from the start of its section.
+struct FormScore: View {
+    let score: FullScore
+    var playing: Int?
+    var play: (Int) -> Void
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let systems = width > 0 ? ScoreLayout.systems(score, width: width) : []
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(systems.indices, id: \.self) { i in
+                let sys = systems[i]
+                ScoreSystemView(score: score, system: sys, playing: playing, last: i == systems.count - 1)
+                    .frame(height: sys.height)
+                    .contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { t in
+                        if let m = sys.measure(at: t.location.x) { play(score.measures[m].section) }
+                    })
+                    .accessibilityElement()
+                    .accessibilityLabel(describe(sys))
+                    .accessibilityHint("Plays the form from the start of the first section in these bars")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { play(score.measures[sys.measures.lowerBound].section) }
+                    .accessibilityIdentifier("score.system.\(i)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GeometryReader { g in
+            Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w }
+        })
+    }
+
+    private func describe(_ sys: ScoreLayout.System) -> String {
+        let a = sys.measures.lowerBound, b = sys.measures.upperBound - 1
+        let names = Array(Set(sys.measures.map { score.measures[$0].section })).sorted().map { score.sections[$0].name }
+        return "Bars \(a + 1) to \(b + 1), \(names.joined(separator: ", ")): \(score.parts.map(\.name).joined(separator: ", "))"
+    }
+}
+
+/// One system of the score: clefs, signatures, every staff's notes, bar lines, rehearsal marks and tempo.
+struct ScoreSystemView: View {
+    let score: FullScore
+    let system: ScoreLayout.System
+    var playing: Int?
+    var last = false
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        Canvas { ctx, size in
+            guard Bravura.shared.available else { return }
+            draw(&ctx, size)
+        }
+    }
+
+    private struct Heads { var stemX: CGFloat; var tipSide: CGFloat; var base: CGFloat; var at: [Int: (x: CGFloat, y: CGFloat)] }
+
+    private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
+        let sp = ScoreLayout.sp, s = score, sys = system
+        let ink = GraphicsContext.Shading.color(c.ink), quiet = GraphicsContext.Shading.color(c.quiet)
+        let lineW = max(0.7, sp * 0.12), stemW = max(0.9, sp * 0.13)
+        let head = Bravura.shared.glyph(G.black).1 * sp
+        func glyph(_ code: UInt16, _ x: CGFloat, _ y: CGFloat) {
+            let (p, _) = Bravura.shared.glyph(code)
+            ctx.fill(Path(p).applying(CGAffineTransform(a: sp, b: 0, c: 0, d: sp, tx: x, ty: y)), with: ink)
+        }
+        func width(_ code: UInt16) -> CGFloat { Bravura.shared.glyph(code).1 * sp }
+        func line(_ a: CGPoint, _ b: CGPoint, _ w: CGFloat, _ shade: GraphicsContext.Shading? = nil) {
+            var p = Path(); p.move(to: a); p.addLine(to: b)
+            ctx.stroke(p, with: shade ?? ink, lineWidth: w)
+        }
+        let first = sys.measures.lowerBound
+        let right = sys.measureX.last ?? size.width
+        let left = ScoreLayout.nameWidth
+        let allTop = sys.staffTops.first?.first ?? 0, allBottom = (sys.staffTops.last?.last ?? 0) + 4 * sp
+
+        // the system's left edge, and the bar number
+        line(CGPoint(x: left, y: allTop), CGPoint(x: left, y: allBottom), max(1, sp * 0.18))
+        ctx.draw(Text("\(first + 1)").font(Typeface.number(10)).foregroundStyle(c.quiet), at: CGPoint(x: left, y: allTop - sp * 1.2), anchor: .bottomLeading)
+
+        let sharps = [8, 5, 9, 6, 3, 7, 4], flats = [4, 7, 3, 6, 2, 5, 1]
+        func key(_ fifths: Int, _ x0: CGFloat, _ top: CGFloat, bass: Bool, natural: Bool = false) -> CGFloat {
+            var x = x0
+            for i in 0..<min(7, abs(fifths)) {
+                let p = (fifths > 0 ? sharps : flats)[i] - (bass ? 2 : 0)
+                let g = natural ? G.natural : (fifths > 0 ? G.sharp : G.flat)
+                glyph(g, x, top + CGFloat(8 - p) * sp / 2)
+                x += width(g) + sp * 0.15
+            }
+            return x
+        }
+        func time(_ m: FullScore.Measure, _ x0: CGFloat, _ top: CGFloat) {
+            for (n, pos) in [(m.num, 6), (m.den, 2)] {
+                var x = x0
+                for d in String(n).compactMap({ $0.wholeNumberValue }) { glyph(G.digit(d), x, top + CGFloat(8 - pos) * sp / 2); x += width(G.digit(d)) }
+            }
+        }
+        func tie(_ x0: CGFloat, _ x1: CGFloat, _ yy: CGFloat, above: Bool) {
+            guard x1 > x0 else { return }
+            let ya = yy + (above ? -sp * 0.6 : sp * 0.6)
+            let bend = (above ? -1 : 1) * min(sp * 0.9, max(sp * 0.5, (x1 - x0) * 0.1))
+            var p = Path()
+            let mid = (x0 + x1) / 2
+            p.move(to: CGPoint(x: x0, y: ya))
+            p.addQuadCurve(to: CGPoint(x: x1, y: ya), control: CGPoint(x: mid, y: ya + bend))
+            p.addQuadCurve(to: CGPoint(x: x0, y: ya), control: CGPoint(x: mid, y: ya + bend * 0.7))
+            ctx.fill(p, with: ink)
+        }
+
+        for (pi, part) in s.parts.enumerated() where pi < sys.staffTops.count {
+            let tops = sys.staffTops[pi]
+            guard let pTop = tops.first, let lastTop = tops.last else { continue }
+            let pBottom = lastTop + 4 * sp
+            // the name, beside its staves
+            let name = part.name.count > 15 ? String(part.name.prefix(14)) + "…" : part.name
+            ctx.draw(Text(name).font(Typeface.text(12)).foregroundStyle(c.quiet), at: CGPoint(x: 0, y: (pTop + pBottom) / 2), anchor: .leading)
+            // bar lines through the part's staves; a final bar line at the end of the piece
+            for (k, x) in sys.measureX.enumerated() where k > 0 {
+                let end = last && k == sys.measureX.count - 1
+                line(CGPoint(x: x, y: pTop), CGPoint(x: x, y: pBottom), end ? sp * 0.5 : max(0.9, sp * 0.15))
+                if end { line(CGPoint(x: x - sp * 0.8, y: pTop), CGPoint(x: x - sp * 0.8, y: pBottom), max(0.9, sp * 0.15)) }
+            }
+            for (si, st) in part.staves.enumerated() where si < tops.count {
+                drawStaff(st, top: tops[si])
+            }
+        }
+
+        func drawStaff(_ st: (bass: Bool, events: [FullScore.Event]), top: CGFloat) {
+            func y(_ pos: Int) -> CGFloat { top + CGFloat(8 - pos) * sp / 2 }
+            func posOf(_ n: FullScore.Note) -> Int { n.step - (st.bass ? -10 : 2) }
+            for i in 0..<5 { line(CGPoint(x: left, y: top + CGFloat(i) * sp), CGPoint(x: right, y: top + CGFloat(i) * sp), lineW, quiet) }
+            // clef, key and time at the start
+            var x = left + sp * 0.6
+            glyph(st.bass ? G.fClef : G.gClef, x, y(st.bass ? 6 : 2))
+            x += width(st.bass ? G.fClef : G.gClef) + sp * 0.6
+            x = key(s.measures[first].fifths, x, top, bass: st.bass) + sp * 0.6
+            if s.measures[first].timeNew { time(s.measures[first], x, top) }
+            // a change of key or time within the system
+            for m in sys.measures where m != first {
+                let ms = s.measures[m]
+                var xx = sys.measureX[m - first] + sp * 0.5
+                if ms.keyNew {
+                    xx = ms.fifths == 0 ? key(s.measures[m - 1].fifths, xx, top, bass: st.bass, natural: true) : key(ms.fifths, xx, top, bass: st.bass)
+                    xx += sp * 0.6
+                }
+                if ms.timeNew { time(ms, xx, top) }
+            }
+
+            let evs = st.events
+            let shown = evs.indices.filter { sys.measures.contains(evs[$0].measure) }
+            guard let lo = shown.first, let hi = shown.last else { return }
+            // stem directions: a beam's notes share one
+            func stemUp(_ ps: [Int]) -> Bool { (ps.max { abs($0 - 4) < abs($1 - 4) } ?? 4) < 4 }
+            var up = [Int: Bool]()
+            var k = lo
+            while k <= hi {
+                if let b = evs[k].beam {
+                    var j = k
+                    while j + 1 <= hi, evs[j + 1].beam == b { j += 1 }
+                    let u = stemUp((k...j).flatMap { evs[$0].notes.map(posOf) })
+                    for i in k...j { up[i] = u }
+                    k = j + 1
+                } else { up[k] = stemUp(evs[k].notes.map(posOf)); k += 1 }
+            }
+            // heads, accidentals, ledger lines, dots, staccato; rests
+            var heads = [Int: Heads]()
+            for i in lo...hi {
+                let ev = evs[i]
+                let mx = ev.measure - first
+                let x0 = sys.x[ev.at] ?? sys.measureX[mx]
+                if ev.wholeRest || (ev.rest && ev.dur == s.measures[ev.measure].length) {
+                    let a = sys.measureX[mx], b = sys.measureX[mx + 1]
+                    glyph(G.rest(.whole), (a + b) / 2 - width(G.rest(.whole)) / 2, y(6))
+                    continue
+                }
+                if ev.rest {
+                    glyph(G.rest(ev.value), x0, y(4))
+                    for d in 0..<ev.dots { glyph(G.dot, x0 + width(G.rest(ev.value)) + sp * (0.3 + 0.5 * CGFloat(d)), y(5)) }
+                    continue
+                }
+                guard !ev.notes.isEmpty else { continue }
+                let u = up[i] ?? true
+                let hx = x0 + (ev.notes.contains { $0.accidental != nil } ? sp * 1.3 : 0)
+                let code = ev.value == .whole ? G.whole : ev.value == .half ? G.half : G.black
+                let ps = ev.notes.map(posOf)
+                // a second in a chord: one of its two heads on the other side of the stem
+                var dx = [CGFloat](repeating: 0, count: ps.count)
+                if u {
+                    for j in ps.indices.dropFirst() where ps[j] - ps[j - 1] == 1 && dx[j - 1] == 0 { dx[j] = head }
+                } else {
+                    for j in ps.indices.reversed().dropFirst() where ps[j + 1] - ps[j] == 1 && dx[j + 1] == 0 { dx[j] = -head }
+                }
+                var at = [Int: (x: CGFloat, y: CGFloat)]()
+                var accidentals = 0
+                for j in ps.indices.reversed() {                        // top down, so the accidentals step left
+                    let p = ps[j], n = ev.notes[j], nx = hx + dx[j]
+                    if let a = n.accidental {
+                        glyph(G.accidental(a), hx - sp * 1.2 - CGFloat(accidentals % 2) * sp * 1.1, y(p))
+                        accidentals += 1
+                    }
+                    var lp = -2
+                    while lp >= p { line(CGPoint(x: nx - sp * 0.4, y: y(lp)), CGPoint(x: nx + head + sp * 0.4, y: y(lp)), lineW * 1.2); lp -= 2 }
+                    lp = 10
+                    while lp <= p { line(CGPoint(x: nx - sp * 0.4, y: y(lp)), CGPoint(x: nx + head + sp * 0.4, y: y(lp)), lineW * 1.2); lp += 2 }
+                    glyph(code, nx, y(p))
+                    for d in 0..<ev.dots { glyph(G.dot, hx + head + max(0, dx.max() ?? 0) + sp * (0.35 + 0.5 * CGFloat(d)), y(p % 2 == 0 ? p + 1 : p)) }
+                    at[n.midi] = (nx, y(p))
+                }
+                let low = y(ps.first!), high = y(ps.last!)
+                if ev.notes.contains(where: \.staccato) {                 // the dot on the side away from the stem
+                    let dy = u ? low + sp * 1.2 : high - sp * 1.2
+                    ctx.fill(Path(ellipseIn: CGRect(x: hx + head / 2 - sp * 0.2, y: dy - sp * 0.2, width: sp * 0.4, height: sp * 0.4)), with: ink)
+                }
+                heads[i] = Heads(stemX: u ? hx + head - stemW / 2 : hx + stemW / 2, tipSide: u ? high : low, base: u ? low : high, at: at)
+            }
+            // stems, flags and beams
+            var i = lo
+            while i <= hi {
+                let ev = evs[i]
+                guard let h = heads[i], ev.value != .whole else { i += 1; continue }
+                let u = up[i] ?? true
+                if let b = ev.beam {
+                    var j = i
+                    while j + 1 <= hi, evs[j + 1].beam == b { j += 1 }
+                    let idx = (i...j).filter { heads[$0] != nil }
+                    if idx.count > 1 {
+                        let xs = idx.map { heads[$0]!.stemX }, tips = idx.map { heads[$0]!.tipSide }
+                        var slope = xs.last! != xs.first! ? (tips.last! - tips.first!) / (xs.last! - xs.first!) : 0
+                        slope = max(-0.1, min(0.1, slope))
+                        var y0 = u ? tips.first! - sp * 3.5 : tips.first! + sp * 3.5
+                        for n in idx.indices {                              // every stem at least 2½ spaces
+                            let by = y0 + slope * (xs[n] - xs[0])
+                            if u, tips[n] - by < sp * 2.5 { y0 -= sp * 2.5 - (tips[n] - by) }
+                            if !u, by - tips[n] < sp * 2.5 { y0 += sp * 2.5 - (by - tips[n]) }
+                        }
+                        func beamY(_ xx: CGFloat, _ level: Int) -> CGFloat { y0 + slope * (xx - xs[0]) + (u ? 1 : -1) * CGFloat(level) * sp * 0.75 }
+                        for n in idx.indices { line(CGPoint(x: xs[n], y: heads[idx[n]]!.base), CGPoint(x: xs[n], y: beamY(xs[n], 0)), stemW) }
+                        func beam(_ xa: CGFloat, _ xb: CGFloat, _ level: Int) {
+                            var p = Path()
+                            let a = beamY(xa, level), b = beamY(xb, level), t = u ? sp * 0.5 : -sp * 0.5
+                            p.move(to: CGPoint(x: xa, y: a)); p.addLine(to: CGPoint(x: xb, y: b))
+                            p.addLine(to: CGPoint(x: xb, y: b + t)); p.addLine(to: CGPoint(x: xa, y: a + t)); p.closeSubpath()
+                            ctx.fill(p, with: ink)
+                        }
+                        beam(xs.first!, xs.last!, 0)
+                        let levels = idx.map { evs[$0].beams }
+                        for level in 1..<max(1, levels.max() ?? 1) {
+                            var n = 0
+                            while n < idx.count {
+                                guard levels[n] > level else { n += 1; continue }
+                                var l = n
+                                while l + 1 < idx.count, levels[l + 1] > level { l += 1 }
+                                if l > n { beam(xs[n], xs[l], level) }
+                                else if n + 1 < idx.count { beam(xs[n], xs[n] + sp, level) }
+                                else { beam(xs[n] - sp, xs[n], level) }
+                                n = l + 1
+                            }
+                        }
+                        i = j + 1
+                        continue
+                    }
+                }
+                let tip = u ? h.tipSide - sp * 3.5 : h.tipSide + sp * 3.5
+                line(CGPoint(x: h.stemX, y: h.base), CGPoint(x: h.stemX, y: tip), stemW)
+                if ev.beams > 0 { glyph(G.flag(min(ev.beams, 4), up: u), h.stemX - stemW / 2, tip) }
+                i += 1
+            }
+            // ties: to the same pitch in the next event, or on to the system's end; and in from its start
+            for i in lo...hi {
+                guard let h = heads[i] else { continue }
+                let ns = evs[i].notes
+                for (j, n) in ns.enumerated() {
+                    guard let a = h.at[n.midi] else { continue }
+                    let above = ns.count > 1 ? j >= ns.count / 2 : posOf(n) >= 4   // a chord's ties: the upper half over, the lower under
+                    if n.tieStart {
+                        if i < hi, let b = heads[i + 1]?.at[n.midi] { tie(a.x + head * 0.8, b.x + head * 0.2, a.y, above: above) }
+                        else if i == hi { tie(a.x + head * 0.8, right - sp * 0.3, a.y, above: above) }
+                    }
+                    if n.tieEnd && i == lo && i > 0 { tie(sys.contentLeft - sp * 0.5, a.x + head * 0.2, a.y, above: above) }
+                }
+            }
+        }
+
+        // rehearsal marks and tempo, above the top staff; the section playing marked in ink
+        for m in sys.measures where s.measures[m].first {
+            let ms = s.measures[m]
+            guard s.sections.indices.contains(ms.section) else { continue }
+            let x = sys.measureX[m - first] + (m == first ? 0 : sp * 0.4)
+            let on = playing == ms.section
+            let text = ctx.resolve(Text(s.sections[ms.section].name).font(Typeface.text(13, .semibold)).foregroundStyle(on ? c.ground : c.ink))
+            let w = text.measure(in: CGSize(width: 300, height: 40)).width
+            let box = CGRect(x: x, y: allTop - sp * 8.2, width: w + sp * 1.6, height: sp * 3.4)
+            if on { ctx.fill(Path(box), with: ink) } else { ctx.stroke(Path(box), with: ink, lineWidth: 1) }
+            ctx.draw(text, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+            let bpm = Int(s.sections[ms.section].bpm.rounded())
+            let before = m == 0 ? nil : Int(s.sections[s.measures[m - 1].section].bpm.rounded())
+            if before != bpm {
+                let tx = box.maxX + sp * 1.2
+                glyph(0xE1D5, tx, box.maxY - sp * 0.6)                       // a quarter, as a metronome mark has it
+                ctx.draw(Text("= \(bpm)").font(Typeface.text(13)).foregroundStyle(c.ink), at: CGPoint(x: tx + sp * 1.6, y: box.maxY - sp * 0.4), anchor: .bottomLeading)
+            }
+        }
     }
 }

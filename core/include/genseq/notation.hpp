@@ -69,4 +69,35 @@ constexpr int kScoreGrid = kPhraseTPQ / 4;          // the score is read to the 
 // rehearsal mark with its name, and the key, meter and tempo where they change. Parts with no notes are left out.
 std::string fullScoreMusicXML(const std::vector<ScorePart>& parts, const std::vector<ScoreSection>& sections);
 
+// The same score laid out, to be drawn (the score view on Form): what the MusicXML is written from.
+struct FullScoreNote {
+    int16_t midi = 60;
+    int8_t letter = 0, octave = 4, alter = 0;   // spelled in its measure's key
+    int8_t accidental = kNoAccidental;          // shown: −2 … 2, or none
+    bool tieStart = false, tieEnd = false, stacc = false;
+};
+struct FullScoreEvent {                         // a chord, a single note or a rest
+    int at = 0, dur = 0;
+    std::size_t measure = 0;
+    NoteType type = NoteType::Quarter;
+    uint8_t dots = 0;
+    bool rest = true, wholeRest = false;
+    std::vector<FullScoreNote> notes;           // low to high
+    int beam = -1;                              // events with the same id share a beam
+};
+struct FullScoreMeasure {
+    int start = 0, length = 0, num = 4, den = 4, fifths = 0;
+    std::size_t section = 0;
+    bool first = false;                         // the section's first
+    bool keyNew = false, timeNew = false;       // a key or time signature written here
+};
+struct FullScoreStaff { bool bass = false; std::vector<FullScoreEvent> events; };
+struct FullScorePart { std::string name; std::vector<FullScoreStaff> staves; };   // one staff, or a grand staff (upper first)
+struct FullScore { std::vector<FullScoreMeasure> measures; std::vector<FullScorePart> parts; std::vector<ScoreSection> sections; };
+FullScore layoutFullScore(const std::vector<ScorePart>& parts, const std::vector<ScoreSection>& sections);
+// The layout as JSON, for the app: {"sections":[{"name","bpm"}], "measures":[[start,length,num,den,fifths,section,
+// first,keyNew,timeNew]], "parts":[{"name","staves":[{"bass","events":[[at,dur,measure,type,dots,rest,wholeRest,
+// beam,[[midi,letter,octave,alter,accidental,tieStart,tieEnd,stacc]…]]…]}]}]} (booleans as 0/1).
+std::string fullScoreJSON(const FullScore& score);
+
 } // namespace genseq

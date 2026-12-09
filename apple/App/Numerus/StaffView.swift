@@ -33,8 +33,8 @@ final class Bravura {
     }
 }
 
-/// SMuFL code points.
-private enum G {
+/// SMuFL code points (here and the score on Form).
+enum G {
     static let gClef: UInt16 = 0xE050, fClef: UInt16 = 0xE062
     static let whole: UInt16 = 0xE0A2, half: UInt16 = 0xE0A3, black: UInt16 = 0xE0A4
     static let flat: UInt16 = 0xE260, natural: UInt16 = 0xE261, sharp: UInt16 = 0xE262, dsharp: UInt16 = 0xE263, dflat: UInt16 = 0xE264

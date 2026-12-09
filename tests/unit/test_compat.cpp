@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include "genseq/host_c.h"
+#include "genseq/json.hpp"
 #include "test.hpp"
 
 namespace {
@@ -333,13 +334,13 @@ std::size_t count(const std::string& s, const std::string& what) {
     for (std::size_t i = s.find(what); i != std::string::npos; i = s.find(what, i + what.size())) ++n;
     return n;
 }
-std::string scoreOf(const std::vector<std::string>& tapes, const std::vector<const char*>& names, const std::vector<int>& bars) {
+std::string scoreOf(const std::vector<std::string>& tapes, const std::vector<const char*>& names, const std::vector<int>& bars, bool layout = false) {
     std::vector<const char*> t;
     for (const auto& s : tapes) t.push_back(s.c_str());
     const int channels[] = {1, 2, 3, 4, 15};
     const char* parts[] = {"Melody", "Chords", "Ostinato", "Phase", "Pulse"};
     char err[256] = {0};
-    char* x = gs_render_score(t.data(), names.data(), bars.data(), static_cast<int>(t.size()), channels, parts, 5, err, sizeof err);
+    char* x = (layout ? gs_render_score_layout : gs_render_score)(t.data(), names.data(), bars.data(), static_cast<int>(t.size()), channels, parts, 5, err, sizeof err);
     if (!x) { std::printf("  gs_render_score: %s\n", err); return {}; }
     std::string s(x);
     gs_free(x);
@@ -425,4 +426,42 @@ TEST_CASE("full score: a section in another key and meter is marked where it cha
     CHECK_EQ(count(s, "<time><beats>3</beats>"), parts);
     CHECK_EQ(count(s, "<per-minute>"), std::size_t{3});             // 80, 120, 80: on the top part
     CHECK(s.find("<per-minute>120</per-minute>") != std::string::npos);
+}
+
+TEST_CASE("full score, laid out to be drawn: the same score the MusicXML writes") {
+    std::vector<std::string> tapes;
+    for (int k = 1; k <= 4; ++k) tapes.push_back(readTape("10-sections-" + std::to_string(k)));
+    const std::string xml = scoreOf(tapes, {"A", "B", "C", "A"}, {8, 8, 8, 8});
+    const std::string js = scoreOf(tapes, {"A", "B", "C", "A"}, {8, 8, 8, 8}, true);
+    REQUIRE(!xml.empty());
+    REQUIRE(!js.empty());
+    genseq::Json j;
+    std::string why;
+    REQUIRE(genseq::Json::parse(js, j, &why));
+    CHECK_EQ(j.get("sections")->size(), std::size_t{4});
+    CHECK((*j.get("sections"))[2].get("name")->asString() == "C");
+    const genseq::Json& ms = *j.get("measures");
+    const genseq::Json& parts = *j.get("parts");
+    CHECK_EQ(ms.size(), std::size_t{32});
+    CHECK_EQ(parts.size(), count(xml, "<score-part "));
+    CHECK_EQ(parts.size() * ms.size(), count(xml, "<measure "));
+    CHECK_EQ(ms[0][7].asInt(), 1);                                      // the key and time written at the start
+    CHECK_EQ(ms[0][8].asInt(), 1);
+    CHECK_EQ(ms[8][6].asInt(), 1);                                      // B's first bar
+    CHECK_EQ(ms[8][5].asInt(), 1);
+    std::size_t notes = 0, ties = 0, stacc = 0, chords = 0, staves = 0;
+    for (const auto& p : parts.items())
+        for (const auto& st : p.get("staves")->items()) {
+            ++staves;
+            for (const auto& ev : st.get("events")->items()) {
+                const auto& ns = ev[8];
+                if (ns.size() > 1) chords += ns.size() - 1;
+                for (const auto& n : ns.items()) { ++notes; ties += static_cast<std::size_t>(n[5].asInt()); stacc += static_cast<std::size_t>(n[7].asInt() != 0); }
+            }
+        }
+    CHECK_EQ(notes, count(xml, "<pitch>"));                             // every note the file writes, here too
+    CHECK_EQ(chords, count(xml, "<chord/>"));
+    CHECK_EQ(ties, count(xml, "<tie type=\"start\"/>"));
+    CHECK_EQ(stacc, count(xml, "<staccato/>"));
+    CHECK(staves >= parts.size());
 }

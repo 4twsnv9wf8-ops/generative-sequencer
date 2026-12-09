@@ -1752,8 +1752,43 @@ final class ComposeModel: ObservableObject {
     /// arrangement as set, with no form), as the engine plays each from its start, written as one MusicXML file.
     /// Only while stopped: each section is set in turn to give its material, then the piece is put back as it was.
     func fullScore(_ seq: Sequencer) -> Result<URL, SceneError> {
-        guard !seq.state.playing else { return .failure(SceneError(message: "Stop first: the score is written from each section's start")) }
+        guard let (sections, parts) = scoreMaterial(seq) else { return .failure(SceneError(message: "Stop first: the score is written from each section's start")) }
+        switch Score.fullScore(sections: sections, parts: parts) {
+        case .failure(let e): return .failure(e)
+        case .success(let xml):
+            let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateTimeSeparator(.space))
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("full score", isDirectory: true)
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let name = (piece ?? "Numerus").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            let f = dir.appendingPathComponent("\(name) \(stamp) full score.musicxml")
+            do { try xml.write(to: f, atomically: true, encoding: .utf8) } catch { return .failure(SceneError(message: "Not written: \(error.localizedDescription)")) }
+            return .success(f)
+        }
+    }
+
+    // the score view on Form (docs/FORM.md, "The score on Form"): the same score, drawn
+    @Published private(set) var score: FullScore?
+    @Published private(set) var scoreNote = ""
+    private var scoreOf: [Section]?                                     // the form the score was written from
+    /// Whether the score drawn is the form as it stands.
+    var scoreCurrent: Bool { score != nil && scoreOf == form }
+    /// The score written again from the form as it stands (only while stopped; while playing, the last one stays).
+    func refreshScore(_ seq: Sequencer) {
+        guard !form.isEmpty, !scoreCurrent, let (sections, parts) = scoreMaterial(seq) else { return }
+        switch Score.fullScoreLayout(sections: sections, parts: parts) {
+        case .success(let s): score = s; scoreOf = form; scoreNote = ""
+        case .failure(let e): scoreNote = e.message
+        }
+    }
+
+    /// Each section's material for the score: what it gives the engine from its start (its tape), its bars, and a
+    /// name for each channel heard. Only while stopped: each section is set in turn, then the piece is put back as
+    /// it was, undo histories included.
+    private func scoreMaterial(_ seq: Sequencer) -> (sections: [(name: String, tape: String, bars: Int)], parts: [(channel: Int, name: String)])? {
+        guard !seq.state.playing else { return nil }
         let back = snapshot(), was = sectionPlaying, tempo = seq.state.bpm
+        let lanesBack = lanes, undoBack = progressionUndo, barBack = sectionBar
         var sections: [(name: String, tape: String, bars: Int)] = []
         var parts: [(channel: Int, name: String)] = []
         func take(_ name: String, bars: Int, tempo t: Double) {
@@ -1777,24 +1812,15 @@ final class ComposeModel: ObservableObject {
                 take(form[k].name, bars: form[k].bars > 0 ? form[k].bars : 8, tempo: form[k].saved.tempo ?? tempo)
             }
             apply(back, keepForm: true)                       // the piece as it was before
-            sectionPlaying = was; sectionGoing = nil
+            lanes = lanesBack                                 // with every lane's whole history, and the chords' undo
+            progressionUndo = undoBack
+            sectionPlaying = was; sectionGoing = nil; sectionBar = barBack
             _ = seq.load(json: ensembleJSON())
             restore(seq)
             seq.setTempo(tempo)
         }
         parts.sort { $0.channel < $1.channel }
-        switch Score.fullScore(sections: sections, parts: parts) {
-        case .failure(let e): return .failure(e)
-        case .success(let xml):
-            let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateTimeSeparator(.space))
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("full score", isDirectory: true)
-            try? FileManager.default.removeItem(at: dir)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let name = (piece ?? "Numerus").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-            let f = dir.appendingPathComponent("\(name) \(stamp) full score.musicxml")
-            do { try xml.write(to: f, atomically: true, encoding: .utf8) } catch { return .failure(SceneError(message: "Not written: \(error.localizedDescription)")) }
-            return .success(f)
-        }
+        return (sections, parts)
     }
     /// Recording what the ensemble plays: from the next bar line until stopped.
     func record(_ seq: Sequencer) {
@@ -2143,10 +2169,12 @@ extension ComposeModel {
         }
     }
     /// From the first section, playing.
-    func playForm(_ seq: Sequencer) {
-        guard !form.isEmpty else { return }
+    func playForm(_ seq: Sequencer) { playForm(from: 0, seq) }
+    /// The form played from section `k`'s start (from the score on Form: a bar tapped plays its section).
+    func playForm(from k: Int, _ seq: Sequencer) {
+        guard form.indices.contains(k) else { return }
         if seq.state.playing { seq.stop() }
-        goToSection(0, seq)
+        goToSection(k, seq)
         seq.play()
     }
     func nextSection(_ seq: Sequencer) {

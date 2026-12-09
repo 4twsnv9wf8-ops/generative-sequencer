@@ -925,6 +925,22 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["chords.chord.2"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["chords.chord.3"].firstMatch.exists, "after the full score, B is not as it was")
         XCTAssertTrue(app.buttons["chords.owner.own"].firstMatch.isSelected)
+        // the score on Form: every section, drawn; a bar tapped plays from its section; B still as it was
+        tap("Form")
+        app.buttons["form.view.score"].firstMatch.tap()
+        let system = app.descendants(matching: .any)["score.system.0"].firstMatch
+        XCTAssertTrue(system.waitForExistence(timeout: 10), "no score on Form: \(app.staticTexts["form.score.state"].firstMatch.label)")
+        XCTAssertTrue(system.label.hasPrefix("Bars 1 to"), system.label)
+        sleep(1)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-form-score.png"))
+        system.tap()
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused: \(app.staticTexts["compose.error"].firstMatch.label)")
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-form-score-playing.png"))
+        tap("Stop")
+        app.buttons["form.view.sections"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["form.chords.1"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["form.chords.1"].firstMatch.label, "its own chords (3)")
     }
 
     func testSatieMarkov() {

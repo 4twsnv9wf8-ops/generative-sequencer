@@ -129,10 +129,32 @@ Limits:
 - What is set live while playing (direction movements, a line changed mid-section, a keyboard) is not in it; for a
   performance as it happened, record it and use Export on Perform.
 - Within the sixteenth grid, timing that drifts (phase, humanised onsets) is rounded.
-- A lane's undo history is kept to its last 16 steps, as when the piece is saved; a chord edit cannot be undone
-  across it.
+
+Undo histories (lanes and chords) and the section's bar survive it.
 
 Tests: `tests/unit/test_compat.cpp` ("full score: …", from the kept Sections and Chords pieces' tapes: every
 heard note struck, ties paired, key, meter and tempo changes marked); `testSectionChords` (written while stopped,
 not while playing, offered to share, the arrangement as it was afterwards). The output validates against the
 MusicXML 4.0 schema.
+
+## The score on Form
+
+**Sections | Score** at the top of Form, once there is a section. Score shows the same full score, drawn in the
+app: systems of whole bars across the page, each with every part's staves (a grand staff where the full score has
+one), the bar number at each system, a boxed rehearsal mark at each section's first bar, the tempo where it changes,
+the clef and key at each system and the time and key where they change. Read only.
+
+- One layout, two writers: the core lays the score out once (`layoutFullScore`) and writes it either as MusicXML or
+  as JSON for the app (`gs_render_score_layout`); a core test checks the two say the same thing.
+- In a bar, every staff shares one column per moment, so what sounds together lines up. Columns widen with the
+  time to the next onset (by its square root) and for accidentals and dots; systems are packed greedily and
+  justified; the last is not stretched far.
+- Tap a bar: the form plays from the start of that bar's section (as choosing the section and pressing Play). While
+  playing, that section's mark is filled in ink.
+- It is made while stopped, as the full score is: on opening Score, when the form changes, and when playing stops.
+  Changed while playing, it is shown faded with "Stop to bring it up to date".
+- The same limits as the full score: each section from its own start, transitions not drawn, live moves not in it.
+
+Tests: `test_compat.cpp` ("full score, laid out to be drawn: …": measures, parts, notes, chords, ties and staccato
+against the MusicXML); `testSectionChords` (Score shows the systems with their bars and sections, a tap plays, the
+sections are as they were after).

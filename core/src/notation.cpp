@@ -271,6 +271,15 @@ std::string escaped(const std::string& in) {
     }
     return o;
 }
+std::string jsonEscaped(const std::string& in) {
+    std::string o;
+    for (char ch : in) {
+        if (ch == '"' || ch == '\\') { o += '\\'; o += ch; }
+        else if (static_cast<unsigned char>(ch) < 0x20) add(o, "\\u%04x", static_cast<unsigned>(static_cast<unsigned char>(ch)));
+        else o += ch;
+    }
+    return o;
+}
 } // namespace
 
 int keyFifths(const NotationKey& key) {
@@ -550,17 +559,9 @@ namespace {
 // What sounds on a staff between two moments: its pitches, and for each whether it is struck there (else held on
 // from before) and whether it was played short (staccato).
 struct Seg { int at = 0, end = 0; std::vector<int16_t> pitches; std::vector<bool> struck, stacc; };
-struct CNote { int16_t midi = 60; int8_t letter = 0, octave = 4, alter = 0; int8_t accidental = kNoAccidental; bool tieStart = false, tieEnd = false, stacc = false; };
-struct CEvent {
-    int at = 0, dur = 0;
-    std::size_t measure = 0;
-    NoteType type = NoteType::Quarter;
-    uint8_t dots = 0;
-    bool rest = true, wholeRest = false;
-    std::vector<CNote> notes;
-    int beam = -1;
-};
-struct SMeasure { int start = 0, length = 0, num = 4, den = 4, fifths = 0; std::size_t section = 0; bool first = false; };
+using CNote = FullScoreNote;
+using CEvent = FullScoreEvent;
+using SMeasure = FullScoreMeasure;
 
 bool sameMode(const NotationKey& a, const NotationKey& b) {
     const char* x = modeOf(a); const char* y = modeOf(b);
@@ -759,9 +760,11 @@ void writeEvents(std::string& x, const std::vector<CEvent>& evs, std::size_t& e,
 }
 }  // namespace
 
-std::string fullScoreMusicXML(const std::vector<ScorePart>& parts, const std::vector<ScoreSection>& sections) {
+FullScore layoutFullScore(const std::vector<ScorePart>& parts, const std::vector<ScoreSection>& sections) {
+    FullScore out;
+    out.sections = sections;
     // the measures: each section's bars in its own meter and key
-    std::vector<SMeasure> ms;
+    std::vector<SMeasure>& ms = out.measures;
     for (std::size_t si = 0; si < sections.size(); ++si) {
         const ScoreSection& sec = sections[si];
         const int bar = std::max(2 * kScoreGrid, sec.bar / kScoreGrid * kScoreGrid);
@@ -776,11 +779,67 @@ std::string fullScoreMusicXML(const std::vector<ScorePart>& parts, const std::ve
             ms.push_back(m);
         }
     }
-    if (ms.empty()) return {};
+    if (ms.empty()) return out;
+    for (std::size_t mi = 0; mi < ms.size(); ++mi) {
+        SMeasure& m = ms[mi];
+        const SMeasure* pm = mi ? &ms[mi - 1] : nullptr;
+        m.keyNew = !pm || pm->fifths != m.fifths || (m.first && pm->section != m.section && !sameMode(sections[m.section].key, sections[pm->section].key));
+        m.timeNew = !pm || pm->num != m.num || pm->den != m.den;
+    }
     const int total = ms.back().start + ms.back().length;
+    for (const auto& part : parts) {
+        if (part.notes.empty()) continue;
+        int lo = 127, hi = 0; long sum = 0;
+        for (const auto& n : part.notes) { lo = std::min<int>(lo, n.midi); hi = std::max<int>(hi, n.midi); sum += n.midi; }
+        const int avg = static_cast<int>(sum / static_cast<long>(part.notes.size()));
+        const bool grand = hi - lo > 24 && lo < 55 && hi > 67;              // wide across both clefs: a grand staff
+        std::vector<ScoreNote> upper, lower;
+        for (const auto& n : part.notes) ((grand && n.midi < 60) ? lower : upper).push_back(n);
+        FullScorePart fp;
+        fp.name = part.name;
+        fp.staves.push_back({!grand && avg < 55, staffEvents(segmentsOf(upper, total), ms)});
+        if (grand) fp.staves.push_back({true, staffEvents(segmentsOf(lower, total), ms)});
+        out.parts.push_back(std::move(fp));
+    }
+    return out;
+}
 
-    std::vector<const ScorePart*> heard;
-    for (const auto& p : parts) if (!p.notes.empty()) heard.push_back(&p);
+std::string fullScoreJSON(const FullScore& s) {
+    std::string x = "{\"sections\":[";
+    for (std::size_t i = 0; i < s.sections.size(); ++i)
+        add(x, "%s{\"name\":\"%s\",\"bpm\":%.3f}", i ? "," : "", jsonEscaped(s.sections[i].name).c_str(), s.sections[i].bpm);
+    x += "],\"measures\":[";
+    for (std::size_t i = 0; i < s.measures.size(); ++i) {
+        const SMeasure& m = s.measures[i];
+        add(x, "%s[%d,%d,%d,%d,%d,%zu,%d,%d,%d]", i ? "," : "", m.start, m.length, m.num, m.den, m.fifths, m.section, m.first, m.keyNew, m.timeNew);
+    }
+    x += "],\"parts\":[";
+    for (std::size_t p = 0; p < s.parts.size(); ++p) {
+        add(x, "%s{\"name\":\"%s\",\"staves\":[", p ? "," : "", jsonEscaped(s.parts[p].name).c_str());
+        for (std::size_t t = 0; t < s.parts[p].staves.size(); ++t) {
+            const FullScoreStaff& st = s.parts[p].staves[t];
+            add(x, "%s{\"bass\":%d,\"events\":[", t ? "," : "", st.bass);
+            for (std::size_t e = 0; e < st.events.size(); ++e) {
+                const CEvent& ev = st.events[e];
+                add(x, "%s[%d,%d,%zu,%d,%d,%d,%d,%d,[", e ? "," : "", ev.at, ev.dur, ev.measure, static_cast<int>(ev.type), ev.dots, ev.rest, ev.wholeRest, ev.beam);
+                for (std::size_t k = 0; k < ev.notes.size(); ++k) {
+                    const CNote& n = ev.notes[k];
+                    add(x, "%s[%d,%d,%d,%d,%d,%d,%d,%d]", k ? "," : "", n.midi, n.letter, n.octave, n.alter, n.accidental, n.tieStart, n.tieEnd, n.stacc);
+                }
+                x += "]]";
+            }
+            x += "]}";
+        }
+        x += "]}";
+    }
+    x += "]}";
+    return x;
+}
+
+std::string fullScoreMusicXML(const std::vector<ScorePart>& parts, const std::vector<ScoreSection>& sections) {
+    const FullScore score = layoutFullScore(parts, sections);
+    const std::vector<SMeasure>& ms = score.measures;
+    if (ms.empty()) return {};
     const int div = kPhraseTPQ / U;
     std::string x;
     x += "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n"
@@ -788,21 +847,17 @@ std::string fullScoreMusicXML(const std::vector<ScorePart>& parts, const std::ve
          "<score-partwise version=\"4.0\">\n"
          "  <identification><encoding><software>Numerus</software></encoding></identification>\n"
          "  <part-list>\n";
-    for (std::size_t i = 0; i < heard.size(); ++i)
-        add(x, "    <score-part id=\"P%zu\"><part-name>%s</part-name></score-part>\n", i + 1, escaped(heard[i]->name).c_str());
+    for (std::size_t i = 0; i < score.parts.size(); ++i)
+        add(x, "    <score-part id=\"P%zu\"><part-name>%s</part-name></score-part>\n", i + 1, escaped(score.parts[i].name).c_str());
     x += "  </part-list>\n";
 
-    for (std::size_t pi = 0; pi < heard.size(); ++pi) {
-        const ScorePart& part = *heard[pi];
-        int lo = 127, hi = 0; long sum = 0;
-        for (const auto& n : part.notes) { lo = std::min<int>(lo, n.midi); hi = std::max<int>(hi, n.midi); sum += n.midi; }
-        const int avg = static_cast<int>(sum / static_cast<long>(part.notes.size()));
-        const int staves = hi - lo > 24 && lo < 55 && hi > 67 ? 2 : 1;      // wide across both clefs: a grand staff
-        std::vector<ScoreNote> upper, lower;
-        for (const auto& n : part.notes) ((staves == 2 && n.midi < 60) ? lower : upper).push_back(n);
-        const std::vector<CEvent> e1 = staffEvents(segmentsOf(upper, total), ms);
-        const std::vector<CEvent> e2 = staves == 2 ? staffEvents(segmentsOf(lower, total), ms) : std::vector<CEvent>{};
-        const bool bass = staves == 1 && avg < 55;
+    for (std::size_t pi = 0; pi < score.parts.size(); ++pi) {
+        const FullScorePart& part = score.parts[pi];
+        const int staves = static_cast<int>(part.staves.size());
+        const std::vector<CEvent>& e1 = part.staves[0].events;
+        static const std::vector<CEvent> none;
+        const std::vector<CEvent>& e2 = staves == 2 ? part.staves[1].events : none;
+        const bool bass = staves == 1 && part.staves[0].bass;
         add(x, "  <part id=\"P%zu\">\n", pi + 1);
         std::size_t i1 = 0, i2 = 0;
         for (std::size_t mi = 0; mi < ms.size(); ++mi) {
@@ -810,8 +865,7 @@ std::string fullScoreMusicXML(const std::vector<ScorePart>& parts, const std::ve
             const SMeasure* pm = mi ? &ms[mi - 1] : nullptr;
             const ScoreSection& sec = sections[m.section];
             add(x, "    <measure number=\"%zu\">\n", mi + 1);
-            const bool keyNew = !pm || pm->fifths != m.fifths || (m.first && pm->section != m.section && !sameMode(sec.key, sections[pm->section].key));
-            const bool timeNew = !pm || pm->num != m.num || pm->den != m.den;
+            const bool keyNew = m.keyNew, timeNew = m.timeNew;
             if (keyNew || timeNew) {
                 x += "      <attributes>";
                 if (!pm) add(x, "<divisions>%d</divisions>", div);

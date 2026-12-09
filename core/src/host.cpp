@@ -1626,8 +1626,8 @@ int gs_host_tape(gs_host* h, const char* line, char* err, int err_len) {
     return report(ok, why, err, err_len);
 }
 
-char* gs_render_score(const char* const* tapes, const char* const* section_names, const int* bars, int n_sections,
-                      const int* channels, const char* const* part_names, int n_parts, char* err, int err_len) {
+static char* renderScore(const char* const* tapes, const char* const* section_names, const int* bars, int n_sections,
+                         const int* channels, const char* const* part_names, int n_parts, char* err, int err_len, bool layout) {
     using namespace genseq;
     if (!tapes || n_sections <= 0) { report(false, "no sections", err, err_len); return nullptr; }
     std::vector<ScorePart> parts(static_cast<std::size_t>(std::max(0, n_parts)));
@@ -1700,10 +1700,20 @@ char* gs_render_score(const char* const* tapes, const char* const* section_names
         sections.push_back(sec);
         start += length;
     }
-    const std::string x = fullScoreMusicXML(parts, sections);
+    const std::string x = layout ? fullScoreJSON(layoutFullScore(parts, sections)) : fullScoreMusicXML(parts, sections);
     if (x.empty()) { report(false, "nothing to write", err, err_len); return nullptr; }
     char* r = static_cast<char*>(std::malloc(x.size() + 1));
     if (!r) return nullptr;
     std::memcpy(r, x.c_str(), x.size() + 1);
     return r;
+}
+
+char* gs_render_score(const char* const* tapes, const char* const* section_names, const int* bars, int n_sections,
+                      const int* channels, const char* const* part_names, int n_parts, char* err, int err_len) {
+    return renderScore(tapes, section_names, bars, n_sections, channels, part_names, n_parts, err, err_len, false);
+}
+
+char* gs_render_score_layout(const char* const* tapes, const char* const* section_names, const int* bars, int n_sections,
+                             const int* channels, const char* const* part_names, int n_parts, char* err, int err_len) {
+    return renderScore(tapes, section_names, bars, n_sections, channels, part_names, n_parts, err, err_len, true);
 }

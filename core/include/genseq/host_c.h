@@ -316,6 +316,9 @@ int gs_host_tape(gs_host* h, const char* line, char* err, int err_len);
    tempo it plays in. Returns MusicXML to free with gs_free; NULL with the reason in err. */
 char* gs_render_score(const char* const* tapes, const char* const* section_names, const int* bars, int n_sections,
                       const int* channels, const char* const* part_names, int n_parts, char* err, int err_len);
+/* The same score laid out to be drawn (the score view on Form), as JSON (notation.hpp, fullScoreJSON). */
+char* gs_render_score_layout(const char* const* tapes, const char* const* section_names, const int* bars, int n_sections,
+                             const int* channels, const char* const* part_names, int n_parts, char* err, int err_len);
 /* Harmonize (harmonize.hpp): a reading of the melody in the scale (an index), in a style (0 plain, 1 modal, 2 rich,
    3 pedal; + 16 veiled: no tonic confirmed at the ends, seconds for thirds) and texture (0 held, 1 pulsed), a chord every slot_len ticks; seed 0 the plainest, others other readings.
    The chords come back as three phrases below the melody. 0 if the melody is empty. */

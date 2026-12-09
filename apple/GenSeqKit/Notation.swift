@@ -110,6 +110,20 @@ public enum Score {
     /// `Sequencer.tape`) played offline from its start for its bars, every part on its channel, as one MusicXML file.
     /// `parts`: a name for each MIDI channel heard (1–16). A failure carries the engine's reason.
     public static func fullScore(sections: [(name: String, tape: String, bars: Int)], parts: [(channel: Int, name: String)]) -> Result<String, SceneError> {
+        render(sections, parts, gs_render_score)
+    }
+    /// The same score laid out, to be drawn (the score view on Form).
+    public static func fullScoreLayout(sections: [(name: String, tape: String, bars: Int)], parts: [(channel: Int, name: String)]) -> Result<FullScore, SceneError> {
+        switch render(sections, parts, gs_render_score_layout) {
+        case .failure(let e): return .failure(e)
+        case .success(let json):
+            guard let s = FullScore(json: json) else { return .failure(SceneError(message: "the score did not read")) }
+            return .success(s)
+        }
+    }
+    private typealias Renderer = (UnsafePointer<UnsafePointer<CChar>?>?, UnsafePointer<UnsafePointer<CChar>?>?, UnsafePointer<Int32>?, Int32,
+                                  UnsafePointer<Int32>?, UnsafePointer<UnsafePointer<CChar>?>?, Int32, UnsafeMutablePointer<CChar>?, Int32) -> UnsafeMutablePointer<CChar>?
+    private static func render(_ sections: [(name: String, tape: String, bars: Int)], _ parts: [(channel: Int, name: String)], _ f: Renderer) -> Result<String, SceneError> {
         let tapes = sections.map { strdup($0.tape) }, names = sections.map { strdup($0.name) }, pnames = parts.map { strdup($0.name) }
         defer { (tapes + names + pnames).forEach { free($0) } }
         let bars = sections.map { Int32($0.bars) }, chans = parts.map { Int32($0.channel) }
@@ -117,10 +131,70 @@ public enum Score {
         let n: [UnsafePointer<CChar>?] = names.map { $0.map { UnsafePointer($0) } }
         let p: [UnsafePointer<CChar>?] = pnames.map { $0.map { UnsafePointer($0) } }
         var err = [CChar](repeating: 0, count: 512)
-        guard let out = gs_render_score(t, n, bars, Int32(sections.count), chans, p, Int32(parts.count), &err, Int32(err.count)) else {
+        guard let out = f(t, n, bars, Int32(sections.count), chans, p, Int32(parts.count), &err, Int32(err.count)) else {
             return .failure(SceneError(message: String(cString: err)))
         }
         defer { gs_free(out) }
         return .success(String(cString: out))
+    }
+}
+
+/// The full score laid out (core notation.hpp, FullScore): measures through every section, and each part's staves
+/// with chords, ties, beams and spelled pitches, aligned bar for bar. A reading for drawing; times in ticks.
+public struct FullScore: Equatable, Sendable {
+    public struct Section: Equatable, Sendable { public var name: String, bpm: Double }
+    public struct Measure: Equatable, Sendable {
+        public var start: Int, length: Int, num: Int, den: Int, fifths: Int, section: Int
+        public var first: Bool, keyNew: Bool, timeNew: Bool
+    }
+    public struct Note: Equatable, Sendable {
+        public var midi: Int, letter: Int, octave: Int, alter: Int
+        public var accidental: Int?                 // shown: −2 … 2
+        public var tieStart: Bool, tieEnd: Bool, staccato: Bool
+        /// Diatonic steps from C4.
+        public var step: Int { octave * 7 + letter - 28 }
+    }
+    public struct Event: Equatable, Sendable {
+        public var at: Int, dur: Int, measure: Int
+        public var value: Staff.Value, dots: Int
+        public var rest: Bool, wholeRest: Bool
+        public var beam: Int?
+        public var notes: [Note]                    // low to high
+        public var beams: Int { max(0, value.rawValue - 2) }
+    }
+    public struct Part: Equatable, Sendable {
+        public var name: String
+        public var staves: [(bass: Bool, events: [Event])]
+        public static func == (a: Part, b: Part) -> Bool {
+            a.name == b.name && a.staves.count == b.staves.count && zip(a.staves, b.staves).allSatisfy { $0.bass == $1.bass && $0.events == $1.events }
+        }
+    }
+    public var sections: [Section]
+    public var measures: [Measure]
+    public var parts: [Part]
+
+    init?(json: String) {
+        guard let d = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let ss = o["sections"] as? [[String: Any]], let ms = o["measures"] as? [[Int]], let ps = o["parts"] as? [[String: Any]] else { return nil }
+        sections = ss.map { Section(name: $0["name"] as? String ?? "", bpm: ($0["bpm"] as? NSNumber)?.doubleValue ?? 80) }
+        measures = ms.compactMap { m in
+            m.count >= 9 ? Measure(start: m[0], length: m[1], num: m[2], den: m[3], fifths: m[4], section: m[5], first: m[6] != 0, keyNew: m[7] != 0, timeNew: m[8] != 0) : nil
+        }
+        parts = ps.map { p in
+            let staves = (p["staves"] as? [[String: Any]] ?? []).map { st -> (bass: Bool, events: [Event]) in
+                let evs = (st["events"] as? [[Any]] ?? []).compactMap { e -> Event? in
+                    guard e.count >= 9 else { return nil }
+                    let i = { (k: Int) in (e[k] as? NSNumber)?.intValue ?? 0 }
+                    let notes = (e[8] as? [[Int]] ?? []).compactMap { n -> Note? in
+                        n.count >= 8 ? Note(midi: n[0], letter: n[1], octave: n[2], alter: n[3], accidental: n[4] == 99 ? nil : n[4],
+                                            tieStart: n[5] != 0, tieEnd: n[6] != 0, staccato: n[7] != 0) : nil
+                    }
+                    return Event(at: i(0), dur: i(1), measure: i(2), value: Staff.Value(rawValue: i(3)) ?? .quarter, dots: i(4),
+                                 rest: i(5) != 0, wholeRest: i(6) != 0, beam: i(7) < 0 ? nil : i(7), notes: notes)
+                }
+                return ((st["bass"] as? NSNumber)?.intValue ?? 0 != 0, evs)
+            }
+            return Part(name: p["name"] as? String ?? "", staves: staves)
+        }
     }
 }
