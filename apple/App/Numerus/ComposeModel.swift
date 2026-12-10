@@ -250,6 +250,8 @@ final class ComposeModel: ObservableObject {
     func ensembleJSON() -> String {
         var lines: [Int: Phrase] = [:]
         for p in players where p.technique == .satie || (p.technique == .markov && !p.fromKeys) { lines[p.id] = written(p.source) }
+        for p in players where p.technique == .pulse && p.layers.contains(where: { $0.pitches == 1 }) { lines[p.id] = written(p.source) }
+        for p in players where p.technique == .drift && p.elements.contains(where: { $0.kind > 0 }) { lines[p.id] = driftLine }
         if let b = bridge {                                                  // Suspend: a held drone in the next section's key
             let ch = players.first(where: { $0.technique == .melody })?.channel ?? 1
             let drone: [String: Any] = ["id": "bridge", "name": "Bridge", "engine": "drone", "port": 0, "channel": ch, "register": "A2",
@@ -610,6 +612,12 @@ final class ComposeModel: ObservableObject {
             case .pulse where f.layers.contains { $0.pitches == 1 }: satieAgain = true   // a layer sounding the line, likewise
             default: break
             }
+        }
+        // a Drift sounding the line: written again; its elements whose phrase is unchanged are written the same, and
+        // play on untouched
+        if id == (players.first { $0.technique == .melody }?.id ?? 0),
+           players.contains(where: { $0.technique == .drift && !goingOn.contains($0.id) && $0.elements.contains { $0.kind > 0 } }) {
+            satieAgain = true
         }
         if satieAgain && !rebuilding {
             satieAgain = false
@@ -1885,7 +1893,7 @@ final class ComposeModel: ObservableObject {
             }
         }
         if current {
-            let longest = players.filter { $0.technique == .drift }.flatMap(\.elements).map { Drift.valid($0).period }.max() ?? 0
+            let longest = players.filter { $0.technique == .drift }.flatMap(driftPlayed).map(\.e.period).max() ?? 0
             let bpb = max(1, seq.state.beatsPerBar) * Drift.stepsPerBeat
             take(sectionPlaying.flatMap { form.indices.contains($0) ? form[$0].name : nil } ?? arrangement ?? piece ?? "Arrangement",
                  bars: min(64, max(8, (longest + bpb - 1) / bpb)), tempo: tempo)
@@ -2893,12 +2901,24 @@ extension ComposeModel {
         driftEntry = p.elements; driftUndo = []; driftLands = [:]
         driftOpen = id
     }
+    /// The line a Drift's phrase elements sound: the melody's, as written on Line (and moved on the Territory).
+    var driftLine: Phrase? { written(players.first { $0.technique == .melody }?.id ?? 0) }
+    /// Each element as it plays with the line as it is (Drift.Played).
+    func driftPlayed(_ p: Player) -> [Drift.Played] { p.elements.map { Drift.played($0, line: driftLine, beats: beatsPerBar) } }
+    /// An element made playable, as kept: the period chosen (a phrase element plays a longer one if its phrase would
+    /// not fit, and goes back to the chosen one if the line shortens), the length it sounds as notes kept for when it
+    /// sounds notes again, its place where it plays.
+    func driftValid(_ e: DriftElement) -> DriftElement {
+        var x = Drift.valid(e)
+        if e.kind > 0 { x.offset = Drift.played(e, line: driftLine, beats: beatsPerBar).e.offset }
+        return x
+    }
     /// An edit from the orbits: written at the next bar line, and one Undo; the elements changed show as pending.
     func driftEdit(_ seq: Sequencer, _ f: (inout [DriftElement]) -> Void) {
         guard let id = driftOpen, let p = player(id) else { return }
         var x = p.elements
         f(&x)
-        x = x.map(Drift.valid)
+        x = x.map(driftValid)
         guard x != p.elements else { return }
         driftUndo.append(p.elements)
         if seq.state.playing {

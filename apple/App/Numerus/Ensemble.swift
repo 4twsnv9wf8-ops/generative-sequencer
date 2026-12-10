@@ -23,7 +23,7 @@ enum Technique: Int, CaseIterable, Codable {
          "Learns its source’s manner; plays a line of its own.",
          "Reich: a steady pulse in up to three breathing layers.",
          "Your chords, voice-led: the progression written on Line.",
-         "Eno: notes and chords that return, each at its own unequal period."][rawValue]
+         "Eno: notes, chords or your line that return, each at its own unequal period."][rawValue]
     }
     /// Players that play a phrase the app hands them (the others are made by the engine from their source).
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
@@ -231,7 +231,7 @@ enum EnsembleScene {
                 lines[k] = q
             }
         }
-        for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id], timeline: timeline) }
+        for p in players where p.technique != .melody { voices += self.voices(p, players, others[p.id] ?? [], line: lines[p.id], timeline: timeline, beats: beats) }
         voices += extra
         let silent = Set(players.filter(\.muted).flatMap(\.voiceIds))       // muted from the first note, not once set live
         for i in voices.indices {
@@ -398,7 +398,7 @@ enum EnsembleScene {
         return v
     }
 
-    private static func voices(_ p: Player, _ all: [Player], _ others: [String] = [], line: Phrase? = nil, timeline: Bool = false) -> [[String: Any]] {
+    private static func voices(_ p: Player, _ all: [Player], _ others: [String] = [], line: Phrase? = nil, timeline: Bool = false, beats: Int = 4) -> [[String: Any]] {
         let src = all.first { $0.id == p.source }?.voiceIds.first ?? "phrase"
         let ch = p.writtenChannel
         switch p.technique {
@@ -436,7 +436,7 @@ enum EnsembleScene {
         case .second: return [steps("p\(p.id)", p.name, ch, "A3", ["A1", "A5"], degree: -7)]
         case .satie: return [satie(p, ch, line)]
         case .pulse: return p.layers.indices.map { Pulse.voice(p, $0, ch, line: line) }
-        case .drift: return p.elements.indices.map { Drift.voice(p, $0, ch) }
+        case .drift: return p.elements.indices.map { Drift.voice(p, $0, ch, line: line, beats: beats) }
         case .chords:
             // the timeline's chords voiced with voice leading; Another voicing moves the range it starts from
             let shift = [0, 4, -3, 7, -5][((p.chTurn ?? 0) % 5 + 5) % 5]
@@ -624,9 +624,9 @@ enum Pulse {
 }
 
 /// One element of a Drift player (docs/DRIFT.md): what it sounds (a note, an interval or a chord, as scale degrees
-/// sounded together), how often it returns (its period), how long it sounds, and where in its period it sounds.
-/// Times are in steps of a 48th note, twelve to the beat, so they follow the tempo and the ratios between periods
-/// never change.
+/// sounded together; or the line from Line, whole or some of its bars), how often it returns (its period), how long
+/// it sounds, and where in its period it sounds. Times are in steps of a 48th note, twelve to the beat, so they follow
+/// the tempo and the ratios between periods never change.
 struct DriftElement: Codable, Equatable {
     var notes: [Int] = [0]
     var period = 282
@@ -635,6 +635,20 @@ struct DriftElement: Codable, Equatable {
     var octave = 0                       // −2 … 2 from A3
     var level = 1                        // 0 soft, 1 medium, 2 loud
     var follow = 0                       // 0 the key, 1 the chord's root, 2 neither: fixed
+    var sounds: Int?                     // 0 (nil) its notes, 1 the line, 2 part of the line (bars `fromBar` … `toBar`)
+    var fromBar: Int?                    // part of the line: its first bar and last, counted from 0
+    var toBar: Int?
+    var kind: Int { min(2, max(0, sounds ?? 0)) }
+}
+
+/// What a phrase element sounds: the line (or its bars) as a motif in 48th steps, as Canon and Satie take a phrase:
+/// at each onset the highest note, held to the next unless it stops well short of it; at most 48 events.
+struct DriftFragment: Equatable {
+    struct Note: Equatable { var at: Int, len: Int, degree: Int }
+    var notes: [Note]
+    var events: [(degree: Int?, steps: Int)]
+    var length: Int                      // steps, the span's own (its silence at the end included)
+    static func == (a: Self, b: Self) -> Bool { a.notes == b.notes && a.length == b.length }
 }
 
 enum Drift {
@@ -644,6 +658,8 @@ enum Drift {
     static let stepsPerBeat = 12
     static let minPeriod = 24                     // two beats
     static let maxPeriod = 12 * 256               // 256 beats
+    static let maxEvents = 48                     // as Canon and Satie take a phrase
+    static let soundsChoices = ["Notes", "The line", "Part of the line"]
     static let follows = ["The key", "The chord’s root", "Fixed"]
     static let levels = ["Soft", "Medium", "Loud"]
     /// Periods to choose from, in beats: unequal, so they seldom meet.
@@ -656,36 +672,119 @@ enum Drift {
     ]
 
     static func voiceId(_ player: Int, _ k: Int) -> String { k == 0 ? "p\(player)" : "p\(player)d\(k)" }
-    /// An element as it can play: a period in range, a length within it, an offset that keeps the sound in it.
-    static func valid(_ e: DriftElement) -> DriftElement {
+    /// An element as it can play: a period in range, a length within it, an offset that keeps the sound in it. With
+    /// a phrase of `phrase` steps, the length is the phrase's and the period at least a beat longer.
+    static func valid(_ e: DriftElement, phrase: Int? = nil) -> DriftElement {
         var x = e
         x.period = min(maxPeriod, max(minPeriod, x.period))
-        x.length = min(x.period - 1, min(4096, max(1, x.length)))
+        if let L = phrase {
+            x.length = L
+            if x.period <= L { x.period = longer(than: L) }
+        } else {
+            x.length = min(x.period - 1, min(4096, max(1, x.length)))
+        }
         x.offset = min(x.period - x.length, max(0, x.offset))
         x.notes = Array(Set(x.notes.isEmpty ? [0] : x.notes)).sorted().prefix(8).map { $0 }
         return x
     }
-    /// Its rhythm: silence until its place, the sound, silence to the end of its period (rests in pieces the
-    /// engine takes, at most 4096 steps each).
-    static func talea(_ e: DriftElement) -> [Any] {
-        let x = valid(e)
+    /// The shortest period to choose from that is longer than a phrase by a beat at least; past them all, the phrase
+    /// and a quarter again, in whole beats.
+    static func longer(than L: Int) -> Int {
+        let steps = periods.map { Int(($0 * Double(stepsPerBeat)).rounded()) }
+        return steps.first { $0 >= L + stepsPerBeat } ?? ((L + max(stepsPerBeat, L / 4)) + stepsPerBeat - 1) / stepsPerBeat * stepsPerBeat
+    }
+    /// The bars of a line (at least one).
+    static func bars(_ line: Phrase?, beats: Int) -> Int {
+        guard let line, line.length > 0 else { return 0 }
+        let bar = max(1, beats) * Phrase.tpq
+        return (line.length + bar - 1) / bar
+    }
+    /// The bars a part of the line takes, in range for the line as it is.
+    static func span(_ e: DriftElement, bars n: Int) -> ClosedRange<Int> {
+        let a = min(max(0, e.fromBar ?? 0), max(0, n - 1))
+        let b = min(max(a, e.toBar ?? a), max(0, n - 1))
+        return a...b
+    }
+    /// What a phrase element sounds of the line: nil for an element of notes, and for one with nothing to sound
+    /// (no line yet, or no note begins in its bars).
+    static func fragment(_ e: DriftElement, line: Phrase?, beats: Int) -> DriftFragment? {
+        guard e.kind > 0, let line, line.length > 0 else { return nil }
+        let bar = max(1, beats) * Phrase.tpq
+        var start = 0, end = line.length
+        if e.kind == 2 {
+            let s = span(e, bars: bars(line, beats: beats))
+            start = s.lowerBound * bar; end = min(line.length, (s.upperBound + 1) * bar)
+        }
+        var byStart: [Int: Phrase.Note] = [:]
+        for n in line.notes where n.at >= start && n.at < end {
+            if let o = byStart[n.at], o.degree >= n.degree { continue }
+            byStart[n.at] = n
+        }
+        let starts = byStart.keys.sorted()
+        guard !starts.isEmpty else { return nil }
+        func step(_ t: Int) -> Int { Int((Double(t - start) * Double(stepsPerBeat) / Double(Phrase.tpq)).rounded()) }
+        var events: [(degree: Int?, steps: Int)] = [], notes: [DriftFragment.Note] = []
+        var at = 0
+        func put(_ d: Int?, _ steps: Int) {
+            guard steps > 0, events.count < maxEvents else { return }
+            let s = min(4096, steps)
+            if let d { notes.append(.init(at: at, len: s, degree: d)) }
+            events.append((d, s)); at += s
+        }
+        put(nil, step(starts[0]))
+        for (k, t) in starts.enumerated() {
+            let n = byStart[t]!
+            let next = k + 1 < starts.count ? starts[k + 1] : end
+            let sound = min(n.len, next - t)
+            if sound * 2 >= next - t { put(n.degree, step(next) - step(t)) }          // a note, held to the next
+            else { put(n.degree, step(t + sound) - step(t)); put(nil, step(next) - step(t + sound)) }
+        }
+        guard !notes.isEmpty else { return nil }
+        return DriftFragment(notes: notes, events: events, length: max(1, at))
+    }
+    /// An element as it plays with the line as it is: its times (a phrase element's length the phrase's, its period
+    /// lengthened if the phrase would not fit), what it sounds of the line, and whether it is silent for want of one.
+    struct Played {
+        var e: DriftElement
+        var fragment: DriftFragment?
+        var silent: Bool                       // a phrase element with nothing to sound
+        var lengthened: Bool                   // its period made longer than the one chosen, for the phrase to fit
+        var span: ClosedRange<Int>? = nil      // part of the line: the bars it sounds, as the line is now
+    }
+    static func played(_ e: DriftElement, line: Phrase?, beats: Int) -> Played {
+        let f = fragment(e, line: line, beats: beats)
+        let x = valid(e, phrase: f?.length)
+        return Played(e: x, fragment: f, silent: e.kind > 0 && f == nil,
+                      lengthened: f != nil && x.period != min(maxPeriod, max(minPeriod, e.period)),
+                      span: e.kind == 2 && bars(line, beats: beats) > 0 ? span(e, bars: bars(line, beats: beats)) : nil)
+    }
+    /// Its rhythm: silence until its place, the sound (a phrase element: the phrase's notes and rests), silence to
+    /// the end of its period (rests in pieces the engine takes, at most 4096 steps each). Silent: all rest.
+    static func talea(_ e: DriftElement, line: Phrase? = nil, beats: Int = 4) -> [Any] {
+        let pl = played(e, line: line, beats: beats), x = pl.e
         func rest(_ n: Int) -> [Any] {
             var out: [Any] = [], left = n
             while left > 0 { let k = min(4096, left); out.append("r\(k)"); left -= k }
             return out
         }
+        if pl.silent { return rest(x.period) }
+        if let f = pl.fragment {
+            return rest(x.offset) + f.events.map { $0.degree == nil ? "r\($0.steps)" as Any : $0.steps as Any } + rest(x.period - x.offset - f.length)
+        }
         return rest(x.offset) + [x.length as Any] + rest(x.period - x.offset - x.length)
     }
-    static func voice(_ p: Player, _ k: Int, _ ch: Int) -> [String: Any] {
-        let e = valid(p.elements[k])
+    static func voice(_ p: Player, _ k: Int, _ ch: Int, line: Phrase? = nil, beats: Int = 4) -> [String: Any] {
+        let pl = played(p.elements[k], line: line, beats: beats), e = pl.e
         let reg = ["A1", "A2", "A3", "A4", "A5"][min(4, max(0, 2 + e.octave))]
         let vel = [56, 76, 96][min(2, max(0, e.level))]
-        let color: Any = e.notes.count == 1 ? e.notes[0] as Any : e.notes as Any
+        let color: [Any]
+        if let f = pl.fragment { color = f.notes.map { $0.degree as Any } }
+        else { color = [e.notes.count == 1 ? e.notes[0] as Any : e.notes as Any] }
         return ["id": voiceId(p.id, k), "name": k == 0 ? p.name : "\(p.name): \(k + 1)", "engine": "isorhythm", "port": 0,
-                "channel": ch, "step": "1/48", "steady": true, "mono": e.notes.count == 1, "gate": 1.0,
+                "channel": ch, "step": "1/48", "steady": true, "mono": e.kind > 0 || e.notes.count == 1, "gate": 1.0,
                 "register": reg, "range": ["A0", "C8"], "velocity": [vel, vel],
                 "chordFollow": ["key", "root", "fixed"][min(2, max(0, e.follow))],
-                "isorhythm": ["color": [color], "talea": talea(e)]]
+                "isorhythm": ["color": color, "talea": talea(p.elements[k], line: line, beats: beats)]]
     }
     /// Seconds for a number of steps at a tempo.
     static func seconds(_ steps: Int, bpm: Double) -> Double { Double(steps) / Double(stepsPerBeat) * 60 / max(1, bpm) }

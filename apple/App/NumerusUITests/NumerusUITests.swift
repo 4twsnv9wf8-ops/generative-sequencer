@@ -839,6 +839,86 @@ final class NumerusUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-drift.png"))
     }
 
+    /// Drift with the line from Line: one element the whole line, one a part of it (bars); a new line on Line is
+    /// taken up; with no line the elements are silent and the scene plays on; the orbits open.
+    func testDriftLine() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
+        tap("Play")
+        add("Drift")
+        let summary = app.staticTexts["drift.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "no Drift settings")
+        app.buttons["drift.sounds.1"].firstMatch.tap()                      // element 1: the line
+        expectation(for: NSPredicate(format: "label BEGINSWITH '1: the line every'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 3)
+        XCTAssertTrue(app.staticTexts["drift.phraseLength"].firstMatch.exists, "a phrase element shows its own length")
+        XCTAssertFalse(app.buttons["drift.length.0"].firstMatch.exists, "Sounds for is shown for a phrase")
+        let notes = app.staticTexts["drift.phraseNotes"].firstMatch
+        XCTAssertTrue(notes.waitForExistence(timeout: 3), "no notes of the line")
+        let before = notes.label
+        app.buttons["drift.period.0"].firstMatch.tap()                      // 8 beats: shorter than a line of bars
+        XCTAssertTrue(app.staticTexts["drift.lengthened"].firstMatch.waitForExistence(timeout: 3), "the period was not lengthened")
+        app.buttons["drift.element.1"].firstMatch.tap()                     // element 2: part of the line, bar 1
+        app.buttons["drift.sounds.2"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["drift.from.0"].firstMatch.waitForExistence(timeout: 3), "no bars to choose")
+        XCTAssertTrue(app.buttons["drift.from.0"].firstMatch.isSelected)
+        expectation(for: NSPredicate(format: "label CONTAINS '2: bar 1 every'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 3)
+        if app.buttons["drift.to.1"].firstMatch.exists {
+            app.buttons["drift.to.1"].firstMatch.tap()
+            expectation(for: NSPredicate(format: "label CONTAINS '2: bars 1–2 every'"), evaluatedWith: summary)
+            waitForExpectations(timeout: 3)
+        }
+        sleep(2)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, app.staticTexts["compose.error"].firstMatch.label)
+        // a new line on Line: the Drift sounds it
+        app.buttons["drift.element.0"].firstMatch.tap()
+        var after = before
+        for _ in 0..<4 where after == before {
+            to("Line")
+            let gen = app.buttons["lane0.Generate"].firstMatch
+            XCTAssertTrue(gen.waitForExistence(timeout: 5))
+            gen.tap()
+            sleep(1)
+            to("Arrange")
+            XCTAssertTrue(notes.waitForExistence(timeout: 5), "the Drift's line is gone")
+            after = notes.label
+        }
+        XCTAssertNotEqual(after, before, "the Drift did not take up the new line")
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, app.staticTexts["compose.error"].firstMatch.label)
+        // the orbits: the phrase elements on them
+        tap("The orbits")
+        XCTAssertTrue(app.descendants(matching: .any)["drift.orbit.1"].firstMatch.waitForExistence(timeout: 5), "no orbits")
+        XCTAssertTrue(app.staticTexts["drift.line.0"].firstMatch.label.contains("the line"), app.staticTexts["drift.line.0"].firstMatch.label)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-drift-line-orbits.png"))
+        app.buttons["drift.keep"].firstMatch.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        // no line: a piece from a pulse; a Drift sounding the line is silent, and says so
+        tap("Stop")
+        tap("Library")
+        app.buttons["library.new"].firstMatch.tap()
+        tap("From a pulse")
+        XCTAssertTrue(app.staticTexts["pulse.summary"].firstMatch.waitForExistence(timeout: 5))
+        tap("Play")
+        add("Drift")
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        app.buttons["drift.sounds.1"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["drift.silent"].firstMatch.waitForExistence(timeout: 3), "no word that it waits for a line")
+        expectation(for: NSPredicate(format: "label CONTAINS 'silent'"), evaluatedWith: summary)
+        waitForExpectations(timeout: 3)
+        sleep(2)
+        stillPlaying()
+        XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, app.staticTexts["compose.error"].firstMatch.label)
+        tap("The orbits")
+        XCTAssertTrue(app.descendants(matching: .any)["drift.orbit.0"].firstMatch.waitForExistence(timeout: 5), "no orbits with no line")
+        app.buttons["drift.keep"].firstMatch.tap()
+    }
+
     /// The Pulse surface: a tap on a ring moves it to the next division; a stroke round it draws its breath; Undo
     /// takes the stroke back; Keep keeps what was drawn; Back lets go of what was tried.
     func testPulseRings() {
