@@ -272,6 +272,7 @@ struct MidiMenu: View {
     @State private var clock = false
     @State private var follow = false
     @State private var monitor = MidiIO.Monitor.device
+    @State private var showInput = false
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
     var body: some View {
@@ -298,6 +299,7 @@ struct MidiMenu: View {
             .pickerStyle(.inline)
             Toggle("Send MIDI clock", isOn: Binding(get: { clock }, set: { seq.sendsClock = $0 }))
             Toggle("Follow MIDI clock in", isOn: Binding(get: { follow }, set: { seq.followsClock = $0 }))
+            Button("MIDI in…") { showInput = true }
             Button("Refresh") { seq.refreshDestinations() }
             Picker("Appearance", selection: $appearance) {
                 ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
@@ -313,6 +315,53 @@ struct MidiMenu: View {
         .onReceive(seq.$sendsClock) { clock = $0 }
         .onReceive(seq.$followsClock) { follow = $0 }
         .onReceive(seq.$inputMonitor) { monitor = $0 }
+        .sheet(isPresented: $showInput) { MidiInputView(seq: seq) }
+    }
+}
+
+/// What has come in over MIDI, live: the sources listened to, and the clock, Start, Stop and notes from each, with
+/// how long ago. Where a DAW's clock does not start Numerus, this shows where the connection stops.
+struct MidiInputView: View {
+    let seq: Sequencer
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            let x = seq.midi.inputSeen(), now = HostClock.nowNs
+            let sources = seq.midi.sourceNames()
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("MIDI in").font(Typeface.title(22)).foregroundStyle(c.ink)
+                    Spacer()
+                    Button("Done") { dismiss() }.font(Typeface.text(15)).foregroundStyle(c.ink)
+                }
+                line("Follow MIDI clock in", seq.followsClock ? "on" : "off: clock, Start and Stop are not followed (Settings)")
+                line("Listening to", sources.isEmpty ? "no MIDI sources" : sources.joined(separator: ", "))
+                line("Clock", x.clocks == 0 ? "none yet" : "\(x.clocks) ticks, the last \(ago(x.lastClock, now)) from \(x.clockFrom)" +
+                     (seq.state.clockFollowing ? " · following, \(Int(seq.state.bpm.rounded())) bpm" : ""))
+                line("Start, Continue, Stop", x.starts + x.continues + x.stops == 0 ? "none yet" :
+                     "\(x.starts) Start, \(x.continues) Continue, \(x.stops) Stop; the last \(ago(max(x.lastStart, x.lastStop), now)) from \(x.startFrom)")
+                line("Song Position", "\(x.positions)")
+                line("Notes and controllers", x.notes == 0 ? "none yet" : "\(x.notes), the last \(ago(x.lastNote, now)) from \(x.noteFrom)")
+                Text("For a DAW's clock to start and stop Numerus: Follow MIDI clock in on, and in the DAW, sync (clock) sent to the port that reaches the iPad. In Ableton: Settings → Link, Tempo & MIDI, the Output row of that port, Sync on; MIDI Clock Type Song.")
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }
+            .padding(28)
+        }
+        .accessibilityIdentifier("midi.in")
+    }
+    private func ago(_ ns: UInt64, _ now: UInt64) -> String {
+        guard ns > 0 else { return "never" }
+        let s = now > ns ? Double(now - ns) / 1e9 : 0
+        return s < 1 ? "just now" : (s < 120 ? "\(Int(s)) s ago" : "\(Int(s / 60)) min ago")
+    }
+    private func line(_ name: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            RowLabel(name: name)
+            Text(value).font(Typeface.text(15)).foregroundStyle(c.ink).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

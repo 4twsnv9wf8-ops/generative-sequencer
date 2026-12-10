@@ -376,7 +376,7 @@ Seven-note behaviour stays as it is. In a scale of another size, chords are buil
   (0–3) and a bass degree. Inversion and bass are new in the core (`HarmonyItem`, `HarmonicContext`; see
   `SCENE_FORMAT.md`). They are saved and resumed with the state, and change nothing when absent
   (`test_written_chords.cpp`).
-- **New piece:** From a line / From chords / From a pulse. "From chords" starts with a Chords player and the first of
+- **New piece:** From a line / From chords / From a pulse. Each starts with nothing but its material: "From a line" the melody alone; "From chords" starts with a Chords player and the first of
   six starting progressions: Tonal (I vi IV V), Modal (i VII), Descending, Over a pedal, Common tones, One chord.
   "From a pulse" starts with a Pulse playing notes of its own (1 3 5 3) and opens on Arrange, where they are chosen
   (`PULSE.md`, Plays).

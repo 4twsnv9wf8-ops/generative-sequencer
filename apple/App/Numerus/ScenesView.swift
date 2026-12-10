@@ -64,7 +64,7 @@ struct ScenesView: View {
             Ask(title: "Start a new piece?",
                 message: (compose.piece.map { "“\($0)” stays in the Library as it was last saved; what changed since is not kept unless you save it first." }
                           ?? "What plays now is not in the Library: it is not kept unless you save it first.")
-                    + " Begin it from a line (a melody and a T-voice), from chords (a progression to change, voiced), or from a pulse; in A aeolian at 80.",
+                    + " Begin it from a line (the melody alone), from chords (a progression to change, voiced), or from a pulse; in A aeolian at 80.",
                 choices: [.init(label: "From a line") { compose.newPiece(app) },
                           .init(label: "From chords") { compose.newPiece(app, from: .chords) },
                           .init(label: "From a pulse") { compose.newPiece(app, from: .pulse) }])

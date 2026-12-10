@@ -7,6 +7,14 @@ public struct MidiEndpointInfo: Identifiable, Hashable, Sendable {
     public let name: String
 }
 
+/// What has come in over MIDI, for the musician to see where a connection stops: counts since launch, when the
+/// last of each came (host ns, 0: never), and the source each last came from.
+public struct MidiInputSeen: Sendable {
+    public var clocks = 0, starts = 0, continues = 0, stops = 0, positions = 0, notes = 0, others = 0
+    public var lastClock: UInt64 = 0, lastStart: UInt64 = 0, lastStop: UInt64 = 0, lastNote: UInt64 = 0
+    public var clockFrom = "", startFrom = "", noteFrom = ""
+}
+
 /// Core MIDI for the sequencer: a virtual source other apps can listen to ("Numerus"), any number of
 /// chosen destinations, and input from every source. Messages carry Core MIDI timestamps, so Core MIDI
 /// delivers them at their time and the render thread's wake-up jitter is absorbed by the lookahead.
@@ -26,6 +34,9 @@ public final class MidiIO: @unchecked Sendable {
     private let monitorList: UnsafeMutablePointer<MIDIEventList>
     private let previewBuf = UnsafeMutablePointer<gs_midi>.allocate(capacity: 4096)
     private let monitorMode = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+    private var seen = MidiInputSeen()                        // under seenLock; names filled in when asked
+    private var clockSrc = MIDIEndpointRef(), startSrc = MIDIEndpointRef(), noteSrc = MIDIEndpointRef()
+    private let seenLock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
 
     /// What is heard of what the musician plays (voices on GS_MONITOR_PORT).
     public enum Monitor: Int32, CaseIterable, Sendable {
@@ -56,6 +67,7 @@ public final class MidiIO: @unchecked Sendable {
         monitorMode.initialize(to: Monitor.device.rawValue)
         previewAll.initialize(to: 0)
         destLock.initialize(to: os_unfair_lock())
+        seenLock.initialize(to: os_unfair_lock())
         var status = MIDIClientCreateWithBlock(name as CFString, &client) { [weak self] note in
             if note.pointee.messageID == .msgSetupChanged { self?.onSetupChanged?() }
         }
@@ -68,6 +80,13 @@ public final class MidiIO: @unchecked Sendable {
             self?.received(events, from: MIDIEndpointRef(UInt(bitPattern: src)))
         }
         guard status == noErr else { throw MidiError.status("input port", status) }
+        #if os(iOS)
+        // the iPad's network session (Mac: Audio MIDI Setup → Network): on, and open to any Mac that connects,
+        // so a DAW's notes and clock reach Numerus over Wi-Fi without another app turning the session on
+        let net = MIDINetworkSession.default()
+        if !net.isEnabled { net.isEnabled = true }
+        net.connectionPolicy = .anyone
+        #endif
         connectAllSources()
     }
 
@@ -79,6 +98,7 @@ public final class MidiIO: @unchecked Sendable {
         monitorMode.deallocate()
         previewAll.deallocate()
         destLock.deallocate()
+        seenLock.deallocate()
     }
 
     // MARK: Destinations (interface thread)
@@ -100,6 +120,38 @@ public final class MidiIO: @unchecked Sendable {
         destinations = found
         destDevices = devices
         os_unfair_lock_unlock(destLock)
+    }
+
+    /// The sources Numerus listens to, by name (every one but its own).
+    public func sourceNames() -> [String] {
+        (0..<MIDIGetNumberOfSources()).compactMap { i in
+            let s = MIDIGetSource(i)
+            return s == 0 || s == source ? nil : Self.displayName(s)
+        }
+    }
+    /// What has come in so far (MidiInputSeen), with the names of the sources.
+    public func inputSeen() -> MidiInputSeen {
+        os_unfair_lock_lock(seenLock)
+        var x = seen
+        let (c, st, n) = (clockSrc, startSrc, noteSrc)
+        os_unfair_lock_unlock(seenLock)
+        if c != 0 { x.clockFrom = Self.displayName(c) }
+        if st != 0 { x.startFrom = Self.displayName(st) }
+        if n != 0 { x.noteFrom = Self.displayName(n) }
+        return x
+    }
+    private func note(_ status: UInt8, _ ns: UInt64, _ src: MIDIEndpointRef) {
+        os_unfair_lock_lock(seenLock)
+        switch status {
+        case 0xF8: seen.clocks += 1; seen.lastClock = ns; clockSrc = src
+        case 0xFA: seen.starts += 1; seen.lastStart = ns; startSrc = src
+        case 0xFB: seen.continues += 1; seen.lastStart = ns; startSrc = src
+        case 0xFC: seen.stops += 1; seen.lastStop = ns; startSrc = src
+        case 0xF2: seen.positions += 1
+        case 0x80...0xEF: seen.notes += 1; seen.lastNote = ns; noteSrc = src
+        default: seen.others += 1
+        }
+        os_unfair_lock_unlock(seenLock)
     }
 
     public func connectAllSources() {
@@ -175,7 +227,6 @@ public final class MidiIO: @unchecked Sendable {
     // MARK: Input (Core MIDI's thread)
 
     private func received(_ events: UnsafePointer<MIDIEventList>, from src: MIDIEndpointRef) {
-        guard let onInput else { return }
         let dev = src == 0 ? 0 : Self.device(of: src)
         if dev != 0 {
             os_unfair_lock_lock(destLock)
@@ -187,13 +238,15 @@ public final class MidiIO: @unchecked Sendable {
             let words = p.words()
             for w in words where w >> 28 == 1 {                // system: clock, Start, Continue, Stop, Song Position
                 let status = UInt8((w >> 16) & 0xFF)
-                if status == 0xF8 || status == 0xFA || status == 0xFB || status == 0xFC { onInput(ns, [status]) }
-                else if status == 0xF2 { onInput(ns, [status, UInt8((w >> 8) & 0x7F), UInt8(w & 0x7F)]) }   // Song Position
+                note(status, ns, src)
+                if status == 0xF8 || status == 0xFA || status == 0xFB || status == 0xFC { onInput?(ns, [status]) }
+                else if status == 0xF2 { onInput?(ns, [status, UInt8((w >> 8) & 0x7F), UInt8(w & 0x7F)]) }   // Song Position
             }
             for w in words where w >> 28 == 2 {                // MIDI 1.0 channel voice
                 let status = UInt8((w >> 16) & 0xFF), d1 = UInt8((w >> 8) & 0x7F), d2 = UInt8(w & 0x7F)
                 let kind = status & 0xF0
-                onInput(ns, kind == 0xC0 || kind == 0xD0 ? [status, d1] : [status, d1, d2])
+                note(status, ns, src)
+                onInput?(ns, kind == 0xC0 || kind == 0xD0 ? [status, d1] : [status, d1, d2])
             }
         }
     }

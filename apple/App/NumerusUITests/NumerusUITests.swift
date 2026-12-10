@@ -629,6 +629,10 @@ final class NumerusUITests: XCTestCase {
         fresh.tap()
         XCTAssertTrue(app.staticTexts["lane0.status"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["line.whose.1"].exists)
+        // from a line: the melody alone, nothing else joins
+        to("Arrange")
+        XCTAssertTrue(app.buttons["player.Melody"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).count, 1, "more than the melody in a piece from a line")
     }
 
     /// Relationships on Arrange: a player makes room for the melody, then much; turned round from the other side;
@@ -855,6 +859,19 @@ final class NumerusUITests: XCTestCase {
         stillPlaying()
         XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, app.staticTexts["compose.error"].firstMatch.label)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-drift.png"))
+    }
+
+    /// MIDI in: from Settings, what has come in, live; Done closes it.
+    func testMidiIn() {
+        let settings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Settings'")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        tap("MIDI in…")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Follow MIDI clock in'")).firstMatch.waitForExistence(timeout: 5), "no MIDI in")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Listening to'")).firstMatch.exists)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-midi-in.png"))
+        tap("Done")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Listening to'")).firstMatch.waitForExistence(timeout: 2), "MIDI in did not close")
     }
 
     /// Drift with the line from Line: one element the whole line, one a part of it (bars); a new line on Line is

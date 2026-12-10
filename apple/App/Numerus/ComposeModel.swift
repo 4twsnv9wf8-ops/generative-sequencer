@@ -868,18 +868,21 @@ final class ComposeModel: ObservableObject {
     /// a piece holds whatever material it has, and can become anything.
     enum Start: String, CaseIterable { case line, chords, pulse }
     /// A new, untitled piece in A aeolian at 80, 4/4; no arrangements, no sections. Saved pieces are untouched.
-    /// From a line: the melody (a first line made at once) and a T-voice. From chords: a progression to change, voiced
-    /// by a Chords player, and the melody with no line. From a pulse: a Pulse player, and the melody with no line.
+    /// From a line: the melody alone (a first line made at once). From chords: a progression to change, voiced by a
+    /// Chords player, and the melody with no line (silent). From a pulse: a Pulse player, and the melody with no line.
+    /// Nothing else joins: the musician adds the players.
     func newPiece(_ app: AppModel, from start: Start = .line) {
-        var second = Player(id: 1, technique: .tvoice, name: "T-voice", channel: 2, writtenChannel: 2)
+        var second: Player?
         if start == .chords { second = Player(id: 1, technique: .chords, name: "Chords", channel: 2, writtenChannel: 2) }
         if start == .pulse {                                                  // its own notes, to be changed on Arrange
-            second = Player(id: Pulse.reservedId, technique: .pulse, name: "Pulse", channel: 15, writtenChannel: 15)
+            var p = Player(id: Pulse.reservedId, technique: .pulse, name: "Pulse", channel: 15, writtenChannel: 15)
             var l = PulseLayer(); l.pitches = 3; l.notes = [0, 2, 4, 2]
-            second.pulseLayers = [l]
+            p.pulseLayers = [l]
+            second = p
         }
-        var fresh = Saved(players: [Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0), second],
-                          lanes: [Lane(player: 0, voice: V.phrase, kind: .motif)], nextId: 2, selected: second.id, keyMoves: false,
+        let melody = Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0)
+        var fresh = Saved(players: [melody] + (second.map { [$0] } ?? []),
+                          lanes: [Lane(player: 0, voice: V.phrase, kind: .motif)], nextId: 2, selected: second?.id ?? 0, keyMoves: false,
                           keyRate: 8, keyMotion: KeyMotion.Settings(), tempo: 80, keyPedal: 0, piece: nil, beats: 4, tonic: 9,
                           scale: "aeolian")
         if start == .chords { fresh.progression = Self.startingProgressions[0].chords(4) }
