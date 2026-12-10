@@ -301,6 +301,24 @@ final class NumerusUITests: XCTestCase {
         tap("Perform"); shot("4-perform")
         tap("Library"); shot("5-library")
         tap("Perform")
+        // Drift on its orbits: the line, two of its bars, and notes, each at its own period (if there is voice room)
+        tap("Arrange")
+        let plus = app.buttons["Add a player"].firstMatch
+        guard plus.waitForExistence(timeout: 5) else { return }
+        plus.tap()
+        let drift = app.buttons["add.Drift"].firstMatch
+        guard drift.waitForExistence(timeout: 5) else { return }
+        drift.tap()
+        guard app.staticTexts["drift.summary"].firstMatch.waitForExistence(timeout: 5) else { return }
+        app.buttons["drift.sounds.1"].firstMatch.tap()
+        app.buttons["drift.element.1"].firstMatch.tap()
+        app.buttons["drift.sounds.2"].firstMatch.tap()
+        if app.buttons["drift.to.1"].firstMatch.waitForExistence(timeout: 3) { app.buttons["drift.to.1"].firstMatch.tap() }
+        sleep(4)                                                          // the edits land at the bar line
+        tap("The orbits")
+        XCTAssertTrue(app.descendants(matching: .any)["drift.orbit.0"].firstMatch.waitForExistence(timeout: 5))
+        shot("6-drift")
+        app.buttons["drift.keep"].firstMatch.tap()
     }
 
     /// The Compose page: generate, adopt at the bar line, develop, simplify, answer, hold, undo, keep, and a

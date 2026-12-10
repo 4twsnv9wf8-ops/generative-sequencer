@@ -9,14 +9,15 @@ What is ready in the repository, what only the developer account can do, and a d
   - The required-reason APIs it uses: UserDefaults (CA92.1, the app's own settings), and the system uptime clock, `mach_absolute_time` (35F9.1, timing the music).
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is false, so App Store Connect asks no encryption questions at each upload.
 - **Category:** `LSApplicationCategoryType` is Music.
-- **Version:** 1.0, build 1, for both the app and the plug-in, which must match. Raise `CURRENT_PROJECT_VERSION` for each upload.
+- **Version:** 1.0, build 2, for both the app and the plug-in, which must match. Raise `CURRENT_PROJECT_VERSION` for each upload.
 - **Icon:** 1024 × 1024 in light, dark and tinted (`apple/App/Icon`).
 - **iPad:** iPad only (device family 2), every orientation, iOS 17 or later.
 - **Archive:** `xcodebuild archive` in Release succeeds. The archive holds the app, the plug-in and both manifests.
-- **Screenshots:** `docs/appstore/screenshots` holds five shots at 2064 × 2752 with no alpha channel, the size of the
-  13-inch iPad display (iPad Pro 13-inch, M5). They are of the current interface, taken 2026-12-08: Line, Arrange,
+- **Screenshots:** `docs/appstore/screenshots` holds six shots at 2064 × 2752 with no alpha channel, the size of the
+  13-inch iPad display (iPad Pro 13-inch, M5). They are of the current interface, taken 2026-12-10: Line, Arrange,
   Form, Perform and Library (`1-line` … `5-library`), with the piece "Sections" open and playing (chords of its own
-  in B and C, an Ostinato, a Pulse and a Phase player, four sections).
+  in B and C, an Ostinato, a Pulse and a Phase player, four sections); and the Drift orbits (`6-drift`), a Drift added
+  to "Sections" sounding the line, two of its bars, and an interval, each at its own period.
   - To take them again (status bar at 9:41). First put six of the fixture pieces in the simulator's Library, then shoot:
     ```
     xcrun simctl install <sim> .build/xcode-uitest/Build/Products/Debug-iphonesimulator/Numerus.app
@@ -59,7 +60,7 @@ What is ready in the repository, what only the developer account can do, and a d
 
 **Subtitle** (30 characters at most, this is 24): Generative MIDI composer
 
-**Promotional text** (170 characters at most, this is 169): Write a line, then let an ensemble play it: canons, phasing, ostinatos, pulses, chords and Markov lines. Give it a form and steer it live, sent to your synths over MIDI.
+**Promotional text** (170 characters at most, this is 163): Write a line, then let an ensemble play it: canons, phasing, ostinatos, pulses, drifts and chords. Give it a form and steer it live, sent to your synths over MIDI.
 
 **Description:**
 
@@ -72,7 +73,8 @@ A piece is made in four stages:
   - a counter-line and a canon;
   - a phase voice that drifts out of line and back (after Reich);
   - an ostinato of slowly developing cycles;
-  - a pulse in breathing layers;
+  - a pulse in breathing layers, on one tone, the harmony, or notes of its own;
+  - a Drift: notes, chords or bars of your line, each returning at its own unequal period (after Eno);
   - growing cells and additive processes;
   - a Markov player that learns the line's manner;
   - a Satie-like motif with silences;
