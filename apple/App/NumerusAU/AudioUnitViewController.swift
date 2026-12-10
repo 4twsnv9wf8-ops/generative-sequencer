@@ -232,7 +232,7 @@ private struct PluginHeader: View {
                     Text(String(format: "%.0f", s.bpm)).font(Typeface.number(34)).foregroundStyle(c.ink).frame(minWidth: 72, alignment: .leading)
                 }
                 readout("bar · beat") {
-                    Text(String(format: "%d·%d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.number(34)).foregroundStyle(c.ink)
+                    Text(String(format: "%d·%d", s.bar + 1, Int(s.beat * Double(s.beatUnit) / 4) + 1)).font(Typeface.number(34)).foregroundStyle(c.ink)
                         .frame(minWidth: 96, alignment: .leading)
                 }
                 readout("\(Self.pcNames[((s.tonic % 12) + 12) % 12]) \(PluginEngine.scaleName(s.scale).lowercased())") {
@@ -347,7 +347,7 @@ private struct PluginVoices: View {
                         PluginVoiceSettings(model: model, index: i, name: name).environment(\.palette, c)
                     }
                     PluginRoll(spans: i < model.history.count ? model.history[i] : [], now: model.state.positionBeats,
-                               beatsPerBar: model.state.beatsPerBar, muted: v.muted)
+                               beatsPerBar: model.state.barQuarters, muted: v.muted)
                         .frame(height: 44)
                     Button { model.au.engine.mute(i, !v.muted) } label: {
                         Text(v.muted ? "Muted" : "Mute").font(Typeface.text(14))
@@ -414,12 +414,12 @@ private struct PluginRoll: View {
     @Environment(\.palette) private var c
     let spans: [Span]
     let now: Double
-    let beatsPerBar: Int
+    let beatsPerBar: Double              // a bar in quarter notes
     let muted: Bool
 
     var body: some View {
         Canvas { ctx, size in
-            let bpb = Double(max(1, beatsPerBar))
+            let bpb = max(1, beatsPerBar)
             let window = 4 * bpb, lead = 0.7
             let start = now - window * lead
             let x = { (b: Double) in CGFloat((b - start) / window) * size.width }

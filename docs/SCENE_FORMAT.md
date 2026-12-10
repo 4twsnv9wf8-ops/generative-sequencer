@@ -12,7 +12,8 @@ See `presets/` for complete examples.
 | `name` | "untitled" | |
 | `seed` | 1 | Number or `"0x…"` hex. Every random choice in the scene comes from this seed. |
 | `tempo` | 100 | BPM |
-| `beatsPerBar` | 4 | |
+| `beatsPerBar` | 4 | The meter's count, of `beatUnit` |
+| `beatUnit` | 4 | 4 (quarters) or 8 (eighths). 6/8 is a bar of three quarters heard as two beats of three eighths; eighths fall in threes, the last group or two of two (7/8 is 3+2+2). Tempo and `"n beats"` stay in quarters. A transition keeps both. |
 | `tonic` | "C" | Global tonal centre |
 | `scale` | "major" | Global scale key; see `docs/SCALES.md` |
 | `ports` | | `[{ "overlap": "retrigger" \| "merge" \| "steal" }, …]`: what happens when two notes of the same pitch overlap on one port |

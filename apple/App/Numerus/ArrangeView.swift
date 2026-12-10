@@ -439,7 +439,7 @@ struct PulsePanel: View {
                 }
                 .fixedSize()
                 Text(summary(ls)).font(Typeface.text(14)).foregroundStyle(c.quiet).accessibilityIdentifier("pulse.summary")
-                RingsEntry(layers: ls, beats: seq.state.beatsPerBar) { model.pulseRings(id) }
+                RingsEntry(layers: ls, beats: seq.state.barQuarters) { model.pulseRings(id) }
                 row("Division") {
                     ForEach(Pulse.divisions.indices, id: \.self) { i in
                         Chip(text: Pulse.divisions[i].name, on: l.division == i) { edit(k) { $0.division = i } }
@@ -609,7 +609,7 @@ struct PulsePanel: View {
 /// pulse and a dot where the figure rests), named in bold, with what is done there. In ink: nothing here intervenes.
 struct RingsEntry: View {
     let layers: [PulseLayer]
-    let beats: Int
+    let beats: Double                    // a bar in quarter notes
     let action: () -> Void
     @Environment(\.palette) private var c
     var body: some View {
@@ -625,7 +625,7 @@ struct RingsEntry: View {
                                  with: .color(c.ink), lineWidth: k == n - 1 ? 2 : 1.4)
                         let cells = Pulse.figures[min(Pulse.figures.count - 1, max(0, l.figure))].cells
                         let d = Pulse.divisions[min(Pulse.divisions.count - 1, max(0, l.division))]
-                        let count = min(32, max(1, Int((Double(max(1, beats)) / 4 * Double(d.den) / Double(d.num)).rounded())))
+                        let count = min(32, max(1, Int((max(1, beats) / 4 * Double(d.den) / Double(d.num)).rounded())))
                         for i in 0..<count {
                             let a = 2 * Double.pi * Double(i) / Double(count) - Double.pi / 2
                             let p = CGPoint(x: ctr.x + r * cos(a), y: ctr.y + r * sin(a))
@@ -811,7 +811,7 @@ struct OstinatoPanel: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     let period = p.ostinatoNow.period
-                    let bars = Double(period) / Double(max(1, seq.state.beatsPerBar) * 4)
+                    let bars = Double(period) / (seq.state.barQuarters * 4)
                     Text("Comes round every \(bars == bars.rounded() ? "\(Int(bars))" : String(format: "%.1f", bars)) bar\(bars == 1 ? "" : "s")")
                         .font(Typeface.text(14)).foregroundStyle(c.ink)
                         .accessibilityIdentifier("ostinato.period")

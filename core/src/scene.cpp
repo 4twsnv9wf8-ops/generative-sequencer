@@ -315,7 +315,7 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         e.sourceId = gets(*ec, "source", "");
         if (e.sourceId.empty()) return c.fail("echo.source is required");
         const Json* tm = ec->get("time");
-        if (!tm || !readDelayTime(*tm, sc.bpm, kQuarter * sc.beatsPerBar, e.time, e.timeMs10)) return c.fail("echo.time: a note value such as \"3/16\", or milliseconds");
+        if (!tm || !readDelayTime(*tm, sc.bpm, sc.barTime(), e.time, e.timeMs10)) return c.fail("echo.time: a note value such as \"3/16\", or milliseconds");
         e.repeats = clampv(geti(*ec, "repeats", 3), 1, 16);
         e.feedbackPermille = clampv(permille(getd(*ec, "feedback", 0.6)), 0, 950);
         e.transpose = clampv(geti(*ec, "transpose", 0), -7, 7);
@@ -568,7 +568,7 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
         if (auto* s = m->get("sequence")) for (const auto& x : s->items()) mc.sequence.push_back(static_cast<int16_t>(x.asInt()));
     }
     // --- Phase 2 engines ---------------------------------------------------
-    const MusicalTime barLen = kQuarter * std::max(1, sc.beatsPerBar);
+    const MusicalTime barLen = sc.barTime();
     // --- Phase 3: following the harmony, chordal voice leading ---------------
     if (auto* cf = j.get("chordFollow")) {
         int f;
@@ -1342,6 +1342,7 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     sc.bpm = getd(j, "tempo", 100.0);
     if (sc.bpm < 10 || sc.bpm > 400) { if (err) *err = "tempo must be 10..400"; return false; }
     sc.beatsPerBar = clampv(geti(j, "beatsPerBar", 4), 1, 32);
+    sc.beatUnit = geti(j, "beatUnit", 4) == 8 ? 8 : 4;
     if (auto* t = j.get("tonic")) { if (!t->isString() || !parsePitchClass(t->asString(), sc.tonic)) { if (err) *err = "bad tonic"; return false; } }
     sc.scale = gets(j, "scale", "major");
     {
@@ -1433,7 +1434,7 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
     if (auto* au = j.get("automation")) {                    // macro lanes that loop (docs/AUTOMATION.md)
         auto fail = [&](const std::string& m) { if (err) *err = "automation: " + m; return false; };
         if (!au->isArray()) return fail("a list of lanes: { \"macro\": \"density\", \"bars\": 4, \"points\": [[0, 0.3], [2, 0.8]] }");
-        const MusicalTime barLen = kQuarter * std::max(1, sc.beatsPerBar);
+        const MusicalTime barLen = sc.barTime();
         uint16_t seen = 0;
         for (const auto& x : au->items()) {
             if (!x.isObject()) return fail("each lane is an object");
@@ -1580,7 +1581,7 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
         DelayConfig& dc = sc.delay;
         dc.active = getb(*d, "active", true);
         const Json* tm = d->get("time");
-        if (!tm || !readDelayTime(*tm, sc.bpm, kQuarter * sc.beatsPerBar, dc.time, dc.timeMs10)) return fail("delay.time: a note value such as \"3/16\", or milliseconds");
+        if (!tm || !readDelayTime(*tm, sc.bpm, sc.barTime(), dc.time, dc.timeMs10)) return fail("delay.time: a note value such as \"3/16\", or milliseconds");
         dc.feedbackPermille = clampv(permille(getd(*d, "feedback", 0.45)), 0, 990);
         dc.levelPermille = clampv(permille(getd(*d, "level", 0.6)), 0, 1000);
         dc.thresholdPermille = clampv(permille(getd(*d, "threshold", 0.05)), 1, 1000);
@@ -1614,7 +1615,7 @@ bool parseScene(const Json& jin, SceneConfig& sc, std::string* err) {
                 if (err) *err = "voice '" + v.id + "': take needs \"bars\" (1–64) and up to 256 \"notes\"";
                 return false;
             }
-            t.period = kQuarter * std::max(1, sc.beatsPerBar) * bars;
+            t.period = sc.barTime() * bars;
             for (const auto& n : ns->items()) {            // [onset, length, pitch, velocity]; times in ticks (6720 a quarter, fractions allowed)
                 if (n.size() != 4) { if (err) { *err = "voice '" + v.id + "': take notes are [onset, length, pitch, velocity] in ticks"; } return false; }
                 TakeNote tn;
@@ -1667,7 +1668,7 @@ bool parseMacroLfo(const Json& lf, MusicalTime bar, MacroMod& mm, std::string& w
 bool parseModulation(const Json* m, const Json* macros, SceneConfig& sc, std::string* err) {
     auto fail = [&](const std::string& what) { if (err) *err = what; return false; };
     ModulationConfig& mc = sc.mod;
-    const MusicalTime bar = kQuarter * sc.beatsPerBar;
+    const MusicalTime bar = sc.barTime();
     auto span = [&](const Json& x, MusicalTime& out) { return x.isString() && parseSpan(x.asString(), bar, out); };
     auto readRoute = [&](const Json& r, ModRoute& out, const char* where) {
         if (!r.isObject()) return fail(std::string(where) + ": each route is an object");
@@ -1800,7 +1801,7 @@ bool parseHarmony(const Json& h, SceneConfig& sc, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = "harmony: " + m; return false; };
     if (!h.isObject()) return fail("must be an object");
     HarmonyConfig& hc = sc.harmony;
-    const MusicalTime barLen = kQuarter * std::max(1, sc.beatsPerBar);
+    const MusicalTime barLen = sc.barTime();
     const auto& lib = ScaleLibrary::builtin();
     auto span = [&](const Json& x, MusicalTime& out) {
         if (x.isNumber()) { out = barLen * x.asInt(); return out > 0; }
@@ -3110,7 +3111,7 @@ bool parsePerformance(const Json& j, const Engine& e, std::vector<TimedCommand>&
             const int k = m == "all" ? -1 : macroIndex(m);
             if (m != "all" && k < 0) return fail("macroLfo: unknown macro '" + m + "' (or \"all\")");
             MacroMod mm; std::string why;
-            if (!parseMacroLfo(x, kQuarter * e.scene().beatsPerBar, mm, why)) return fail("macroLfo: " + why);
+            if (!parseMacroLfo(x, e.scene().barTime(), mm, why)) return fail("macroLfo: " + why);
             tc.cmd = cmdMacroMod(k, mm.shape, mm.period, mm.depthPermille / 1000.0);
         } else if (d == "autoRecord" || d == "autoStop" || d == "autoPlay" || d == "autoClear") {   // automation lanes
             const std::string m = gets(x, "macro", "all");

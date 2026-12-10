@@ -58,7 +58,7 @@ struct DriftPanel: View {
             let k = min(element, es.count - 1)
             let pl = ps[k], e = pl.e
             let bpm = seq.state.bpm > 0 ? seq.state.bpm : 80
-            let bars = Drift.bars(model.driftLine, beats: model.beatsPerBar)
+            let bars = Drift.bars(model.driftLine, bar: model.meter.ticks)
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 6) {
                     ForEach(es.indices, id: \.self) { i in
@@ -201,12 +201,12 @@ struct DriftPanel: View {
 
     /// A change to one element, from the element as it plays (a phrase element's times are the phrase's).
     private func edit(_ k: Int, _ f: @escaping (inout DriftElement) -> Void) {
-        let line = model.driftLine, beats = model.beatsPerBar
+        let line = model.driftLine, bar = model.meter.ticks
         set { p in
             var x = p.elements
             guard x.indices.contains(k) else { return }
             let stored = x[k]
-            var e = Drift.played(stored, line: line, beats: beats).e
+            var e = Drift.played(stored, line: line, bar: bar).e
             if stored.kind > 0 { e.length = Drift.valid(stored).length; e.period = max(stored.period, Drift.minPeriod) }
             f(&e)
             x[k] = model.driftValid(e)
@@ -333,7 +333,7 @@ struct DriftView: View {
 
     /// An element as it plays (the one being dragged, as the drag would make it).
     private func played(_ es: [DriftElement], _ k: Int) -> Drift.Played {
-        Drift.played(preview?.k == k ? preview!.e : es[k], line: model.driftLine, beats: model.beatsPerBar)
+        Drift.played(preview?.k == k ? preview!.e : es[k], line: model.driftLine, bar: model.meter.ticks)
     }
 
     // --- the hand -------------------------------------------------------------------------------------------
@@ -341,7 +341,7 @@ struct DriftView: View {
         guard !pinching else { return }
         if grab == nil {
             guard let k = L.orbit(at: start), es.indices.contains(k) else { return }
-            let pl = Drift.played(es[k], line: model.driftLine, beats: model.beatsPerBar), e = pl.e
+            let pl = Drift.played(es[k], line: model.driftLine, bar: model.meter.ticks), e = pl.e
             // near the arc's end: stretch it (the whole line cannot be); anywhere else on the orbit: move it
             let end = Double(e.offset + e.length) / Double(e.period)
             var d = abs(L.turn(start) - end); d = min(d, 1 - d)
@@ -350,7 +350,7 @@ struct DriftView: View {
             grab = (k, stretchable && d * 2 * .pi * Double(L.radius(k)) < 26, held)
         }
         guard let gr = grab else { return }
-        let e = gr.e, pl = Drift.played(e, line: model.driftLine, beats: model.beatsPerBar), P = Double(pl.e.period)
+        let e = gr.e, pl = Drift.played(e, line: model.driftLine, bar: model.meter.ticks), P = Double(pl.e.period)
         var x = e
         if gr.stretch {
             var f = L.turn(now) - Double(pl.e.offset) / P
@@ -358,9 +358,9 @@ struct DriftView: View {
             if e.kind == 0 {
                 x.length = Int((f * P / 3).rounded()) * 3
             } else if let b = pl.span {                     // part of the line: as many whole bars as reach there
-                let bar = Double(max(1, model.beatsPerBar) * Drift.stepsPerBeat)
+                let bar = model.meter.quarters * Double(Drift.stepsPerBeat)
                 let n = max(1, Int((f * P / bar).rounded()))
-                let last = max(0, Drift.bars(model.driftLine, beats: model.beatsPerBar) - 1)
+                let last = max(0, Drift.bars(model.driftLine, bar: model.meter.ticks) - 1)
                 x.fromBar = b.lowerBound; x.toBar = min(last, b.lowerBound + n - 1)
             }
         } else {
@@ -379,7 +379,7 @@ struct DriftView: View {
     private func pinch(_ L: DriftLayout, _ es: [DriftElement], _ scale: CGFloat, at: CGPoint) {
         let k = L.orbit(at: at) ?? 0
         guard es.indices.contains(k), abs(scale - 1) > 0.04 else { return }
-        let now = Drift.played(es[k], line: model.driftLine, beats: model.beatsPerBar).e
+        let now = Drift.played(es[k], line: model.driftLine, bar: model.meter.ticks).e
         model.driftEdit(seq) { x in
             let p = Int((Double(now.period) * Double(scale) / 3).rounded()) * 3
             let at = Double(now.offset) / Double(now.period)
@@ -449,7 +449,7 @@ struct DriftView: View {
             Color.clear.frame(width: 2, height: 2).position(L.centre).allowsHitTesting(false)
                 .accessibilityElement().accessibilityIdentifier("drift.centre")
             ForEach(es.indices, id: \.self) { k in
-                let pl = Drift.played(es[k], line: model.driftLine, beats: model.beatsPerBar)
+                let pl = Drift.played(es[k], line: model.driftLine, bar: model.meter.ticks)
                 Color.clear.frame(width: 30, height: 30)
                     .position(L.at(k, Double(pl.e.offset) / Double(pl.e.period)))
                     .allowsHitTesting(false)

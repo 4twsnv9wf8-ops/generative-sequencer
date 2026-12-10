@@ -437,7 +437,7 @@ bool Engine::prepare(const SceneConfig& scene, std::string* error) {
     if (!mkKeep_) mkKeep_ = std::make_unique<MarkovModel>();
     gravityLive_ = -1; chromaticLive_ = -1; budgetLive_ = -1; ornUsed_ = 0; ornUsedAt_ = 0;
     nVoices_ = static_cast<int>(scene.voices.size());
-    barLen_ = kQuarter * std::max(1, scene.beatsPerBar);
+    barLen_ = scene.barTime();
     for (int i = 0; i < kMaxVoices; ++i) voices_->slot[static_cast<std::size_t>(i)] = &(*pool_)[static_cast<std::size_t>(i)];
     txPhase_.store(0);
     next_.reset();
@@ -2122,7 +2122,7 @@ void txShift(Voice& v, MusicalTime t) {                     // a voice built to 
 bool Engine::prepareTransition(const SceneConfig& target, const TransitionConfig& tc, std::string* error) {
     auto fail = [&](const char* m) { if (error) *error = m; return false; };
     if (txPhase_.load(std::memory_order_acquire) != 0) return fail("a transition is under way");
-    if (target.beatsPerBar != scene_.beatsPerBar) return fail("a transition keeps the meter: change beats per bar with a new start");
+    if (!target.sameMeter(scene_)) return fail("a transition keeps the meter: change beats per bar with a new start");
     auto n = std::make_unique<Engine>();
     if (!n->prepare(target, error)) return false;
     if (!pool2_) pool2_ = std::make_unique<std::array<Voice, kMaxVoices>>();

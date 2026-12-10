@@ -294,12 +294,12 @@ struct ScoreSurface: View {
     /// it lasts, the progression begun with the phrase and gone round as often as the phrase is long.
     private func chords(_ g: GraphicsContext, _ f: Frame) {
         guard let cs = model.chords, !cs.isEmpty else { return }
-        let total = cs.reduce(0) { $0 + max(1, $1.beats) }
+        let total = cs.reduce(0.0) { $0 + $1.quarters }
         guard total > 0 else { return }
         var t = 0.0, k = 0
         let mid = Double(f.lo) + Double(f.rows) / 2
         while t < Double(f.length) && k < 512 {
-            let span = cs[k % cs.count], len = Double(max(1, span.beats) * Phrase.tpq)
+            let span = cs[k % cs.count], len = span.quarters * Double(Phrase.tpq)
             if let r = Self.chordRoot(span.symbol) {
                 // the octave that sets the stack's middle nearest the middle of the field
                 let third = Double(r.degree + 2) + Double(r.alter) * 0.5

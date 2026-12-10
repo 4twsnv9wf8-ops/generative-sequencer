@@ -78,6 +78,10 @@ public struct EngineState: Sendable {
     public var playing = false
     public var bpm = 120.0
     public var bar = 0, beat = 0.0, beatsPerBar = 4
+    /// The meter's unit: 4 quarters, 8 eighths. `beat` counts quarters whatever the unit.
+    public var beatUnit = 4
+    /// A bar's length in quarter notes (7/8: 3.5).
+    public var barQuarters: Double { Double(max(1, beatsPerBar)) * 4 / Double(beatUnit == 8 ? 8 : 4) }
     public var tonic = 0, scale = 0, chordRoot = -1
     public var chordPitchClasses: UInt16 = 0
     public var macros = [Double](repeating: 0.5, count: Int(GS_MACROS))
@@ -178,7 +182,7 @@ public struct EngineState: Sendable {
     init(_ s: gs_snapshot) {
         playing = s.playing != 0
         bpm = s.bpm
-        bar = Int(s.bar); beat = s.beat; beatsPerBar = Int(s.beats_per_bar)
+        bar = Int(s.bar); beat = s.beat; beatsPerBar = Int(s.beats_per_bar); beatUnit = s.beat_unit == 8 ? 8 : 4
         tonic = Int(s.tonic); scale = Int(s.scale); chordRoot = Int(s.chord_root)
         chordPitchClasses = s.chord_pcs
         var m = s.macros
@@ -491,9 +495,9 @@ public final class Sequencer: ObservableObject {
     }
 
     /// A new scene with one voice from the scene `from`. `scale` indexes `scales`.
-    nonisolated public static func newScene(name: String, bpm: Double, tonic: Int, scale: Int, beatsPerBar: Int, voice id: String, from: String) -> Result<String, SceneError> {
+    nonisolated public static func newScene(name: String, bpm: Double, tonic: Int, scale: Int, beatsPerBar: Int, beatUnit: Int = 4, voice id: String, from: String) -> Result<String, SceneError> {
         var err = [CChar](repeating: 0, count: 512)
-        guard let p = gs_scene_new(name, bpm, Int32(tonic), Int32(scale), Int32(beatsPerBar), from, id, &err, Int32(err.count)) else { return .failure(SceneError(message: String(cString: err))) }
+        guard let p = gs_scene_new(name, bpm, Int32(tonic), Int32(scale), Int32(beatsPerBar), Int32(beatUnit), from, id, &err, Int32(err.count)) else { return .failure(SceneError(message: String(cString: err))) }
         defer { gs_free(p) }
         return .success(String(cString: p))
     }
@@ -574,7 +578,7 @@ public final class Sequencer: ObservableObject {
         var snap = gs_snapshot()
         gs_host_snapshot(h, &snap)
         let bpm = snap.bpm > 0 ? snap.bpm : 80
-        let barNs = 60e9 / bpm * Double(max(1, Int(snap.beats_per_bar)))
+        let barNs = 60e9 / bpm * Double(max(1, Int(snap.beats_per_bar))) * (snap.beat_unit == 8 ? 0.5 : 1)
         let end = t0 + UInt64(barNs * Double(bars))
         while ns < end { ns += 4_000_000; gs_host_process(h, ns, sink, ctx) }
         return box.notes.compactMap { n in

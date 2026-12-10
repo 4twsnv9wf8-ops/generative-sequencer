@@ -874,6 +874,54 @@ final class NumerusUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Listening to'")).firstMatch.waitForExistence(timeout: 2), "MIDI in did not close")
     }
 
+    /// Meters of eighths: a new piece begun in 7/8 from chords (each chord two bars of seven eighths, a chord made a
+    /// bar and then an eighth shorter), playing; on Perform the meter goes on to 9/8 and back to 6/8 and the music plays on.
+    func testMeters() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Library", wait: 10)
+        app.buttons["library.new"].firstMatch.tap()
+        let seven = app.buttons["new.meter.7-8"].firstMatch
+        XCTAssertTrue(seven.waitForExistence(timeout: 5), "no meter to choose for a new piece")
+        seven.tap()
+        tap("From chords")
+        XCTAssertTrue(button("Line").waitForExistence(timeout: 10) && button("Line").isSelected, "the new piece did not open on Line")
+        addTeardownBlock { [app] in                          // Line's surface is kept between launches: back to Controls
+            guard let app else { return }
+            if !app.buttons["Line"].firstMatch.isSelected { app.buttons["Line"].firstMatch.tap() }
+            if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
+        }
+        tap("Chords")
+        let first = app.buttons["chords.chord.0"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5), "no chords written")
+        XCTAssertTrue(first.label.contains("2 bars"), "a chord of the starting progression: \(first.label)")
+        first.tap()
+        tap("Shorter")                                                         // a whole bar shorter, then an eighth
+        expectation(for: NSPredicate(format: "label CONTAINS '1 bar'"), evaluatedWith: first)
+        waitForExpectations(timeout: 3)
+        tap("Shorter")
+        expectation(for: NSPredicate(format: "label CONTAINS '6 eighths'"), evaluatedWith: first)
+        waitForExpectations(timeout: 3)
+        tap("Play")
+        let where_ = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Bar ' AND label CONTAINS 'eighth'")).firstMatch
+        XCTAssertTrue(where_.waitForExistence(timeout: 5), "the transport does not count eighths")
+        tap("Perform")
+        let meter = app.descendants(matching: .any)["drag.Meter"].firstMatch
+        XCTAssertTrue(meter.waitForExistence(timeout: 5))
+        XCTAssertTrue((meter.value as? String ?? "").hasPrefix("7 eighths"), "the meter on Perform: \(meter.value ?? "")")
+        tap("More beats")
+        expectation(for: NSPredicate(format: "value BEGINSWITH '9 eighths'"), evaluatedWith: meter)
+        waitForExpectations(timeout: 3)
+        tap("Fewer beats")
+        tap("Fewer beats")
+        expectation(for: NSPredicate(format: "value BEGINSWITH '6 eighths'"), evaluatedWith: meter)
+        waitForExpectations(timeout: 3)
+        sleep(4)
+        stillPlaying()
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-meters.png"))
+    }
+
     /// Drift with the line from Line: one element the whole line, one a part of it (bars); a new line on Line is
     /// taken up; with no line the elements are silent and the scene plays on; the orbits open.
     func testDriftLine() {

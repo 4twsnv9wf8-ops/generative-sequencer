@@ -144,7 +144,10 @@ struct SceneConfig {
     std::string name;
     uint64_t seed = 1;
     double bpm = 100.0;
-    int beatsPerBar = 4;
+    int beatsPerBar = 4;                    // the meter's count …
+    int beatUnit = 4;                       // … of quarters (4) or eighths (8): 6/8 is {6, 8}
+    MusicalTime barTime() const { return kQuarter * 4 / (beatUnit == 8 ? 8 : 4) * (beatsPerBar < 1 ? 1 : beatsPerBar); }
+    bool sameMeter(const SceneConfig& o) const { return beatsPerBar == o.beatsPerBar && beatUnit == o.beatUnit; }
     int tonic = 0;
     std::string scale = "major";
     std::array<OverlapPolicy, kMaxPortsMidi> overlap{};    // default Retrigger

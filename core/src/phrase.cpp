@@ -18,8 +18,16 @@ int clampi(int x, int lo, int hi) { return x < lo ? lo : (x > hi ? hi : x); }
 
 // How strong a position is in the bar: the downbeat, the half bar, beats, eighths, the rest.
 // Positions in ticks.
-int strength(int at, int bar) {
+int strength(int at, int bar, int unit) {
     if (bar > 0 && at % bar == 0) return 5;
+    if (unit == 8 && bar > 0) {                                   // eighths in groups of three, the last one or two of two
+        const int e = kPhraseTPQ / 2, n = bar / e, x = at % bar;
+        if (x % e != 0) return x % kPhrase16 == 0 ? 1 : 0;
+        const int k = x / e, threes = n % 3 == 0 ? n / 3 : (n % 3 == 1 ? std::max(0, n / 3 - 1) : n / 3);
+        const bool group = k < 3 * threes ? k % 3 == 0 : (k - 3 * threes) % 2 == 0;
+        if (!group) return 2;
+        return n % 6 == 0 && n >= 12 && k == n / 2 ? 4 : 3;
+    }
     if (bar % (8 * kPhrase16) == 0 && at % (bar / 2) == 0) return 4;
     if (at % kPhraseTPQ == 0) return 3;
     if (at % (2 * kPhrase16) == 0) return 2;
@@ -117,9 +125,9 @@ void line(int n, int start, int arche, int amp, int maxLeap, Rng& r, FixedVector
     }
 }
 
-int velocity(const Style& s, int at, int bar, bool accents, Rng& r) {   // at, bar in sixteenths
+int velocity(const Style& s, int at, int bar, int unit, bool accents, Rng& r) {   // at, bar in sixteenths
     int v = s.vel + r.range(-s.spread, s.spread);
-    const int st = strength(at * kPhrase16, bar * kPhrase16);
+    const int st = strength(at * kPhrase16, bar * kPhrase16, unit);
     if (st >= 4) v += 6;
     else if (st <= 1) v -= 4;
     if (accents && st >= 3) v += 10;
@@ -140,7 +148,7 @@ void push(Notes& out, int degree, int at, int len, int vel, int gate) {
 int nearestTonic(int d) { const int o = (d >= 0 ? d + 3 : d - 3) / 7; return o * 7; }   // 0, ±7 … whichever is nearer
 
 // --- the three kinds of material -------------------------------------------------------------------
-void motif(PhraseCharacter ch, int T, int bar, Rng& shape, Rng& surf, Notes& out) {
+void motif(PhraseCharacter ch, int T, int bar, int unit, Rng& shape, Rng& surf, Notes& out) {
     const Style st = style(ch);
     const int cellLen = T <= bar ? std::max(2, bar / 2) : (T >= 8 * bar ? 2 * bar : bar);
     const int segs = std::max(1, T / cellLen);
@@ -174,7 +182,7 @@ void motif(PhraseCharacter ch, int T, int bar, Rng& shape, Rng& surf, Notes& out
         }
         for (std::size_t i = 0; i < c.size(); ++i) {
             const int at = s * cellLen + c[i].at;
-            push(out, p[i], at, c[i].len, velocity(st, at, bar, ch == PhraseCharacter::Driving, surf), st.gate);
+            push(out, p[i], at, c[i].len, velocity(st, at, bar, unit, ch == PhraseCharacter::Driving, surf), st.gate);
         }
     }
 }
@@ -216,7 +224,7 @@ void ostinato(PhraseCharacter ch, int T, int bar, Rng& shape, Rng& surf, Notes& 
         }
 }
 
-void bass(PhraseCharacter ch, int T, int bar, Rng& shape, Rng& surf, Notes& out) {
+void bass(PhraseCharacter ch, int T, int bar, int unit, Rng& shape, Rng& surf, Notes& out) {
     const Style st = style(ch);
     static constexpr std::array<std::array<int, 4>, 6> plans{{{0, 0, 0, 0}, {0, -2, -4, -3}, {0, 0, 3, 4}, {0, 5, 3, 4}, {0, -1, -2, -3}, {0, 3, 0, 4}}};
     const auto& plan = plans[shape.below(plans.size())];
@@ -233,7 +241,7 @@ void bass(PhraseCharacter ch, int T, int bar, Rng& shape, Rng& surf, Notes& out)
             else if (i + 1 == c.size() && c.size() > 1 && ch == PhraseCharacter::Tender && next != root) d = next + (next > root ? -1 : 1);   // passing into the next bar
             else if (i > 0 && !octaves && surf.chance(probFromPermille(150))) d = root + 4;                                               // the fifth
             const int at = b * bar + c[i].at;
-            push(out, d, at, c[i].len, velocity(st, at, bar, ch == PhraseCharacter::Driving, surf), st.gate);
+            push(out, d, at, c[i].len, velocity(st, at, bar, unit, ch == PhraseCharacter::Driving, surf), st.gate);
         }
     }
 }
@@ -257,9 +265,17 @@ void tidy(Phrase& p) {
 } // namespace
 
 void phraseGenerate(PhraseKind kind, PhraseCharacter ch, int bars, int beatsPerBar, uint32_t shapeSeed, uint32_t surfaceSeed, Phrase& out) {
+    phraseGenerate(kind, ch, bars, beatsPerBar, 4, shapeSeed, surfaceSeed, out);
+}
+
+int phraseStrength(int at, int bar, int unit) { return strength(at, bar, unit); }
+
+void phraseGenerate(PhraseKind kind, PhraseCharacter ch, int bars, int beatsPerBar, int beatUnit, uint32_t shapeSeed, uint32_t surfaceSeed, Phrase& out) {
     out = Phrase{};
     out.kind = kind; out.character = ch;
-    const int bar16 = clampi(beatsPerBar, 2, 8) * 4;
+    const int unit = beatUnit == 8 ? 8 : 4;
+    out.unit = static_cast<uint8_t>(unit);
+    const int bar16 = unit == 8 ? clampi(beatsPerBar, 4, 16) * 2 : clampi(beatsPerBar, 2, 8) * 4;
     const int T = totalOf(bars, bar16);
     out.bar = bar16 * kPhrase16;
     out.length = T * kPhrase16;
@@ -268,15 +284,15 @@ void phraseGenerate(PhraseKind kind, PhraseCharacter ch, int bars, int beatsPerB
     Rng surf(surfaceSeed, streamId(shapeSeed, "phrase/surface"));
     switch (kind) {
         case PhraseKind::Ostinato: ostinato(ch, T, bar16, shape, surf, out.notes); break;
-        case PhraseKind::Bass: bass(ch, T, bar16, shape, surf, out.notes); break;
-        default: motif(ch, T, bar16, shape, surf, out.notes); break;
+        case PhraseKind::Bass: bass(ch, T, bar16, unit, shape, surf, out.notes); break;
+        default: motif(ch, T, bar16, unit, shape, surf, out.notes); break;
     }
     tidy(out);
 }
 
 void phraseMore(const Phrase& in, uint32_t surface, Phrase& out) {
-    const int beats = std::max(2, in.bar / kPhraseTPQ);
-    phraseGenerate(in.kind, in.character, std::max(1, in.bars()), beats, in.shape, surface, out);
+    const int unit = in.unit == 8 ? 8 : 4, beats = std::max(2, in.bar / (16 * kPhrase16 / unit));
+    phraseGenerate(in.kind, in.character, std::max(1, in.bars()), beats, unit, in.shape, surface, out);
 }
 
 const char* phraseDevName(PhraseDev d) {
@@ -424,7 +440,7 @@ bool phraseSimplify(const Phrase& in, Phrase& out) {
     for (int i = 1; i < N - 1; ++i) {
         if (i == hi || i == lo) continue;
         const auto& x = n[static_cast<std::size_t>(i)];
-        c.push_back({i, strength(x.at, out.bar) * 100000 + x.len});
+        c.push_back({i, strength(x.at, out.bar, out.unit) * 100000 + x.len});
     }
     if (c.empty()) return false;
     std::sort(&c[0], &c[0] + c.size(), [](const Cand& a, const Cand& b) { return a.score < b.score || (a.score == b.score && a.i > b.i); });
@@ -522,11 +538,11 @@ bool phraseScale(const Phrase& in, int num, int den, bool restate, Phrase& out) 
 bool phraseSyncopate(const Phrase& in, uint32_t seed, Phrase& out) {
     out = in;
     Notes& n = out.notes;
-    const int beat = kPhraseTPQ, e = kPhraseTPQ / 2;
+    const int e = kPhraseTPQ / 2;
     FixedVector<int, kPhraseNotes> c;
     for (int i = 1; i < static_cast<int>(n.size()); ++i) {
         const auto& x = n[static_cast<std::size_t>(i)];
-        if (x.at % beat == 0 && x.at - e > n[static_cast<std::size_t>(i - 1)].at) c.push_back(i);
+        if (strength(x.at, in.bar, in.unit) >= 3 && x.at - e > n[static_cast<std::size_t>(i - 1)].at) c.push_back(i);
     }
     if (c.empty()) return false;
     Rng r(seed, streamId(in.shape ^ in.surface, "phrase/syncopate"));
@@ -667,7 +683,7 @@ bool phraseRhythm(const Phrase& in, int from, int to, const int32_t* at, const u
     while (static_cast<int>(src.size()) > k) {
         std::size_t weakest = 1;
         for (std::size_t j = 1; j < src.size(); ++j) {
-            const int a = strength(src[j].at, in.bar), b = strength(src[weakest].at, in.bar);
+            const int a = strength(src[j].at, in.bar, in.unit), b = strength(src[weakest].at, in.bar, in.unit);
             if (a < b || (a == b && src[j].len < src[weakest].len)) weakest = j;
         }
         src.erase_at(weakest);
@@ -706,7 +722,7 @@ void cellsOf(const Phrase& in, Cells& c) {
     int size = 0;
     for (std::size_t i = 0; i < in.notes.size(); ++i) {
         const int at = in.notes[i].at;
-        const bool start = i == 0 || size >= 4 || (size >= 2 && strength(at, in.bar) >= 3);
+        const bool start = i == 0 || size >= 4 || (size >= 2 && strength(at, in.bar, in.unit) >= 3);
         if (start) { c.first.push_back(static_cast<int>(i)); size = 0; }
         ++size;
     }
@@ -808,7 +824,7 @@ void phraseBuild(const Phrase& in, int count, uint32_t seed, Phrase& out) {
                 d = std::min(d, in.length - d);
                 if (d <= 2 * kPhrase16) near = 1;
             }
-            const int score = (k == 0 ? (at == 0 ? 100 : 0) : near * 14) + strength(at, in.bar) * 6 + noise[static_cast<std::size_t>(i)];
+            const int score = (k == 0 ? (at == 0 ? 100 : 0) : near * 14) + strength(at, in.bar, in.unit) * 6 + noise[static_cast<std::size_t>(i)];
             if (score > bestScore) { bestScore = score; best = i; }
         }
         in_[static_cast<std::size_t>(best)] = true;

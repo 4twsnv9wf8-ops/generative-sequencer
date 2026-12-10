@@ -142,7 +142,7 @@ bool harmonize(const Phrase& melody, const int8_t* offs, int n, HarmonyStyle sty
     // voiced below the melody with the smallest motion
     for (Phrase* p : {&out.upper, &out.middle, &out.bass}) {
         *p = Phrase{};
-        p->length = L; p->bar = melody.bar; p->character = melody.character; p->kind = PhraseKind::Motif;
+        p->length = L; p->bar = melody.bar; p->unit = melody.unit; p->character = melody.character; p->kind = PhraseKind::Motif;
     }
     out.bass.kind = PhraseKind::Bass;
     int prevB = -2 * n + 2, prevA = 0, prevT = 0, lastLow = 0;

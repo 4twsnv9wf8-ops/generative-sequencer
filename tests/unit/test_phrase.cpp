@@ -206,7 +206,7 @@ TEST_CASE("compose scene: a generated phrase, each way of accompanying it, and a
     auto run = [&](double s) { for (uint64_t end = ns + static_cast<uint64_t>(s * 1e9); ns < end; ns += 2'000'000) gs_host_process(h, ns, chans, &got); };
     run(0.05);
     gs_phrase g{};
-    gs_phrase_generate(0, 0, 2, 4, 7, 7, &g);
+    gs_phrase_generate(0, 0, 2, 4, 4, 7, 7, &g);
     REQUIRE(gs_host_voice_set_phrase(h, 0, &g, 2) == 1);
     gs_host_play(h);
     auto count = [&](int ch) { int n = 0; for (const auto& e : got) n += e.ch == ch; return n; };
@@ -215,7 +215,7 @@ TEST_CASE("compose scene: a generated phrase, each way of accompanying it, and a
     CHECK(count(1) > 0);                                               // the T-voice
     for (int other : {2, 3, 4}) {                                      // counter, canon, second phrase: one at a time
         gs_host_mute(h, 1, 1); gs_host_mute(h, 2, other != 2); gs_host_mute(h, 3, other != 3); gs_host_mute(h, 4, other != 4);
-        if (other == 4) { gs_phrase b{}; gs_phrase_generate(2, 0, 2, 4, 3, 3, &b); REQUIRE(gs_host_voice_set_phrase(h, 4, &b, 2) == 1); }
+        if (other == 4) { gs_phrase b{}; gs_phrase_generate(2, 0, 2, 4, 4, 3, 3, &b); REQUIRE(gs_host_voice_set_phrase(h, 4, &b, 2) == 1); }
         run(3.0); got.clear(); run(6.0);
         CHECK(count(1) > 0);
         CHECK(count(0) > 0);
@@ -421,7 +421,7 @@ TEST_CASE("phrases: augmentation, diminution, syncopation, displacement and name
     CHECK(!phraseDisplace(a, a.length, x));
     // the C API: the same
     gs_phrase c{}, d{};
-    gs_phrase_generate(0, 3, 2, 4, 3, 3, &c);
+    gs_phrase_generate(0, 3, 2, 4, 4, 3, 3, &c);
     CHECK_EQ(gs_phrase_scale(&c, 2, 1, 0, &d), 1);
     CHECK_EQ(d.length, 2 * c.length);
     CHECK_EQ(gs_phrase_develop_step(&c, 99, 1, &d), 0);

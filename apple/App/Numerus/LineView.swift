@@ -163,7 +163,7 @@ struct PhasePanel: View {
 
     var body: some View {
         let v = seq.state.voices.indices.contains(voice) ? seq.state.voices[voice] : EngineState.VoiceState()
-        let bpb = Double(max(1, seq.state.beatsPerBar))
+        let bpb = seq.state.barQuarters
         let p = player
         let discrete = p?.bySteps ?? (v.phaseMode == 2)
         let pace = p?.pace ?? (discrete ? v.phaseHold : v.phaseTransition) / bpb

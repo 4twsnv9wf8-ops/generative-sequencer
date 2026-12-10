@@ -201,6 +201,8 @@ struct Ask: View {
     var cancel: () -> Void = {}
     /// If given, a shuffle beside the field puts in what it returns: another name each time.
     var suggest: (() -> String)? = nil
+    /// If given, shown under the message: a choice to make with the answer (New piece: the meter).
+    var extra: AnyView? = nil
     @Environment(\.palette) private var c
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
@@ -231,6 +233,7 @@ struct Ask: View {
                     }
                 }
             }
+            if let extra { extra }
             HStack(spacing: 10) {
                 Button("Cancel") { cancel(); dismiss() }.buttonStyle(OutlineButtonStyle())
                 ForEach(choices.indices, id: \.self) { i in

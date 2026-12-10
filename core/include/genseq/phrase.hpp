@@ -33,6 +33,7 @@ struct Phrase {
     FixedVector<PhraseNote, kPhraseNotes> notes;   // in order of onset, none overlapping
     int32_t length = 4 * kPhraseTPQ;               // the phrase's length, in ticks
     int32_t bar = 4 * kPhraseTPQ;                  // a bar, in ticks
+    uint8_t unit = 4;                              // the meter's unit: 4 quarters, 8 eighths (6/8 groups in threes)
     PhraseKind kind = PhraseKind::Motif;
     PhraseCharacter character = PhraseCharacter::Contemplative;
     uint32_t shape = 0;                            // what it is: its rhythm cell, contour and plan (0: not generated)
@@ -47,6 +48,12 @@ struct Phrase {
 
 // A new phrase of `bars` bars (1 … 8).
 void phraseGenerate(PhraseKind kind, PhraseCharacter ch, int bars, int beatsPerBar, uint32_t shape, uint32_t surface, Phrase& out);
+// The same in a meter of `beatsPerBar` eighths (beatUnit 8: 4 … 16 of them, grouped in threes, the last group or two
+// of two: 7/8 is 3 + 2 + 2) or quarters (beatUnit 4).
+void phraseGenerate(PhraseKind kind, PhraseCharacter ch, int bars, int beatsPerBar, int beatUnit, uint32_t shape, uint32_t surface, Phrase& out);
+// How strong a position (ticks from the phrase's start) is in bars of `bar` ticks in this unit: 5 the downbeat,
+// 4 the half bar, 3 a beat (in eighth meters the start of a group), 2 an eighth, 1 a sixteenth, 0 off the grid.
+int phraseStrength(int at, int bar, int unit);
 // The same shape said another way: rhythm cell, contour and plan kept, the pitches drawn again.
 void phraseMore(const Phrase& in, uint32_t surface, Phrase& out);
 

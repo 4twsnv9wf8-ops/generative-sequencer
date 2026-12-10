@@ -198,7 +198,7 @@ struct StudiesView: View {
         }
     }
 
-    private var window: Double { Double(max(1, seq.state.beatsPerBar) * 2) }
+    private var window: Double { seq.state.barQuarters * 2 }
 
     private func pick(_ names: [String], _ value: Binding<Int>, _ id: String) -> some View {
         HStack(spacing: 4) {

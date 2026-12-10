@@ -21,15 +21,17 @@ public struct Phrase: Equatable, Codable, Sendable {
     public var notes: [Note] = []
     public static let tpq = Int(GS_PHRASE_TPQ)
     public var length = 4 * Phrase.tpq, bar = 4 * Phrase.tpq
+    /// The meter's unit: 4 (quarters) or 8 (eighths, grouped in threes: 6/8 is not 3/4).
+    public var unit = 4
     public var kind = Kind.motif, character = Character.contemplative
     public var shape: UInt32 = 0, surface: UInt32 = 0
     public var bars: Int { max(1, (length + bar - 1) / max(1, bar)) }
     public var isEmpty: Bool { notes.isEmpty }
 
-    public static func generate(_ kind: Kind, _ ch: Character, bars: Int, beatsPerBar: Int,
+    public static func generate(_ kind: Kind, _ ch: Character, bars: Int, beatsPerBar: Int, unit: Int = 4,
                                 shape: UInt32 = .random(in: 1...UInt32.max), surface: UInt32 = .random(in: 1...UInt32.max)) -> Phrase {
         var out = gs_phrase()
-        gs_phrase_generate(Int32(kind.rawValue), Int32(ch.rawValue), Int32(bars), Int32(beatsPerBar), shape, surface, &out)
+        gs_phrase_generate(Int32(kind.rawValue), Int32(ch.rawValue), Int32(bars), Int32(beatsPerBar), Int32(unit), shape, surface, &out)
         return Phrase(out)
     }
     /// The same shape (rhythm, contour, plan), said another way.
@@ -145,7 +147,7 @@ public struct Phrase: Equatable, Codable, Sendable {
 
     public init() {}
 
-    private enum Keys: String, CodingKey { case notes, length, bar, kind, character, shape, surface, steps }
+    private enum Keys: String, CodingKey { case notes, length, bar, unit, kind, character, shape, surface, steps }
     /// Phrases kept before times were in ticks counted sixteenths (`steps`); they are read and scaled.
     public init(from d: Decoder) throws {
         let k = try d.container(keyedBy: Keys.self)
@@ -154,6 +156,7 @@ public struct Phrase: Equatable, Codable, Sendable {
         character = try k.decode(Character.self, forKey: .character)
         shape = try k.decode(UInt32.self, forKey: .shape)
         surface = try k.decode(UInt32.self, forKey: .surface)
+        unit = (try k.decodeIfPresent(Int.self, forKey: .unit)) == 8 ? 8 : 4
         if let l = try k.decodeIfPresent(Int.self, forKey: .length) {
             length = l
             bar = try k.decode(Int.self, forKey: .bar)
@@ -169,6 +172,7 @@ public struct Phrase: Equatable, Codable, Sendable {
         try k.encode(notes, forKey: .notes); try k.encode(length, forKey: .length); try k.encode(bar, forKey: .bar)
         try k.encode(kind, forKey: .kind); try k.encode(character, forKey: .character)
         try k.encode(shape, forKey: .shape); try k.encode(surface, forKey: .surface)
+        if unit == 8 { try k.encode(unit, forKey: .unit) }
     }
     init(_ p: gs_phrase) {
         var p = p
@@ -180,7 +184,7 @@ public struct Phrase: Equatable, Codable, Sendable {
                 return Note(degree: Int(x.degree), alter: Int(x.alter), at: Int(x.at), len: Int(x.len), vel: Int(x.vel), gate: Int(x.gate))
             }
         }
-        length = Int(p.length); bar = Int(p.bar)
+        length = Int(p.length); bar = Int(p.bar); unit = p.unit == 8 ? 8 : 4
         kind = Kind(rawValue: Int(p.kind)) ?? .motif
         character = Character(rawValue: Int(p.character)) ?? .contemplative
         shape = p.shape; surface = p.surface
@@ -197,7 +201,7 @@ public struct Phrase: Equatable, Codable, Sendable {
                                       gate: UInt16(clamping: x.gate), at: Int32(clamping: x.at), len: Int32(clamping: x.len))
             }
         }
-        p.length = Int32(clamping: length); p.bar = Int32(clamping: bar)
+        p.length = Int32(clamping: length); p.bar = Int32(clamping: bar); p.unit = UInt8(unit == 8 ? 8 : 4)
         p.kind = UInt8(kind.rawValue); p.character = UInt8(character.rawValue)
         p.shape = shape; p.surface = surface
         return p

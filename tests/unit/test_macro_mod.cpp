@@ -420,7 +420,7 @@ TEST_CASE("scene files: a voice added from another scene with what it follows, r
     std::string follower;                            // a voice that names another
     for (const auto& v : t.get("voices")->items()) if (std::string(v.dump()).find("\"source\"") != std::string::npos) follower = v.get("id")->asString();
     REQUIRE(!follower.empty());
-    char* n = gs_scene_new("Mine", 72, 2, 0, 3, tint, follower.c_str(), err, 256);
+    char* n = gs_scene_new("Mine", 72, 2, 0, 3, 4, tint, follower.c_str(), err, 256);
     if (!n) std::printf("  %s\n", err);
     REQUIRE(n != nullptr);
     Json j; REQUIRE(Json::parse(n, j));
@@ -516,7 +516,7 @@ TEST_CASE("scene files: a voice brought into another key moves with it, its tria
     char* tint = gs_scene_resolve_file((std::string(GENSEQ_SOURCE_DIR) + "/presets/tintinnabuli_duet.json").c_str(), err, 256);
     REQUIRE(tint != nullptr);                          // A aeolian: M-voice register A3, range C4–A5; T-voice A minor
     const int major = genseq::ScaleLibrary::builtin().indexOf("major");
-    char* n = gs_scene_new("In C", 60, 0, major, 4, tint, "t", err, 256);
+    char* n = gs_scene_new("In C", 60, 0, major, 4, 4, tint, "t", err, 256);
     if (!n) std::printf("  %s\n", err);
     REQUIRE(n != nullptr);
     Json j; REQUIRE(Json::parse(n, j));

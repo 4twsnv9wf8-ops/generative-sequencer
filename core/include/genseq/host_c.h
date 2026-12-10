@@ -85,7 +85,8 @@ typedef struct {
     uint64_t serial;             /* increments with every snapshot */
     uint8_t playing;
     double bpm;
-    int beats_per_bar;
+    int beats_per_bar;           /* the meter's count … */
+    int beat_unit;               /* … of quarters (4) or eighths (8) */
     int64_t bar;                 /* from 0 */
     double beat;                 /* within the bar, from 0 */
     int tonic, scale;            /* pitch class; index into the scale library */
@@ -259,9 +260,10 @@ typedef struct {
     int32_t length, bar;             /* ticks */
     uint8_t kind;                    /* 0 motif, 1 ostinato, 2 bass */
     uint8_t character;               /* 0 contemplative, 1 driving, 2 sparse, 3 tender */
+    uint8_t unit;                    /* the meter's unit: 4 quarters, 8 eighths (0: 4) */
     uint32_t shape, surface;         /* what it is; how it is said (shape 0: not generated) */
 } gs_phrase;
-void gs_phrase_generate(int kind, int character, int bars, int beats_per_bar, uint32_t shape, uint32_t surface, gs_phrase* out);
+void gs_phrase_generate(int kind, int character, int bars, int beats_per_bar, int beat_unit, uint32_t shape, uint32_t surface, gs_phrase* out);
 void gs_phrase_more(const gs_phrase* in, uint32_t surface, gs_phrase* out);          /* the same shape, said again */
 int gs_phrase_develop(const gs_phrase* in, uint32_t seed, gs_phrase* out);          /* the step taken (−1: none) */
 const char* gs_phrase_develop_name(int step);
@@ -302,7 +304,7 @@ int gs_score_musicxml(const gs_phrase* const* phrases, const int* register_bases
 /* A recorded performance (a MIDI file as gs_host_record_smf gives it) as a MusicXML score: a part a voice, each one
    line read to the nearest thirty-second (its highest note where it sounds several). Size and writing as
    gs_score_musicxml; 0 if there are no notes. `parts` gets the number of parts. */
-int gs_score_recording_musicxml(const unsigned char* smf, int length, int tonic, int scale, int beats_per_bar,
+int gs_score_recording_musicxml(const unsigned char* smf, int length, int tonic, int scale, int beats_per_bar, int beat_unit,
                                 char* out, int cap, int* parts);
 int gs_score_midi(const gs_phrase* const* phrases, const int* register_bases, const char* const* names, const int* channels,
                   int n, int tonic, int scale, double bpm, uint8_t* out, int cap);
@@ -418,7 +420,7 @@ char* gs_scene_with_member(const char* json, const char* key, const char* value,
  * one voice taken from `from`. NULL with `err` on failure. */
 char* gs_scene_add_voice(const char* scene, const char* from, const char* voice_id, char* err, int err_len);
 char* gs_scene_remove_voice(const char* scene, const char* voice_id, char* err, int err_len);
-char* gs_scene_new(const char* name, double bpm, int tonic, int scale, int beats_per_bar, const char* from, const char* voice_id, char* err, int err_len);
+char* gs_scene_new(const char* name, double bpm, int tonic, int scale, int beats_per_bar, int beat_unit, const char* from, const char* voice_id, char* err, int err_len);
 /* One voice's definition (JSON), or NULL. And the scene with one member of a voice's definition set
  * (`value` JSON; NULL removes it), or with the whole definition replaced (`key` NULL). Checked. */
 char* gs_scene_voice(const char* json, const char* voice_id);

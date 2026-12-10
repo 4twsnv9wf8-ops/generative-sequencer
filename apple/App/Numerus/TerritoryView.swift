@@ -469,7 +469,7 @@ struct TerritoryView: View {
                 g.stroke(line([CGPoint(x: lc.x + lr * d.x, y: lc.y + lr * d.y), CGPoint(x: lc.x + r1 * d.x, y: lc.y + r1 * d.y)]),
                          with: .color(ink), lineWidth: b == 0 ? 1.4 : 0.8)
             }
-            let beats = Double(max(1, seq.state.beatsPerBar))
+            let beats = seq.state.barQuarters
             let frac = min(1, max(0, (Double(model.sectionBar) + seq.state.beat.truncatingRemainder(dividingBy: beats) / beats) / Double(bars)))
             var arc = Path()
             arc.addArc(center: lc, radius: lr - 5, startAngle: .radians(-.pi / 2), endAngle: .radians(-.pi / 2 + frac * 2 * .pi), clockwise: false)

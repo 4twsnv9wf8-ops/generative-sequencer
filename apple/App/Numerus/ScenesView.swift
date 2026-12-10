@@ -12,6 +12,7 @@ struct ScenesView: View {
     @State private var renamingPiece: ComposeModel.Piece?
     @State private var deletingPiece: ComposeModel.Piece?
     @State private var starting = false
+    @State private var newMeter = Meter.common
     @State private var renamingPassage: ComposeModel.Passage?
     @State private var notingPassage: ComposeModel.Passage?
 
@@ -64,10 +65,11 @@ struct ScenesView: View {
             Ask(title: "Start a new piece?",
                 message: (compose.piece.map { "“\($0)” stays in the Library as it was last saved; what changed since is not kept unless you save it first." }
                           ?? "What plays now is not in the Library: it is not kept unless you save it first.")
-                    + " Begin it from a line (the melody alone), from chords (a progression to change, voiced), or from a pulse; in A aeolian at 80.",
-                choices: [.init(label: "From a line") { compose.newPiece(app) },
-                          .init(label: "From chords") { compose.newPiece(app, from: .chords) },
-                          .init(label: "From a pulse") { compose.newPiece(app, from: .pulse) }])
+                    + " Begin it from a line (the melody alone), from chords (a progression to change, voiced), or from a pulse; in A aeolian at 80, in the meter chosen here.",
+                choices: [.init(label: "From a line") { compose.newPiece(app, meter: newMeter) },
+                          .init(label: "From chords") { compose.newPiece(app, from: .chords, meter: newMeter) },
+                          .init(label: "From a pulse") { compose.newPiece(app, from: .pulse, meter: newMeter) }],
+                extra: AnyView(MeterChoice(meter: $newMeter)))
         }
         .ask(Binding(get: { deletingPiece != nil }, set: { if !$0 { deletingPiece = nil } }), palette: c) {
             Ask(title: "Delete “\(deletingPiece?.name ?? "")”?", message: "The piece is removed from this iPad. What plays now stays as it is.",
@@ -204,6 +206,29 @@ struct QuickStart: View {
                 }
                 .padding(.top, 12)
                 .accessibilityIdentifier("quickstart.steps")
+            }
+        }
+    }
+}
+
+/// The meter a new piece begins in: quarters (2/4 … 9/4) or eighths (5/8 … 12/8). It can be changed on Perform.
+struct MeterChoice: View {
+    @Binding var meter: Meter
+    @Environment(\.palette) private var c
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("METER").font(Typeface.text(10)).tracking(2.2).foregroundStyle(c.quiet)
+            row(Meter.quarters)
+            row(Meter.eighths)
+        }
+    }
+    private func row(_ ms: [Meter]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(ms, id: \.self) { m in
+                Chip(text: m.label, on: meter == m, height: 36) { meter = m }
+                    .accessibilityLabel("\(m.count) \(m.unit == 8 ? "eighths" : "quarters") in a bar")
+                    .accessibilityAddTraits(meter == m ? .isSelected : [])
+                    .accessibilityIdentifier("new.meter.\(m.count)-\(m.unit)")
             }
         }
     }

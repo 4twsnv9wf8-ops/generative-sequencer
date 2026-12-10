@@ -61,7 +61,7 @@ TEST_CASE("recording score: a part a voice, the meter and tempo heard, one line 
     int major = 0;
     for (int i = 0; i < lib.size(); ++i) if (lib.at(i).key == "major" || lib.at(i).key == "ionian") { major = i; break; }
     int parts = 0;
-    const std::string x = recordingMusicXML(m.f.data(), m.f.size(), NotationKey{0, major}, 4, &parts);
+    const std::string x = recordingMusicXML(m.f.data(), m.f.size(), NotationKey{0, major}, 4, 4, &parts);
     CHECK_EQ(parts, 2);
     CHECK(x.find("<part-name>Bass</part-name>") != std::string::npos);
     CHECK(x.find("<part-name>Keys</part-name>") != std::string::npos);
@@ -79,8 +79,8 @@ TEST_CASE("recording score: a part a voice, the meter and tempo heard, one line 
 
     char buf[16];
     int n = 0;
-    const int size = gs_score_recording_musicxml(m.f.data(), static_cast<int>(m.f.size()), 0, major, 4, buf, 16, &n);
+    const int size = gs_score_recording_musicxml(m.f.data(), static_cast<int>(m.f.size()), 0, major, 4, 4, buf, 16, &n);
     CHECK_EQ(size, static_cast<int>(x.size()));
     CHECK_EQ(n, 2);
-    CHECK(gs_score_recording_musicxml(m.f.data(), 10, 0, major, 4, nullptr, 0, &n) == 0);
+    CHECK(gs_score_recording_musicxml(m.f.data(), 10, 0, major, 4, 4, nullptr, 0, &n) == 0);
 }

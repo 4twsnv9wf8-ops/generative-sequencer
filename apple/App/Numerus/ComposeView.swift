@@ -97,7 +97,7 @@ struct ComposeView: View {
                 .font(Typeface.text(15)).foregroundStyle(c.quiet)
                 .accessibilityIdentifier("compose.piece")
             Button { app.page = .perform } label: {
-                Text("\(ComposeModel.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())  ·  \(Int(s.bpm.rounded())) bpm  ·  \(model.beatsPerBar)/4")
+                Text("\(ComposeModel.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())  ·  \(Int(s.bpm.rounded())) bpm  ·  \(model.meter.label)")
                     .font(Typeface.text(15)).foregroundStyle(c.quiet).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)

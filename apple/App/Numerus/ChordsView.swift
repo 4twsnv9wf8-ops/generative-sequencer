@@ -95,17 +95,17 @@ struct ChordsSurface: View {
         return Button { chosen = on ? nil : i } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(ChordNames.label(ch, scale: scale)).font(Typeface.title(30)).foregroundStyle(c.ink).lineLimit(1)
-                Text(ChordNames.length(ch.beats, model.beatsPerBar)).font(Typeface.text(13)).foregroundStyle(c.quiet)
+                Text(ChordNames.length(ch.length(unit: model.beatUnit), model.beatsPerBar, unit: model.beatUnit)).font(Typeface.text(13)).foregroundStyle(c.quiet)
                 Text(ChordNames.voicing(ch, scale: scale)).font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1)
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
-            .frame(minWidth: max(88, CGFloat(min(ch.beats, 16)) * 22), minHeight: 96, alignment: .leading)
+            .frame(minWidth: max(88, CGFloat(min(ch.quarters, 16)) * 22), minHeight: 96, alignment: .leading)
             .overlay(alignment: .leading) { Rectangle().fill(c.rule).frame(width: 1) }
             .overlay(alignment: .bottom) { Rectangle().fill(on ? c.ink : Color.clear).frame(height: 2).padding(.horizontal, 14) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Chord \(i + 1): \(ChordNames.label(ch, scale: scale)), \(ChordNames.length(ch.beats, model.beatsPerBar))"
+        .accessibilityLabel("Chord \(i + 1): \(ChordNames.label(ch, scale: scale)), \(ChordNames.length(ch.length(unit: model.beatUnit), model.beatsPerBar, unit: model.beatUnit))"
                             + (ch.inversion == nil && ch.bass == nil ? "" : ", " + ChordNames.voicing(ch, scale: scale)))
         .accessibilityIdentifier("chords.chord.\(i)")
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -153,10 +153,11 @@ struct ChordsSurface: View {
                     }
                 }
                 Labelled("Length") {
-                    StepControl(value: ChordNames.length(ch.beats, model.beatsPerBar), lower: "Shorter", higher: "Longer", id: "chords.length",
-                                down: ch.beats > 1, up: ch.beats < 16 * model.beatsPerBar) { d in
-                        let unit = ch.beats % model.beatsPerBar == 0 && !(d < 0 && ch.beats == model.beatsPerBar) ? model.beatsPerBar : 1
-                        model.editChord(i, seq) { $0.beats += d * unit }
+                    let u = model.beatUnit, n = ch.length(unit: u), bar = model.beatsPerBar
+                    StepControl(value: ChordNames.length(n, bar, unit: u), lower: "Shorter", higher: "Longer", id: "chords.length",
+                                down: n > 1, up: n < 16 * bar) { d in
+                        let step = n % bar == 0 && !(d < 0 && n == bar) ? bar : 1
+                        model.editChord(i, seq) { $0.setLength(n + d * step, unit: u) }
                     }
                 }
             }
@@ -292,8 +293,9 @@ enum ChordNames {
         let ds = Chords.diatonic(scale: scale)
         return ds.indices.contains(d) ? ds[d].label.uppercased().replacingOccurrences(of: "°", with: "").replacingOccurrences(of: "+", with: "") : "\(d + 1)"
     }
-    static func length(_ beats: Int, _ bar: Int) -> String {
+    static func length(_ beats: Int, _ bar: Int, unit: Int = 4) -> String {
         if bar > 0, beats % bar == 0 { let n = beats / bar; return "\(n) bar\(n == 1 ? "" : "s")" }
+        if unit == 8 { return "\(beats) eighth\(beats == 1 ? "" : "s")" }
         return "\(beats) beat\(beats == 1 ? "" : "s")"
     }
     /// What was said of its voicing; "" when nothing was.

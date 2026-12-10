@@ -256,10 +256,10 @@ final class ComposeModel: ObservableObject {
             let ch = players.first(where: { $0.technique == .melody })?.channel ?? 1
             let drone: [String: Any] = ["id": "bridge", "name": "Bridge", "engine": "drone", "port": 0, "channel": ch, "register": "A2",
                                         "range": ["E2", "E3"], "velocity": [52, 52], "drone": ["mode": "tonic-fifth", "retriggerBars": 2, "followHarmony": false]]
-            return EnsembleScene.json(players, beats: beatsPerBar, tonic: b.tonic, scale: b.scale, lines: lines, relations: relations,
+            return EnsembleScene.json(players, meter: meter, tonic: b.tonic, scale: b.scale, lines: lines, relations: relations,
                                       automation: direction.automation, extra: [drone], progression: chords)
         }
-        return EnsembleScene.json(players, beats: beatsPerBar, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations,
+        return EnsembleScene.json(players, meter: meter, tonic: homeTonic, scale: homeScale, lines: lines, relations: relations,
                                   automation: direction.automation, progression: chords)
     }
     /// Who listens to whom (docs/ENSEMBLE.md, "Relationships"): one way only.
@@ -428,7 +428,7 @@ final class ComposeModel: ObservableObject {
     /// then the pace's wait; gliding: each step over the pace, then the rest in place.
     private func phasePace(_ p: Player, _ v: Int, _ seq: Sequencer) {
         guard p.phPace != nil || p.phRest != nil || p.phSteps != nil else { return }
-        let bpb = Double(max(1, beatsPerBar)), q = { (bars: Double) in Int((bars * bpb * 96).rounded()) }
+        let bpb = meter.quarters, q = { (bars: Double) in Int((bars * bpb * 96).rounded()) }
         seq.phase(v, .mode, p.bySteps ? 1 : 0)
         if p.bySteps { seq.phase(v, .holdTime, q(p.pace)) }
         else { seq.phase(v, .transition, q(p.pace)); seq.phase(v, .holdTime, q(p.rest)) }
@@ -474,12 +474,12 @@ final class ComposeModel: ObservableObject {
     /// does: the engine starts afresh. Docs/SECTION_HARMONY.md §14.
     private var goingOn: Set<Int> = []
     private func playersGoingOn(_ oldPlayers: [Player], _ oldLanes: [Lane], before: String?, after: String) -> Set<Int> {
-        func voices(_ json: String?) -> (beats: Int, byId: [String: NSDictionary])? {
+        func voices(_ json: String?) -> (beats: String, byId: [String: NSDictionary])? {
             guard let d = json?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let vs = o["voices"] as? [[String: Any]] else { return nil }
             var m: [String: NSDictionary] = [:]
             for v in vs { if let id = v["id"] as? String { m[id] = v as NSDictionary } }
-            return ((o["beatsPerBar"] as? Int) ?? 4, m)
+            return ("\((o["beatsPerBar"] as? Int) ?? 4)/\((o["beatUnit"] as? Int) ?? 4)", m)
         }
         guard let a = voices(before), let b = voices(after), a.beats == b.beats else { return [] }
         func laneOf(_ p: Player) -> Int? { p.lane ?? (p.id == 0 ? 0 : nil) }
@@ -560,7 +560,7 @@ final class ComposeModel: ObservableObject {
     private func comesRound(_ v: Int, _ seq: Sequencer) -> Bool {
         guard seq.state.voices.indices.contains(v) else { return false }
         let vs = seq.state.voices[v]
-        let perBar = max(1, seq.state.beatsPerBar) * 4
+        let perBar = max(1, Int((seq.state.barQuarters * 4).rounded()))
         guard vs.cycleLen > 0, vs.cycleLen % perBar == 0 else { return false }
         let at = ((vs.cyclePos - 1) % vs.cycleLen + vs.cycleLen) % vs.cycleLen
         let left = vs.cycleLen - at
@@ -644,6 +644,7 @@ final class ComposeModel: ObservableObject {
         var keyPedal: Int?
         var piece: String?               // the piece it was saved as or opened from
         var beats: Int?                  // beats in a bar (nil: 4)
+        var unit: Int? = nil             // of quarters (nil, 4) or eighths (8)
         var tonic: Int?                  // the piece's key, as chosen (nil: A aeolian)
         var scale: String?
         var form: [Section]? = nil       // its sections, in order (Form)
@@ -658,15 +659,21 @@ final class ComposeModel: ObservableObject {
     @Published private(set) var homeTonic = 9
     @Published private(set) var homeScale = "aeolian"
     private var chosen: (tonic: Int, scale: String)?    // chosen and not yet arrived (it lands at the bar line)
-    /// Beats in a bar (quarter notes): the piece's meter. A change lands at the next bar line, the music from its start.
+    /// The piece's meter: `beatsPerBar` of `beatUnit` (quarters, 4, or eighths, 8). A change lands at the next bar
+    /// line, the music from its start.
     @Published private(set) var beatsPerBar = 4
+    @Published private(set) var beatUnit = 4
+    var meter: Meter { Meter(count: beatsPerBar, unit: beatUnit) }
     private var meterChanged = false
     private var meterKey: (tonic: Int, scale: Int)?
     static let meters = 2...9
-    func setMeter(_ n: Int, _ seq: Sequencer) {
-        let b = min(max(n, Self.meters.lowerBound), Self.meters.upperBound)
-        guard b != beatsPerBar else { return }
-        beatsPerBar = b
+    /// A meter of quarters.
+    func setMeter(_ n: Int, _ seq: Sequencer) { setMeter(Meter.of(n, 4), seq) }
+    func setMeter(_ m: Meter, _ seq: Sequencer) {
+        let m = Meter.of(m.count, m.unit)
+        guard m != meter else { return }
+        beatsPerBar = m.count
+        beatUnit = m.unit
         meterChanged = seq.state.playing
         goingOn = []                                           // another meter: nothing goes on
         meterKey = (seq.state.tonic % 12, seq.state.scale)
@@ -681,7 +688,7 @@ final class ComposeModel: ObservableObject {
         var ls = lanes
         for i in ls.indices { ls[i].history = Array(ls[i].history.suffix(16)) }
         return Saved(players: players, lanes: ls, nextId: nextId, selected: selected, keyMoves: keyMoves, keyRate: keyRate,
-                     keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, tonic: homeTonic, scale: homeScale,
+                     keyMotion: keyMotion, tempo: seqRef?.state.bpm ?? savedTempo, keyPedal: keyPedal, piece: piece, beats: beatsPerBar, unit: beatUnit == 8 ? 8 : nil, tonic: homeTonic, scale: homeScale,
                      form: form, formEnd: formEnd.rawValue, arrangements: arrangements, relations: relations, direction: direction,
                      progression: progression, chords: ownChords)
     }
@@ -741,7 +748,8 @@ final class ComposeModel: ObservableObject {
         keyRate = s.keyRate
         keyMotion = s.keyMotion
         keyPedal = s.keyPedal ?? 0
-        beatsPerBar = s.beats ?? 4
+        let m = Meter.of(s.beats ?? 4, s.unit ?? 4)
+        beatsPerBar = m.count; beatUnit = m.unit
         homeTonic = s.tonic ?? 9
         homeScale = s.scale.flatMap { Self.scaleIndex($0) != nil ? $0 : nil } ?? "aeolian"
         savedTempo = s.tempo
@@ -871,7 +879,7 @@ final class ComposeModel: ObservableObject {
     /// From a line: the melody alone (a first line made at once). From chords: a progression to change, voiced by a
     /// Chords player, and the melody with no line (silent). From a pulse: a Pulse player, and the melody with no line.
     /// Nothing else joins: the musician adds the players.
-    func newPiece(_ app: AppModel, from start: Start = .line) {
+    func newPiece(_ app: AppModel, from start: Start = .line, meter m: Meter = .common) {
         var second: Player?
         if start == .chords { second = Player(id: 1, technique: .chords, name: "Chords", channel: 2, writtenChannel: 2) }
         if start == .pulse {                                                  // its own notes, to be changed on Arrange
@@ -883,9 +891,9 @@ final class ComposeModel: ObservableObject {
         let melody = Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0)
         var fresh = Saved(players: [melody] + (second.map { [$0] } ?? []),
                           lanes: [Lane(player: 0, voice: V.phrase, kind: .motif)], nextId: 2, selected: second?.id ?? 0, keyMoves: false,
-                          keyRate: 8, keyMotion: KeyMotion.Settings(), tempo: 80, keyPedal: 0, piece: nil, beats: 4, tonic: 9,
+                          keyRate: 8, keyMotion: KeyMotion.Settings(), tempo: 80, keyPedal: 0, piece: nil, beats: m.count, unit: m.unit == 8 ? 8 : nil, tonic: 9,
                           scale: "aeolian")
-        if start == .chords { fresh.progression = Self.startingProgressions[0].chords(4) }
+        if start == .chords { fresh.progression = Self.startingProgressions[0].chords(m) }
         apply(fresh)
         piece = nil
         lineLane = 0
@@ -897,7 +905,7 @@ final class ComposeModel: ObservableObject {
     var hasChords: Bool { !(chords ?? []).isEmpty }
     /// A progression to begin from (docs/STARTING_POINTS.md §4): degrees of the key, so they read in any key.
     struct Starting { let name: String; let about: String; let items: [(String, Int, Int?)]   // symbol, bars, bass
-        func chords(_ beats: Int) -> [ChordSpan] { items.map { ChordSpan(symbol: $0.0, beats: $0.1 * beats, bass: $0.2) } }
+        func chords(_ m: Meter) -> [ChordSpan] { items.map { ChordSpan(symbol: $0.0, length: $0.1 * m.count, unit: m.unit, bass: $0.2) } }
     }
     static let startingProgressions: [Starting] = [
         Starting(name: "Tonal", about: "I, vi, IV, V: home, away, and back.", items: [("1", 2, nil), ("6", 2, nil), ("4", 2, nil), ("5", 2, nil)]),
@@ -971,12 +979,12 @@ final class ComposeModel: ObservableObject {
     func editChord(_ i: Int, _ seq: Sequencer, _ change: (inout ChordSpan) -> Void) {
         guard var p = chords, p.indices.contains(i) else { return }
         change(&p[i])
-        p[i].beats = min(max(1, p[i].beats), 16 * beatsPerBar)
+        p[i].setLength(min(max(1, p[i].length(unit: beatUnit)), 16 * beatsPerBar), unit: beatUnit)
         setChords(p, seq)
     }
     func addChord(_ symbol: String, after i: Int?, _ seq: Sequencer) {
         var p = chords ?? []
-        let c = ChordSpan(symbol: symbol, beats: 2 * beatsPerBar)
+        let c = ChordSpan(symbol: symbol, length: 2 * beatsPerBar, unit: beatUnit)
         if let i, p.indices.contains(i) { p.insert(c, at: i + 1) } else { p.append(c) }
         setChords(p, seq)
     }
@@ -997,13 +1005,13 @@ final class ComposeModel: ObservableObject {
     /// Chosen on request only; it replaces the melody's line, undoable as any new line is.
     func deriveFromChords(_ seq: Sequencer) {
         guard let prog = chords, !prog.isEmpty else { return }
-        let total = prog.reduce(0) { $0 + max(1, $1.beats) }
-        let bars = min(8, max(1, (total + beatsPerBar - 1) / beatsPerBar))
-        var p = Phrase.generate(lanes[0].kind, lanes[0].character, bars: bars, beatsPerBar: beatsPerBar)
+        let m = meter, total = prog.reduce(0) { $0 + $1.length(unit: m.unit) }
+        let bars = min(8, max(1, (total + m.count - 1) / m.count))
+        var p = Phrase.generate(lanes[0].kind, lanes[0].character, bars: bars, beatsPerBar: m.count, unit: m.unit)
         for j in p.notes.indices {
-            let beat = (p.notes[j].at / Phrase.tpq) % total
+            let beat = (p.notes[j].at / m.unitTicks) % total
             var acc = 0, root = 0
-            for c in prog { if beat < acc + max(1, c.beats) { root = Self.chordRoot(c.symbol); break }; acc += max(1, c.beats) }
+            for c in prog { if beat < acc + c.length(unit: m.unit) { root = Self.chordRoot(c.symbol); break }; acc += c.length(unit: m.unit) }
             let d = p.notes[j].degree
             for k in [0, -1, 1, -2, 2] where [0, 2, 4].contains(((d + k - root) % 7 + 7) % 7) { p.notes[j].degree = d + k; break }
             p.notes[j].alter = 0
@@ -1018,7 +1026,7 @@ final class ComposeModel: ObservableObject {
     }
     /// The chords written, and a Chords player to voice them if there is none (D1: what is written is heard).
     func startChords(_ s: Starting, _ seq: Sequencer) {
-        setChords(s.chords(beatsPerBar), seq, fromStart: true)        // begun again: from its first chord
+        setChords(s.chords(meter), seq, fromStart: true)        // begun again: from its first chord
         if !players.contains(where: { $0.technique == .chords }) { add(.chords, seq) }
     }
 
@@ -1110,7 +1118,7 @@ final class ComposeModel: ObservableObject {
 
     func generate(_ i: Int, _ seq: Sequencer) {
         let l = lanes[i]
-        guard let (made, leant) = leaning({ $0 }, { Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar)) }) else { return }
+        guard let (made, leant) = leaning({ $0 }, { Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar), unit: seq.state.beatUnit) }) else { return }
         var p = made
         if keyOpen || keyMotion.ambiguity >= 50, let last = p.notes.indices.last, ((p.notes[last].degree % 7) + 7) % 7 == 0 { p.notes[last].degree += 1 }   // no home to close on (phrases are in seven degrees)
         adopt(i, p, "New \(l.kind.name.lowercased()), \(l.character.name.lowercased())" + (leant ? ", leaning to yours" : ""), seq)
@@ -1444,7 +1452,7 @@ final class ComposeModel: ObservableObject {
     /// What the ostinato plays, drawn: two bars, or one whole period if it is shorter.
     func ostinatoPhrase(_ p: Player, _ seq: Sequencer) -> Phrase {
         let o = p.ostinatoNow
-        let bar = max(1, seq.state.beatsPerBar) * Phrase.tpq
+        let bar = Int(seq.state.barQuarters * Double(Phrase.tpq))
         return o.phrase(steps: min(max(o.period, 1), 32), bar: bar, scaleSize: 7)
     }
 
@@ -1613,7 +1621,7 @@ final class ComposeModel: ObservableObject {
         guard let pc, toPcs.contains(pc) else { return }
         let framePcs = Sequencer.scaleSteps(Sequencer.phraseFrame(to.scale)).map { (to.tonic + $0) % 12 }   // the phrase in seven degrees
         let k = framePcs.firstIndex(of: pc) ?? 0
-        let bar = max(1, seq.state.beatsPerBar) * Phrase.tpq
+        let bar = Int(seq.state.barQuarters * Double(Phrase.tpq))
         var ph = Phrase()
         ph.kind = .bass
         ph.bar = bar
@@ -1805,7 +1813,7 @@ final class ComposeModel: ObservableObject {
                 }
             } else if p.technique == .ostinato, let v = vs.first, s.voices.indices.contains(v) {
                 let o = p.ostinatoNow
-                let ph = o.phrase(steps: min(o.period, 128), bar: max(1, s.beatsPerBar) * Phrase.tpq, scaleSize: 7)
+                let ph = o.phrase(steps: min(o.period, 128), bar: Int(s.barQuarters * Double(Phrase.tpq)), scaleSize: 7)
                 parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))
             } else if let ph = plays(p.id), let v = vs.first, s.voices.indices.contains(v) {
                 parts.append(Score.Part(phrase: ph, registerBase: s.voices[v].registerBase, name: p.name, channel: p.channel))
@@ -1833,7 +1841,7 @@ final class ComposeModel: ObservableObject {
             let f = dir.appendingPathComponent("Numerus \(stamp) performance.mid")
             if (try? rec.write(to: f)) != nil { out.append(f) }
             let x = dir.appendingPathComponent("Numerus \(stamp) performance.musicxml")
-            if let score = Score.musicXML(recording: rec, tonic: home.tonic, scale: home.scale, beatsPerBar: max(1, s.beatsPerBar)),
+            if let score = Score.musicXML(recording: rec, tonic: home.tonic, scale: home.scale, beatsPerBar: max(1, s.beatsPerBar), beatUnit: s.beatUnit),
                (try? score.write(to: x, atomically: true, encoding: .utf8)) != nil { out.append(x) }
         }
         return out
@@ -1897,7 +1905,7 @@ final class ComposeModel: ObservableObject {
         }
         if current {
             let longest = players.filter { $0.technique == .drift }.flatMap(driftPlayed).map(\.e.period).max() ?? 0
-            let bpb = max(1, seq.state.beatsPerBar) * Drift.stepsPerBeat
+            let bpb = max(1, Int((seq.state.barQuarters * Double(Drift.stepsPerBeat)).rounded()))
             take(sectionPlaying.flatMap { form.indices.contains($0) ? form[$0].name : nil } ?? arrangement ?? piece ?? "Arrangement",
                  bars: min(64, max(8, (longest + bpb - 1) / bpb)), tempo: tempo)
         } else if form.isEmpty {
@@ -1971,10 +1979,11 @@ extension ComposeModel {
         var way: Way?                    // how the bars of transition are used (nil: a crossfade)
         var territory: Territory?        // its place in its musical territory (docs/TERRITORY.md); nil: never entered
         var beats: Int { saved.beats ?? 4 }
+        var meter: Meter { Meter.of(saved.beats ?? 4, saved.unit ?? 4) }
         var tempo: Int { Int((saved.tempo ?? 80).rounded()) }
         @MainActor var key: String { "\(ComposeModel.noteName(saved.tonic ?? 9)) \(Sequencer.scaleName(ComposeModel.scaleIndex(saved.scale ?? "aeolian") ?? 0).lowercased())" }
         /// What it holds, in a line.
-        @MainActor var summary: String { "\(key)  ·  \(tempo) bpm  ·  \(beats)/4  ·  \(saved.players.count) player\(saved.players.count == 1 ? "" : "s")" }
+        @MainActor var summary: String { "\(key)  ·  \(tempo) bpm  ·  \(meter.label)  ·  \(saved.players.count) player\(saved.players.count == 1 ? "" : "s")" }
     }
     enum FormEnd: String, Codable { case stay, again }
     /// The way from one section into the next (docs/FORM.md, "Transitions"), over the section's bars of transition.
@@ -2132,7 +2141,7 @@ extension ComposeModel {
     func cutOnly(_ i: Int) -> Bool {
         guard form.indices.contains(i) else { return true }
         let j = i + 1 < form.count ? i + 1 : (formEnd == .again ? 0 : -1)
-        return j < 0 || j == i || form[j].beats != form[i].beats
+        return j < 0 || j == i || form[j].meter != form[i].meter
     }
     /// The section after `i`, or nil at the end of a form that stays on its last.
     func after(_ i: Int) -> Int? { i + 1 < form.count ? i + 1 : (formEnd == .again && !form.isEmpty ? 0 : nil) }
@@ -2361,7 +2370,7 @@ extension ComposeModel {
         seq.setMacro(a.macros.first, p)
         seq.setMacro(a.macros.second, s)
         if var r = directionRec, let start = r.start {
-            let bar = (seq.state.position(at: ProcessInfo.processInfo.systemUptime) - start) / Double(max(1, beatsPerBar))
+            let bar = (seq.state.position(at: ProcessInfo.processInfo.systemUptime) - start) / meter.quarters
             if bar >= 0 && bar < Double(r.bars) { r.samples[a.rawValue, default: []].append([bar, v]); directionRec = r }
         }
     }
@@ -2392,7 +2401,7 @@ extension ComposeModel {
     func directionTick(_ seq: Sequencer) {
         guard var r = directionRec else { return }
         guard seq.state.playing else { directionRec = nil; return }
-        let bpb = Double(max(1, beatsPerBar))
+        let bpb = meter.quarters
         if r.start == nil {
             r.start = (seq.state.positionBeats / bpb).rounded() * bpb
             for a in DirectionAxis.allCases { r.samples[a.rawValue] = [[0, direction.value(a)]] }
@@ -2879,7 +2888,7 @@ extension ComposeModel {
         guard x != p.layers else { return }
         pulseUndo.append(p.layers)
         if let k = landing, seq.state.playing {
-            let bpb = Double(max(1, seq.state.beatsPerBar))
+            let bpb = seq.state.barQuarters
             pulseLands[k] = (floor(seq.state.positionBeats / bpb) + 1) * bpb
         }
         set(id, seq) { $0.pulseLayers = x }
@@ -2907,13 +2916,13 @@ extension ComposeModel {
     /// The line a Drift's phrase elements sound: the melody's, as written on Line (and moved on the Territory).
     var driftLine: Phrase? { written(players.first { $0.technique == .melody }?.id ?? 0) }
     /// Each element as it plays with the line as it is (Drift.Played).
-    func driftPlayed(_ p: Player) -> [Drift.Played] { p.elements.map { Drift.played($0, line: driftLine, beats: beatsPerBar) } }
+    func driftPlayed(_ p: Player) -> [Drift.Played] { p.elements.map { Drift.played($0, line: driftLine, bar: meter.ticks) } }
     /// An element made playable, as kept: the period chosen (a phrase element plays a longer one if its phrase would
     /// not fit, and goes back to the chosen one if the line shortens), the length it sounds as notes kept for when it
     /// sounds notes again, its place where it plays.
     func driftValid(_ e: DriftElement) -> DriftElement {
         var x = Drift.valid(e)
-        if e.kind > 0 { x.offset = Drift.played(e, line: driftLine, beats: beatsPerBar).e.offset }
+        if e.kind > 0 { x.offset = Drift.played(e, line: driftLine, bar: meter.ticks).e.offset }
         return x
     }
     /// An edit from the orbits: written at the next bar line, and one Undo; the elements changed show as pending.
@@ -2925,7 +2934,7 @@ extension ComposeModel {
         guard x != p.elements else { return }
         driftUndo.append(p.elements)
         if seq.state.playing {
-            let bpb = Double(max(1, seq.state.beatsPerBar)), at = (floor(seq.state.positionBeats / bpb) + 1) * bpb
+            let bpb = seq.state.barQuarters, at = (floor(seq.state.positionBeats / bpb) + 1) * bpb
             for k in x.indices where !p.elements.indices.contains(k) || p.elements[k] != x[k] { driftLands[k] = at }
         }
         set(id, seq) { $0.driftElements = x }

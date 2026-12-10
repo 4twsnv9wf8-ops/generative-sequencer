@@ -97,6 +97,8 @@ public final class PluginEngine: @unchecked Sendable {
     }
     public struct State: Sendable {
         public var playing = false, bar = 0, beat = 0.0, beatsPerBar = 4, bpm = 120.0
+        public var beatUnit = 4
+        public var barQuarters: Double { Double(max(1, beatsPerBar)) * 4 / Double(beatUnit == 8 ? 8 : 4) }
         public var macros = [Double](repeating: 0.5, count: PluginEngine.macroCount)   // as the music hears them, 0 … 1
         public var voices: [Voice] = []
         public var formSection = -1                  // −1: no form
@@ -161,6 +163,7 @@ public final class PluginEngine: @unchecked Sendable {
             seen = end
         }
         var st = State(playing: s.playing != 0, bar: Int(s.bar), beat: s.beat, beatsPerBar: Int(s.beats_per_bar), bpm: s.bpm)
+        st.beatUnit = s.beat_unit == 8 ? 8 : 4
         var m = s.macros
         st.macros = withUnsafeBytes(of: &m) { Array($0.bindMemory(to: Int16.self)).map { Double($0) / 1000 } }
         var vs = s.voices

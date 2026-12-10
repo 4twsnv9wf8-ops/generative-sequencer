@@ -20,6 +20,7 @@
 #include "genseq/scene.hpp"
 
 namespace genseq {
+namespace { int meterCode(const SceneConfig& s) { return s.beatsPerBar | (s.beatUnit == 8 ? 0x8000 : 0); } }
 
 EngineHost::EngineHost() = default;
 
@@ -56,7 +57,7 @@ bool EngineHost::change(const SceneConfig& scene, int formSection, std::string* 
     if (cutWanted_.load(std::memory_order_acquire)) { if (error) *error = "the last change is still arriving"; return false; }
     if (!playReq_.load(std::memory_order_acquire) || !e || pending_.load(std::memory_order_acquire)) return load(scene, error);
     if (changing_.load(std::memory_order_acquire) || e->transitionPhase() != 0) { if (error) *error = "the last change is still arriving"; return false; }
-    if (scene.beatsPerBar != e->scene().beatsPerBar) {   // another meter: a fresh engine, from its start at the next bar line
+    if (!scene.sameMeter(e->scene())) {   // another meter: a fresh engine, from its start at the next bar line
         auto n = std::make_unique<Engine>();
         if (!n->prepare(scene, error)) return false;
         delete retired_.exchange(nullptr);
@@ -284,14 +285,14 @@ void EngineHost::recTick(uint64_t nowNs) {
         const MusicalTime b = eng_->barLength(), t = std::max<MusicalTime>(0, musicalAt(nowNs));
         const MusicalTime bar = (t + b - 1) / b * b;
         recZeroNs_ = hostAt(bar);
-        recBpm_ = bpm_; recBeats_ = eng_->scene().beatsPerBar;
+        recBpm_ = bpm_; recBeats_ = meterCode(eng_->scene());
         recPush({recZeroNs_, 1, 0, 0, 0, 0, -1, 0, bpm_});
         recPush({recZeroNs_, 2, 0, 0, 0, 0, -1, static_cast<uint16_t>(recBeats_), 0.0});
         recState_.store(2, std::memory_order_release);
         return;
     }
     if (std::abs(bpm_ - recBpm_) >= 0.05) { recBpm_ = bpm_; recPush({std::max(recZeroNs_, hostAt(anchorT_)), 1, 0, 0, 0, 0, -1, 0, bpm_}); }
-    if (eng_->scene().beatsPerBar != recBeats_) { recBeats_ = eng_->scene().beatsPerBar; recPush({std::max(recZeroNs_, anchorNs_), 2, 0, 0, 0, 0, -1, static_cast<uint16_t>(recBeats_), 0.0}); }
+    if (meterCode(eng_->scene()) != recBeats_) { recBeats_ = meterCode(eng_->scene()); recPush({std::max(recZeroNs_, anchorNs_), 2, 0, 0, 0, 0, -1, static_cast<uint16_t>(recBeats_), 0.0}); }
 }
 
 void EngineHost::record(bool on) {
@@ -366,7 +367,7 @@ std::vector<uint8_t> EngineHost::recordingSmf() const {
                 const auto us = static_cast<uint32_t>(std::llround(60e6 / std::max(1.0, e.bpm)));
                 meta(t, last, tickAt(e.ns), 0x51, {static_cast<uint8_t>(us >> 16), static_cast<uint8_t>(us >> 8), static_cast<uint8_t>(us)});
             } else if (e.kind == 2) {
-                meta(t, last, tickAt(e.ns), 0x58, {static_cast<uint8_t>(std::clamp<int>(e.beats, 1, 255)), 2, 24, 8});
+                meta(t, last, tickAt(e.ns), 0x58, {static_cast<uint8_t>(std::clamp<int>(e.beats & 0xFF, 1, 255)), static_cast<uint8_t>(e.beats & 0x8000 ? 3 : 2), static_cast<uint8_t>(e.beats & 0x8000 ? 12 : 24), 8});
             }
         }
         meta(t, last, last, 0x2F, {});
@@ -762,6 +763,7 @@ void EngineHost::publish(uint64_t nowNs) {
     s.bpm = bpm_;
     const Engine& e = *eng_;
     s.beats_per_bar = e.scene().beatsPerBar;
+    s.beat_unit = e.scene().beatUnit;
     const MusicalTime t = playing_ ? std::max<MusicalTime>(0, musicalAt(nowNs)) : 0;
     s.bar = t / e.barLength();
     s.beat = static_cast<double>(t - s.bar * e.barLength()) / static_cast<double>(kQuarter);
@@ -1026,7 +1028,7 @@ void toC(const genseq::Phrase& p, gs_phrase* o) {
         const auto& n = p.notes[static_cast<std::size_t>(i)];
         o->notes[i] = {n.degree, n.alter, n.vel, n.gate, n.at, n.len};
     }
-    o->length = p.length; o->bar = p.bar;
+    o->length = p.length; o->bar = p.bar; o->unit = p.unit;
     o->kind = static_cast<uint8_t>(p.kind); o->character = static_cast<uint8_t>(p.character);
     o->shape = p.shape; o->surface = p.surface;
 }
@@ -1042,14 +1044,15 @@ void fromC(const gs_phrase* i, genseq::Phrase& p) {
     p.kind = static_cast<genseq::PhraseKind>(std::min<int>(i->kind, static_cast<int>(genseq::PhraseKind::Count) - 1));
     p.character = static_cast<genseq::PhraseCharacter>(std::min<int>(i->character, static_cast<int>(genseq::PhraseCharacter::Count) - 1));
     p.shape = i->shape; p.surface = i->surface;
+    p.unit = i->unit == 8 ? 8 : 4;
 }
 } // namespace
 
-void gs_phrase_generate(int kind, int character, int bars, int beats, uint32_t shape, uint32_t surface, gs_phrase* out) {
+void gs_phrase_generate(int kind, int character, int bars, int beats, int unit, uint32_t shape, uint32_t surface, gs_phrase* out) {
     if (!out) return;
     genseq::Phrase p;
     genseq::phraseGenerate(static_cast<genseq::PhraseKind>(std::clamp(kind, 0, 2)), static_cast<genseq::PhraseCharacter>(std::clamp(character, 0, 3)),
-                           bars, beats, shape, surface, p);
+                           bars, beats, unit, shape, surface, p);
     toC(p, out);
 }
 void gs_phrase_more(const gs_phrase* in, uint32_t surface, gs_phrase* out) {
@@ -1174,11 +1177,11 @@ void partsOf(const gs_phrase* const* phrases, const int* regs, const char* const
     }
 }
 } // namespace
-int gs_score_recording_musicxml(const unsigned char* smf, int length, int tonic, int scale, int beats_per_bar,
+int gs_score_recording_musicxml(const unsigned char* smf, int length, int tonic, int scale, int beats_per_bar, int beat_unit,
                                 char* out, int cap, int* parts) {
     if (parts) *parts = 0;
     if (!smf || length <= 0) return 0;
-    const std::string x = genseq::recordingMusicXML(smf, static_cast<std::size_t>(length), genseq::NotationKey{tonic, scale}, beats_per_bar, parts);
+    const std::string x = genseq::recordingMusicXML(smf, static_cast<std::size_t>(length), genseq::NotationKey{tonic, scale}, beats_per_bar, beat_unit, parts);
     if (x.empty()) return 0;
     if (out && cap > 0) {
         const std::size_t k = std::min(x.size(), static_cast<std::size_t>(cap - 1));
@@ -1662,14 +1665,15 @@ static char* renderScore(const char* const* tapes, const char* const* section_na
         gs_snapshot snap{};
         gs_host_snapshot(h, &snap);
         const double bpm = snap.bpm > 0 ? snap.bpm : 80;
-        const int beatsPerBar = std::max(1, snap.beats_per_bar);
+        const int beatsPerBar = std::max(1, snap.beats_per_bar), unit = snap.beat_unit == 8 ? 8 : 4;
+        const int32_t barTicks = beatsPerBar * kPhraseTPQ * 4 / unit;
         const int nBars = std::max(1, bars ? bars[s] : 8);
         const double beatNs = 60e9 / bpm;
-        const uint64_t end = t0 + static_cast<uint64_t>(beatNs * beatsPerBar * nBars);
+        const uint64_t end = t0 + static_cast<uint64_t>(beatNs * barTicks / kPhraseTPQ * nBars);
         while (ns < end) { ns += 4000000; gs_host_process(h, ns, collect, &out); }
         gs_host_destroy(h);
 
-        const int32_t length = nBars * beatsPerBar * kPhraseTPQ;
+        const int32_t length = nBars * barTicks;
         auto tick = [&](uint64_t t) {
             return start + std::min<int32_t>(length, static_cast<int32_t>(std::llround(static_cast<double>(t - t0) / beatNs * kPhraseTPQ)));
         };
@@ -1695,7 +1699,7 @@ static char* renderScore(const char* const* tapes, const char* const* section_na
         sec.name = section_names && section_names[s] ? section_names[s] : std::to_string(s + 1);
         sec.start = start; sec.length = length;
         sec.key = NotationKey{snap.tonic, snap.scale};
-        sec.bar = beatsPerBar * kPhraseTPQ;
+        sec.bar = barTicks; sec.unit = unit;
         sec.bpm = bpm;
         sections.push_back(sec);
         start += length;

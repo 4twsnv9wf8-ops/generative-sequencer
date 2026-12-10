@@ -251,6 +251,7 @@ extension ComposeModel {
             let k = form.count - 1
             form[k].saved.tempo = s.tempo ?? e.tempo
             form[k].saved.beats = e.beats
+            form[k].saved.unit = nil
             setSectionBars(k, s.bars)
             if let w = s.way { setWay(k, w) }
             setTransition(k, s.transition)
@@ -329,7 +330,7 @@ enum Fixtures {
                 model.add(.phase, seq)
                 model.keepArrangement("A")
                 model.useOwnChords(seq)
-                model.setChords(ComposeModel.startingProgressions[1].chords(4), seq)
+                model.setChords(ComposeModel.startingProgressions[1].chords(.common), seq)
                 model.keepArrangement("B")
                 model.setChords([ChordSpan(symbol: "1", beats: 16, bass: 0)], seq)
                 model.keepArrangement("C")

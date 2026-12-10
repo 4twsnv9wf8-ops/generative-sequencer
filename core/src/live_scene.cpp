@@ -446,13 +446,14 @@ char* gs_scene_remove_voice(const char* scene, const char* id, char* err, int er
     return give(out, err, err_len);
 }
 
-char* gs_scene_new(const char* name, double bpm, int tonic, int scale, int beats_per_bar, const char* from, const char* id, char* err, int err_len) {
+char* gs_scene_new(const char* name, double bpm, int tonic, int scale, int beats_per_bar, int beat_unit, const char* from, const char* id, char* err, int err_len) {
     genseq::Json s = genseq::Json::object();
     const auto& lib = genseq::ScaleLibrary::builtin();
     static const char* pcs[] = {"C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
     s.set("name", genseq::Json::string(name ? name : "New scene"));
     s.set("tempo", genseq::Json::number(std::clamp(bpm, 20.0, 300.0)));
     s.set("beatsPerBar", genseq::Json::integer(std::clamp(beats_per_bar, 1, 32)));
+    if (beat_unit == 8) s.set("beatUnit", genseq::Json::integer(8));
     s.set("tonic", genseq::Json::string(pcs[((tonic % 12) + 12) % 12]));
     s.set("scale", genseq::Json::string(scale >= 0 && scale < lib.size() ? lib.at(scale).key : "major"));
     s.set("voices", genseq::Json::array());

@@ -83,12 +83,20 @@ bool valueOf(int len, NoteType& t, uint8_t& dots) {
 }
 
 struct Meter { int beat, half, length; };
+constexpr int kDottedQuarter = 3 * kPhraseTPQ / 2;
+// A measure's beat: a quarter in x/4; in x/8 a dotted quarter where its eighths fall in threes, else an eighth.
+int beatOf(int den, int length) {
+    if (den == 4) return kPhraseTPQ;
+    if (den == 8 && length % kDottedQuarter == 0) return kDottedQuarter;
+    return kPhraseTPQ / 2;
+}
 bool fits(int s, int len, const Meter& m) {
     NoteType t; uint8_t d;
     if (!valueOf(len, t, d)) return false;
     const int base = kWhole >> static_cast<int>(t);
     if (len >= m.beat) {
         if (s % m.beat != 0) return false;
+        if (m.beat == kDottedQuarter && len % m.beat != 0) return false;        // in 6/8, beats whole or not at all
         if (len >= kWhole && s != 0) return false;
         if (m.half && s % m.half != 0 && s < m.half && s + len > m.half) return false;   // the middle of the bar shows
         return true;
@@ -101,7 +109,7 @@ void split(int s, int e, const Meter& m, std::vector<std::pair<int, int>>& out) 
     std::array<int, 9> levels{};
     int n = 0;
     if (m.half) levels[static_cast<std::size_t>(n++)] = m.half;
-    for (int l = m.beat; l >= U && n < 9; l /= 2) levels[static_cast<std::size_t>(n++)] = l;
+    for (int l = m.beat; l >= U && n < 9; l = l == kDottedQuarter ? kPhraseTPQ / 2 : l / 2) levels[static_cast<std::size_t>(n++)] = l;
     for (int i = 0; i < n; ++i) {
         const int l = levels[static_cast<std::size_t>(i)];
         const int b = (s / l + 1) * l;
@@ -112,7 +120,7 @@ void split(int s, int e, const Meter& m, std::vector<std::pair<int, int>>& out) 
 
 struct Span { int at, end; bool rest; int src; };
 
-void notateNotes(const std::vector<PhraseNote>& notes, int length, int bar, const NotationKey& key, int registerBase, NStaff& out) {
+void notateNotes(const std::vector<PhraseNote>& notes, int length, int bar, int unit, const NotationKey& key, int registerBase, NStaff& out) {
     out = NStaff{};
     const HarmonicContext ctx = contextOf(key);
     out.fifths = static_cast<int8_t>(keyFifths(key));
@@ -144,10 +152,11 @@ void notateNotes(const std::vector<PhraseNote>& notes, int length, int bar, cons
     out.clef = counted && sum / counted < 55 ? 1 : 0;
 
     // measures
-    const int beat = bar % kPhraseTPQ == 0 ? kPhraseTPQ : kPhraseTPQ / 2;
+    const int barDen = unit == 8 || bar % kPhraseTPQ != 0 ? 8 : 4;
+    const int beat = beatOf(barDen, bar);
     for (int s = 0; s < length; s += bar) {
         NMeasure m; m.start = s; m.length = std::min(bar, length - s);
-        int den = beat == kPhraseTPQ ? 4 : 8;
+        int den = barDen;
         if (m.length != bar) for (den = 4; den < 64 && m.length % (kWhole / den) != 0; den *= 2) {}
         m.num = static_cast<uint8_t>(m.length / (kWhole / den)); m.den = static_cast<uint8_t>(den);
         m.showTime = out.measures.empty() || out.measures.back().num != m.num || out.measures.back().den != m.den;
@@ -300,12 +309,12 @@ int keyFifths(const NotationKey& key) {
 void notate(const Phrase& p, const NotationKey& key, int registerBase, NStaff& out) {
     std::vector<PhraseNote> v(p.notes.size());
     for (std::size_t i = 0; i < p.notes.size(); ++i) v[i] = p.notes[i];
-    notateNotes(v, p.length, p.bar > 0 ? p.bar : kWhole, key, registerBase, out);
+    notateNotes(v, p.length, p.bar > 0 ? p.bar : kWhole, p.unit, key, registerBase, out);
 }
 
 namespace {
 // A part as notes: written over `total` ticks in bars of `bar` ticks.
-struct Line { std::string name; int registerBase = 60; int bar = kWhole; std::vector<PhraseNote> notes; };
+struct Line { std::string name; int registerBase = 60; int bar = kWhole; std::vector<PhraseNote> notes; int unit = 4; };
 
 std::string linesMusicXML(const std::vector<Line>& lines, int total, const NotationKey& key, double bpm) {
     static const char* kType[] = {"whole", "half", "quarter", "eighth", "16th", "32nd", "64th"};
@@ -323,7 +332,7 @@ std::string linesMusicXML(const std::vector<Line>& lines, int total, const Notat
     for (std::size_t pi = 0; pi < lines.size(); ++pi) {
         const Line& part = lines[pi];
         NStaff st;
-        notateNotes(part.notes, total, part.bar, key, part.registerBase, st);
+        notateNotes(part.notes, total, part.bar, part.unit, key, part.registerBase, st);
         add(x, "  <part id=\"P%zu\">\n", pi + 1);
         std::size_t e = 0;
         for (std::size_t mi = 0; mi < st.measures.size(); ++mi) {
@@ -390,7 +399,7 @@ std::string scoreMusicXML(const std::vector<NotePart>& parts, const NotationKey&
     std::vector<Line> lines;
     for (const auto& part : parts) {
         if (!part.phrase) continue;
-        lines.push_back({part.name, part.registerBase, part.phrase->bar > 0 ? part.phrase->bar : kWhole, looped(*part.phrase, total)});
+        lines.push_back({part.name, part.registerBase, part.phrase->bar > 0 ? part.phrase->bar : kWhole, looped(*part.phrase, total), part.phrase->unit});
     }
     return linesMusicXML(lines, total, key, bpm);
 }
@@ -404,7 +413,7 @@ uint32_t readVlq(const uint8_t* d, std::size_t n, std::size_t& i) {
 uint32_t be(const uint8_t* d, int bytes) { uint32_t v = 0; for (int k = 0; k < bytes; ++k) v = (v << 8) | d[k]; return v; }
 }  // namespace
 
-std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationKey& key, int beatsPerBar, int* partsOut) {
+std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationKey& key, int beatsPerBar, int beatUnit, int* partsOut) {
     if (partsOut) *partsOut = 0;
     if (!smf || n < 14 || std::memcmp(smf, "MThd", 4) != 0) return {};
     const int ppq = static_cast<int>(be(smf + 12, 2));
@@ -414,7 +423,8 @@ std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationK
     const ScaleShape sh = ScaleShape::fromSet(lib.at(key.scale >= 0 && key.scale < lib.size() ? key.scale : 0).pcs);
     constexpr int kGrid = kPhraseTPQ / 8;                 // a thirty-second: readable, and near what was played
     auto snap = [&](uint32_t t) { return static_cast<int>(std::lround(t * toTicks / kGrid)) * kGrid; };
-    int bar = std::clamp(beatsPerBar, 1, 16) * kPhraseTPQ;
+    int unit = beatUnit == 8 ? 8 : 4;
+    int bar = std::clamp(beatsPerBar, 1, 16) * kPhraseTPQ * 4 / unit;
     double bpm = 0;
     struct Heard { int at, end, midi, vel; };
     std::vector<Line> lines;
@@ -441,7 +451,7 @@ std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationK
                 if (k + l > e) break;
                 if (type == 0x03) name.assign(reinterpret_cast<const char*>(smf + k), l);
                 if (type == 0x51 && l == 3 && bpm == 0) bpm = 60e6 / std::max<uint32_t>(1, be(smf + k, 3));
-                if (type == 0x58 && l >= 1 && t == 0) bar = std::clamp<int>(smf[k], 1, 16) * kPhraseTPQ * 4 / (1 << std::clamp<int>(l >= 2 ? smf[k + 1] : 2, 0, 6));
+                if (type == 0x58 && l >= 1 && t == 0) { const int d = std::clamp<int>(l >= 2 ? smf[k + 1] : 2, 0, 6); bar = std::clamp<int>(smf[k], 1, 16) * kPhraseTPQ * 4 / (1 << d); unit = d == 3 ? 8 : 4; }
                 k += l;
                 continue;
             }
@@ -466,7 +476,7 @@ std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationK
         for (const auto& h : heard) if (line.empty() || line.back().at != h.at) line.push_back(h);
         Line L;
         L.name = name.empty() ? "Voice" : name;
-        L.bar = bar;
+        L.bar = bar; L.unit = unit;
         long sum = 0;
         for (const auto& h : line) sum += h.midi;
         const int rb = static_cast<int>(sum / static_cast<long>(line.size()));   // its register: where it mostly sounds
@@ -517,7 +527,8 @@ std::vector<uint8_t> scoreMidiFile(const std::vector<NotePart>& parts, const Not
     const uint32_t us = static_cast<uint32_t>(60'000'000.0 / (bpm > 0 ? bpm : 120.0));
     vlq(t, 0); t.insert(t.end(), {0xFF, 0x51, 0x03, static_cast<uint8_t>(us >> 16), static_cast<uint8_t>(us >> 8), static_cast<uint8_t>(us)});
     const int bar = !parts.empty() && parts[0].phrase && parts[0].phrase->bar > 0 ? parts[0].phrase->bar : kWhole;
-    vlq(t, 0); t.insert(t.end(), {0xFF, 0x58, 0x04, static_cast<uint8_t>(bar / kPhraseTPQ), 2, 24, 8});
+    const bool eighths = (!parts.empty() && parts[0].phrase && parts[0].phrase->unit == 8) || bar % kPhraseTPQ != 0;
+    vlq(t, 0); t.insert(t.end(), {0xFF, 0x58, 0x04, static_cast<uint8_t>(bar / (eighths ? kPhraseTPQ / 2 : kPhraseTPQ)), static_cast<uint8_t>(eighths ? 3 : 2), static_cast<uint8_t>(eighths ? 12 : 24), 8});
     const char* md = modeOf(key);
     vlq(t, 0); t.insert(t.end(), {0xFF, 0x59, 0x02, static_cast<uint8_t>(static_cast<int8_t>(keyFifths(key))), static_cast<uint8_t>(md && std::string(md) == "minor" ? 1 : 0)});
     vlq(t, 0); t.insert(t.end(), {0xFF, 0x2F, 0x00});
@@ -642,7 +653,7 @@ std::vector<CEvent> staffEvents(const std::vector<Seg>& segs, const std::vector<
             const SMeasure& m = ms[mi];
             const int s = std::max(sg.at, m.start), e = std::min(sg.end, m.start + m.length);
             if (e <= s) continue;
-            const int beat = m.den == 4 ? kPhraseTPQ : kPhraseTPQ / 2;
+            const int beat = beatOf(m.den, m.length);
             const int beats = m.length / beat;
             const Meter mt{beat, beat == kPhraseTPQ && beats >= 4 && beats % 2 == 0 ? m.length / 2 : 0, m.length};
             if (rest && s == m.start && e == m.start + m.length) {
@@ -697,7 +708,7 @@ std::vector<CEvent> staffEvents(const std::vector<Seg>& segs, const std::vector<
     for (std::size_t i = 0; i < out.size();) {
         if (!beamable(i)) { ++i; continue; }
         const SMeasure& m = ms[out[i].measure];
-        const int beat = m.den == 4 ? kPhraseTPQ : kPhraseTPQ / 2;
+        const int beat = beatOf(m.den, m.length);
         const int bt = (out[i].at - m.start) / beat;
         std::size_t j = i + 1;
         while (j < out.size() && beamable(j) && out[j].measure == out[i].measure && (out[j].at - m.start) / beat == bt) ++j;
@@ -772,7 +783,7 @@ FullScore layoutFullScore(const std::vector<ScorePart>& parts, const std::vector
         for (int s = sec.start; s < sec.start + sec.length; s += bar) {
             SMeasure m;
             m.start = s; m.length = std::min(bar, sec.start + sec.length - s);
-            m.den = m.length % kPhraseTPQ == 0 ? 4 : 8;
+            m.den = sec.unit == 8 || m.length % kPhraseTPQ != 0 ? 8 : 4;
             if (m.length % (kWhole / m.den) != 0) m.den = 16;
             m.num = m.length / (kWhole / m.den);
             m.fifths = fifths; m.section = si; m.first = s == sec.start;

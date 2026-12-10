@@ -57,12 +57,13 @@ std::vector<uint8_t> scoreMidiFile(const std::vector<NotePart>& parts, const Not
 // A recorded performance (a standard MIDI file, a track a voice) as a score: each voice one line, read to the
 // nearest thirty-second; where a voice sounds several notes at once, its highest. `parts` gets the number written.
 // Empty if the file holds no notes.
-std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationKey& key, int beatsPerBar, int* parts);
+// The meter: beatsPerBar of beatUnit (4 or 8); a time signature in the file wins.
+std::string recordingMusicXML(const uint8_t* smf, std::size_t n, const NotationKey& key, int beatsPerBar, int beatUnit, int* parts);
 
 // The full score (docs/FORM.md, "The full score"): every part through every section, as played.
 struct ScoreNote { int32_t at = 0, len = 0; int16_t midi = 60; };   // ticks from the start (kPhraseTPQ a quarter)
 struct ScorePart { std::string name; std::vector<ScoreNote> notes; };
-struct ScoreSection { std::string name; int32_t start = 0, length = 0; NotationKey key; int bar = 4 * kPhraseTPQ; double bpm = 80; };
+struct ScoreSection { std::string name; int32_t start = 0, length = 0; NotationKey key; int bar = 4 * kPhraseTPQ; int unit = 4; double bpm = 80; };
 constexpr int kScoreGrid = kPhraseTPQ / 4;          // the score is read to the nearest sixteenth
 // Notes sounding together are written as one chord; a note held while another enters is tied across it. A part
 // that spans both clefs widely is written on two staves (a grand staff: middle C and up above). At each section: a

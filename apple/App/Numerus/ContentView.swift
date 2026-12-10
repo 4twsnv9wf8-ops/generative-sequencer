@@ -146,9 +146,9 @@ private struct Transport: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(s.playing ? "Stop" : "Play")
-            Text(String(format: "%d : %d", s.bar + 1, Int(s.beat) + 1)).font(Typeface.number(17)).monospacedDigit().foregroundStyle(c.ink)
+            Text(String(format: "%d : %d", s.bar + 1, Int(s.beat * Double(s.beatUnit) / 4) + 1)).font(Typeface.number(17)).monospacedDigit().foregroundStyle(c.ink)
                 .frame(minWidth: 58, alignment: .leading)
-                .accessibilityLabel("Bar \(s.bar + 1), beat \(Int(s.beat) + 1)")
+                .accessibilityLabel("Bar \(s.bar + 1), \(s.beatUnit == 8 ? "eighth" : "beat") \(Int(s.beat * Double(s.beatUnit) / 4) + 1)")
                 .accessibilityIdentifier("transport.position")
         }
     }

@@ -55,8 +55,9 @@ private struct Header: View {
             HStack(alignment: .center, spacing: 30) {
                 DragNumber(value: Int(s.bpm.rounded()), range: 30...240, points: 4, unit: s.clockFollowing ? "bpm · clock in" : "bpm",
                            name: "Tempo", spoken: { "\($0) BPM" }, down: "Slower", up: "Faster", disabled: s.clockFollowing) { seq.setTempo(Double($0)) }
-                DragNumber(value: compose.beatsPerBar, range: ComposeModel.meters, points: 28, unit: "/ 4",
-                           name: "Meter", spoken: { "\($0) beats in a bar" }, down: "Fewer beats", up: "More beats") { compose.setMeter($0, seq) }
+                DragNumber(value: Meter.all.firstIndex(of: compose.meter) ?? 2, range: 0...(Meter.all.count - 1), points: 28, unit: "",
+                           name: "Meter", spoken: { Meter.spoken(Meter.all[$0]) }, down: "Fewer beats", up: "More beats",
+                           label: { Meter.all[$0].label }) { compose.setMeter(Meter.all[$0], seq) }
                 KeyMenu()
                 VStack(alignment: .leading, spacing: 3) {
                     Text("CHORD").font(Typeface.text(10)).tracking(2.2).foregroundStyle(c.quiet)
@@ -128,6 +129,8 @@ struct DragNumber: View {
     let down: String
     let up: String
     var disabled = false
+    /// How the value is written (nil: the number itself).
+    var label: ((Int) -> String)? = nil
     let set: (Int) -> Void
     @Environment(\.palette) private var c
     @State private var start: Int?
@@ -139,8 +142,8 @@ struct DragNumber: View {
             Button { set(max(range.lowerBound, value - 1)) } label: { Image(systemName: "minus").font(.system(size: 14)).frame(width: 40, height: 44).contentShape(Rectangle()) }
                 .accessibilityLabel(down)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("\(shown)").font(Typeface.title(38)).monospacedDigit().foregroundStyle(dragged == nil ? c.ink : c.accent)
-                Text(unit).font(Typeface.text(13)).foregroundStyle(c.quiet)
+                Text(label?(shown) ?? "\(shown)").font(Typeface.title(38)).monospacedDigit().foregroundStyle(dragged == nil ? c.ink : c.accent)
+                if !unit.isEmpty { Text(unit).font(Typeface.text(13)).foregroundStyle(c.quiet) }
             }
             .frame(minHeight: 56)
             .contentShape(Rectangle())
@@ -208,7 +211,7 @@ private struct PlayerRolls: View {
                     TimelineView(.animation(paused: !seq.state.playing)) { _ in
                         Roll(spans: vs.flatMap { $0 < seq.history.count ? seq.history[$0] : [] },
                              now: seq.state.position(at: ProcessInfo.processInfo.systemUptime),
-                             beatsPerBar: seq.state.beatsPerBar, muted: !audible)
+                             beatsPerBar: seq.state.barQuarters, muted: !audible)
                     }
                     .frame(height: 44)
                     Button { compose.toggleSolo(p.id, seq) } label: {
@@ -300,12 +303,12 @@ private struct Roll: View {
     @Environment(\.palette) private var c
     let spans: [NoteSpan]
     let now: Double
-    let beatsPerBar: Int
+    let beatsPerBar: Double              // a bar in quarter notes
     let muted: Bool
 
     var body: some View {
         Canvas { ctx, size in
-            let bpb = Double(max(1, beatsPerBar))
+            let bpb = max(1, beatsPerBar)
             let window = 4 * bpb, lead = 0.7
             let start = now - window * lead
             let x = { (b: Double) in CGFloat((b - start) / window) * size.width }

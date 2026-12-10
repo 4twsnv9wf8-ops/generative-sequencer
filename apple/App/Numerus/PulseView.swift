@@ -130,7 +130,7 @@ struct PulseView: View {
         let i = lengths.firstIndex(of: l.breathPulses) ?? lengths.count / 2
         let steps = scale.map { Int((log(max(0.05, Double($0))) / log(1.35)).rounded()) } ?? 0
         let d = Pulse.divisions[min(Pulse.divisions.count - 1, max(0, l.division))]
-        let perBar = max(1, Int((Double(max(1, seq.state.beatsPerBar)) / Pulse.beats(d)).rounded(.down)))
+        let perBar = max(1, Int((seq.state.barQuarters / Pulse.beats(d)).rounded(.down)))
         let turns = turn.map { Int(($0.radians / (2 * .pi / Double(perBar))).rounded()) } ?? 0
         guard steps != 0 || turns != 0 else { return }
         model.pulseEdit(seq) { ls in
@@ -142,7 +142,7 @@ struct PulseView: View {
     // --- what is drawn ----------------------------------------------------------------------------------------
     private func draw(_ g: GraphicsContext, _ L: PulseLayout, _ layers: [PulseLayer], uptime: TimeInterval) {
         let s = seq.state
-        let bpb = Double(max(1, s.beatsPerBar))
+        let bpb = s.barQuarters
         let pos = s.position(at: uptime)
         let barStart = floor(pos / bpb) * bpb
         let ink = c.ink, accent = c.accent
