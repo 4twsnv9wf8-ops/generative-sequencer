@@ -1767,6 +1767,32 @@ final class NumerusUITests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
+    /// Arrange: every player, the melody and chords included, muted or soloed from the ensemble without opening it.
+    func testMuteSolo() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        add("Chords")
+        let melody = app.buttons["player.Melody"].firstMatch, chords = app.buttons["player.Chords"].firstMatch
+        XCTAssertTrue(chords.waitForExistence(timeout: 5))
+        func value(_ e: XCUIElement) -> String { e.value as? String ?? "" }
+        let muteMelody = app.buttons["mute.Melody"].firstMatch, soloChords = app.buttons["solo.Chords"].firstMatch
+        XCTAssertTrue(muteMelody.exists && soloChords.exists && app.buttons["mute.Chords"].firstMatch.exists && app.buttons["solo.Melody"].firstMatch.exists)
+        muteMelody.tap()
+        XCTAssertTrue(muteMelody.isSelected)
+        XCTAssertEqual(value(melody), "muted")
+        muteMelody.tap()
+        XCTAssertNotEqual(value(melody), "muted")
+        soloChords.tap()
+        XCTAssertTrue(soloChords.isSelected)
+        XCTAssertEqual(value(melody), "muted", "a solo silences the others")
+        XCTAssertNotEqual(value(chords), "muted")
+        soloChords.tap()
+        XCTAssertNotEqual(value(melody), "muted")
+        app.buttons["mute.Chords"].firstMatch.tap()
+        XCTAssertEqual(value(chords), "muted")
+    }
+
     func testEnsembleKept() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]

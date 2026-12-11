@@ -58,7 +58,32 @@ struct PlayerIndex: View {
         let a: Activity = !model.audible(p) ? .muted : sounding ? .sounding : .silent
         let waiting = model.isEntering(p.id)
         let detail = waiting ? "coming in" : model.waitsForLine(p) ? "waits for a line" : String(format: "ch %02d", p.channel) + (model.solo == p.id ? " · solo" : p.muted ? " · muted" : "")
-        return Button { model.selected = p.id == 0 ? nil : (model.selected == p.id ? nil : p.id) } label: {
+        return HStack(spacing: 0) {
+            select(p, on: on, a: a, detail: detail, waiting: waiting)
+            toggle("M", p.muted, p.muted ? "Unmute \(p.name)" : "Mute \(p.name)", "mute.\(p.name)") { model.live(p.id, seq) { $0.muted.toggle() } }
+            toggle("S", model.solo == p.id, model.solo == p.id ? "End the solo" : "Solo \(p.name)", "solo.\(p.name)") { model.toggleSolo(p.id, seq) }
+        }
+    }
+
+    /// Mute or solo, beside each player's name: at once, without opening it.
+    private func toggle(_ letter: String, _ on: Bool, _ label: String, _ id: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Text(letter).font(Typeface.text(14, on ? .semibold : .regular))
+                .foregroundStyle(on ? c.ground : c.quiet)
+                .frame(width: 26, height: 26)
+                .background(on ? c.ink : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(on ? c.ink : c.rule, lineWidth: 1))
+                .frame(width: 36, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func select(_ p: Player, on: Bool, a: Activity, detail: String, waiting: Bool) -> some View {
+        Button { model.selected = p.id == 0 ? nil : (model.selected == p.id ? nil : p.id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 9) {
                     mark(a)

@@ -16,6 +16,7 @@ Perform and Library included, is now drawn in it. Settings → Appearance choose
   active rule is ink, not vermilion.
 - **State without colour alone.** Record: an open circle, filled while recording, and the word changes. Players:
   filled mark sounding, open silent, a dash muted, with the words "muted" / "solo" and accessibility values;
+  M and S beside every player in Arrange's ensemble (melody and chords included) mute and solo it at once;
   the chosen player has a rule beneath it and the selected trait.
 - **Targets** stay at least 44 points.
 - **Material, technique, direction.** Three levels of authority: what the players play (the lines, made on Line),
