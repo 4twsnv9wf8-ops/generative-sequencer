@@ -83,7 +83,7 @@ key, tempo and meter line on Line and Arrange goes to Perform).
 | Line | Arrange | Perform |
 |---|---|---|
 | Whose line (the melody's, or a second melody's own, when there is one); its material, character, length; generate, more like this, take from keyboard; develop, simplify, answer, hold, undo, keep | The piece's arrangements: keep what plays as one, open one, rename, replace or remove it. The players: add, choose, remove (not the melody), follow, channel, octave | The tempo, dragged or − and + |
-| Score (the touch layer: Edit, Draw, Tap, Move, Select), Controls (Studies in debug builds only) | Each player's technique: which process and how it grows (the melody's and a second melody's too; their lines are made on Line, reached by **Its line →**), how a copy drifts (the phase ring and phase space), how an ostinato is built, harmony, a Satie player's manner, what a Markov player learns from (docs/ENSEMBLE.md) | The meter (2 to 9 beats, at the next bar line, the music from its start) |
+| Score (the touch layer, one field: drag a note, draw, tap, double-tap, drag along the bar numbers), Controls (Studies in debug builds only) | Each player's technique: which process and how it grows (the melody's and a second melody's too; their lines are made on Line, reached by **Its line →**), how a copy drifts (the phase ring and phase space), how an ostinato is built, harmony, a Satie player's manner, what a Markov player learns from (docs/ENSEMBLE.md) | The meter (2/4 to 9/4, 5/8 to 12/8, at the next bar line, the music from its start) |
 | Staff or roll; the kept lines and what new material leans to | | The key, chosen outright or directed; the chords |
 | | | Each player's Solo and Mute, and its process directed (Back, Hold/Go, Ahead, Reverse, Return) |
 | | | Direction: Activity, Independence, Stability, Pace; recorded as movement |
@@ -118,11 +118,11 @@ tier 4. The bundled scenes remain for the renderer, the self-test and the plug-i
 
 ### Editing the line by hand
 
-Line › Score › **Edit**: tap a note to remove it (a line keeps at least one); tap an empty place to add one (on the
+Line › Score: double-tap a note to remove it (a line keeps at least one; one tap chooses it); tap an empty place to add one (on the
 sixteenth under the finger, at the pitch under it, lasting up to a quarter or to the next note; a note already on
 that sixteenth takes the new pitch instead); drag a note up or down by steps. Without dragging: Previous note, Next
 note, Higher, Lower, Remove. Each change is the line itself, adopted at once (at the next bar line while playing),
-with the line before it kept for Undo. Draw, Tap and Move still propose a change to try, then keep or take back.
+with the line before it kept for Undo. A drawn contour and a tapped rhythm still propose a change to try, then keep or take back. There are no modes: the gesture says what it means (a drag from a note moves it, a drag through the space draws, one tap adds a note, three or more in time a rhythm, a double-tap removes, a drag along the bar numbers chooses a part).
 Editing works on the line as written: while the melody plays through a process, that is set on Arrange.
 
 ### Form and sections

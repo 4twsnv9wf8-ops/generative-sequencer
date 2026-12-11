@@ -58,32 +58,26 @@ struct ScoreSurface: View {
     @Environment(\.palette) private var c
     @AppStorage("scoreOthers") private var others = false
     @State private var cache = StaffCache()
-    @State private var mode = Mode.draw
     @State private var details = false
     @State private var span: Range<Int>?
     @State private var stroke: [CGPoint] = []
     @State private var lastStroke: [CGPoint] = []
     @State private var taps: [CGPoint] = []
     @State private var tapToken = 0
-    @State private var picked: Int?                 // Move: the note held (its index in the phrase)
-    @State private var lift = 0                     // Move: how many degrees up (+) or down
-    @State private var focus = 0                    // Move, by buttons: the note chosen
+    @State private var picked: Int?                 // a note held (its index in the phrase)
+    @State private var lift = 0                     // how many degrees up (+) or down
+    @State private var focus = 0                    // the note chosen, for the buttons
+    @State private var hand = Hand.none             // what the gesture under way is, read from where it began
+    @State private var lastTap: (note: Int, at: TimeInterval)?
     @State private var since = Since()
 
     final class Since { var phrase: Phrase?; var cycles = 0 }   // when the phrase heard now began
 
-    enum Mode: String, CaseIterable {
-        case edit = "Edit", draw = "Draw", tap = "Tap", move = "Move", select = "Select"
-        var hint: String {
-            switch self {
-            case .edit: return "Tap a note: gone. Tap a space: a note. Drag one: up or down."
-            case .draw: return "Draw the shape the line should take."
-            case .tap: return "Tap a rhythm; higher taps weigh more."
-            case .move: return "Hold a note and move it up or down."
-            case .select: return "Drag across the part to work on."
-            }
-        }
-    }
+    /// One field, every gesture: what the hand does says what it means.
+    enum Hand { case none, strip, note, draw }
+    static let hint = "Drag a note up or down · draw through the space for a shape · tap for a note, three or more in time for a rhythm · double-tap a note to remove it · drag along the bar numbers to choose a part"
+    /// The strip under the field, where the bars are numbered: dragging along it chooses a part.
+    static let strip: CGFloat = 34
 
     /// Where things go in the field.
     struct Frame {
@@ -124,17 +118,17 @@ struct ScoreSurface: View {
                 let v = seq.state.voices
                 since.cycles = v.indices.contains(lane.voice) ? v[lane.voice].cycles : 0
             }
-            modes(lane).padding(.top, 8)
+            gestures(lane).padding(.top, 8)
             Rectangle().fill(c.rule).frame(height: 1).padding(.top, 10)
             rail(i, trying).padding(.top, 4)
-            if mode == .move || mode == .edit { moveByButtons(i, lane).padding(.top, 6) }
+            moveByButtons(i, lane).padding(.top, 6)
             if details {
                 LaneView(index: i, title: model.laneTitle(i), process: false).padding(.top, 22)
                     .accessibilityElement(children: .contain).accessibilityIdentifier("score.detailsPanel")
             }
         }
         .onChange(of: lane.phrase) { _, p in focus = max(0, min(focus, (p?.notes.count ?? 0) - 1)) }   // the note chosen stays chosen through an edit
-        .onChange(of: model.lineShown) { _, _ in span = nil; taps = []; lastStroke = []; picked = nil; focus = 0 }
+        .onChange(of: model.lineShown) { _, _ in span = nil; taps = []; lastStroke = []; picked = nil; focus = 0; lastTap = nil }
     }
 
     private func header(_ i: Int, _ lane: ComposeModel.Lane, _ pending: Bool) -> some View {
@@ -180,7 +174,8 @@ struct ScoreSurface: View {
                 .onChanged { v in changed(v, f, lane) }
                 .onEnded { v in ended(v, f, i, lane) })
             .accessibilityElement()
-            .accessibilityLabel("Score, \(mode.rawValue.lowercased())")
+            .accessibilityLabel("Score")
+            .accessibilityHint(Self.hint)
             .accessibilityValue(shown.map { "\($0.notes.count) notes, \($0.bars) bar\($0.bars == 1 ? "" : "s")" + (trying ? ", trying a change" : "") } ?? "empty")
             .accessibilityIdentifier("score.field")
         }
@@ -189,6 +184,9 @@ struct ScoreSurface: View {
     private func composition(_ g: GraphicsContext, _ f: Frame, _ i: Int, _ lane: ComposeModel.Lane, shown: Phrase?, base: Phrase?, before: Phrase?,
                              pending: Bool, trying: Bool, playhead: Double?) {
         let h = f.size.height
+        // the strip along the bottom, where the bars are numbered: drag along it to choose a part
+        g.fill(Path(CGRect(x: f.left, y: h - Self.strip, width: f.right - f.left, height: Self.strip)), with: .color(c.ink.opacity(0.035)))
+        g.fill(Path(CGRect(x: f.left, y: h - Self.strip, width: f.right - f.left, height: 0.5)), with: .color(c.rule))
         // the part chosen to work on
         if let sp = span {
             let a = f.x(Double(sp.lowerBound)), b = f.x(Double(sp.upperBound))
@@ -236,7 +234,7 @@ struct ScoreSurface: View {
             g.fill(Path(ellipseIn: CGRect(x: x - r, y: f.axisY - r, width: 2 * r, height: 2 * r)), with: .color(c.accent))
             g.fill(Path(CGRect(x: x - 0.25, y: 8, width: 0.5, height: h - 16)), with: .color(c.accent.opacity(0.35)))
         }
-        if mode == .move || mode == .edit, let p = lane.phrase, lane.process.kind == .none {
+        if let p = lane.phrase, lane.process.kind == .none {
             let k = picked ?? (p.notes.indices.contains(focus) ? focus : -1)
             if p.notes.indices.contains(k) {
                 let n = p.notes[k]
@@ -419,60 +417,52 @@ struct ScoreSurface: View {
 
     private func changed(_ v: DragGesture.Value, _ f: Frame, _ lane: ComposeModel.Lane) {
         guard let p = lane.phrase else { return }
-        switch mode {
-        case .draw: stroke.append(v.location)
-        case .select:
+        if hand == .none {                                                    // read once, from where the hand came down
+            if v.startLocation.y >= f.size.height - Self.strip { hand = .strip }
+            else if lane.process.kind == .none, let k = nearest(p, f, v.startLocation, within: 28) { hand = .note; picked = k; focus = k }
+            else { hand = .draw }
+        }
+        switch hand {
+        case .strip:
             guard abs(v.translation.width) > 8 else { return }
             let a = grid(f.tick(min(v.startLocation.x, v.location.x)), Phrase.tpq, .down)
             let b = grid(f.tick(max(v.startLocation.x, v.location.x)), Phrase.tpq, .up)
             span = a..<min(p.length, max(b, a + Phrase.tpq))
-        case .move, .edit:
-            guard lane.process.kind == .none else { return }
-            if picked == nil {
-                func dist(_ k: Int) -> CGFloat {
-                    let n = p.notes[k]
-                    return hypot(f.x(Double(n.at)) - v.startLocation.x, f.y(Double(n.degree) + Double(n.alter) * 0.5) - v.startLocation.y)
-                }
-                if let k = p.notes.indices.min(by: { dist($0) < dist($1) }), dist(k) < 36 { picked = k; focus = k }
-            }
-            if picked != nil { lift = Int((-v.translation.height / max(1, f.rowH)).rounded()) }
-        case .tap: break
+        case .note:
+            lift = Int((-v.translation.height / max(1, f.rowH)).rounded())
+        case .draw:
+            stroke.append(v.location)
+        case .none: break
         }
     }
 
     private func ended(_ v: DragGesture.Value, _ f: Frame, _ i: Int, _ lane: ComposeModel.Lane) {
+        let was = hand
+        hand = .none
+        defer { picked = nil; lift = 0 }
         guard let p = lane.phrase else { stroke = []; return }
         let moved = hypot(v.translation.width, v.translation.height)
-        switch mode {
-        case .select:
-            if moved <= 8 { span = nil }
-        case .tap:
-            guard moved <= 12 else { return }
-            taps.append(v.location)
-            tapToken += 1
-            let token = tapToken
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { if token == tapToken { commitTaps(f, i, p) } }
-        case .move:
-            defer { picked = nil; lift = 0 }
-            guard lane.process.kind == .none else { model.lanes[i].status = "Move works on the phrase as written: set its process to As it is"; return }
-            if let k = picked, lift != 0 { moveNote(i, p, k, lift) }
-        case .edit:
-            defer { picked = nil; lift = 0 }
+        switch was {
+        case .strip:
+            if moved <= 8 { span = nil }                                       // a tap on the strip: the whole phrase again
+        case .note:
             if moved > 12 {
                 if let k = picked, lift != 0 { editMove(i, p, k, lift) }
-            } else if let k = nearest(p, f, v.location, within: 28) {
-                editRemove(i, p, k)
-            } else {
-                editAdd(i, p, f, v.location)
+                return
             }
+            guard let k = picked else { return }                              // a tap on a note: chosen; twice quickly: gone
+            let now = ProcessInfo.processInfo.systemUptime
+            if let t = lastTap, t.note == k, now - t.at < 0.4 { lastTap = nil; editRemove(i, p, k) }
+            else { lastTap = (k, now); focus = k }
         case .draw:
             let pts = stroke
             stroke = []
+            if moved <= 12 { tapped(v.location, f, i, p); return }
             guard pts.count >= 3, let x0 = pts.map(\.x).min(), let x1 = pts.map(\.x).max(), x1 - x0 >= 24 else { return }
             lastStroke = pts
             let a = grid(f.tick(x0), Phrase.tpq / 4, .down)
             let range = span ?? a..<max(grid(f.tick(x1), Phrase.tpq / 4, .up), a + Phrase.tpq / 4)
-            let inner = f.size.height - f.top - 34
+            let inner = f.size.height - f.top - Self.strip
             let curve: [Float] = (0..<16).map { k in
                 let x = x0 + (x1 - x0) * CGFloat(k) / 15
                 let near = pts.sorted { abs($0.x - x) < abs($1.x - x) }.prefix(3)
@@ -481,8 +471,29 @@ struct ScoreSurface: View {
             }
             let name = PhraseGesture.shapeName(curve)
             model.tryOut(i, "\(name) contour", seq) { $0.contour(from: range.lowerBound, to: range.upperBound, curve: curve, seed: $1) }
+        case .none:
+            stroke = []
         }
     }
+
+    /// A tap in a space. Alone (or two), a note there; three or more in time, a rhythm. The taps are gathered until
+    /// the hand rests, so a rhythm never leaves single notes behind it.
+    private func tapped(_ pt: CGPoint, _ f: Frame, _ i: Int, _ p: Phrase) {
+        taps.append(pt)
+        tapToken += 1
+        let token = tapToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.tapRest) {
+            guard token == tapToken else { return }
+            if taps.count >= 3 { commitTaps(f, i, p); return }
+            let marks = taps
+            taps = []
+            guard lane(i).process.kind == .none else { model.lanes[i].status = "Notes are added to the line as written: set its process to As it is"; return }
+            for m in marks { if let q = model.lanes[i].phrase { editAdd(i, q, f, m) } }
+        }
+    }
+    /// How long the hand rests before the taps are read: a note, or a rhythm.
+    static let tapRest = 1.1
+    private func lane(_ i: Int) -> ComposeModel.Lane { model.lanes[i] }
 
     // --- Edit: the line changed by hand, at once (Undo brings back the line before) ---------------------------------
 
@@ -538,18 +549,6 @@ struct ScoreSurface: View {
         }
     }
 
-    private func moveNote(_ i: Int, _ p: Phrase, _ k: Int, _ by: Int) {
-        guard p.notes.indices.contains(k) else { return }
-        let at = p.notes[k].at, d = p.notes[k].degree
-        model.tryOut(i, by > 0 ? "a note \(by == 1 ? "a step" : "\(by) steps") higher" : "a note \(by == -1 ? "a step" : "\(-by) steps") lower", seq) { src, _ in
-            var q = src
-            guard let j = q.notes.firstIndex(where: { $0.at == at && $0.degree == d }) else { return nil }
-            q.notes[j].degree += by
-            q.notes[j].alter = 0
-            return q
-        }
-    }
-
     private func commitTaps(_ f: Frame, _ i: Int, _ p: Phrase) {
         let marks = taps
         taps = []
@@ -566,17 +565,11 @@ struct ScoreSurface: View {
 
     // --- modes, the rail, and the buttons that do what the hand does -----------------------------------------------------
 
-    private func modes(_ lane: ComposeModel.Lane) -> some View {
+    private func gestures(_ lane: ComposeModel.Lane) -> some View {
         HStack(spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(Mode.allCases, id: \.self) { m in
-                    Chip(text: m.rawValue, on: mode == m, height: 44) { mode = m; taps = []; picked = nil }
-                        .accessibilityIdentifier("score.mode.\(m.rawValue)")
-                }
-            }
-            .fixedSize()
-            Text(mode.hint).font(Typeface.text(13)).foregroundStyle(c.quiet).lineLimit(1)
-            Spacer()
+            Text(Self.hint).font(Typeface.text(13)).foregroundStyle(c.quiet).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("score.hint")
+            Spacer(minLength: 8)
             if let sp = span, let p = lane.phrase {
                 Text(PhraseGesture.describe(sp, p)).font(Typeface.text(13)).foregroundStyle(c.accent)
                 Chip(text: "Whole phrase", on: false, height: 44) { span = nil }
@@ -633,11 +626,9 @@ struct ScoreSurface: View {
                 .accessibilityIdentifier("score.move.note")
             word("Previous note") { focus = max(0, focus - 1) }
             word("Next note") { focus = min(max(0, n - 1), focus + 1) }
-            word("Higher") { if let p = lane.phrase, lane.process.kind == .none { mode == .edit ? editMove(i, p, min(focus, n - 1), 1) : moveNote(i, p, min(focus, n - 1), 1) } }
-            word("Lower") { if let p = lane.phrase, lane.process.kind == .none { mode == .edit ? editMove(i, p, min(focus, n - 1), -1) : moveNote(i, p, min(focus, n - 1), -1) } }
-            if mode == .edit {
-                word("Remove") { if let p = lane.phrase { editRemove(i, p, min(focus, n - 1)) } }
-            }
+            word("Higher") { if let p = lane.phrase, lane.process.kind == .none { editMove(i, p, min(focus, n - 1), 1) } }
+            word("Lower") { if let p = lane.phrase, lane.process.kind == .none { editMove(i, p, min(focus, n - 1), -1) } }
+            word("Remove") { if let p = lane.phrase, lane.process.kind == .none { editRemove(i, p, min(focus, n - 1)) } }
             Spacer()
         }
     }

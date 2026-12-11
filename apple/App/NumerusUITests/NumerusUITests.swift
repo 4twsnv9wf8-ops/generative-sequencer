@@ -1482,14 +1482,26 @@ final class NumerusUITests: XCTestCase {
         app.buttons["score.Keep"].firstMatch.tap()
         XCTAssertFalse(trying.waitForExistence(timeout: 1))
         XCTAssertTrue(app.staticTexts["score.status"].firstMatch.label.contains("Kept"))
-        // a note moved without dragging, then taken back
-        app.buttons["score.mode.Move"].firstMatch.tap()
-        app.buttons["score.Next note"].firstMatch.tap()
-        app.buttons["score.Higher"].firstMatch.tap()
-        XCTAssertTrue(trying.waitForExistence(timeout: 5))
-        XCTAssertTrue(trying.label.contains("higher"), trying.label)
+        // no modes: one field for every gesture
+        XCTAssertFalse(app.buttons["score.mode.Draw"].firstMatch.exists, "the modes are still there")
+        XCTAssertTrue(app.staticTexts["score.hint"].firstMatch.exists)
+        // a part chosen by dragging along the bar numbers, then the whole phrase again
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.97)).press(forDuration: 0.05, thenDragTo: field.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.97)))
+        let whole = app.buttons["Whole phrase"].firstMatch
+        XCTAssertTrue(whole.waitForExistence(timeout: 3), "no part chosen along the strip")
+        whole.tap()
+        // three taps in a space, in time: a rhythm, tried
+        for x in [0.2, 0.3, 0.4] { field.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.07)).tap() }   // above the notes
+        XCTAssertTrue(trying.waitForExistence(timeout: 5), "three taps did not make a rhythm")
+        XCTAssertTrue(trying.label.contains("rhythm"), trying.label)
         app.buttons["score.Back"].firstMatch.tap()
         XCTAssertFalse(trying.waitForExistence(timeout: 1))
+        // a note moved without dragging: at once, undoable
+        app.buttons["score.Next note"].firstMatch.tap()
+        app.buttons["score.Higher"].firstMatch.tap()
+        let status = app.staticTexts["score.status"].firstMatch
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'a note a step higher'"), evaluatedWith: status)
+        waitForExpectations(timeout: 5)
         // every setting, one tap away
         app.buttons["score.details"].firstMatch.tap()
         XCTAssertTrue(app.buttons["lane0.Generate"].firstMatch.waitForExistence(timeout: 5))
@@ -2154,7 +2166,8 @@ final class NumerusUITests: XCTestCase {
         XCTAssertFalse(row.waitForExistence(timeout: 2) && row.isHittable)
     }
 
-    /// Edit, on Line: a note removed, one added by a tap in an empty place, one moved up; each lands at once.
+    /// Editing on Line, with no mode chosen: a note removed, one added by a tap in an empty place, one moved up;
+    /// each lands at once.
     func testEditLine() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
@@ -2163,7 +2176,6 @@ final class NumerusUITests: XCTestCase {
         app.buttons["Score"].firstMatch.tap()
         let field = app.otherElements["score.field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
-        app.buttons["score.mode.Edit"].firstMatch.tap()
         let count = app.staticTexts["score.move.note"].firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 5))
         func notes() -> Int { Int(count.label.components(separatedBy: " of ").last ?? "") ?? -1 }
