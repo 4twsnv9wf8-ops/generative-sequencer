@@ -9,17 +9,19 @@ What is ready in the repository, what only the developer account can do, and a d
   - The required-reason APIs it uses: UserDefaults (CA92.1, the app's own settings), and the system uptime clock, `mach_absolute_time` (35F9.1, timing the music).
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is false, so App Store Connect asks no encryption questions at each upload.
 - **Category:** `LSApplicationCategoryType` is Music.
-- **Version:** 1.0, build 2, for both the app and the plug-in, which must match. Raise `CURRENT_PROJECT_VERSION` for each upload.
+- **Version:** 1.0, build 3, for both the app and the plug-in, which must match. Raise `CURRENT_PROJECT_VERSION` for each upload.
 - **Icon:** 1024 × 1024 in light, dark and tinted (`apple/App/Icon`).
 - **iPad:** iPad only (device family 2), every orientation, iOS 17 or later.
 - **Archive:** `xcodebuild archive` in Release succeeds. The archive holds the app, the plug-in and both manifests.
 - **Screenshots:** `docs/appstore/screenshots` holds six shots at 2064 × 2752 with no alpha channel, the size of the
-  13-inch iPad display (iPad Pro 13-inch, M5). They are of the current interface, taken 2026-12-10: Line, Arrange,
+  13-inch iPad display (iPad Pro 13-inch, M5). They are of the current interface, taken 2026-12-11: Line, Arrange,
   Form, Perform and Library (`1-line` … `5-library`), with the piece "Sections" open and playing (chords of its own
   in B and C, an Ostinato, a Pulse and a Phase player, four sections); and the Drift orbits (`6-drift`), a Drift added
   to "Sections" sounding the line, two of its bars, and an interval, each at its own period.
-  - To take them again (status bar at 9:41). First put six of the fixture pieces in the simulator's Library, then shoot:
+  - To take them again (status bar at 9:41). First empty the simulator's Library (uninstall the app: pieces from an
+    earlier shoot would be listed twice), put six of the fixture pieces in it, then shoot:
     ```
+    xcrun simctl uninstall <sim> studio.numerus.Numerus
     xcrun simctl install <sim> .build/xcode-uitest/Build/Products/Debug-iphonesimulator/Numerus.app
     python3 tools/appstore_pieces.py "$(xcrun simctl get_app_container <sim> studio.numerus.Numerus data)" \
       tests/golden/ensemble/{10-sections,3-gymnopedie,6-chorale,9-chords,7-pulse,1-drift}.piece.json
@@ -37,11 +39,16 @@ What is ready in the repository, what only the developer account can do, and a d
 
 ## Only the account holder can do
 
-1. **Apple Developer Program:** a paid membership is needed to publish. Exporting the archive for the App Store failed here with "No Accounts": no Apple ID is signed in to Xcode on this Mac.
-2. **Sign in:** Xcode → Settings → Accounts, with the team 9HP52BZKAC.
-   - Then make the App Group real for device builds, so the plug-in sees the musician's own scenes.
-   - To do that, remove the `[sdk=iphonesimulator*]` qualifier from `CODE_SIGN_ENTITLEMENTS` in both targets (see `docs/APPLE.md`).
-   - If you skip this, the plug-in still works, but it shows only the bundled scenes.
+1. **Apple Developer Program and signing:** done. On 2026-12-11 the archive (1.0, build 3) exported for App Store
+   Connect without errors: `.build/export/Numerus-1.0-3.ipa`, made with `tools/ExportOptions-AppStore.plist`
+   (`destination` `export`; change it to `upload` to send it).
+2. **App Group (optional, before or after 1.0):** lets the plug-in see the musician's own scenes. Without it the
+   plug-in works and shows the 35 bundled scenes.
+   - In Xcode, for both the Numerus and NumerusAU targets: Signing & Capabilities → + Capability → App Groups, and
+     tick `group.studio.numerus`. This registers the group on both App IDs; command-line builds cannot.
+   - Then remove the `[sdk=iphonesimulator*]` qualifier from `CODE_SIGN_ENTITLEMENTS` in both targets (see
+     `docs/APPLE.md`), raise the build number, and archive again. Without the capability, the archive fails with
+     "Provisioning profile … doesn't match the entitlements file's value for … application-groups".
 3. **App Store Connect:** create the app record.
    - Platform iOS, bundle ID `studio.numerus.Numerus`, SKU of your choice.
    - The name must be free on the store. If "Numerus" is taken, use something like "Numerus – Generative MIDI".
@@ -67,7 +74,7 @@ What is ready in the repository, what only the developer account can do, and a d
 Numerus is a composition instrument for iPad. You make a line, and an ensemble of players makes a piece from it, playing as it goes and sending the music over MIDI to your synths, apps and hardware. A simple built-in sound lets you hear it straight away.
 
 A piece is made in four stages:
-- **Line.** Generate a melody, shape it, develop, simplify, answer, augment or diminish it, or play it in from a keyboard. Read it on a staff or a piano roll. Write the chords: each one's length, inversion and bass.
+- **Line.** Generate a melody, or draw, tap and drag it on the score by hand; develop, simplify, answer, augment or diminish it, or play it in from a keyboard. Read it on a staff or a piano roll. Write the chords: each one's length, inversion and bass. Any meter from 2/4 to 9/4 and 5/8 to 12/8.
 - **Arrange.** Choose who plays with the line, and how each of them plays:
   - a T-voice (after Pärt);
   - a counter-line and a canon;
@@ -79,7 +86,7 @@ A piece is made in four stages:
   - a Markov player that learns the line's manner;
   - a Satie-like motif with silences;
   - a Chords player that voice-leads your progression.
-  Keep what you hear as an arrangement.
+  Mute or solo any of them as it plays, and keep what you hear as an arrangement.
 - **Form.** Put arrangements in order as sections, each with its own length and key, and its own chords if you want. Say how each goes into the next: a cut, or over a few bars.
 - **Perform.** Play the piece and steer it live:
   - change the key, the chord or the harmony at the bar line;
