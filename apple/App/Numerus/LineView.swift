@@ -511,6 +511,45 @@ struct ScaleSheet: View {
     }
 }
 
+/// The twelve keys round the circle of fifths: the piece's home ringed, the key now filled, and the way between
+/// them along the circle, so a move to a near key reads as a short step and a far one as a long way round.
+struct FifthsCircle: View {
+    let home: Int
+    let now: Int
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        Canvas { g, size in
+            let r = min(size.width, size.height) / 2 - 12, o = CGPoint(x: size.width / 2, y: size.height / 2)
+            func at(_ t: Int) -> CGPoint {
+                let k = (t * 7) % 12, a = Double(k) / 12 * 2 * .pi - .pi / 2
+                return CGPoint(x: o.x + r * cos(a), y: o.y + r * sin(a))
+            }
+            var ring = Path(); ring.addEllipse(in: CGRect(x: o.x - r, y: o.y - r, width: 2 * r, height: 2 * r))
+            g.stroke(ring, with: .color(c.rule), lineWidth: 1)
+            if home != now {
+                let kh = (home * 7) % 12, kn = (now * 7) % 12
+                var d = (kn - kh + 12) % 12; if d > 6 { d -= 12 }
+                let a0 = Double(kh) / 12 * 2 * .pi - .pi / 2, a1 = a0 + Double(d) / 12 * 2 * .pi
+                var arc = Path(); arc.addArc(center: o, radius: r, startAngle: .radians(a0), endAngle: .radians(a1), clockwise: d < 0)
+                g.stroke(arc, with: .color(c.ink), lineWidth: 2)
+            }
+            for t in 0..<12 {
+                let p = at(t), big = t == home || t == now, d: CGFloat = big ? 9 : 4
+                let e = Path(ellipseIn: CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d))
+                if t == now { g.fill(e, with: .color(c.ink)) } else if t == home { g.fill(e, with: .color(c.ground)); g.stroke(e, with: .color(c.ink), lineWidth: 1.2) } else { g.fill(e, with: .color(c.rule)) }
+                if big {
+                    let out = CGPoint(x: o.x + (p.x - o.x) * (r + 10) / r, y: o.y + (p.y - o.y) * (r + 10) / r)
+                    g.draw(Text(ComposeModel.noteName(t)).font(Typeface.text(10, t == now ? .semibold : .regular)).foregroundStyle(c.ink), at: out)
+                }
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(home == now ? "Circle of fifths: at home, \(ComposeModel.noteName(now))" : "Circle of fifths: home \(ComposeModel.noteName(home)), now \(ComposeModel.noteName(now))")
+        .accessibilityIdentifier("key.fifths")
+    }
+}
+
 /// A scale as twelve places from its tonic: filled where it has a note. The tonic is a little larger.
 struct ScaleStrip: View {
     let steps: [Int]
@@ -544,9 +583,15 @@ struct KeyPanel: View {
     var body: some View {
         let s = seq.state
         VStack(alignment: .leading, spacing: 14) {
-            Text("\(ComposeModel.noteName(model.keyShown(s).tonic)) \(Sequencer.scaleName(model.keyShown(s).scale))").font(Typeface.title(24)).foregroundStyle(c.ink)
-            Text("Changes land at the next bar line. The phrases keep their degrees, so they follow.")
-                .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("\(ComposeModel.noteName(model.keyShown(s).tonic)) \(Sequencer.scaleName(model.keyShown(s).scale))").font(Typeface.title(24)).foregroundStyle(c.ink)
+                    Text("Changes land at the next bar line. The phrases keep their degrees, so they follow.")
+                        .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                FifthsCircle(home: model.home.tonic, now: model.keyShown(s).tonic).frame(width: 92, height: 92)
+            }
             let shown = model.keyShown(s)
             section("Choose the key") {
                 HStack(spacing: 4) {

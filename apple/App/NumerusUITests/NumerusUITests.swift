@@ -649,13 +649,13 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(room.waitForExistence(timeout: 5), "no Listens to")
         let ost = room.identifier.split(separator: ".")[1]                 // the ostinato's id
         room.tap()
-        let summary = app.staticTexts["relations.summary"].firstMatch
+        let summary = app.descendants(matching: .any)["relations.summary"].firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
         XCTAssertTrue(summary.label.contains("Ostinato makes room for Melody"), summary.label)
         let much = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'relation.' AND identifier ENDSWITH '.0.much'")).firstMatch
         XCTAssertTrue(much.waitForExistence(timeout: 3))
         much.tap()
-        XCTAssertTrue(app.staticTexts["relations.summary"].firstMatch.label.contains("much"))
+        XCTAssertTrue(app.descendants(matching: .any)["relations.summary"].firstMatch.label.contains("much"))
         sleep(4)
         stillPlaying()
         XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists, "the scene refused the relation: \(app.staticTexts["compose.error"].firstMatch.label)")
@@ -664,8 +664,8 @@ final class NumerusUITests: XCTestCase {
         let swell = app.buttons["relation.0.\(ost).1"].firstMatch
         XCTAssertTrue(swell.waitForExistence(timeout: 5))
         swell.tap()
-        XCTAssertTrue(app.staticTexts["relations.summary"].firstMatch.label.contains("Melody swells with Ostinato"))
-        XCTAssertFalse(app.staticTexts["relations.summary"].firstMatch.label.contains("makes room"))
+        XCTAssertTrue(app.descendants(matching: .any)["relations.summary"].firstMatch.label.contains("Melody swells with Ostinato"))
+        XCTAssertFalse(app.descendants(matching: .any)["relations.summary"].firstMatch.label.contains("makes room"))
         sleep(3)
         stillPlaying()
         XCTAssertFalse(app.staticTexts["compose.error"].firstMatch.exists)
@@ -1822,11 +1822,26 @@ final class NumerusUITests: XCTestCase {
         for _ in 0..<6 { tap("Interval up") }                                  // through unison to a 3rd above
         XCTAssertEqual(interval.label, "3rd")
         XCTAssertEqual(direction.label, "above")
+        let room = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'relation.' AND identifier ENDSWITH '.0.0'")).firstMatch
+        XCTAssertTrue(room.waitForExistence(timeout: 3), "no Listens to")
+        room.tap()
+        let map = app.descendants(matching: .any)["relations.summary"].firstMatch
+        XCTAssertTrue(map.waitForExistence(timeout: 3), "the ensemble's ties are not drawn")
+        XCTAssertTrue(map.label.contains("Canon follows Melody") && map.label.contains("Canon makes room for Melody"), map.label)
         shot("canon")
+        tap("Play")
         to("Perform")
         let key = app.buttons["key"].firstMatch
         XCTAssertTrue(key.waitForExistence(timeout: 5))
         key.tap()
+        let fifths = app.descendants(matching: .any)["key.fifths"].firstMatch
+        XCTAssertTrue(fifths.waitForExistence(timeout: 5), "no circle of fifths")
+        XCTAssertTrue(fifths.label.contains("at home, A"), fifths.label)
+        app.buttons["Up a fifth"].firstMatch.tap()                              // E, at the next bar line: a step round the circle
+        var circle = ""
+        for _ in 0..<50 where !circle.contains("now E") { circle = fifths.label; usleep(200_000) }
+        XCTAssertTrue(circle.contains("home A") && circle.contains("now E"), circle)
+        shot("key")
         let more = app.buttons["key.more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "no More scales")
         more.tap()
@@ -1842,9 +1857,8 @@ final class NumerusUITests: XCTestCase {
         XCTAssertTrue(app.buttons["key.mode.other"].firstMatch.waitForExistence(timeout: 3), "the chosen scale is not shown as chosen")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()
         var seen = ""
-        for _ in 0..<40 where !seen.contains("Messiaen mode 3") { seen = key.label; usleep(300_000) }
-        XCTAssertTrue(seen.contains("Messiaen mode 3"), "the key: \(seen)")
-        tap("Play")
+        for _ in 0..<40 where !seen.contains("E Messiaen mode 3") { seen = key.label; usleep(300_000) }
+        XCTAssertTrue(seen.contains("E Messiaen mode 3"), "the key: \(seen)")
         sleep(3)
         stillPlaying()
     }
@@ -2207,6 +2221,13 @@ final class NumerusUITests: XCTestCase {
         app.buttons["form.into.0.1"].firstMatch.tap()
         XCTAssertTrue(app.buttons["form.into.0.1"].firstMatch.isSelected)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-form.png"))
+        for (b, w) in [(4, "suspend"), (8, "accumulate")] {                       // the drawn ways, for a look
+            app.buttons["form.into.0.\(b)"].firstMatch.tap()
+            app.buttons["form.way.0.\(w)"].firstMatch.tap()
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-form-\(w).png"))
+        }
+        app.buttons["form.into.0.1"].firstMatch.tap()
+        app.buttons["form.way.0.crossfade"].firstMatch.tap()
         app.buttons["form.toPerform"].firstMatch.tap()
         let at = app.staticTexts["sections.where"].firstMatch
         XCTAssertTrue(at.waitForExistence(timeout: 5))

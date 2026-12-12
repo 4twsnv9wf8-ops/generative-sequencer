@@ -172,6 +172,10 @@ struct FormView: View {
                             }
                         }
                     }
+                    if model.after(i) != nil {
+                        WayMark(bars: s.transition, way: s.transition > 0 ? model.way(i) : nil)
+                            .frame(width: 220, height: 36).padding(.vertical, 4)
+                    }
                     if model.after(i) != nil && s.transition > 0 {
                         HStack(spacing: 4) {
                             ForEach(ComposeModel.Way.allCases, id: \.self) { w in
@@ -936,5 +940,60 @@ struct ScoreSystemView: View {
                 ctx.draw(Text("= \(bpm)").font(Typeface.text(13)).foregroundStyle(c.ink), at: CGPoint(x: tx + sp * 1.6, y: box.maxY - sp * 0.4), anchor: .bottomLeading)
             }
         }
+    }
+}
+
+/// How one section goes into the next, drawn: three players of this one above, three of the next interleaved,
+/// over time. A cut is a bar line; over bars, a span as wide as the bars, where this one thins and the next grows
+/// (crossfade), the next comes in a player at a time (accumulate), this one leaves a player at a time (dissolve),
+/// or all rests over a held fifth (suspend).
+struct WayMark: View {
+    let bars: Int
+    let way: ComposeModel.Way?
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        Canvas { g, size in
+            let w = size.width, mid = w * 0.42
+            let span = bars == 0 ? 0 : w * (0.2 + 0.1 * log2(CGFloat(min(max(bars, 1), 8))))
+            let z0 = mid - span / 2, z1 = mid + span / 2
+            let a: [CGFloat] = [4, 10, 16], b: [CGFloat] = [21, 27, 33]
+            func line(_ x0: CGFloat, _ x1: CGFloat, _ y: CGFloat, _ col: Color, _ lw: CGFloat = 1.4) {
+                guard x1 > x0 else { return }
+                var p = Path(); p.move(to: CGPoint(x: x0, y: y)); p.addLine(to: CGPoint(x: x1, y: y))
+                g.stroke(p, with: .color(col), lineWidth: lw)
+            }
+            func taper(_ x0: CGFloat, _ x1: CGFloat, _ y: CGFloat, _ col: Color, growing: Bool) {
+                let n = 10
+                for k in 0..<n {
+                    let f = (CGFloat(k) + 0.5) / CGFloat(n), lw = 1.4 * (growing ? f : 1 - f) + 0.2
+                    line(x0 + (x1 - x0) * CGFloat(k) / CGFloat(n), x0 + (x1 - x0) * CGFloat(k + 1) / CGFloat(n), y, col, lw)
+                }
+            }
+            switch way {
+            case nil:
+                for y in a { line(0, mid, y, c.ink) }
+                for y in b { line(mid, w, y, c.quiet) }
+                var bar = Path(); bar.move(to: CGPoint(x: mid, y: 1)); bar.addLine(to: CGPoint(x: mid, y: 34))
+                g.stroke(bar, with: .color(c.ink), lineWidth: 1)
+            case .crossfade?:
+                for y in a { line(0, z0, y, c.ink); taper(z0, z1, y, c.ink, growing: false) }
+                for y in b { taper(z0, z1, y, c.quiet, growing: true); line(z1, w, y, c.quiet) }
+            case .accumulate?:
+                for y in a { line(0, z1, y, c.ink) }
+                for (k, y) in b.enumerated() { line(z0 + span * CGFloat(k) / 3, w, y, c.quiet) }
+            case .dissolve?:
+                for (k, y) in a.enumerated() { line(0, z0 + span * CGFloat(3 - k) / 3, y, c.ink) }
+                for y in b { line(z1, w, y, c.quiet) }
+            case .suspend?:
+                for y in a { line(0, z0, y, c.ink) }
+                line(z0, z1, 18.5, c.ink, 1.4)
+                for y in b { line(z1, w, y, c.quiet) }
+                let (fp, fw) = Bravura.shared.glyph(0xE4C0)
+                let em: CGFloat = 16
+                g.fill(Path(fp).applying(CGAffineTransform(a: em / 4, b: 0, c: 0, d: em / 4, tx: (z0 + z1) / 2 - fw * em / 8, ty: 12)), with: .color(c.ink))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

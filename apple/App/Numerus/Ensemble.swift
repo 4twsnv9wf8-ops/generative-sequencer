@@ -29,6 +29,8 @@ enum Technique: Int, CaseIterable, Codable {
     var holdsPhrase: Bool { self == .melody || self == .phase || self == .process || self == .second }
     /// Players whose material is their source's phrase, so the source must hold one.
     var needsPhraseSource: Bool { self == .phase || self == .process || self == .harmony || self == .satie }
+    /// Players made from another player (the one they follow); the others play material of their own.
+    var followsSource: Bool { ![.melody, .second, .ostinato, .coincide, .chords, .drift].contains(self) }
     /// Players silent until their source has a line (docs/STARTING_POINTS.md §6).
     var needsLine: Bool { needsPhraseSource || self == .tvoice || self == .counter || self == .canon }
     /// Added from "+" (the melody is always there).

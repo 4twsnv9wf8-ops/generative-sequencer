@@ -18,10 +18,8 @@ struct PlayerIndex: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .leading), count: columns), alignment: .leading, spacing: 6) {
                 ForEach(model.players) { p in entry(p) }
             }
-            if !model.relations.isEmpty {
-                Text(model.players.compactMap { p in model.relationText(p.id).map { "\(p.name) \($0)" } }.joined(separator: "  ·  "))
-                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
-                    .accessibilityIdentifier("relations.summary")
+            if model.players.count > 1 && (!model.relations.isEmpty || model.players.contains { $0.id != 0 && $0.technique.followsSource }) {
+                RelationMap().frame(width: min(760, CGFloat(model.players.count) * 140)).padding(.top, 4)
             }
             HStack {
                 if model.players.count < ComposeModel.maxPlayers {
@@ -246,7 +244,7 @@ struct PlayerPanel: View {
                 }
                 HStack(alignment: .top, spacing: 24) {
                     let srcs = model.sources(for: p)
-                    if p.technique != .second && p.technique != .ostinato && p.technique != .coincide && p.technique != .chords && p.technique != .drift && !srcs.isEmpty {
+                    if p.technique.followsSource && !srcs.isEmpty {
                         Labelled("Follows") {
                             ForEach(srcs) { s in Chip(text: s.name, on: p.source == s.id) { model.set(id, seq) { $0.source = s.id } } }
                         }
@@ -1293,5 +1291,63 @@ struct InterferenceField: View {
             g.stroke(Path(ellipseIn: CGRect(x: x(m) - r, y: ys[1] - r, width: 2 * r, height: 2 * r)), with: .color(c.accent), lineWidth: 1.2)
             dot(m, ys[2], 4.5, c.ink)
         }
+    }
+}
+
+/// The ensemble's ties, drawn: above the names, a solid arc from the player followed to the one made from it;
+/// below, a dashed arc from the player listened to, ending at the listener in a hairpin: closing (it makes room)
+/// or opening (it swells). Heavier where it does so much.
+struct RelationMap: View {
+    @EnvironmentObject var model: ComposeModel
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        let ps = model.players
+        let follows = ps.filter { p in p.id != 0 && p.technique.followsSource && ps.contains { $0.id == p.source } }
+        let listens = model.relations.filter { r in ps.contains { $0.id == r.listener } && ps.contains { $0.id == r.to } }
+        let up: CGFloat = follows.isEmpty ? 6 : 34, down: CGFloat = listens.isEmpty ? 6 : 34
+        let words = (follows.compactMap { p in model.player(p.source).map { "\(p.name) follows \($0.name)" } }
+                     + ps.compactMap { p in model.relationText(p.id).map { "\(p.name) \($0)" } }).joined(separator: ". ")
+        GeometryReader { geo in
+            let w = geo.size.width / CGFloat(max(ps.count, 1)), base = up + 9
+            let x = { (id: Int) -> CGFloat in CGFloat(ps.firstIndex { $0.id == id } ?? 0) * w + w / 2 }
+            ZStack(alignment: .topLeading) {
+                Canvas { g, _ in
+                    for p in follows {
+                        let a = x(p.source), b = x(p.id), h = min(up - 4, 10 + abs(b - a) * 0.12)
+                        var path = Path(); path.move(to: CGPoint(x: a, y: base - 9))
+                        path.addQuadCurve(to: CGPoint(x: b, y: base - 9), control: CGPoint(x: (a + b) / 2, y: base - 9 - 2 * h))
+                        g.stroke(path, with: .color(c.ink), lineWidth: 1)
+                        let s: CGFloat = b > a ? -1 : 1, tip = CGPoint(x: b, y: base - 9)
+                        var head = Path(); head.move(to: CGPoint(x: tip.x + s * 4, y: tip.y - 6)); head.addLine(to: tip); head.addLine(to: CGPoint(x: tip.x + s * 6.5, y: tip.y - 2.5))
+                        g.stroke(head, with: .color(c.ink), lineWidth: 1)
+                    }
+                    for r in listens {
+                        let a = x(r.to), b = x(r.listener), h = min(down - 4, 10 + abs(b - a) * 0.12), y0 = base + 9
+                        var path = Path(); path.move(to: CGPoint(x: a, y: y0))
+                        path.addQuadCurve(to: CGPoint(x: b, y: y0), control: CGPoint(x: (a + b) / 2, y: y0 + 2 * h))
+                        let lw: CGFloat = r.much ? 2 : 1
+                        g.stroke(path, with: .color(c.ink), style: StrokeStyle(lineWidth: lw, dash: [3, 3]))
+                        // the hairpin, beside the listener: closing to the right (makes room), opening (swells)
+                        let hx = b + 7, hy = y0 + 7, len: CGFloat = 14, half: CGFloat = r.much ? 4.5 : 3.5
+                        var pin = Path()
+                        if r.kind == .makesRoom {
+                            pin.move(to: CGPoint(x: hx, y: hy - half)); pin.addLine(to: CGPoint(x: hx + len, y: hy)); pin.addLine(to: CGPoint(x: hx, y: hy + half))
+                        } else {
+                            pin.move(to: CGPoint(x: hx + len, y: hy - half)); pin.addLine(to: CGPoint(x: hx, y: hy)); pin.addLine(to: CGPoint(x: hx + len, y: hy + half))
+                        }
+                        g.stroke(pin, with: .color(c.ink), lineWidth: lw)
+                    }
+                }
+                ForEach(Array(ps.enumerated()), id: \.element.id) { i, p in
+                    Text(p.name).font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(width: w - 4).position(x: CGFloat(i) * w + w / 2, y: base)
+                }
+            }
+        }
+        .frame(height: up + down + 18)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words)
+        .accessibilityIdentifier("relations.summary")
     }
 }
