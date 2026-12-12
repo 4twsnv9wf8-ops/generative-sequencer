@@ -41,8 +41,8 @@ What is ready in the repository, what only the developer account can do, and a d
 
 ## Only the account holder can do
 
-1. **Apple Developer Program and signing:** done. On 2026-12-12 the archive (1.0, build 4) exported for App Store
-   Connect without errors: `.build/export/Numerus-1.0-4.ipa`, made with `tools/ExportOptions-AppStore.plist`
+1. **Apple Developer Program and signing:** done. On 2026-12-12 the archive (1.0, build 5) exported for App Store
+   Connect without errors: `.build/export/Numerus-1.0-5.ipa`, made with `tools/ExportOptions-AppStore.plist`
    (`destination` `export`; change it to `upload` to send it). An export can fail once with "No Accounts" while
    Xcode refreshes the sign-in; run it again.
 2. **App Group (optional, before or after 1.0):** lets the plug-in see the musician's own scenes. Without it the
