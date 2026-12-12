@@ -566,7 +566,9 @@ final class NumerusUITests: XCTestCase {
         XCTAssertEqual(ch.label, "4")
         app.buttons["Higher octave"].firstMatch.tap()
         tap("1 bar")
-        tap("2 above")
+        for _ in 0..<21 { tap("Interval up") }                                 // an octave below to two above
+        XCTAssertEqual(app.descendants(matching: .any)["canon.interval"].firstMatch.label, "2 octaves")
+        XCTAssertEqual(app.staticTexts["canon.direction"].firstMatch.label, "above")
         add("Phase")
         XCTAssertTrue(app.staticTexts["phase.offset"].firstMatch.waitForExistence(timeout: 5))
         let coming = app.staticTexts.matching(NSPredicate(format: "label == 'coming in'")).firstMatch
