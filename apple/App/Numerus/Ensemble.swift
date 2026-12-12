@@ -12,7 +12,7 @@ enum Technique: Int, CaseIterable, Codable {
         ["The line made on Line.",
          "Pärt: each note answered by a tone of the triad.",
          "A line against its source, by the rules of counterpoint.",
-         "Its source again, later, in another octave.",
+         "Its source again, later, at an interval of the key.",
          "Reich: a copy of its source drifts out of line and back.",
          "Its source in chords, three parts below it.",
          "Its source under a process: cells grow, or build up.",
@@ -47,7 +47,9 @@ struct Player: Identifiable, Equatable, Codable {
     var lane: Int?                       // its lane in ComposeModel.lanes, if it holds a phrase of its own
     // technique settings written in the scene
     var canonBeats = 2
-    var canonOctave = -1
+    var canonOctave = -1                 // as made before intervals: whole octaves (kept for pieces saved so)
+    var canonSteps: Int?                 // the interval from its source in scale steps (7 a seventh-note scale's octave); nil: canonOctave
+    var canonInterval: Int { canonSteps ?? canonOctave * 7 }
     var tint = 0                         // 0 below, 1 above, 2 alternating
     var counterAbove = false
     var counterAll: Bool?                // written against everyone playing (nil: yes), else its source alone
@@ -135,10 +137,25 @@ struct Player: Identifiable, Equatable, Codable {
     }
 
     static let strictnesses = ["Strict", "Moderate", "Free"]
+    static let canonReach = 14                                       // two octaves, either way, in a seven-note scale
+    /// An interval of `steps` scale steps by name, in a scale of `size` notes: unison, 2nd … 7th, octave, 9th … 14th,
+    /// 2 octaves. In a scale of another size a step is not a named interval, so it is counted: "3 steps".
+    static func intervalName(_ steps: Int, _ size: Int) -> String {
+        let n = abs(steps)
+        if n == 0 { return "unison" }
+        guard size == 7 else { return n % size == 0 ? (n == size ? "octave" : "\(n / size) octaves") : "\(n) step\(n == 1 ? "" : "s")" }
+        switch n {
+        case 7: return "octave"
+        case 14: return "2 octaves"
+        default:
+            let k = n + 1
+            return "\(k)" + (k == 2 ? "nd" : k == 3 ? "rd" : "th")
+        }
+    }
 
     /// Kept between launches: everything but the harmony's reading, which is made again from the melody.
     private enum CodingKeys: String, CodingKey {
-        case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, tint,
+        case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, canonSteps, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
              delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear, satieManner, satieDevelops, mkKeys,
              mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld, driftElements, chVoices, chSpacing, chCommon, chStrike, chTurn,
@@ -461,8 +478,9 @@ enum EnsembleScene {
                      "counterpoint": ["source": src, "sources": others, "position": p.counterAbove ? "above" : "below",
                                       "strictness": ["strict", "moderate", "free"][p.strictness], "velocity": 0.85]]]
         case .canon:
-            return [["id": "p\(p.id)", "name": p.name, "engine": "canon", "port": 0, "channel": ch, "range": ["A1", "A6"],
-                     "canon": ["source": src, "delay": "\(p.canonBeats) beats", "octave": p.canonOctave]]]
+            var cn: [String: Any] = ["source": src, "delay": "\(p.canonBeats) beats"]
+            if let st = p.canonSteps { cn["interval"] = st } else { cn["octave"] = p.canonOctave }   // in the key's own steps
+            return [["id": "p\(p.id)", "name": p.name, "engine": "canon", "port": 0, "channel": ch, "range": ["A1", "A6"], "canon": cn]]
         case .phase:
             var v = steps("p\(p.id)", p.name, ch, "A4", ["A2", "A6"])
             v["phasing"] = ["mode": "continuous", "manual": true, "curve": "smooth", "transition": "4 bars", "hold": "4 bars", "after": "continue"]

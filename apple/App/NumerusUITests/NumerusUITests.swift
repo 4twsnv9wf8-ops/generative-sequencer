@@ -1793,6 +1793,62 @@ final class NumerusUITests: XCTestCase {
         XCTAssertEqual(value(chords), "muted")
     }
 
+    /// Drawings in place of words: the techniques drawn in Add player and over a player's panel; the canon's interval
+    /// in the key's own steps, by name; every scale in the key panel, Messiaen's modes among them, each drawn.
+    func testVisuals() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        let dir = "/tmp/numerus-visual"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func shot(_ n: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(n).png")) }
+        to("Arrange")
+        let plus = app.buttons["Add a player"].firstMatch
+        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        plus.tap()
+        XCTAssertTrue(app.buttons["add.Canon"].firstMatch.waitForExistence(timeout: 5))
+        shot("add")
+        app.buttons["add.Canon"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["player.Canon"].firstMatch.waitForExistence(timeout: 5))
+        if !app.descendants(matching: .any)["canon.interval"].firstMatch.waitForExistence(timeout: 2) { app.buttons["player.Canon"].firstMatch.tap() }
+        let interval = app.descendants(matching: .any)["canon.interval"].firstMatch
+        let direction = app.staticTexts["canon.direction"].firstMatch
+        XCTAssertTrue(interval.waitForExistence(timeout: 5))
+        XCTAssertEqual(interval.label, "octave")
+        XCTAssertEqual(direction.label, "below")
+        for _ in 0..<3 { tap("Interval up") }                                  // an octave below, three steps up: a 5th below
+        XCTAssertEqual(interval.label, "5th")
+        XCTAssertEqual(direction.label, "below")
+        for _ in 0..<6 { tap("Interval up") }                                  // through unison to a 3rd above
+        XCTAssertEqual(interval.label, "3rd")
+        XCTAssertEqual(direction.label, "above")
+        shot("canon")
+        to("Perform")
+        let key = app.buttons["key"].firstMatch
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        key.tap()
+        let more = app.buttons["key.more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "no More scales")
+        more.tap()
+        let m3 = app.buttons["scale.messiaen-3"].firstMatch
+        let list = app.descendants(matching: .any)["scales"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "no list of scales")
+        shot("scales-top")
+        XCTAssertTrue(m3.exists, "Messiaen's mode 3 is not offered")
+        for _ in 0..<8 where !m3.isHittable { list.swipeUp() }
+        shot("scales")
+        m3.tap()
+        XCTAssertTrue(m3.waitForNonExistence(timeout: 3), "choosing a scale did not close the list")
+        XCTAssertTrue(app.buttons["key.mode.other"].firstMatch.waitForExistence(timeout: 3), "the chosen scale is not shown as chosen")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()
+        var seen = ""
+        for _ in 0..<40 where !seen.contains("Messiaen mode 3") { seen = key.label; usleep(300_000) }
+        XCTAssertTrue(seen.contains("Messiaen mode 3"), "the key: \(seen)")
+        tap("Play")
+        sleep(3)
+        stillPlaying()
+    }
+
     /// The manual is in the app: opened from the Library and from Settings, its pages shown, Done closes it.
     func testManual() {
         tap("Library", wait: 10)

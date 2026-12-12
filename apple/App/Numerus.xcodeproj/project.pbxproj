@@ -37,6 +37,7 @@
 		A10000000000000000000052 /* Bravura.otf in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000052 /* Bravura.otf */; };
 		A10000000000000000000053 /* Bravura-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000053 /* Bravura-OFL.txt */; };
 		A100000000000000000000F1 /* manual.pdf in Resources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000F1 /* manual.pdf */; };
+		A100000000000000000000F2 /* techniques.json in Resources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000F2 /* techniques.json */; };
 		A10000000000000000000030 /* NumerusUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030 /* NumerusUITests.swift */; };
 		B10000000000000000000001 /* NumerusAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* NumerusAudioUnit.swift */; };
 		B10000000000000000000002 /* AudioUnitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* AudioUnitViewController.swift */; };
@@ -55,6 +56,7 @@
 		A20000000000000000000002 /* PresetLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresetLibrary.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A200000000000000000000F2 /* techniques.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = techniques.json; sourceTree = "<group>"; };
 		A200000000000000000000F1 /* manual.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; name = manual.pdf; path = ../../docs/guide/manual.pdf; sourceTree = "<group>"; };
 		A20000000000000000000005 /* presets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = presets; path = ../../presets; sourceTree = "<group>"; };
 		A20000000000000000000006 /* Numerus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Numerus.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -178,6 +180,7 @@
 				A20000000000000000000051 /* StaffView.swift */,
 				A20000000000000000000054 /* Ensemble.swift */,
 				A20000000000000000000052 /* Bravura.otf */,
+				A200000000000000000000F2 /* techniques.json */,
 				A20000000000000000000053 /* Bravura-OFL.txt */,
 				A20000000000000000000016 /* HarmonyView.swift */,
 				A20000000000000000000021 /* SelfTest.swift */,
@@ -338,6 +341,7 @@
 				A10000000000000000000052 /* Bravura.otf in Resources */,
 				A10000000000000000000053 /* Bravura-OFL.txt in Resources */,
 				A100000000000000000000F1 /* manual.pdf in Resources */,
+				A100000000000000000000F2 /* techniques.json in Resources */,
 				A10000000000000000000040 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

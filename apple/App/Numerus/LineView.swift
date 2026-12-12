@@ -450,6 +450,86 @@ struct KeyMenu: View {
     }
 }
 
+/// Every scale the engine knows, by family, each with its notes drawn on twelve places from the tonic (filled: in
+/// the scale), so a collection is seen before it is heard: the Messiaen modes' repeating shapes, a pentatonic's gaps.
+struct ScaleSheet: View {
+    let chosen: Int
+    let tonic: Int
+    let choose: (String) -> Void
+    let close: () -> Void
+    @Environment(\.palette) private var c
+    static let families = ["Traditional", "Modes", "Modes of melodic minor", "Modes of harmonic minor",
+                           "Pentatonic and others", "Symmetric and synthetic", "Messiaen: modes of limited transposition", "Your own"]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetBar(title: "Scales", trailing: [.init(label: "Done", strong: true, run: close)])
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text("From \(ComposeModel.noteName(tonic)). A filled place is a note of the scale; the first is the tonic. The phrases keep their degrees: in a scale of more or fewer than seven notes, each plays at the nearest note of it.")
+                        .font(Typeface.text(13)).foregroundStyle(c.quiet).fixedSize(horizontal: false, vertical: true)
+                    ForEach(Array(Self.families.enumerated()), id: \.offset) { f, name in
+                        let members = Sequencer.scales.filter { $0.family == f }
+                        if !members.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(name).font(Typeface.text(16, .semibold)).foregroundStyle(c.ink)
+                                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 2) {
+                                    ForEach(Array(stride(from: 0, to: members.count, by: 2)), id: \.self) { k in
+                                        GridRow {
+                                            row(members[k].index, members[k].name)
+                                            if k + 1 < members.count { row(members[k + 1].index, members[k + 1].name) } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(24)
+            }
+            .accessibilityIdentifier("scales")
+        }
+        .background(c.ground.ignoresSafeArea())
+    }
+
+    private func row(_ i: Int, _ name: String) -> some View {
+        let on = Sequencer.canonicalScale(chosen) == Sequencer.canonicalScale(i)
+        return Button { choose(Sequencer.scaleKey(i)) } label: {
+            HStack(spacing: 12) {
+                ScaleStrip(steps: Sequencer.scaleSteps(i)).frame(width: 132, height: 12)
+                Text(name).font(Typeface.text(15, on ? .semibold : .regular)).foregroundStyle(c.ink).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .overlay(alignment: .bottomLeading) { Rectangle().fill(on ? c.ink : .clear).frame(height: 1.5).padding(.leading, 144) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityIdentifier("scale.\(Sequencer.scaleKey(i))")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A scale as twelve places from its tonic: filled where it has a note. The tonic is a little larger.
+struct ScaleStrip: View {
+    let steps: [Int]
+    @Environment(\.palette) private var c
+    var body: some View {
+        Canvas { g, size in
+            let w = size.width / 12, r = min(w, size.height) * 0.32
+            for k in 0..<12 {
+                let p = CGPoint(x: w * (CGFloat(k) + 0.5), y: size.height / 2)
+                let rr = k == 0 ? r * 1.25 : r
+                let path = Path(ellipseIn: CGRect(x: p.x - rr, y: p.y - rr, width: 2 * rr, height: 2 * rr))
+                if steps.contains(k) { g.fill(path, with: .color(c.ink)) }
+                else { g.stroke(path, with: .color(c.rule), lineWidth: 1) }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct KeyPanel: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var model: ComposeModel
@@ -459,6 +539,7 @@ struct KeyPanel: View {
                                 ("mixolydian", "Mixolydian"), ("aeolian", "Minor"), ("locrian", "Locrian")]
     private static let modes2 = [("harmonic-minor", "Harmonic minor"), ("melodic-minor", "Melodic minor"),
                                  ("major-pentatonic", "Major pentatonic"), ("minor-pentatonic", "Minor pentatonic")]
+    @State private var more = false
 
     var body: some View {
         let s = seq.state
@@ -487,6 +568,23 @@ struct KeyPanel: View {
                         }
                     }
                 }
+                HStack(spacing: 4) {
+                    let common = Set((Self.modes + Self.modes2).compactMap { ComposeModel.scaleIndex($0.0) }.map(Sequencer.canonicalScale))
+                    if !common.contains(Sequencer.canonicalScale(shown.scale)) {        // one chosen from the rest: shown as chosen
+                        chip(Sequencer.scaleName(shown.scale), true, "key.mode.other") {}
+                    }
+                    Button { more = true } label: {
+                        Text("More scales…").font(Typeface.text(14, .medium)).foregroundStyle(c.ink)
+                            .padding(.horizontal, 10).frame(minHeight: 36).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("key.more")
+                }
+            }
+            .sheet(isPresented: $more) {
+                let sheet = ScaleSheet(chosen: shown.scale, tonic: shown.tonic) { k in model.keyChoose(seq, tonic: nil, scale: k); more = false } close: { more = false }
+                    .environment(\.palette, c)
+                if #available(iOS 18.0, *) { sheet.presentationSizing(.page) } else { sheet }
             }
             section("Direct it") {
                 HStack(spacing: 6) {

@@ -30,7 +30,7 @@ struct PlayerIndex: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Add a player")
-                    .popover(isPresented: $adding) { AddPanel(close: { adding = false }).environmentObject(seq).environmentObject(model).padding(20).frame(width: 520) }
+                    .popover(isPresented: $adding) { AddPanel(close: { adding = false }).environmentObject(seq).environmentObject(model).padding(20).frame(width: 720) }
                 }
                 Text("\(Pulse.voicesUsed(model.players)) of \(Pulse.voiceRoom) voices").font(Typeface.text(12)).foregroundStyle(c.quiet)
                     .accessibilityIdentifier("ensemble.voices")
@@ -108,6 +108,54 @@ struct PlayerIndex: View {
     }
 }
 
+/// A technique's drawing from the manual (tools/guide/app_art.py writes them to techniques.json from the manual's
+/// own ink), drawn in the palette: ink, the quieter grey and, where the drawing marks a meeting, vermilion.
+struct TechniqueArt: View {
+    let technique: Technique
+    @Environment(\.palette) private var c
+
+    private struct Drawing: Decodable {
+        struct Fill: Decodable { let role: String; let shapes: [[Double]] }
+        struct Sign: Decodable { let x, y, size: Double; let role, text: String }
+        let w, h: Double
+        let paths: [Fill]
+        let signs: [Sign]
+    }
+    private static let all: [Drawing] = {
+        guard let u = Bundle.main.url(forResource: "techniques", withExtension: "json"), let d = try? Data(contentsOf: u) else { return [] }
+        return (try? JSONDecoder().decode([Drawing].self, from: d)) ?? []
+    }()
+
+    var body: some View {
+        Canvas { g, size in
+            guard Self.all.indices.contains(technique.rawValue) else { return }
+            let d = Self.all[technique.rawValue]
+            let k = min(size.width / d.w, size.height / d.h)
+            g.translateBy(x: (size.width - d.w * k) / 2, y: (size.height - d.h * k) / 2)
+            g.scaleBy(x: k, y: k)
+            func color(_ r: String) -> Color { r == "accent" ? c.accent : r == "quiet" ? c.quiet : c.ink }
+            for f in d.paths {
+                var p = Path()
+                for s in f.shapes where s.count >= 2 {
+                    p.move(to: CGPoint(x: s[0], y: s[1]))
+                    var i = 2
+                    while i + 1 < s.count { p.addLine(to: CGPoint(x: s[i], y: s[i + 1])); i += 2 }
+                    p.closeSubpath()
+                }
+                g.fill(p, with: .color(color(f.role)))
+            }
+            for t in d.signs {                                          // Bravura signs (an em is four staff spaces)
+                guard let code = t.text.unicodeScalars.first.map({ UInt16(truncatingIfNeeded: $0.value) }) else { continue }
+                let (glyph, advance) = Bravura.shared.glyph(code)
+                let em = t.size / 4
+                var tr = CGAffineTransform(translationX: t.x - advance * em / 2, y: t.y).scaledBy(x: em, y: em)
+                if let placed = glyph.copy(using: &tr) { g.fill(Path(placed), with: .color(color(t.role))) }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// "+": a player to add, or a line-up to begin from.
 struct AddPanel: View {
     let close: () -> Void
@@ -118,14 +166,36 @@ struct AddPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add a player").font(Typeface.title(22)).foregroundStyle(c.ink)
-            ForEach(Technique.addable.filter { t in t != .pulse && t != .drift || model.players.filter { $0.technique == t }.count < 4 }, id: \.self) { t in
-                row(t.name, t.about) { model.add(t, seq); close() }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20, alignment: .leading), count: 2), alignment: .leading, spacing: 4) {
+                ForEach(Technique.addable.filter { t in t != .pulse && t != .drift || model.players.filter { $0.technique == t }.count < 4 }, id: \.self) { t in
+                    tile(t) { model.add(t, seq); close() }
+                }
             }
             Text("Or a line-up (the melody stays)").font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.top, 6)
             ForEach(LineUp.all) { u in
                 row(u.id, u.about) { model.lineUp(u, seq); close() }
             }
         }
+    }
+
+    /// A technique: its drawing, its name, and what it does in a line.
+    private func tile(_ t: Technique, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            HStack(alignment: .center, spacing: 12) {
+                TechniqueArt(technique: t).frame(width: 60, height: 42)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t.name).font(Typeface.text(15, .medium)).foregroundStyle(c.ink)
+                    Text(t.about).font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 5)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(t.name)
+        .accessibilityIdentifier("add.\(t.name)")
     }
 
     private func row(_ name: String, _ about: String, _ f: @escaping () -> Void) -> some View {
@@ -155,12 +225,12 @@ struct PlayerPanel: View {
     @EnvironmentObject var model: ComposeModel
     @Environment(\.palette) private var c
     private static let delays = [1, 2, 3, 4, 6, 8]
-    private static let intervals = [-2, -1, 0, 1, 2]
 
     var body: some View {
         if let p = model.player(id) {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                HStack(alignment: .center, spacing: 14) {
+                    TechniqueArt(technique: p.technique).frame(width: 64, height: 45)
                     Text(p.name).font(Typeface.title(26)).foregroundStyle(c.ink)
                     Text(p.technique.about).font(Typeface.text(14)).foregroundStyle(c.quiet).lineLimit(1)
                     Spacer()
@@ -220,18 +290,25 @@ struct PlayerPanel: View {
                 }
             }
         case .canon:
-            CanonMark(phrase: model.plays(p.source), beats: p.canonBeats, octave: p.canonOctave)
+            let size = Sequencer.scaleSteps(seq.state.scale).count
+            CanonMark(phrase: model.plays(p.source), beats: p.canonBeats, steps: p.canonInterval)
                 .frame(width: 280, height: 64)
-                .accessibilityLabel("Its source, and the canon \(p.canonBeats) beats later")
+                .accessibilityLabel("Its source, and the canon \(p.canonBeats) beats later, \(Player.intervalName(p.canonInterval, size)) \(p.canonInterval < 0 ? "below" : p.canonInterval > 0 ? "above" : "")")
             HStack(alignment: .top, spacing: 24) {
                 Labelled("Later by") {
                     ForEach(Self.delays, id: \.self) { b in
                         Chip(text: b % 4 == 0 ? "\(b / 4) bar\(b == 4 ? "" : "s")" : "\(b) beat\(b == 1 ? "" : "s")", on: p.canonBeats == b) { model.set(id, seq) { $0.canonBeats = b } }
                     }
                 }
-                Labelled("Octave from its source") {
-                    ForEach(Self.intervals, id: \.self) { o in
-                        Chip(text: o == 0 ? "Same" : "\(abs(o)) \(o < 0 ? "below" : "above")", on: p.canonOctave == o) { model.set(id, seq) { $0.canonOctave = o } }
+                Labelled("Interval from its source") {
+                    let st = p.canonInterval
+                    VStack(alignment: .center, spacing: 0) {
+                        StepControl(value: Player.intervalName(st, size), lower: "Interval down", higher: "Interval up", id: "canon.interval",
+                                    down: st > -Player.canonReach, up: st < Player.canonReach) { d in
+                            model.set(id, seq) { $0.canonSteps = $0.canonInterval + d }
+                        }
+                        Text(st < 0 ? "below" : st > 0 ? "above" : "the same notes").font(Typeface.text(12)).foregroundStyle(c.quiet)
+                            .accessibilityIdentifier("canon.direction")
                     }
                 }
             }
@@ -761,7 +838,7 @@ struct BreathMark: View {
 struct CanonMark: View {
     let phrase: Phrase?
     let beats: Int
-    let octave: Int
+    let steps: Int                                                               // the copy's interval, in scale steps
     @Environment(\.palette) private var c
     var body: some View {
         Canvas { g, size in
@@ -770,7 +847,7 @@ struct CanonMark: View {
             var notes: [(at: Double, len: Double, deg: Int)] = (phrase?.notes ?? [])
                 .filter { Double($0.at) / tpq < 8 }.map { (Double($0.at) / tpq, Double($0.len) / tpq, $0.degree) }
             if notes.isEmpty { notes = [(0, 1, 0), (1, 1, 2), (2, 1, 4), (3, 1, 2), (4, 2, 0)] }
-            let copy = notes.map { (at: $0.at + Double(beats), len: $0.len, deg: $0.deg + 7 * octave) }
+            let copy = notes.map { (at: $0.at + Double(beats), len: $0.len, deg: $0.deg + steps) }
             let all = (notes + copy).map(\.deg)
             let lo = Double(all.min() ?? 0) - 1, hi = Double(all.max() ?? 0) + 1
             func x(_ b: Double) -> CGFloat { CGFloat(b / window) * size.width }
