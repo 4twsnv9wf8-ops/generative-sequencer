@@ -258,7 +258,7 @@ struct StageHeading: View {
 
 
 /// Settings, in the top bar: where the notes go (the app's own virtual source always, and any destinations chosen
-/// here), the preview sound, what a keyboard plays into, MIDI clock, and the appearance.
+/// here), the preview sound, what a keyboard plays into, MIDI clock, the appearance, and the manual.
 ///
 /// It watches only the settings it shows, never the whole sequencer: that changes thirty times a second while
 /// playing, and a menu rebuilt under the finger loses its taps.
@@ -273,6 +273,7 @@ struct MidiMenu: View {
     @State private var follow = false
     @State private var monitor = MidiIO.Monitor.device
     @State private var showInput = false
+    @State private var showManual = false
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
     var body: some View {
@@ -304,6 +305,7 @@ struct MidiMenu: View {
             Picker("Appearance", selection: $appearance) {
                 ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
             }
+            Button("Manual") { showManual = true }
         } label: {
             Text(selected.isEmpty ? "Settings" : "Settings · MIDI \(selected.count)")
                 .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 10).frame(minHeight: 44)
@@ -316,6 +318,7 @@ struct MidiMenu: View {
         .onReceive(seq.$followsClock) { follow = $0 }
         .onReceive(seq.$inputMonitor) { monitor = $0 }
         .sheet(isPresented: $showInput) { MidiInputView(seq: seq) }
+        .fullScreenCover(isPresented: $showManual) { ManualView { showManual = false }.environment(\.palette, c) }
     }
 }
 

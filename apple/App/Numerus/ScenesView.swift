@@ -1,4 +1,5 @@
 import SwiftUI
+import PDFKit
 import GenSeqKit
 
 /// The library: saved pieces, to open again (on Line), rename or delete, and kept passages. Not a stage.
@@ -21,7 +22,8 @@ struct ScenesView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 StageHeading(page: .library)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 18).padding(.bottom, 22)
-                QuickStart(open: compose.pieces.isEmpty).padding(.bottom, 40)
+                QuickStart(open: compose.pieces.isEmpty).padding(.bottom, 8)
+                ManualRow().padding(.bottom, 40)
                 heading("Your pieces", "\(compose.pieces.count) piece\(compose.pieces.count == 1 ? "" : "s")", big: true)
                 HStack(alignment: .firstTextBaseline) {
                     Text(compose.pieces.isEmpty ? "Save the piece (Save…, at the top) to find it here."
@@ -151,8 +153,77 @@ struct ScenesView: View {
     }
 }
 
+/// On the Library, under the quick start: the whole manual, opened in place.
+struct ManualRow: View {
+    @Environment(\.palette) private var c
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Manual").font(Typeface.title(26)).foregroundStyle(c.ink)
+                Text("every stage and control, in \(ManualView.pages) pages").font(Typeface.text(14)).foregroundStyle(c.quiet).padding(.leading, 10)
+                Spacer()
+                Text("Read").font(Typeface.text(15, .medium)).foregroundStyle(c.ink)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Manual")
+        .accessibilityIdentifier("manual.open")
+        .fullScreenCover(isPresented: $open) { ManualView { open = false }.environment(\.palette, c) }
+    }
+}
+
+/// The manual, bundled with the app (docs/guide/manual.pdf, built by tools/guide/build.py), read in place: the
+/// pages scroll, a pinch zooms; Share sends the PDF on (to Files, Books, Mail).
+struct ManualView: View {
+    let close: () -> Void
+    @Environment(\.palette) private var c
+
+    static var url: URL? { Bundle.main.url(forResource: "manual", withExtension: "pdf") }
+    static let pages: Int = url.flatMap { PDFDocument(url: $0) }?.pageCount ?? 0     // read once
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetBar(title: "Numerus Manual", trailing: [.init(label: "Done", strong: true, run: close)])
+                .overlay(alignment: .leading) {
+                    if let u = Self.url {
+                        ShareLink(item: u) {
+                            Text("Share").font(Typeface.text(16, .medium)).foregroundStyle(c.quiet)
+                                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .padding(.leading, 12).padding(.bottom, 1)
+                        .accessibilityIdentifier("manual.share")
+                    }
+                }
+            if let u = Self.url, let doc = PDFDocument(url: u) {
+                PDFPages(document: doc).accessibilityIdentifier("manual.pages")
+            } else {
+                Text("The manual is missing from this copy of Numerus.").font(Typeface.text(16)).foregroundStyle(c.quiet)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(c.ground.ignoresSafeArea())
+    }
+}
+
+private struct PDFPages: UIViewRepresentable {
+    let document: PDFDocument
+    func makeUIView(context: Context) -> PDFView {
+        let v = PDFView()
+        v.document = document
+        v.displayMode = .singlePageContinuous
+        v.displayDirection = .vertical
+        v.autoScales = true
+        v.backgroundColor = .clear
+        return v
+    }
+    func updateUIView(_ v: PDFView, context: Context) {}
+}
+
 /// On the Library: a short guide to one piece from start to finish, with a change of harmony. Open while the
-/// Library has no pieces; a tap opens or closes it. (A full manual comes later.)
+/// Library has no pieces; a tap opens or closes it.
 struct QuickStart: View {
     @Environment(\.palette) private var c
     @State private var shown: Bool

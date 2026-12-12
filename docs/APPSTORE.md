@@ -9,12 +9,12 @@ What is ready in the repository, what only the developer account can do, and a d
   - The required-reason APIs it uses: UserDefaults (CA92.1, the app's own settings), and the system uptime clock, `mach_absolute_time` (35F9.1, timing the music).
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is false, so App Store Connect asks no encryption questions at each upload.
 - **Category:** `LSApplicationCategoryType` is Music.
-- **Version:** 1.0, build 3, for both the app and the plug-in, which must match. Raise `CURRENT_PROJECT_VERSION` for each upload.
+- **Version:** 1.0, build 4, for both the app and the plug-in, which must match. Raise `CURRENT_PROJECT_VERSION` for each upload.
 - **Icon:** 1024 × 1024 in light, dark and tinted (`apple/App/Icon`).
 - **iPad:** iPad only (device family 2), every orientation, iOS 17 or later.
 - **Archive:** `xcodebuild archive` in Release succeeds. The archive holds the app, the plug-in and both manifests.
 - **Screenshots:** `docs/appstore/screenshots` holds six shots at 2064 × 2752 with no alpha channel, the size of the
-  13-inch iPad display (iPad Pro 13-inch, M5). They are of the current interface, taken 2026-12-11: Line, Arrange,
+  13-inch iPad display (iPad Pro 13-inch, M5). They are of the current interface, taken 2026-12-12: Line, Arrange,
   Form, Perform and Library (`1-line` … `5-library`), with the piece "Sections" open and playing (chords of its own
   in B and C, an Ostinato, a Pulse and a Phase player, four sections); and the Drift orbits (`6-drift`), a Drift added
   to "Sections" sounding the line, two of its bars, and an interval, each at its own period.
@@ -35,13 +35,16 @@ What is ready in the repository, what only the developer account can do, and a d
     `NUMERUS_SHOTS` is not set.
   - The pieces' tempo in the Library reads 80 for each: the fixtures were saved that way. Their passages show their
     real tempi.
+- **Manual:** `docs/guide/manual.pdf` is in the app (Library → Manual, and Settings → Manual). The project
+  refers to the file where the guide build writes it, so each archive carries the manual as last built.
 - **Privacy policy:** a draft is in `docs/PRIVACY.md`.
 
 ## Only the account holder can do
 
-1. **Apple Developer Program and signing:** done. On 2026-12-11 the archive (1.0, build 3) exported for App Store
-   Connect without errors: `.build/export/Numerus-1.0-3.ipa`, made with `tools/ExportOptions-AppStore.plist`
-   (`destination` `export`; change it to `upload` to send it).
+1. **Apple Developer Program and signing:** done. On 2026-12-12 the archive (1.0, build 4) exported for App Store
+   Connect without errors: `.build/export/Numerus-1.0-4.ipa`, made with `tools/ExportOptions-AppStore.plist`
+   (`destination` `export`; change it to `upload` to send it). An export can fail once with "No Accounts" while
+   Xcode refreshes the sign-in; run it again.
 2. **App Group (optional, before or after 1.0):** lets the plug-in see the musician's own scenes. Without it the
    plug-in works and shows the 35 bundled scenes.
    - In Xcode, for both the Numerus and NumerusAU targets: Signing & Capabilities → + Capability → App Groups, and
@@ -96,6 +99,7 @@ A piece is made in four stages:
 Every piece plays the same way from the same seed, or never the same way twice.
 
 **Included:**
+- the full manual, in the app;
 - six example pieces to listen to and take apart;
 - a quick start, a piece that changes key in eight steps;
 - 55 scales and modes, including all of Messiaen's modes.

@@ -1793,6 +1793,28 @@ final class NumerusUITests: XCTestCase {
         XCTAssertEqual(value(chords), "muted")
     }
 
+    /// The manual is in the app: opened from the Library and from Settings, its pages shown, Done closes it.
+    func testManual() {
+        tap("Library", wait: 10)
+        let open = app.buttons["manual.open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "no Manual on the Library")
+        open.tap()
+        let pages = app.descendants(matching: .any)["manual.pages"].firstMatch
+        XCTAssertTrue(pages.waitForExistence(timeout: 5), "the manual's pages are not shown")
+        XCTAssertTrue(app.buttons["manual.share"].firstMatch.exists, "no Share")
+        tap("Done")
+        XCTAssertFalse(pages.waitForExistence(timeout: 2), "Done did not close the manual")
+        to("Line")                                                         // away from the Library's own Manual row
+        let settings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Settings'")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        tap("Manual")
+        let shown = pages.waitForExistence(timeout: 5)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-manual.png"))
+        XCTAssertTrue(shown, "Settings → Manual did not open it")
+        tap("Done")
+    }
+
     func testEnsembleKept() {
         app.terminate()
         app.launchArguments = ["-freshEnsemble"]
