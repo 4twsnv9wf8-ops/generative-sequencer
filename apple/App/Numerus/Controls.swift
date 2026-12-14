@@ -138,3 +138,64 @@ struct ShellWord: View {
         .buttonStyle(.plain).accessibilityIdentifier(id).accessibilityLabel(s)
     }
 }
+
+/// A player's gate: how much of each note's value sounds, drawn as a bar from nothing to half again the value, with
+/// a mark at the whole value; past it the notes overlap (a mono synth slides). Drag or tap along it to set it; with
+/// none set, the notes play as written. Swipe up or down with VoiceOver to move it by 5%.
+struct GateBar: View {
+    let value: Int?                      // percent, 5 … 150; nil: as written
+    let name: String
+    var width: CGFloat = 200
+    var reset = true                     // an "As written" beside it, once set
+    let set: (Int?) -> Void
+    @Environment(\.palette) private var c
+    static let top = 150
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Canvas { g, size in
+                let y = size.height / 2, w = size.width
+                var rule = Path(); rule.move(to: CGPoint(x: 0, y: y)); rule.addLine(to: CGPoint(x: w, y: y))
+                g.stroke(rule, with: .color(c.rule), lineWidth: 1)
+                let full = w * 100 / CGFloat(Self.top)
+                var mark = Path(); mark.move(to: CGPoint(x: full, y: y - 9)); mark.addLine(to: CGPoint(x: full, y: y + 9))
+                g.stroke(mark, with: .color(c.quiet), lineWidth: 1)
+                if let v = value {
+                    let x = w * CGFloat(v) / CGFloat(Self.top)
+                    g.fill(Path(CGRect(x: 0, y: y - 4, width: min(x, full), height: 8)), with: .color(c.ink))
+                    if x > full {                                        // the overlap, open: it sounds into the next note
+                        g.stroke(Path(CGRect(x: full, y: y - 4, width: x - full, height: 8)), with: .color(c.ink), lineWidth: 1)
+                    }
+                }
+            }
+            .frame(width: width, height: 30)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                var v = Int((d.location.x / width * CGFloat(Self.top)).rounded())
+                if abs(v - 100) <= 3 { v = 100 }                        // the whole value holds the finger a little
+                v = min(Self.top, max(5, v))
+                if v != value { set(v) }
+            })
+            .accessibilityElement()
+            .accessibilityLabel("Gate, \(name)")
+            .accessibilityValue(value.map { "\($0)%" } ?? "as written")
+            .accessibilityAdjustableAction { dir in
+                let v = value ?? 100
+                set(min(Self.top, max(5, dir == .increment ? v + 5 : v - 5)))
+            }
+            .accessibilityIdentifier("gate.\(name)")
+            Text(value.map { "\($0)%" } ?? "as written")
+                .font(Typeface.text(15, value == nil ? .regular : .medium)).foregroundStyle(value == nil ? c.quiet : c.ink)
+                .monospacedDigit().frame(width: 76, alignment: .leading)
+                .accessibilityHidden(true)
+            if reset && value != nil {
+                Button { set(nil) } label: {
+                    Text("As written").font(Typeface.text(14)).foregroundStyle(c.quiet).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Gate as written, \(name)")
+                .accessibilityIdentifier("gate.written.\(name)")
+            }
+        }
+    }
+}

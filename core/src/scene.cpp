@@ -288,6 +288,7 @@ bool parseVoice(const Json& j, const SceneConfig& sc, VoiceConfig& v, std::strin
     }
     v.gatePermille = clampv(permille(getd(j, "gate", 0.5)), 10, 2000);
     v.gateVariation = clampv(permille(getd(j, "gateVariation", 0.0)), 0, 1000);
+    if (const double ng = getd(j, "noteGate", 0.0); ng > 0) v.noteGate = clampv(permille(ng), 50, 1500);
     v.swingPermille = clampv(permille(getd(j, "swing", 0.5)), 500, 750);
     v.microOffset = static_cast<MusicalTime>(std::max(0, geti(j, "microOffsetTicks", 0))) * kTick;
     v.muted = getb(j, "muted", false);

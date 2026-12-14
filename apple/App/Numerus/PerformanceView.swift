@@ -214,6 +214,7 @@ private struct PlayerRolls: View {
                              beatsPerBar: seq.state.barQuarters, muted: !audible)
                     }
                     .frame(height: 44)
+                    GateBar(value: p.gate, name: p.name, width: 120, reset: false) { g in compose.live(p.id, seq) { $0.gate = g } }
                     Button { compose.toggleSolo(p.id, seq) } label: {
                         Text("Solo").font(Typeface.text(15, solo ? .semibold : .regular))
                             .frame(width: 60, height: 44)

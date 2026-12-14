@@ -255,6 +255,9 @@ struct PlayerPanel: View {
                     Labelled("Octave") {
                         stepper(p.octave == 0 ? "0" : String(format: "%+d", p.octave), "octave", p.octave > -3, p.octave < 3) { d in model.live(id, seq) { $0.octave += d } }
                     }
+                    Labelled("Gate") {
+                        GateBar(value: p.gate, name: p.name, width: 180) { g in model.live(id, seq) { $0.gate = g } }
+                    }
                 }
                 if model.waitsForLine(p) { itsLine }
                 technique(p)

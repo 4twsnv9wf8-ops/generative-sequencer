@@ -98,7 +98,7 @@ Json sceneWithLive(const Json& scene, const gs_snapshot& s, const std::string& n
             const Json& v = (*vs)[i];
             if (i >= static_cast<std::size_t>(s.voice_count) || !v.isObject()) { voices.push(v); continue; }
             const gs_voice_state& o = s.voices[i];
-            Json nv = without(v, {"muted", "density", "octave", "swing", "velocity", "gate", "chordFollow", "channel"});
+            Json nv = without(v, {"muted", "density", "octave", "swing", "velocity", "gate", "noteGate", "chordFollow", "channel"});
             nv.set("muted", Json::boolean(o.muted != 0));
             nv.set("channel", Json::integer(std::clamp<int>(o.channel, 1, 16)));
             if (o.density != 1000 || v.get("density")) nv.set("density", num(o.density / 1000.0));
@@ -117,6 +117,7 @@ Json sceneWithLive(const Json& scene, const gs_snapshot& s, const std::string& n
             const Json* gate = v.get("gate");
             const double g = gate && gate->isNumber() ? gate->asDouble() : 0.5;
             if (o.length != 1000 || gate) nv.set("gate", num(std::clamp(g * o.length / 1000.0, 0.01, 2.0)));
+            if (o.gate > 0) nv.set("noteGate", num(o.gate / 1000.0));          // the gate set outright
             if (const Json* cf = v.get("chordFollow"); cf || o.follow != 0) {
                 (void)cf;
                 nv.set("chordFollow", Json::string(kFollow[std::clamp<int>(o.follow, 0, 3)]));

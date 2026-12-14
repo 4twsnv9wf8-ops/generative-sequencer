@@ -446,6 +446,8 @@ struct VoiceConfig {
     int densityPermille = 1000;                     // scales every trigger's probability
     int velOffset = 0;                              // added to every velocity
     int gateScale = 1000;                           // scales every note length
+    int noteGate = 0;                               // 0: as written; else the share of each note's value that sounds,
+                                                    // per mille (50 … 1500; past 1000 the notes overlap), whatever its written gate
     int octave = 0;                                 // moves what sounds by octaves
     int8_t chordFollow = -1;                        // as written: ChordFollow (−1 the scene's default)
     int8_t followMode = 0;                          // resolved at load (and changed live): 0 key, 1 root, 2 tones, 3 fixed

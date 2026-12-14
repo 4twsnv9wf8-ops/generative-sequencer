@@ -156,6 +156,7 @@ public struct EngineState: Sendable {
         public var knob = 0.0             // −1 … 1
         public var undo = 0
         public var density = 1.0, octave = 0, velocity = 0, length = 1.0, swing = 0.5
+        public var gate = 0.0                    // the share of each note's value that sounds; 0 as written
         // Variation (docs/VARIATION.md)
         public var varies = false, varPending = false, varFrozen = false, varDiffers = false
         public var varUndo = 0, varRedo = 0, varSlots = 0, varLanes = 0, varSerial = 0
@@ -215,7 +216,7 @@ public struct EngineState: Sendable {
             o.pulses = Int(v.euclid_pulses); o.euclidSteps = Int(v.euclid_steps)
             o.knob = Double(v.turing_knob) / 1000; o.undo = Int(v.undo)
             o.density = Double(v.density) / 1000; o.octave = Int(v.octave); o.velocity = Int(v.velocity)
-            o.length = Double(v.length) / 1000; o.swing = Double(v.swing) / 1000
+            o.length = Double(v.length) / 1000; o.swing = Double(v.swing) / 1000; o.gate = Double(v.gate) / 1000
             o.varies = v.varies != 0; o.varPending = v.var_pending != 0
             o.varFrozen = v.var_frozen != 0; o.varDiffers = v.var_differs != 0
             o.varUndo = Int(v.var_undo); o.varRedo = Int(v.var_redo); o.varSlots = Int(v.var_slots)
@@ -644,13 +645,14 @@ public final class Sequencer: ObservableObject {
     public func setMuted(voice: Int, _ muted: Bool) { tape?.append("mute \(voice) \(muted ? 1 : 0)"); gs_host_mute(host, Int32(voice), muted ? 1 : 0) }
 
     // MARK: A voice, live
-    public enum VoiceValue: Int32 { case density = 0, octave = 1, velocity = 2, length = 3, swing = 4, channel = 5 }
+    public enum VoiceValue: Int32 { case density = 0, octave = 1, velocity = 2, length = 3, swing = 4, channel = 5, gate = 6 }
     public enum PatternOp: Int32 { case mutate = 0, undo = 1, original = 2 }
     public enum MarkovOp: Int32 { case forget = 0, clear = 1, learn = 2, listen = 3 }
-    /// density, length, swing as fractions (1 = as written; swing 0.5 straight); octave, velocity as integers.
+    /// density, length, swing as fractions (1 = as written; swing 0.5 straight); octave, velocity as integers;
+    /// gate as the share of each note's value that sounds (0.05 … 1.5), 0 as written.
     public func setVoice(_ v: Int, _ what: VoiceValue, _ value: Double) {
         let raw: Int32 = switch what {
-        case .density, .length, .swing: Int32((value * 1000).rounded())
+        case .density, .length, .swing, .gate: Int32((value * 1000).rounded())
         case .octave, .velocity, .channel: Int32(value.rounded())
         }
         tape?.append("voice \(v) \(what.rawValue) \(raw)")

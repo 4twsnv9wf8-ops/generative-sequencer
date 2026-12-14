@@ -45,6 +45,7 @@ struct Player: Identifiable, Equatable, Codable {
     var channel: Int                     // as it sounds (set live)
     let writtenChannel: Int              // as written in the scene, so the voice stays the same when it changes live
     var octave = 0                       // set live
+    var gate: Int?                       // set live: the percent of each note's value that sounds (5 … 150); nil as written
     var muted = false
     var lane: Int?                       // its lane in ComposeModel.lanes, if it holds a phrase of its own
     // technique settings written in the scene
@@ -157,7 +158,7 @@ struct Player: Identifiable, Equatable, Codable {
 
     /// Kept between launches: everything but the harmony's reading, which is made again from the melody.
     private enum CodingKeys: String, CodingKey {
-        case id, technique, name, source, channel, writtenChannel, octave, muted, lane, canonBeats, canonOctave, canonSteps, tint,
+        case id, technique, name, source, channel, writtenChannel, octave, gate, muted, lane, canonBeats, canonOctave, canonSteps, tint,
              counterAbove, counterAll, strictness, harmony, ost, ostSeed, ostStage, ostAuto, ostDirection, ostRepeats, delayTime,
              delayRepeats, delayMIDI, pedalHeld, ostChords, source2, coPitch, coNear, satieManner, satieDevelops, mkKeys,
              mkOrder, mkChange, mkNovelty, pulseLayers, pulseHeld, driftElements, chVoices, chSpacing, chCommon, chStrike, chTurn,

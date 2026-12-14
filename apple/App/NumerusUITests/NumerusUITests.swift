@@ -1865,6 +1865,45 @@ final class NumerusUITests: XCTestCase {
         stillPlaying()
     }
 
+    /// A player's gate: set on Arrange by tapping along its bar, past the whole value to overlap, back to as written;
+    /// ridden on Perform, where the rolls show the notes shorten and lengthen.
+    func testGate() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        let dir = "/tmp/numerus-visual"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func shot(_ n: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(n).png")) }
+        to("Arrange")
+        app.buttons["player.Melody"].firstMatch.tap()
+        let gate = app.descendants(matching: .any)["gate.Melody"].firstMatch
+        XCTAssertTrue(gate.waitForExistence(timeout: 10), "no gate on the player")
+        XCTAssertEqual(gate.value as? String, "as written")
+        func at(_ percent: Double) { gate.coordinate(withNormalizedOffset: CGVector(dx: percent / 150, dy: 0.5)).tap() }
+        at(50)
+        XCTAssertTrue(["49%", "50%", "51%"].contains(gate.value as? String ?? ""), "\(gate.value ?? "")")
+        tap("Play")
+        at(130)
+        let v = Int((gate.value as? String ?? "").dropLast()) ?? 0
+        XCTAssertTrue((127...133).contains(v), "past the whole value: \(v)")
+        shot("gate-arrange")
+        app.buttons["gate.written.Melody"].firstMatch.tap()
+        XCTAssertEqual(gate.value as? String, "as written")
+        to("Perform")
+        let ride = app.descendants(matching: .any)["gate.Melody"].firstMatch
+        XCTAssertTrue(ride.waitForExistence(timeout: 5), "no gate on Perform")
+        ride.coordinate(withNormalizedOffset: CGVector(dx: 20.0 / 150, dy: 0.5)).tap()
+        sleep(6)
+        shot("gate-short")
+        ride.coordinate(withNormalizedOffset: CGVector(dx: 100.0 / 150, dy: 0.5)).tap()
+        XCTAssertEqual(ride.value as? String, "100%")
+        sleep(6)
+        shot("gate-full")
+        stillPlaying()
+        to("Arrange")
+        XCTAssertEqual(app.descendants(matching: .any)["gate.Melody"].firstMatch.value as? String, "100%", "the gate set on Perform is the player's")
+    }
+
     /// The manual is in the app: opened from the Library and from Settings, its pages shown, Done closes it.
     func testManual() {
         tap("Library", wait: 10)

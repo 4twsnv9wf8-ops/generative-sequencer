@@ -835,10 +835,13 @@ void humanApply(const HumanDraw& d, MusicalTime& on, MusicalTime& off, int& vel)
     if (off != kNever) off = d.dg == 0 ? off + d.dt : on + std::max<MusicalTime>(kTick, len * (1000 + d.dg) / 1000);
     vel = clampv(vel + d.dv, 1, 127);
 }
-// Everything between a note's rule and its sounding: velocity offset, gate scale, humanisation.
-void performNote(const Voice& v, const HumanDraw& d, MusicalTime& on, MusicalTime& off, int& vel) {
+// Everything between a note's rule and its sounding: velocity offset, the gate, gate scale, humanisation.
+// written: the share of its value the note was given (per mille), so that a gate set outright replaces it; a note
+// whose length is its source's (a canon, a T-voice) passes 1000, and the gate is a share of that.
+void performNote(const Voice& v, const HumanDraw& d, MusicalTime& on, MusicalTime& off, int& vel, int written) {
     const VoiceConfig& c = v.cfg;
     vel += c.velOffset;
+    if (c.noteGate > 0 && written > 0 && off != kNever) off = on + std::max<MusicalTime>(kTick, (off - on) * c.noteGate / written);
     if (c.gateScale != 1000 && off != kNever) off = on + std::max<MusicalTime>(kTick, (off - on) * c.gateScale / 1000);
     humanApply(d, on, off, vel);
 }
@@ -1186,7 +1189,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                     const bool play = !c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly);
                     if (nRat <= 1 || hold || parts) {
                         MusicalTime on = perfOn, off = noteOff;
-                        performNote(v, hd, on, off, vel);
+                        performNote(v, hd, on, off, vel, as.gatePermille);
                         bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, evFlags});
                         ornLast = sm;
                         if (plan.kind != OrnKind::None) {      // the note as ornamented: followers still hear it as written
@@ -1209,7 +1212,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                             MusicalTime on = v.clock.masterTimeOf(onV + a) + c.microOffset;
                             MusicalTime off = v.clock.masterTimeOf(onV + a + std::max<MusicalTime>(kTick, (b - a) * as.gatePermille / 1000)) + c.microOffset;
                             int rv = clampv(vel + vel * c.ratchet.rampPermille * r / ((nRat - 1) * 1000), 1, 127);
-                            performNote(v, hd, on, off, rv);
+                            performNote(v, hd, on, off, rv, as.gatePermille);
                             if (r == 0) bus_.push_back({t, on, off, static_cast<int16_t>(sm), static_cast<uint8_t>(rv), static_cast<int8_t>(v.index), 0, evFlags});
                             if (play) schedule(v, sm, rv, on, off);
                         }
@@ -1252,7 +1255,7 @@ void Engine::stepVoice(Voice& v, MusicalTime t) {
                 MusicalTime on = v.clock.masterTimeOf(vt) + c.microOffset;
                 MusicalTime off = v.clock.masterTimeOf(vt + std::max<MusicalTime>(kTick, c.stepLen * as.gatePermille / 1000)) + c.microOffset;
                 int vel = clampv(static_cast<int>(p.velocity.at(v.vpos % p.velocity.length).value) * 7 / 10, 1, 127);
-                performNote(v, c.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel);
+                performNote(v, c.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel, as.gatePermille);
                 bus_.push_back({t, on, off, static_cast<int16_t>(m), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), 0, 0});
                 if (!c.muted && !(c.engine == EngineType::Euclidean && c.euclid.controlOnly)) schedule(v, m, vel, on, off);
                 filled = true;
@@ -1369,7 +1372,8 @@ void Engine::runTransformer(Voice& v) {
             if (tc.duration == TintDuration::Source) off = on + (e.offTime - e.perfTime);
             else off = v.clock.masterTimeOf(v.clock.voiceTime(on) + v.cfg.stepLen * v.cfg.gatePermille / 1000);
         }
-        performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel);
+        performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel,
+                    tc.duration == TintDuration::Source ? 1000 : v.cfg.gatePermille);
         bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
                         static_cast<uint8_t>(e.lineage + 1), e.flags});
         if (v.cfg.muted) continue;
@@ -1428,9 +1432,10 @@ void Engine::counterpointInput(Voice& v) {
             if (tp < 0) continue;
             MusicalTime on = r == 0 ? on0 : v.clock.masterTimeOf(vt0 + v.cfg.stepLen * r);
             MusicalTime off;
-            if (ratio == 1 && cc.durationSource && e.offTime != kNever) off = on + (e.offTime - e.perfTime);
+            const bool fromSource = ratio == 1 && cc.durationSource && e.offTime != kNever;
+            if (fromSource) off = on + (e.offTime - e.perfTime);
             else off = v.clock.masterTimeOf(vt0 + v.cfg.stepLen * r + std::max<MusicalTime>(kTick, v.cfg.stepLen * v.cfg.gatePermille / 1000));
-            performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel);
+            performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel, fromSource ? 1000 : v.cfg.gatePermille);
             bus_.push_back({e.time, on, off, static_cast<int16_t>(tp), static_cast<uint8_t>(vel), static_cast<int8_t>(v.index),
                             static_cast<uint8_t>(e.lineage + 1), r == 0 ? e.flags : static_cast<uint8_t>(0)});
             if (!v.cfg.muted) schedule(v, tp, vel, on, off);
@@ -1669,7 +1674,7 @@ void Engine::canonEmit(Voice& v, const VoiceEventLite& e) {
     modulate(v, e.time);
     MusicalTime on = e.on, off = e.off;
     int vel = e.velocity;
-    performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel);
+    performNote(v, v.cfg.human.enabled() ? humanDraw(v) : HumanDraw{}, on, off, vel, 1000);
     bus_.push_back({e.time, on, off, e.pitch, static_cast<uint8_t>(vel), static_cast<int8_t>(v.index), e.lineage,
                     v.cfg.engine == EngineType::Echo ? kEvEcho : static_cast<uint8_t>(0)});
     if (!v.cfg.muted) schedule(v, e.pitch, vel, on, off);
@@ -3104,6 +3109,7 @@ void Engine::apply(const Command& c, OutBuffer& out) {
                 case VoicePerf::Octave: v.cfg.octave = v.mb.octave = clampv(c.b, -3, 3); break;
                 case VoicePerf::Velocity: v.cfg.velOffset = v.mb.velOffset = clampv(c.b, -64, 64); break;
                 case VoicePerf::Length: v.cfg.gateScale = v.mb.gateScale = clampv(c.b, 100, 2000); break;
+                case VoicePerf::Gate: v.cfg.noteGate = c.b <= 0 ? 0 : clampv(c.b, 50, 1500); break;
                 case VoicePerf::Swing: v.cfg.swingPermille = v.mb.swing = clampv(c.b, 500, 750); break;
                 case VoicePerf::Channel: {
                     const auto ch = static_cast<uint8_t>(clampv(c.b, 0, 15));

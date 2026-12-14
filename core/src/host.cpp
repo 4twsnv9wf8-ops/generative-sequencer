@@ -189,7 +189,7 @@ void EngineHost::remember(const Command& c) {
     } else if (c.voice >= 0 && c.voice < kMaxVoices) {
         int slot = -1;
         switch (c.type) {
-            case CommandType::SetVoicePerf: if (c.a >= 0 && c.a < 5) slot = c.a; else if (c.a == 5) slot = 14; break;
+            case CommandType::SetVoicePerf: if (c.a >= 0 && c.a < 5) slot = c.a; else if (c.a == 5) slot = 14; else if (c.a == 6) slot = 15; break;
             case CommandType::SetMute: slot = 5; break;
             case CommandType::SetChordFollow: slot = 6; break;
             case CommandType::SetTuringKnob: slot = 7; break;
@@ -863,7 +863,7 @@ void EngineHost::publish(uint64_t nowNs) {
         o.phase_hold = static_cast<double>(v.cfg.phasing.hold) / static_cast<double>(genseq::kQuarter);
         o.density = static_cast<int16_t>(v.mb.density); o.octave = static_cast<int16_t>(v.mb.octave);
         o.velocity = static_cast<int16_t>(v.mb.velOffset); o.length = static_cast<int16_t>(v.mb.gateScale);
-        o.swing = static_cast<int16_t>(v.mb.swing);
+        o.swing = static_cast<int16_t>(v.mb.swing); o.gate = static_cast<int16_t>(v.cfg.noteGate);
     }
     s.late_events = late_;
     back_ = middle_.exchange(back_ | 4, std::memory_order_acq_rel) & 3;
@@ -986,7 +986,7 @@ int voiceCmd(gs_host* h, genseq::CommandType t, int v, int32_t a = 0, int32_t b 
 }
 }
 int gs_host_voice_set(gs_host* h, int v, int what, int value) {
-    if (what < 0 || what > 5) return 0;
+    if (what < 0 || what > 6) return 0;
     if (what == 5 && (value < 1 || value > 16)) return 0;
     return voiceCmd(h, genseq::CommandType::SetVoicePerf, v, what, what == 5 ? value - 1 : value);
 }

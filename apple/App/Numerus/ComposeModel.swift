@@ -417,6 +417,8 @@ final class ComposeModel: ObservableObject {
             for v in voices(p, seq) where s.indices.contains(v) {
                 if s[v].channel != p.channel { seq.setVoice(v, .channel, Double(p.channel)) }
                 if s[v].octave != p.octave { seq.setVoice(v, .octave, Double(p.octave)) }
+                let gate = Double(p.gate ?? 0) / 100
+                if abs(s[v].gate - gate) > 0.0005 { seq.setVoice(v, .gate, gate) }
                 if s[v].muted == audible(p) { seq.setMuted(voice: v, !audible(p)) }
             }
             if p.technique == .phase, let v = voices(p, seq).first { phasePace(p, v, seq) }

@@ -80,6 +80,7 @@ Voices whose pitches come from elsewhere (tintinnabuli T-voices, canons, chords,
 | `remap` | "auto" | How stored patterns follow harmonic changes: `auto`, `degree`, `nearest`, `proportional`, `chord-relative`, `absolute` |
 | `velocity` | [70, 100] | Range |
 | `gate`, `gateVariation` | 0.5, 0 | Fraction of the step (gate up to 2.0 for legato overlap) |
+| `noteGate` | none | The share of each note's value that sounds, 0.05–1.5, whatever gate it was written with (a phrase's own, a pattern's articulation, `gate`). A voice that takes its lengths from its source (canon, T-voice, counterpoint against) sounds that share of the source's note. Live: `gs_host_voice_set` 6, per mille, 0 as written |
 | `swing` | 0.5 | 0.5 is straight, about 0.67 is triplet feel. Swing moves when notes sound, never which notes are chosen. |
 | `microOffsetTicks` | 0 | Constant delay in ticks (6720 per quarter note) |
 | `muted` | false | A muted voice keeps running, so other voices that follow it still hear it |
