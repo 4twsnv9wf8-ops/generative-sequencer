@@ -1463,7 +1463,7 @@ final class NumerusUITests: XCTestCase {
     /// a process stage touched, the precise settings one tap away.
     func testScoreSurface() {
         app.terminate()
-        app.launchArguments = ["-freshEnsemble"]
+        app.launchArguments = ["-freshEnsemble", "-tapRest", "2"]                // the simulator taps about once a second
         app.launch()
         tap("Line", wait: 10)
         if app.buttons["Controls"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Controls"].firstMatch.tap() }
@@ -2363,6 +2363,64 @@ final class NumerusUITests: XCTestCase {
         tap("Play")
         sleep(2)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-edit.png"))
+        stillPlaying()
+        app.buttons["Controls"].firstMatch.tap()                           // as the other tests expect it
+    }
+
+    /// The chosen note on Line: accented and back, an octave up and down, rested and brought back; then Home, the
+    /// line as it began.
+    func testLineEdits() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        to("Line")
+        app.buttons["Score"].firstMatch.tap()
+        let count = app.staticTexts["score.move.note"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 10))
+        func notes() -> Int { Int(count.label.components(separatedBy: " of ").last ?? "") ?? -1 }
+        let status = app.staticTexts["score.status"].firstMatch
+        func said(_ prefix: String) {
+            expectation(for: NSPredicate(format: "label BEGINSWITH %@", prefix), evaluatedWith: status)
+            waitForExpectations(timeout: 5)
+        }
+        let n0 = notes()
+        XCTAssertGreaterThan(n0, 2)
+        app.buttons["score.Next note"].firstMatch.tap()
+        let wasAccented = app.buttons["score.Unaccent"].firstMatch.exists
+        app.buttons[wasAccented ? "score.Unaccent" : "score.Accent"].firstMatch.tap()
+        said(wasAccented ? "an accent taken off" : "a note accented")
+        XCTAssertTrue(app.buttons[wasAccented ? "score.Accent" : "score.Unaccent"].firstMatch.waitForExistence(timeout: 3))
+        app.buttons[wasAccented ? "score.Accent" : "score.Unaccent"].firstMatch.tap()
+        said(wasAccented ? "a note accented" : "an accent taken off")
+        app.buttons["score.Octave up"].firstMatch.tap()
+        said("a note an octave higher")
+        app.buttons["score.Octave down"].firstMatch.tap()
+        said("a note an octave lower")
+        app.buttons["score.Rest"].firstMatch.tap()
+        said("a note rested")
+        XCTAssertEqual(notes(), n0 - 1)
+        let resting = app.staticTexts["score.resting"].firstMatch
+        XCTAssertTrue(resting.waitForExistence(timeout: 3))
+        XCTAssertEqual(resting.label, "1 note resting")
+        app.buttons["score.Bring back"].firstMatch.tap()
+        said("a note brought back")
+        XCTAssertEqual(notes(), n0)
+        XCTAssertFalse(resting.exists)
+        app.buttons["score.Home"].firstMatch.tap()
+        said("Home: the line as it began")
+        app.buttons["score.Home"].firstMatch.tap()
+        said("At home")
+        // away from home again, playing: the outline of home and the rested note drawn hollow
+        app.buttons["score.Octave up"].firstMatch.tap()
+        app.buttons["score.Next note"].firstMatch.tap()
+        app.buttons["score.Rest"].firstMatch.tap()
+        said("a note rested")
+        tap("Play")
+        sleep(3)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/numerus-visual/line-edits.png"))
+        app.buttons["score.Octave down"].firstMatch.tap()                 // edited while playing: it goes on in place
+        said("a note an octave lower")
+        sleep(3)
         stillPlaying()
         app.buttons["Controls"].firstMatch.tap()                           // as the other tests expect it
     }

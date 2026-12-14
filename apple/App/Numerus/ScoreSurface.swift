@@ -91,7 +91,7 @@ struct ScoreSurface: View {
         func tick(_ px: CGFloat) -> Double { Double(max(0, min(1, (px - left) / max(1, right - left)))) * Double(length) }
     }
 
-    enum Ink { case established, muted, faint, proposed, anticipated, other }
+    enum Ink { case established, muted, faint, proposed, anticipated, other, home, rest }
 
     var body: some View {
         let i = model.lineShown
@@ -122,6 +122,7 @@ struct ScoreSurface: View {
             Rectangle().fill(c.rule).frame(height: 1).padding(.top, 10)
             rail(i, trying).padding(.top, 4)
             moveByButtons(i, lane).padding(.top, 6)
+            noteActions(i, lane)
             if details {
                 LaneView(index: i, title: model.laneTitle(i), process: false).padding(.top, 22)
                     .accessibilityElement(children: .contain).accessibilityIdentifier("score.detailsPanel")
@@ -165,7 +166,7 @@ struct ScoreSurface: View {
             let shown = lane.shown
             let base = trying ? model.trial?.base.map { lane.process.kind == .none ? $0 : lane.process.apply($0) } : nil
             let before = (!trying && lane.history.last != lane.phrase) ? lane.history.last : nil
-            let f = layout(geo.size, [shown, base, before].compactMap { $0 })
+            let f = layout(geo.size, [shown, base, before, homeShown(lane, trying), rested(lane)].compactMap { $0 })
             Canvas { g, size in
                 composition(g, f, i, lane, shown: shown, base: base, before: before, pending: pending, trying: trying, playhead: playhead)
             }
@@ -214,6 +215,8 @@ struct ScoreSurface: View {
         if others { otherVoices(g, f, i, lane) }
         // what was, what is, what is proposed
         if let before { draw(g, f, before, .faint) }
+        if let h = homeShown(lane, trying) { draw(g, f, h, .home) }
+        if let r = rested(lane) { draw(g, f, r, .rest) }
         let tick = playhead.map { $0 * Double(f.length) }
         if trying {
             if let base { draw(g, f, base, .muted) }
@@ -342,6 +345,18 @@ struct ScoreSurface: View {
         }
     }
 
+    /// Home, drawn as a thin outline while the line has moved from it.
+    private func homeShown(_ lane: ComposeModel.Lane, _ trying: Bool) -> Phrase? {
+        guard !trying, lane.process.kind == .none, let h = lane.home, h != lane.phrase else { return nil }
+        return h
+    }
+    /// The notes rested by hand, as a phrase to draw: hollow, where they were.
+    private func rested(_ lane: ComposeModel.Lane) -> Phrase? {
+        guard lane.process.kind == .none, !lane.rests.isEmpty, var p = lane.phrase else { return nil }
+        p.notes = lane.rests
+        return p
+    }
+
     /// One phrase in the field, in one of the inks.
     private func draw(_ g: GraphicsContext, _ f: Frame, _ p: Phrase, _ ink: Ink, sounding: Double? = nil, shift: Double = 0) {
         guard !p.notes.isEmpty else { return }
@@ -354,16 +369,16 @@ struct ScoreSurface: View {
             return Mark(at: a, end: a + Double(n.len) * Double(max(100, n.gate)) / 1000, pt: CGPoint(x: f.x(a), y: y), r: emphasis(n, bar: p.bar), vel: n.vel)
         }
         marks.sort { $0.at < $1.at }
-        let colour: Color = ink == .proposed ? c.accent : (ink == .other ? c.cells : c.ink)
+        let colour: Color = ink == .proposed || ink == .home ? c.accent : (ink == .other ? c.cells : c.ink)
         let alpha: Double = ink == .faint ? 0.13 : (ink == .muted ? 0.4 : 1)
         // the contour: a fine line through the points, broken where the music rests a beat or more
         var run: [CGPoint] = []
         var lastEnd = -Double.infinity
         func flush() {
-            guard run.count > 1 else { run = []; return }
+            guard run.count > 1, ink != .rest else { run = []; return }
             let width: CGFloat = ink == .proposed ? 1.4 : (ink == .other ? 1 : 0.8)
-            let style = ink == .anticipated ? StrokeStyle(lineWidth: width, dash: [3, 4]) : StrokeStyle(lineWidth: width, lineCap: .round)
-            let a = ink == .established ? 0.55 : (ink == .anticipated ? 0.45 : (ink == .other ? 0.75 : alpha * 0.9))
+            let style = ink == .anticipated || ink == .home ? StrokeStyle(lineWidth: width, dash: ink == .home ? [2, 3] : [3, 4]) : StrokeStyle(lineWidth: width, lineCap: .round)
+            let a = ink == .established ? 0.55 : (ink == .anticipated ? 0.45 : (ink == .other ? 0.75 : (ink == .home ? 0.5 : alpha * 0.9)))
             g.stroke(Brush.path(through: run), with: .color(colour.opacity(a)), style: style)
             run = []
         }
@@ -383,6 +398,8 @@ struct ScoreSurface: View {
             let band = CGRect(x: m.pt.x, y: m.pt.y - bh / 2, width: w, height: bh)
             switch ink {
             case .anticipated: g.stroke(Path(band), with: .color(colour.opacity(0.5)), lineWidth: 0.6)
+            case .home: break
+            case .rest: g.stroke(Path(band), with: .color(colour.opacity(0.45)), style: StrokeStyle(lineWidth: 0.6, dash: [2, 2]))
             case .proposed: g.fill(Path(band), with: .color(colour.opacity(0.35)))
             case .other: g.fill(Path(band), with: .color(colour.opacity(0.35)))
             default: g.fill(Path(band), with: .color(colour.opacity(alpha * 0.8)))
@@ -397,6 +414,11 @@ struct ScoreSurface: View {
             case .anticipated:
                 g.fill(Path(ellipseIn: dot), with: .color(c.ground))
                 g.stroke(Path(ellipseIn: dot), with: .color(colour.opacity(0.8)), lineWidth: 1.1)
+            case .home:
+                g.stroke(Path(ellipseIn: dot), with: .color(colour.opacity(0.5)), lineWidth: 0.8)
+            case .rest:
+                g.fill(Path(ellipseIn: dot), with: .color(c.ground))
+                g.stroke(Path(ellipseIn: dot), with: .color(colour.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
             default:
                 g.fill(Path(ellipseIn: dot), with: .color(colour.opacity(ink == .other ? 0.85 : alpha)))
             }
@@ -488,11 +510,15 @@ struct ScoreSurface: View {
             let marks = taps
             taps = []
             guard lane(i).process.kind == .none else { model.lanes[i].status = "Notes are added to the line as written: set its process to As it is"; return }
-            for m in marks { if let q = model.lanes[i].phrase { editAdd(i, q, f, m) } }
+            for m in marks {
+                if let r = restNear(i, f, m) { model.bringBack(i, r, seq) }
+                else if let q = model.lanes[i].phrase { editAdd(i, q, f, m) }
+            }
         }
     }
     /// How long the hand rests before the taps are read: a note, or a rhythm.
-    static let tapRest = 1.1
+    /// (A test can lengthen it with the launch argument -tapRest, for a simulator that taps slowly.)
+    static let tapRest: Double = { let v = UserDefaults.standard.double(forKey: "tapRest"); return v > 0 ? v : 1.1 }()
     private func lane(_ i: Int) -> ComposeModel.Lane { model.lanes[i] }
 
     // --- Edit: the line changed by hand, at once (Undo brings back the line before) ---------------------------------
@@ -504,6 +530,47 @@ struct ScoreSurface: View {
         }
         guard let k = p.notes.indices.min(by: { dist($0) < dist($1) }), dist(k) < r else { return nil }
         return k
+    }
+
+    /// A note rested by hand, near where the hand touched.
+    private func restNear(_ i: Int, _ f: Frame, _ at: CGPoint) -> Phrase.Note? {
+        func dist(_ n: Phrase.Note) -> CGFloat { hypot(f.x(Double(n.at)) - at.x, f.y(Double(n.degree) + Double(n.alter) * 0.5) - at.y) }
+        guard let r = lane(i).rests.min(by: { dist($0) < dist($1) }), dist(r) < 24 else { return nil }
+        return r
+    }
+
+    /// Accented: played at 100 or more, as the engine reads an accent. Again: back under it.
+    static func accented(_ vel: Int) -> Bool { vel >= 100 }
+    private func editAccent(_ i: Int, _ p: Phrase, _ k: Int) {
+        guard p.notes.indices.contains(k) else { return }
+        let at = p.notes[k].at, d = p.notes[k].degree, on = !Self.accented(p.notes[k].vel)
+        model.editLine(i, on ? "a note accented" : "an accent taken off", seq) { q in
+            guard let j = q.notes.firstIndex(where: { $0.at == at && $0.degree == d }) else { return false }
+            q.notes[j].vel = on ? max(104, min(127, q.notes[j].vel + 24)) : min(96, max(30, q.notes[j].vel - 24))
+            return true
+        }
+    }
+
+    private func editOctave(_ i: Int, _ p: Phrase, _ k: Int, _ up: Bool) {
+        guard p.notes.indices.contains(k) else { return }
+        let at = p.notes[k].at, d = p.notes[k].degree
+        model.editLine(i, up ? "a note an octave higher" : "a note an octave lower", seq) { q in
+            guard let j = q.notes.firstIndex(where: { $0.at == at && $0.degree == d }) else { return false }
+            q.notes[j].degree += up ? 7 : -7                               // phrases are in seven degrees
+            return true
+        }
+    }
+
+    /// A rest: the note out of the line, kept (drawn hollow) to be brought back.
+    private func editRest(_ i: Int, _ p: Phrase, _ k: Int) {
+        guard p.notes.indices.contains(k) else { return }
+        guard p.notes.count > 1 else { model.lanes[i].status = "A line keeps at least one note"; return }
+        let n = p.notes[k]
+        model.editLine(i, "a note rested", seq, rest: n) { q in
+            guard let j = q.notes.firstIndex(where: { $0.at == n.at && $0.degree == n.degree }) else { return false }
+            q.notes.remove(at: j)
+            return true
+        }
     }
 
     private func editRemove(_ i: Int, _ p: Phrase, _ k: Int) {
@@ -603,6 +670,7 @@ struct ScoreSurface: View {
                 word("Diminish") { model.diminish(i, seq) }
                 word("Hold") { model.hold(i, seq) }
                 Spacer()
+                word("Home") { model.home(i, seq) }
                 word("Undo") { model.undo(i, seq) }
             }
         }
@@ -629,6 +697,26 @@ struct ScoreSurface: View {
             word("Higher") { if let p = lane.phrase, lane.process.kind == .none { editMove(i, p, min(focus, n - 1), 1) } }
             word("Lower") { if let p = lane.phrase, lane.process.kind == .none { editMove(i, p, min(focus, n - 1), -1) } }
             word("Remove") { if let p = lane.phrase, lane.process.kind == .none { editRemove(i, p, min(focus, n - 1)) } }
+            Spacer()
+        }
+    }
+
+    /// What the chosen note does: accented, an octave up or down, rested (and brought back).
+    private func noteActions(_ i: Int, _ lane: ComposeModel.Lane) -> some View {
+        let n = lane.phrase?.notes.count ?? 0
+        let k = min(focus, max(0, n - 1))
+        let accented = lane.phrase.map { $0.notes.indices.contains(k) && Self.accented($0.notes[k].vel) } ?? false
+        let editable = lane.process.kind == .none
+        return HStack(spacing: 18) {
+            word(accented ? "Unaccent" : "Accent") { if let p = lane.phrase, editable { editAccent(i, p, k) } }
+            word("Octave up") { if let p = lane.phrase, editable { editOctave(i, p, k, true) } }
+            word("Octave down") { if let p = lane.phrase, editable { editOctave(i, p, k, false) } }
+            word("Rest") { if let p = lane.phrase, editable { editRest(i, p, k) } }
+            if editable, let r = lane.rests.last {
+                word("Bring back") { model.bringBack(i, r, seq) }
+                Text(lane.rests.count == 1 ? "1 note resting" : "\(lane.rests.count) notes resting").font(Typeface.text(13)).foregroundStyle(c.quiet)
+                    .accessibilityIdentifier("score.resting")
+            }
             Spacer()
         }
     }

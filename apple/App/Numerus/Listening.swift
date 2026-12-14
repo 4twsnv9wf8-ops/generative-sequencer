@@ -232,7 +232,7 @@ extension ComposeModel {
             case .more(let seed): line = theme.more(surface: seed)
             }
             lineUp(LineUp(id: s.name, about: "", players: s.players), seq)
-            adoptNow(0, line, "Example", seq, remember: false)
+            adoptNow(0, line, "Example", seq, remember: false, fresh: true)
             if let i = pi(0) { players[i].muted = s.melodyMuted }
             if let k = s.process {
                 for i in lanes.indices where i > 0 && player(lanes[i].player)?.technique == .process {
@@ -306,11 +306,11 @@ enum Fixtures {
             }
             let theme = Phrase.generate(.motif, .contemplative, bars: 2, beatsPerBar: 4, shape: 7, surface: 8)
             model.newPiece(app)
-            model.adoptNow(0, theme, "Fixture", seq, remember: false)
+            model.adoptNow(0, theme, "Fixture", seq, remember: false, fresh: true)
             model.add(.pulse, seq)
             pieces.append(("7-pulse", model.fixturePiece("Pulse", seq)))
             model.newPiece(app)
-            model.adoptNow(0, theme, "Fixture", seq, remember: false)
+            model.adoptNow(0, theme, "Fixture", seq, remember: false, fresh: true)
             model.add(.harmony, seq)
             model.add(.ostinato, seq)
             model.add(.canon, seq)

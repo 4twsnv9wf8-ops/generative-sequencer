@@ -74,13 +74,20 @@ final class ComposeModel: ObservableObject {
         var status = ""
         var process = Process()
         var changed: Set<Int> = []         // notes of what is shown that the last change brought
+        var home: Phrase?                  // the line's first version: Home brings it back exactly
+        private var restsKept: [Phrase.Note]?
+        /// Notes rested by hand: out of the line, kept so that they can be brought back.
+        var rests: [Phrase.Note] {
+            get { restsKept ?? [] }
+            set { restsKept = newValue.isEmpty ? nil : newValue }
+        }
         /// What the voice plays: the phrase, or the stage of its process.
         var shown: Phrase? { process.kind == .none ? phrase : (process.stage ?? phrase) }
-        private enum CodingKeys: String, CodingKey { case player, kind, character, bars, phrase, history, process }
+        private enum CodingKeys: String, CodingKey { case player, kind, character, bars, phrase, history, process, home, restsKept = "rests" }
         /// Equal when what is saved is equal (not the live voice, status or marks of change).
         static func == (a: Lane, b: Lane) -> Bool {
             a.player == b.player && a.kind == b.kind && a.character == b.character && a.bars == b.bars && a.phrase == b.phrase
-                && a.history == b.history && a.process == b.process
+                && a.history == b.history && a.process == b.process && a.home == b.home && a.rests == b.rests
         }
     }
 
@@ -601,7 +608,7 @@ final class ComposeModel: ObservableObject {
             }
             switch f.technique {
             case .phase:
-                if let v = voices(f, seq).first, let ph = plays(id) { _ = seq.setPhrase(v, ph, when: when, inPlace: auditioning) }
+                if let v = voices(f, seq).first, let ph = plays(id) { _ = seq.setPhrase(v, ph, when: when, inPlace: inPlace) }
                 propagate(f.id, seq, when: when)
             case .process:
                 guard let l = f.lane, let ph = plays(id) else { continue }
@@ -802,6 +809,10 @@ final class ComposeModel: ObservableObject {
     var loopSection: Int?
     /// Changes land on the beat, in place, while a territory is open; at the bar line otherwise.
     var auditioning: Bool { territoryOpen != nil }
+    /// A change by hand (a note added, moved, accented, rested; Undo; Home): what plays goes on from where it is.
+    private var handEdit = false
+    /// Followers take a change where they are, not from their start: while auditioning, or after a change by hand.
+    private var inPlace: Bool { auditioning || handEdit }
     @Published var heldOut: Set<Int> = []             // players a transition keeps silent for now
     @Published var wear: Wear? { didSet { if wear == nil { wearToken &+= 1 } } }   // how the line held up when last tried (Line)
     private var wearToken = 0                         // moves on when the line changes: a play-through under way is then of another
@@ -1019,7 +1030,7 @@ final class ComposeModel: ObservableObject {
             p.notes[j].alter = 0
         }
         lanes[0].bars = bars
-        adoptNow(0, p, "Derived from Chords", seq, remember: true)
+        adoptNow(0, p, "Derived from Chords", seq, remember: true, fresh: true)
         lanes[0].status = "Derived from Chords"
     }
     /// The scale degree a written chord stands on (0 the tonic).
@@ -1085,14 +1096,18 @@ final class ComposeModel: ObservableObject {
     }
 
     // --- making and adopting material -------------------------------------------------------------------
-    private func adopt(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool = true) {
-        showing(i) { adoptNow(i, p, what, seq, remember: remember) }
+    private func adopt(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool = true, fresh: Bool = false) {
+        showing(i) { adoptNow(i, p, what, seq, remember: remember, fresh: fresh) }
     }
-    func adoptNow(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool) {
+    /// `fresh`: a new line (generated, taken, from the library): it becomes the line's Home.
+    func adoptNow(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool, fresh: Bool = false) {
         wear = nil                                                           // what was tried was another line
         if remember, let old = lanes[i].phrase { lanes[i].history.append(old); if lanes[i].history.count > 64 { lanes[i].history.removeFirst() } }
         if lanes[i].phrase != p { livedBars[lanes[i].player] = 0 }
+        if fresh { lanes[i].home = p } else if lanes[i].home == nil { lanes[i].home = lanes[i].phrase ?? p }   // (a piece saved before Home: the line as it was)
         lanes[i].phrase = p
+        // notes rested by hand stay to be brought back while their place is empty; new material leaves none
+        if handEdit { lanes[i].rests.removeAll { r in p.notes.contains { $0.at == r.at } || r.at >= p.length } } else { lanes[i].rests = [] }
         var play = p
         if lanes[i].process.kind != .none {                                  // the process goes on with the new material
             let r = lanes[i].process.range(p)
@@ -1102,20 +1117,48 @@ final class ComposeModel: ObservableObject {
             lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
         }
         if entering[lanes[i].player] != nil || lanes[i].voice < 0 { lanes[i].status = "\(what) · comes in at a bar line"; return }
-        let ok = seq.setPhrase(lanes[i].voice, play, when: 2)
+        let ok = seq.setPhrase(lanes[i].voice, play, when: 2, inPlace: handEdit)
         if ok && seq.state.playing { lineChanging.insert(lanes[i].player) }
         propagate(lanes[i].player, seq, when: 2)
         lanes[i].status = ok ? (seq.state.playing ? "\(what) · at the next bar line" : what) : "Not taken: try again"
     }
 
-    /// The line changed by hand (a note added, removed or moved): adopted at once, landing at the next bar line,
-    /// with the line before it kept for Undo. Only the line as written: not while a process plays a stage of it.
-    func editLine(_ i: Int, _ what: String, _ seq: Sequencer, _ change: (inout Phrase) -> Bool) {
+    /// The line changed by hand (a note added, removed, moved, accented, rested): adopted at once, landing at the
+    /// next bar line in place (the line goes on from where it is, not from its start), with the line before it kept
+    /// for Undo. Only the line as written: not while a process plays a stage of it. `rest`: a note taken out to be
+    /// brought back.
+    func editLine(_ i: Int, _ what: String, _ seq: Sequencer, rest: Phrase.Note? = nil, _ change: (inout Phrase) -> Bool) {
         guard lanes.indices.contains(i), var p = lanes[i].phrase else { return }
         guard lanes[i].process.kind == .none else { lanes[i].status = "Editing works on the line as written: its process is set on Arrange"; return }
         guard change(&p) else { return }
         p.notes.sort { $0.at < $1.at }
+        handEdit = true
+        defer { handEdit = false }
+        if let rest { lanes[i].rests.removeAll { $0.at == rest.at }; lanes[i].rests.append(rest) }
         adopt(i, p, what, seq)
+    }
+    /// A note rested by hand, back in its place.
+    func bringBack(_ i: Int, _ r: Phrase.Note, _ seq: Sequencer) {
+        guard lanes.indices.contains(i), lanes[i].rests.contains(r) else { return }
+        editLine(i, "a note brought back", seq) { q in
+            guard !q.notes.contains(where: { $0.at == r.at }) else { return false }
+            for j in q.notes.indices where q.notes[j].at < r.at && q.notes[j].at + q.notes[j].len > r.at {
+                q.notes[j].len = max(Phrase.tpq / 4, r.at - q.notes[j].at)
+            }
+            q.notes.append(r)
+            return true
+        }
+    }
+    /// Home: the line's first version again, exactly, taken in place; the other players go on as they are.
+    func home(_ i: Int, _ seq: Sequencer) {
+        guard lanes.indices.contains(i), let h = lanes[i].home else { return }
+        guard h != lanes[i].phrase else { lanes[i].status = "At home: the line as it began"; return }
+        guard lanes[i].process.kind == .none else { lanes[i].status = "Home works on the line as written: its process is set on Arrange"; return }
+        if trial?.lane == i { trial = nil }
+        handEdit = true
+        defer { handEdit = false }
+        lanes[i].rests = []
+        adopt(i, h, "Home: the line as it began", seq)
     }
 
     func generate(_ i: Int, _ seq: Sequencer) {
@@ -1123,7 +1166,7 @@ final class ComposeModel: ObservableObject {
         guard let (made, leant) = leaning({ $0 }, { Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar), unit: seq.state.beatUnit) }) else { return }
         var p = made
         if keyOpen || keyMotion.ambiguity >= 50, let last = p.notes.indices.last, ((p.notes[last].degree % 7) + 7) % 7 == 0 { p.notes[last].degree += 1 }   // no home to close on (phrases are in seven degrees)
-        adopt(i, p, "New \(l.kind.name.lowercased()), \(l.character.name.lowercased())" + (leant ? ", leaning to yours" : ""), seq)
+        adopt(i, p, "New \(l.kind.name.lowercased()), \(l.character.name.lowercased())" + (leant ? ", leaning to yours" : ""), seq, fresh: true)
     }
     func more(_ i: Int, _ seq: Sequencer) {
         guard let p = lanes[i].phrase else { return generate(i, seq) }
@@ -1175,6 +1218,8 @@ final class ComposeModel: ObservableObject {
     func undo(_ i: Int, _ seq: Sequencer) {
         guard let back = lanes[i].history.popLast() else { lanes[i].status = "Nothing to undo"; return }
         if trial?.lane == i, lanes[i].history.count < trial?.history ?? 0 { trial = nil }
+        handEdit = true                                                      // undone in place, as a change by hand is
+        defer { handEdit = false }
         adopt(i, back, "Undone", seq, remember: false)
     }
 
@@ -1249,7 +1294,7 @@ final class ComposeModel: ObservableObject {
         }
         p.kind = lanes[i].kind; p.character = lanes[i].character; p.shape = 0; p.surface = 0
         if player(lanes[i].player)?.technique == .second { p.notes = p.notes.map { var n = $0; n.degree -= 7; return n } }   // it sits an octave lower
-        adopt(i, p, "Taken from the keyboard", seq)
+        adopt(i, p, "Taken from the keyboard", seq, fresh: true)
     }
 
     // --- processes ------------------------------------------------------------------------------------------
@@ -1267,7 +1312,7 @@ final class ComposeModel: ObservableObject {
         lanes[i].process.stage = s
         lanes[i].process.stagedAt = cycles(lanes[i].voice, seq)
         guard lanes[i].voice >= 0, entering[lanes[i].player] == nil else { return }
-        _ = seq.setPhrase(lanes[i].voice, s, when: when, inPlace: auditioning)
+        _ = seq.setPhrase(lanes[i].voice, s, when: when, inPlace: inPlace)
         propagate(lanes[i].player, seq, when: when)
     }
     func setProcess(_ i: Int, _ k: ProcessKind, _ seq: Sequencer) {
@@ -1522,9 +1567,9 @@ final class ComposeModel: ObservableObject {
         players[i].reading = h
         let vs = voices(players[i], seq)
         guard vs.count == 3, entering[id] == nil else { return }
-        _ = seq.setPhrase(vs[0], h.upper, when: when, inPlace: auditioning)
-        _ = seq.setPhrase(vs[1], h.middle, when: when, inPlace: auditioning)
-        _ = seq.setPhrase(vs[2], h.bass, when: when, inPlace: auditioning)
+        _ = seq.setPhrase(vs[0], h.upper, when: when, inPlace: inPlace)
+        _ = seq.setPhrase(vs[1], h.middle, when: when, inPlace: inPlace)
+        _ = seq.setPhrase(vs[2], h.bass, when: when, inPlace: inPlace)
         seq.hold(vs[2], chordRoots: h.chords.map(\.root), slot: max(1, h.slotLen / (Phrase.tpq / 4)))
         refollow(seq)
     }
@@ -1959,7 +2004,7 @@ final class ComposeModel: ObservableObject {
             if p.kind == .motif { p.notes = p.notes.map { var n = $0; n.degree -= 7; return n } }
             selected = lanes[i].player
         }
-        adopt(i, p, "From the library: \(k.name)", seq)
+        adopt(i, p, "From the library: \(k.name)", seq, fresh: true)
     }
     func remove(_ k: Kept) { library.removeAll { $0.id == k.id }; save() }
     private func save() { if let d = try? JSONEncoder().encode(library) { UserDefaults.standard.set(d, forKey: "composeLibrary") } }
