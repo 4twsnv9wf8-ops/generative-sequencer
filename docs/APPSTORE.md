@@ -135,6 +135,8 @@ If you've ever had a melody you liked and didn't know where to take it, this is 
 **Notes on the listing:**
 - The composers are named only to describe a style. If review objects to the names, cut them and keep the descriptions.
 - Pricing: a one-time purchase, with no subscription, no in-app purchases and no ads, as the description says.
+- Price: $19.99 (US), with a launch price of $14.99 for the first two weeks. Set the US price and let Apple set
+  the other countries. Join the App Store Small Business Program (Apple's share 15% instead of 30%).
 
 ## Notes for the reviewer
 
