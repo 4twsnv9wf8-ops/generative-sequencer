@@ -120,9 +120,9 @@ struct ScoreSurface: View {
             }
             gestures(lane).padding(.top, 8)
             Rectangle().fill(c.rule).frame(height: 1).padding(.top, 10)
-            rail(i, trying).padding(.top, 4)
+            rail(i, trying).padding(.top, 4).tourAnchor("rail")
             moveByButtons(i, lane).padding(.top, 6)
-            noteActions(i, lane)
+            noteActions(i, lane).tourAnchor("note")
             if details {
                 LaneView(index: i, title: model.laneTitle(i), process: false).padding(.top, 22)
                     .accessibilityElement(children: .contain).accessibilityIdentifier("score.detailsPanel")
@@ -179,6 +179,7 @@ struct ScoreSurface: View {
             .accessibilityHint(Self.hint)
             .accessibilityValue(shown.map { "\($0.notes.count) notes, \($0.bars) bar\($0.bars == 1 ? "" : "s")" + (trying ? ", trying a change" : "") } ?? "empty")
             .accessibilityIdentifier("score.field")
+            .tourAnchor("score")
         }
     }
 

@@ -6,6 +6,7 @@ import CoreMIDI
 /// then the page.
 struct RootView: View {
     @EnvironmentObject var app: AppModel
+    @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var outer
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
 
@@ -50,6 +51,12 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: app.message)
+        .overlayPreferenceValue(TourAnchors.self) { a in TourOverlay(anchors: a) }
+        .fullScreenCover(isPresented: $app.welcoming) {
+            if let seq = app.sequencer {
+                WelcomeView(seq: seq).environmentObject(app).environmentObject(compose).environment(\.palette, c)
+            }
+        }
     }
 }
 
@@ -95,6 +102,7 @@ private struct TopBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(p.rawValue)
         .accessibilityAddTraits(on ? .isSelected : [])
+        .tourAnchor(p == .library ? "library" : "tab.\(p.rawValue)")
     }
 }
 
@@ -146,6 +154,7 @@ private struct Transport: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(s.playing ? "Stop" : "Play")
+            .tourAnchor("play")
             Text(String(format: "%d : %d", s.bar + 1, Int(s.beat * Double(s.beatUnit) / 4) + 1)).font(Typeface.number(17)).monospacedDigit().foregroundStyle(c.ink)
                 .frame(minWidth: 58, alignment: .leading)
                 .accessibilityLabel("Bar \(s.bar + 1), \(s.beatUnit == 8 ? "eighth" : "beat") \(Int(s.beat * Double(s.beatUnit) / 4) + 1)")
@@ -242,6 +251,7 @@ struct StageHeading: View {
                 Text(page.rawValue).font(Typeface.title(30)).foregroundStyle(c.ink)
                 Text(page.purpose).font(Typeface.text(16)).foregroundStyle(c.ink)
                     .accessibilityIdentifier("stage.purpose")
+                    .tourAnchor("stage")
                 Spacer()
                 if let next = page.next {
                     Button { app.page = next } label: {
@@ -275,6 +285,7 @@ struct MidiMenu: View {
     @State private var showInput = false
     @State private var showManual = false
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
+    @EnvironmentObject var app: AppModel
 
     var body: some View {
         Menu {
@@ -306,10 +317,12 @@ struct MidiMenu: View {
                 ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
             }
             Button("Manual") { showManual = true }
+            Button("Tour") { app.beginTour() }
         } label: {
             Text(selected.isEmpty ? "Settings" : "Settings · MIDI \(selected.count)")
                 .font(Typeface.text(15)).foregroundStyle(c.quiet).padding(.horizontal, 10).frame(minHeight: 44)
         }
+        .tourAnchor("settings")
         .onReceive(seq.$destinations) { destinations = $0 }
         .onReceive(seq.$selectedDestinations) { selected = $0 }
         .onReceive(seq.$previewSound) { preview = $0 }

@@ -2367,6 +2367,60 @@ final class NumerusUITests: XCTestCase {
         app.buttons["Controls"].firstMatch.tap()                           // as the other tests expect it
     }
 
+    /// The first launch: the welcome's choices make the first piece (key, tempo, meter), then the tour goes round
+    /// every stop and ends; it can be taken again from Settings.
+    func testWelcome() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble", "-welcome"]
+        app.launch()
+        let dir = "/tmp/numerus-visual"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func shot(_ n: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(n).png")) }
+        let begin = app.buttons["welcome.tour"].firstMatch
+        XCTAssertTrue(begin.waitForExistence(timeout: 10), "no welcome")
+        app.buttons["welcome.tonic.D"].firstMatch.tap()
+        app.buttons["welcome.mode.Dorian"].firstMatch.tap()
+        app.buttons["Faster"].firstMatch.tap()
+        app.buttons["Faster"].firstMatch.tap()
+        XCTAssertEqual(app.staticTexts["welcome.tempo"].firstMatch.label, "88 bpm")
+        app.buttons["new.meter.3-4"].firstMatch.tap()
+        app.buttons["welcome.character.Driving"].firstMatch.tap()
+        shot("welcome")
+        if !begin.isHittable { app.swipeUp() }
+        begin.tap()
+        XCTAssertTrue(begin.waitForNonExistence(timeout: 5), "the welcome stayed")
+        let key = app.buttons["compose.setting"].firstMatch                // the piece as chosen, before it plays
+        XCTAssertTrue(key.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "value == %@", "D dorian, 88 bpm, 3/4"), evaluatedWith: key)
+        waitForExpectations(timeout: 5)
+        shot("welcome-begun")
+        let title = app.staticTexts["tour.title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "no tour")
+        let titles = ["Press Play", "This is your line", "Develop it", "One note at a time", "Invite the players", "Give it a form",
+                      "Steer it live", "Where the notes go", "Keep what you make"]
+        for (k, t) in titles.enumerated() {
+            XCTAssertEqual(title.label, t)
+            if k == 0 { tap("Play") }                                     // the page can be used under the tour
+            shot("tour-\(k + 1)")
+            app.buttons["tour.next"].firstMatch.tap()
+            if k < titles.count - 1 {
+                expectation(for: NSPredicate(format: "label == %@", titles[k + 1]), evaluatedWith: title)
+                waitForExpectations(timeout: 5)
+            }
+        }
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "the tour did not end")
+        XCTAssertTrue(app.otherElements["score.field"].firstMatch.waitForExistence(timeout: 5), "not back on the line")
+        stillPlaying()
+        // again from Settings, and ended part way
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Settings'")).firstMatch.tap()
+        tap("Tour")
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Press Play")
+        app.buttons["tour.end"].firstMatch.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        app.buttons["Controls"].firstMatch.tap()                           // as the other tests expect it
+    }
+
     /// The chosen note on Line: accented and back, an octave up and down, rested and brought back; then Home, the
     /// line as it began.
     func testLineEdits() {

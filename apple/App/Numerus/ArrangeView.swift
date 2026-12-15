@@ -28,6 +28,7 @@ struct PlayerIndex: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Add a player")
+                    .tourAnchor("addPlayer")
                     .popover(isPresented: $adding) { AddPanel(close: { adding = false }).environmentObject(seq).environmentObject(model).padding(20).frame(width: 720) }
                 }
                 Text("\(Pulse.voicesUsed(model.players)) of \(Pulse.voiceRoom) voices").font(Typeface.text(12)).foregroundStyle(c.quiet)

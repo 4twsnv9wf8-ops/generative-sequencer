@@ -665,6 +665,8 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
             anchorT_ = rendered_;
             bpm_ = b;
         }
+    } else if (const double b = tempoReq_.load(std::memory_order_acquire); clkPeriod_ == 0 && b >= 10 && b <= 400) {
+        bpm_ = b;                                    // stopped: the tempo asked for is the tempo shown, and the one Play starts at
     }
     if (beginWanted_.exchange(false, std::memory_order_acq_rel)) { const Command b = cmdBeginTransition(); remember(b); eng_->apply(b, buf_); }
     Command c;

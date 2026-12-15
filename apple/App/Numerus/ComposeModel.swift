@@ -688,7 +688,7 @@ final class ComposeModel: ObservableObject {
         meterKey = (seq.state.tonic % 12, seq.state.scale)
         rebuild(seq)
     }
-    private static let savedKey = "composeEnsemble"
+    static let savedKey = "composeEnsemble"
     private weak var seqRef: Sequencer?
     private var savedTempo: Double?
     private var saving: AnyCancellable?
@@ -892,7 +892,8 @@ final class ComposeModel: ObservableObject {
     /// From a line: the melody alone (a first line made at once). From chords: a progression to change, voiced by a
     /// Chords player, and the melody with no line (silent). From a pulse: a Pulse player, and the melody with no line.
     /// Nothing else joins: the musician adds the players.
-    func newPiece(_ app: AppModel, from start: Start = .line, meter m: Meter = .common) {
+    func newPiece(_ app: AppModel, from start: Start = .line, meter m: Meter = .common, tonic: Int = 9, scale: String = "aeolian",
+                  tempo: Double = 80, character: Phrase.Character = .contemplative) {
         var second: Player?
         if start == .chords { second = Player(id: 1, technique: .chords, name: "Chords", channel: 2, writtenChannel: 2) }
         if start == .pulse {                                                  // its own notes, to be changed on Arrange
@@ -902,10 +903,12 @@ final class ComposeModel: ObservableObject {
             second = p
         }
         let melody = Player(id: 0, technique: .melody, name: "Melody", channel: 1, writtenChannel: 1, lane: 0)
+        var lane = Lane(player: 0, voice: V.phrase, kind: .motif)
+        lane.character = character
         var fresh = Saved(players: [melody] + (second.map { [$0] } ?? []),
-                          lanes: [Lane(player: 0, voice: V.phrase, kind: .motif)], nextId: 2, selected: second?.id ?? 0, keyMoves: false,
-                          keyRate: 8, keyMotion: KeyMotion.Settings(), tempo: 80, keyPedal: 0, piece: nil, beats: m.count, unit: m.unit == 8 ? 8 : nil, tonic: 9,
-                          scale: "aeolian")
+                          lanes: [lane], nextId: 2, selected: second?.id ?? 0, keyMoves: false,
+                          keyRate: 8, keyMotion: KeyMotion.Settings(), tempo: tempo, keyPedal: 0, piece: nil, beats: m.count, unit: m.unit == 8 ? 8 : nil,
+                          tonic: ((tonic % 12) + 12) % 12, scale: Self.scaleIndex(scale) != nil ? scale : "aeolian")
         if start == .chords { fresh.progression = Self.startingProgressions[0].chords(m) }
         apply(fresh)
         piece = nil
@@ -1163,7 +1166,7 @@ final class ComposeModel: ObservableObject {
 
     func generate(_ i: Int, _ seq: Sequencer) {
         let l = lanes[i]
-        guard let (made, leant) = leaning({ $0 }, { Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, seq.state.beatsPerBar), unit: seq.state.beatUnit) }) else { return }
+        guard let (made, leant) = leaning({ $0 }, { Phrase.generate(l.kind, l.character, bars: l.bars, beatsPerBar: max(2, beatsPerBar), unit: beatUnit) }) else { return }   // the piece's meter (the engine takes a new scene only once it plays)
         var p = made
         if keyOpen || keyMotion.ambiguity >= 50, let last = p.notes.indices.last, ((p.notes[last].degree % 7) + 7) % 7 == 0 { p.notes[last].degree += 1 }   // no home to close on (phrases are in seven degrees)
         adopt(i, p, "New \(l.kind.name.lowercased()), \(l.character.name.lowercased())" + (leant ? ", leaning to yours" : ""), seq, fresh: true)

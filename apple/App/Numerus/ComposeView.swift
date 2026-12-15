@@ -102,6 +102,7 @@ struct ComposeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Key, tempo and meter: set on Perform")
+            .accessibilityValue("\(ComposeModel.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased()), \(Int(s.bpm.rounded())) bpm, \(model.meter.label)")
             .accessibilityIdentifier("compose.setting")
             if s.recording != .off {
                 Text("Recording").font(Typeface.text(15, .semibold)).foregroundStyle(c.accent)

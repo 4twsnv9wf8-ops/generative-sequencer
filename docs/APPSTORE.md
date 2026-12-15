@@ -9,7 +9,7 @@ What is ready in the repository, what only the developer account can do, and a d
   - The required-reason APIs it uses: UserDefaults (CA92.1, the app's own settings), and the system uptime clock, `mach_absolute_time` (35F9.1, timing the music).
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is false, so App Store Connect asks no encryption questions at each upload.
 - **Category:** `LSApplicationCategoryType` is Music.
-- **Version:** 1.0, build 7, for both the app and the plug-in, which must match. Raise `CURRENT_PROJECT_VERSION` for each upload.
+- **Version:** 1.0, build 8, for both the app and the plug-in, which must match. Raise `CURRENT_PROJECT_VERSION` for each upload.
 - **Icon:** 1024 × 1024 in light, dark and tinted (`apple/App/Icon`).
 - **iPad:** iPad only (device family 2), every orientation, iOS 17 or later.
 - **Archive:** `xcodebuild archive` in Release succeeds. The archive holds the app, the plug-in and both manifests.

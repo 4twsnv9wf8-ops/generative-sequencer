@@ -85,11 +85,21 @@ final class AppModel: ObservableObject {
     /// The scenes the engine can load; among the bundled ones is compose.json, which the piece is compiled over.
     @Published private(set) var presets = PresetLibrary.user() + PresetLibrary.bundled()
     @Published var message: String?
+    /// The first time the app opens: the welcome, with the choices for a first piece.
+    @Published var welcoming = false
+    /// The tour's stop, while it is shown.
+    @Published var tourStep: Int?
+    static let welcomedKey = "welcomed"
 
     var current: Preset? { presets.first { $0.id == currentID } }
 
     init() {
         UserDefaults.standard.register(defaults: ["previewSound": true])   // heard at once, with no synth set up
+        // the welcome: once, on a first launch (nothing kept yet), never under a test's launch arguments unless asked
+        let args = ProcessInfo.processInfo.arguments
+        let tested = args.dropFirst().contains { $0.hasPrefix("-") }
+        welcoming = args.contains("-welcome") || (!tested && !UserDefaults.standard.bool(forKey: Self.welcomedKey)
+            && UserDefaults.standard.data(forKey: ComposeModel.savedKey) == nil)
         startSequencer()
         PresetLibrary.shareWithPlugIn()
     }
@@ -105,6 +115,21 @@ final class AppModel: ObservableObject {
                 Task { @MainActor in try? await Task.sleep(for: .seconds(1)); self.startSequencer(attempt: attempt + 1) }
             }
         }
+    }
+
+    /// The tour, from its first stop.
+    func beginTour() { goTour(0) }
+    /// A stop of the tour: its page shown (the line as a score, for the stops about the line).
+    func goTour(_ i: Int) {
+        guard TourStop.all.indices.contains(i) else { return endTour() }
+        let stop = TourStop.all[i]
+        if stop.page == .line { UserDefaults.standard.set("score", forKey: "composeSurface") }
+        page = stop.page
+        tourStep = i
+    }
+    func endTour() {
+        tourStep = nil
+        if page == .library { page = .line }
     }
 
     /// The engine starts on compose.json, the scene the piece is compiled over.

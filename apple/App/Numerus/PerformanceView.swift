@@ -22,7 +22,7 @@ struct PerformanceView: View {
                 }
                 HarmonyStrip().padding(.top, 18)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 22)
-                DirectionStrip().padding(.top, 14)
+                DirectionStrip().tourAnchor("direction").padding(.top, 14)
                 Rectangle().fill(c.rule).frame(height: 1).padding(.top, 14)
                 PlayerRolls().padding(.top, 14)
             }
