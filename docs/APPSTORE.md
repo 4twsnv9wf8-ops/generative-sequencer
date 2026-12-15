@@ -68,54 +68,73 @@ What is ready in the repository, what only the developer account can do, and a d
 
 ## Draft listing
 
-**Subtitle** (30 characters at most, this is 24): Generative MIDI composer
+App Store Connect shows plain text only: no bold or headings. The description uses capitals and hyphens, which come
+through as typed. Paste the description exactly as it is between the rules below.
 
-**Promotional text** (170 characters at most, this is 163): Write a line, then let an ensemble play it: canons, phasing, ostinatos, pulses, drifts and chords. Give it a form and steer it live, sent to your synths over MIDI.
+**Subtitle** (30 characters at most, this is 27): Write a line. Hear a piece.
 
-**Description:**
+**Promotional text** (170 characters at most, this is 168; it can change without a new build): Write a few notes and an ensemble turns them into a piece: canons, slow phasing, ostinatos, drifting fragments. Shape it by hand, steer it live, play it on your synths.
 
-Numerus is a composition instrument for iPad. You make a line, and an ensemble of players makes a piece from it, playing as it goes and sending the music over MIDI to your synths, apps and hardware. A simple built-in sound lets you hear it straight away.
+**Description** (4,000 characters at most):
 
-A piece is made in four stages:
-- **Line.** Generate a melody, or draw, tap and drag it on the score by hand; develop, simplify, answer, augment or diminish it, or play it in from a keyboard. Read it on a staff or a piano roll. Write the chords: each one's length, inversion and bass. Any meter from 2/4 to 9/4 and 5/8 to 12/8.
-- **Arrange.** Choose who plays with the line, and how each of them plays:
-  - a T-voice (after Pärt);
-  - a counter-line and a canon;
-  - a phase voice that drifts out of line and back (after Reich);
-  - an ostinato of slowly developing cycles;
-  - a pulse in breathing layers, on one tone, the harmony, or notes of its own;
-  - a Drift: notes, chords or bars of your line, each returning at its own unequal period (after Eno);
-  - growing cells and additive processes;
-  - a Markov player that learns the line's manner;
-  - a Satie-like motif with silences;
-  - a Chords player that voice-leads your progression.
-  Mute or solo any of them as it plays, and keep what you hear as an arrangement.
-- **Form.** Put arrangements in order as sections, each with its own length and key, and its own chords if you want. Say how each goes into the next: a cut, or over a few bars.
-- **Perform.** Play the piece and steer it live:
-  - change the key, the chord or the harmony at the bar line;
-  - move how the players play: Activity, Independence, Stability and Pace;
-  - record those movements, and keep passages you like.
+---
 
-Every piece plays the same way from the same seed, or never the same way twice.
+You write a few notes. Numerus hears a piece in them.
 
-**Included:**
-- the full manual, in the app;
-- six example pieces to listen to and take apart;
-- a quick start, a piece that changes key in eight steps;
-- 55 scales and modes, including all of Messiaen's modes.
+I made Numerus because I spent years listening to the great composers of the 20th century, and I'd long wanted a way to use their techniques in my own music: Reich's phasing, Pärt's bells, Satie's silences. What they showed me is that music has a mathematical, almost algorithmic side, and you can work with it directly. Numerus is how I do that. I'm not pressing a button and getting a song. I'm directing an ensemble of musicians who play by those rules, and what comes out feels like something I made. I wanted that. If you're looking at this, you may want it too.
 
-**MIDI:**
-- **Outputs:** a virtual MIDI source and any Core MIDI destination, including USB, Bluetooth and network sessions.
-- **MIDI clock:** sends clock, or follows clock with Song Position.
-- **Files:** records a performance to a standard MIDI file, one track per player, and exports the lines as MusicXML.
+Start with a melody: generate one, draw it with your finger, tap it in, or play it on a keyboard. Then invite other players in. One answers it in canon. One drifts slowly out of step and back again, the way Steve Reich's tape pieces do. One holds a quiet ostinato underneath that keeps changing, just a little. A pulse breathes under all of it. And the whole thing goes out over MIDI to your synths, so it sounds like your gear, not like an app.
 
-**AUv3:** Numerus is also a MIDI plug-in for AUM, Logic Pro, Cubasis and other hosts. It plays 35 generative scenes:
-- it follows the host's transport and position, to the sample;
-- its nine macros are automatable parameters.
+It isn't a loop machine, and it isn't a random-note generator. Everything grows from the line you wrote. Change one note and the whole ensemble follows.
 
-**Keywords** (100 characters at most, this is 95): generative,sequencer,midi,auv3,algorithmic,composition,minimalism,ostinato,canon,markov,ambient
+LINE: SHAPE THE MELODY BY HAND
+- Drag notes up and down, draw a contour, tap a rhythm
+- Accent a note, move it up an octave, or rest it and bring it back later
+- Develop, simplify, answer, augment or diminish it in one tap
+- Changes come in at the next bar line, right where the music is, so nothing stops
+- Home takes you back to where the line began, whenever you've wandered too far
+
+ARRANGE: CHOOSE YOUR ENSEMBLE
+- A T-voice, the bell-like answer heard in Arvo Pärt
+- Canons and counter-lines
+- Phase voices that drift apart and meet again
+- Ostinatos made of slowly developing cycles
+- Pulses in breathing layers
+- Drift, where fragments of your line return at their own unequal periods, in the spirit of Brian Eno's ambient work
+- Additive processes, a Markov player that learns your style, sparse Satie-like motifs, and a Chords player that voice-leads your progression
+- A gate on every player, from clipped staccato to notes that overlap
+
+FORM: BUILD A WHOLE PIECE
+Put arrangements in order as sections, each with its own key and chords, and decide how each one turns into the next.
+
+PERFORM: PLAY IT LIVE
+Change the key or the chord at the bar line. Push the players to be busier, freer, steadier or slower. Record those moves, and keep the passages you love. Any piece can play exactly the same way every time, or never the same way twice.
+
+MADE FOR YOUR STUDIO
+- Sends to any Core MIDI destination (USB, Bluetooth, network) and has its own virtual MIDI port
+- Sends MIDI clock, or follows it with Song Position
+- Records a performance as a standard MIDI file, one track per player, and exports your lines as MusicXML
+- Runs as an AUv3 MIDI plug-in in AUM, Logic Pro, Cubasis and other hosts, locked to the host's transport, with nine automatable macros and 35 generative scenes
+- 55 scales and modes, including all seven of Messiaen's modes
+- Any meter from 2/4 to 9/4 and 5/8 to 12/8
+- A built-in sound, so you can hear it the moment you open it
+
+THE FULL MANUAL IS INSIDE
+A complete illustrated manual, six example pieces to listen to and pull apart, and a quick start that walks you through your first piece in eight steps.
+
+No account. No subscription. No ads. Nothing is collected about you.
+
+If you've ever had a melody you liked and didn't know where to take it, this is where to take it.
+
+---
+
+**Keywords** (100 characters at most, this is 98): generative,sequencer,midi,auv3,composer,melody,ambient,minimalism,ostinato,canon,algorithmic,modal
 
 **Category:** Music; secondary: none.
+
+**Notes on the listing:**
+- The composers are named only to describe a style. If review objects to the names, cut them and keep the descriptions.
+- "No subscription. No ads." holds only while the app is a one-time purchase.
 
 ## Notes for the reviewer
 
