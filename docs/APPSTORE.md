@@ -134,7 +134,7 @@ If you've ever had a melody you liked and didn't know where to take it, this is 
 
 **Notes on the listing:**
 - The composers are named only to describe a style. If review objects to the names, cut them and keep the descriptions.
-- "No subscription. No ads." holds only while the app is a one-time purchase.
+- Pricing: a one-time purchase, with no subscription, no in-app purchases and no ads, as the description says.
 
 ## Notes for the reviewer
 
