@@ -54,7 +54,8 @@ What is ready in the repository, what only the developer account can do, and a d
      "Provisioning profile … doesn't match the entitlements file's value for … application-groups".
 3. **App Store Connect:** create the app record.
    - Platform iOS, bundle ID `studio.numerus.Numerus`, SKU of your choice.
-   - The name must be free on the store. If "Numerus" is taken, use something like "Numerus – Generative MIDI".
+   - The store name is "Numerus: Ensemble Composer" ("Numerus" alone is taken). The name under the icon stays
+     "Numerus".
 4. **Privacy policy and support page:** done, one public Google Doc for both.
    - https://docs.google.com/document/d/1-waGHda97DS7Kul_9M2ntjU-p9e7PfMf2Rv7KmPx8QQ/view
    - Use this URL for both the Privacy Policy URL and the Support URL.
@@ -70,6 +71,8 @@ What is ready in the repository, what only the developer account can do, and a d
 
 App Store Connect shows plain text only: no bold or headings. The description uses capitals and hyphens, which come
 through as typed. Paste the description exactly as it is between the rules below.
+
+**Name** (30 characters at most, this is 26): Numerus: Ensemble Composer
 
 **Subtitle** (30 characters at most, this is 27): Write a line. Hear a piece.
 
@@ -128,7 +131,8 @@ If you've ever had a melody you liked and didn't know where to take it, this is 
 
 ---
 
-**Keywords** (100 characters at most, this is 98): generative,sequencer,midi,auv3,composer,melody,ambient,minimalism,ostinato,canon,algorithmic,modal
+**Keywords** (100 characters at most, this is 97; the words of the name are searched already, so "ensemble" and
+"composer" are not repeated): generative,sequencer,midi,auv3,melody,ambient,minimalism,ostinato,canon,algorithmic,modal,phasing
 
 **Category:** Music; secondary: none.
 
