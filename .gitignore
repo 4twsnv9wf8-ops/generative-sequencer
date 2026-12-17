@@ -14,3 +14,6 @@ listening/audio/
 
 # render event logs: made by tools/render-all.sh (and genseq-render --log), not kept
 renders/**/*.txt
+
+# index stores a build can leave inside the project
+apple/App/Numerus.xcodeproj/-I/
