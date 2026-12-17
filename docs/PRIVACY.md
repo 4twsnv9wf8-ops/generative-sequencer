@@ -9,4 +9,4 @@ Numerus collects no data.
 
 If this changes, this page will say so before the change takes effect.
 
-Contact: jtnicolosi@gmail.com
+Contact: soundobjects.apps@gmail.com
