@@ -775,7 +775,40 @@ final class ComposeModel: ObservableObject {
         var players: Int
         var saved: Saved
     }
-    @Published var pieces: [Piece] = []
+    @Published var pieces: [Piece] = [] {
+        didSet {
+            #if !NUMERUS_PLUGIN
+            if pieces != oldValue { Self.sharePiecesWithPlugIn() }
+            #endif
+        }
+    }
+    /// The plug-in's copies of the saved pieces, in the App Group (Pieces/): the app's own files stay the originals,
+    /// and the copies are made to match them (each written only when it differs; one gone from the app goes).
+    static var sharedPieceFolder: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PresetLibrary.appGroup)?.appendingPathComponent("Pieces", isDirectory: true)
+    }
+    static func sharePiecesWithPlugIn() {
+        guard let dst = sharedPieceFolder else { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dst, withIntermediateDirectories: true)
+        let mine = ((try? fm.contentsOfDirectory(at: pieceFolder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
+        let names = Set(mine.map(\.lastPathComponent))
+        for old in (try? fm.contentsOfDirectory(at: dst, includingPropertiesForKeys: nil)) ?? [] where !names.contains(old.lastPathComponent) {
+            try? fm.removeItem(at: old)
+        }
+        for f in mine {
+            let to = dst.appendingPathComponent(f.lastPathComponent)
+            if let a = try? Data(contentsOf: f), (try? Data(contentsOf: to)) != a { try? a.write(to: to, options: .atomic) }
+        }
+    }
+    /// The saved pieces as the plug-in sees them (the App Group's copies), newest first.
+    static func sharedPieces() -> [Piece] {
+        guard let dir = sharedPieceFolder else { return [] }
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }
+            .compactMap { try? JSONDecoder().decode(Piece.self, from: Data(contentsOf: $0)) }
+            .sorted { $0.date > $1.date }
+    }
     @Published var piece: String?                     // the piece this ensemble was saved as or opened from
     // the piece's arrangements (kept on Arrange; Form makes sections from them)
     @Published var arrangements: [Arrangement] = []
@@ -877,6 +910,7 @@ final class ComposeModel: ObservableObject {
         pieces.insert(p, at: 0)
         return nil
     }
+    #if !NUMERUS_PLUGIN
     /// A piece opened: its players, phrases, key motion and tempo, played from the next load of the scene.
     func open(_ p: Piece, _ app: AppModel) {
         apply(p.saved)
@@ -885,6 +919,7 @@ final class ComposeModel: ObservableObject {
         if app.page == .line || app.page == .arrange { prepare(app) }
         app.page = .line
     }
+    #endif
     /// What a new piece is begun from (docs/STARTING_POINTS.md): a line, chords, or a pulse. Nothing of it is stored:
     /// a piece holds whatever material it has, and can become anything.
     enum Start: String, CaseIterable { case line, chords, pulse }
@@ -892,6 +927,7 @@ final class ComposeModel: ObservableObject {
     /// From a line: the melody alone (a first line made at once). From chords: a progression to change, voiced by a
     /// Chords player, and the melody with no line (silent). From a pulse: a Pulse player, and the melody with no line.
     /// Nothing else joins: the musician adds the players.
+    #if !NUMERUS_PLUGIN
     func newPiece(_ app: AppModel, from start: Start = .line, meter m: Meter = .common, tonic: Int = 9, scale: String = "aeolian",
                   tempo: Double = 80, character: Phrase.Character = .contemplative) {
         var second: Player?
@@ -917,6 +953,7 @@ final class ComposeModel: ObservableObject {
         app.page = start == .pulse ? .arrange : .line                       // a pulse's notes are chosen on Arrange
         prepare(app)
     }
+    #endif
     // --- the chords written on Line ------------------------------------------------------------------------------
     var hasChords: Bool { !(chords ?? []).isEmpty }
     /// A progression to begin from (docs/STARTING_POINTS.md §4): degrees of the key, so they read in any key.
@@ -1064,6 +1101,7 @@ final class ComposeModel: ObservableObject {
     static func noteName(_ pc: Int) -> String { ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((pc % 12) + 12) % 12] }
 
     init() {
+        #if !NUMERUS_PLUGIN                       // (the plug-in keeps nothing of its own: the host keeps the piece chosen)
         pieces = Self.loadPieces()
         if let d = UserDefaults.standard.data(forKey: "composeLibrary"), let k = try? JSONDecoder().decode([Kept].self, from: d) { library = k }
         if let d = UserDefaults.standard.data(forKey: "composeLived"), let k = try? JSONDecoder().decode([Kept].self, from: d) { lived = k }
@@ -1072,8 +1110,30 @@ final class ComposeModel: ObservableObject {
             .receive(on: RunLoop.main)
             .throttle(for: .seconds(2), scheduler: RunLoop.main, latest: true)
             .sink { [weak self] _ in self?.saveNow() }
+        #endif
     }
 
+    #if NUMERUS_PLUGIN
+    /// The plug-in: a saved piece, ready for the host's transport. A piece with a form stands at its first section,
+    /// and goes back there whenever the host stops.
+    func begin(_ p: Piece, _ seq: Sequencer) {
+        seqRef = seq
+        apply(p.saved)
+        piece = p.name
+        ready = true
+        let json = ensembleJSON()
+        if seq.state.playing { _ = seq.replace(json: json) } else { _ = seq.load(json: json) }   // playing: in at the bar line
+        restore(seq)
+        applyDirection(seq)
+        if let t = savedTempo { seq.setTempo(t); savedTempo = nil }
+        if !form.isEmpty { goToSection(0, seq) }
+    }
+    /// The host stopped: what was arriving is let go, and a form starts again from its first section.
+    func hostStopped(_ seq: Sequencer) {
+        endTransit(seq)
+        if !form.isEmpty { goToSection(0, seq) }
+    }
+    #else
     /// The Compose ensemble playing, with a phrase in the melody.
     func prepare(_ app: AppModel) {
         guard let seq = app.sequencer else { return }
@@ -1097,6 +1157,7 @@ final class ComposeModel: ObservableObject {
             }
         }
     }
+    #endif
 
     // --- making and adopting material -------------------------------------------------------------------
     private func adopt(_ i: Int, _ p: Phrase, _ what: String, _ seq: Sequencer, remember: Bool = true, fresh: Bool = false) {
@@ -2703,6 +2764,7 @@ extension ComposeModel {
             passageStatus = "Not kept: the bar line did not come (a section changing, or stopped)"
         }
     }
+    #if !NUMERUS_PLUGIN
     /// A passage opened: the piece as it was then, the engine at that bar line; Play goes on from there.
     func openPassage(_ k: Passage, _ app: AppModel) {
         guard let seq = app.sequencer else { return }
@@ -2727,6 +2789,7 @@ extension ComposeModel {
         passageStatus = "Opened: \(k.name). Play goes on from bar \(k.bar + 1) as it was kept."
         app.page = .perform
     }
+    #endif
     /// Nil when renamed (its file written); else what to tell the musician, the passage as it was.
     func renamePassage(_ k: Passage, _ name: String) -> String? {
         let n = name.trimmingCharacters(in: .whitespaces)

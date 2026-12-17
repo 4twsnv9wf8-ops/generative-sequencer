@@ -1,6 +1,7 @@
 import AudioToolbox
 import AVFoundation
 import GenSeqKit
+import Combine
 
 /// Numerus as an AUv3 MIDI processor (`aumi`), for AUM, Logic and other hosts: the host's transport plays and
 /// stops it, its tempo and beat lead, and the MIDI goes out through the host, to the sample (docs/APPLE.md).
@@ -14,10 +15,36 @@ public final class NumerusAudioUnit: AUAudioUnit {
         var context: AUHostMusicalContextBlock?
         var transport: AUHostTransportStateBlock?
         var sampleRate = 48000.0
+        /// A piece's sequencer: set once, on the main thread, before `pieceOn` first turns 1; never set again.
+        var pieceSeq: Sequencer?
+        /// 1 while a piece plays (the render blocks go to its sequencer), 0 while a scene does.
+        let pieceOn = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+        init() { pieceOn.initialize(to: 0) }
+        deinit { pieceOn.deallocate() }
     }
     private let r = Render()
     /// The host gives a beat and tempo: its transport leads. Without one, Play and Stop in the plug-in's view.
     public private(set) var hostLeads = false
+    /// The piece playing, made in the app (nil: a scene plays). It goes with the host's session.
+    @MainActor private(set) var piecePlayer: PiecePlayer?
+    private var midiOut: AUMIDIOutputEventBlock?
+
+    /// A piece from the app, in place of the scene: it plays from the next bar line if the host is playing.
+    @MainActor func play(piece: ComposeModel.Piece) {
+        let seq: Sequencer
+        if let s = r.pieceSeq { seq = s } else {
+            seq = Sequencer(hostedBy: midiOut)
+            r.pieceSeq = seq
+        }
+        piecePlayer = PiecePlayer(piece: piece, seq: seq, engine: engine)
+        OSAtomicCompareAndSwap32Barrier(0, 1, r.pieceOn)
+    }
+    /// A scene again (the scene's engine takes the render blocks back).
+    @MainActor func leavePiece() {
+        OSAtomicCompareAndSwap32Barrier(1, 0, r.pieceOn)
+        r.pieceSeq?.stop()
+        piecePlayer = nil
+    }
 
     public override init(componentDescription: AudioComponentDescription, options: AudioComponentInstantiationOptions = []) throws {
         try super.init(componentDescription: componentDescription, options: options)
@@ -52,11 +79,15 @@ public final class NumerusAudioUnit: AUAudioUnit {
         r.transport = transportStateBlock
         r.sampleRate = outputBus.format.sampleRate
         hostLeads = musicalContextBlock != nil
+        midiOut = midiOutputEventBlock
         engine.setOutput(midiOutputEventBlock)
+        r.pieceSeq?.setHostedOutput(midiOutputEventBlock)
     }
 
     public override func deallocateRenderResources() {
         engine.setOutput(nil)
+        r.pieceSeq?.setHostedOutput(nil)
+        midiOut = nil
         super.deallocateRenderResources()
     }
 
@@ -66,16 +97,21 @@ public final class NumerusAudioUnit: AUAudioUnit {
             for b in UnsafeMutableAudioBufferListPointer(outputData) {   // no sound of its own: silence
                 if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) }
             }
+            let piece = OSAtomicAdd32Barrier(0, r.pieceOn) != 0 ? r.pieceSeq : nil
             var e = events
             while let ev = e {
                 let type = ev.pointee.head.eventType
                 if type == .parameter || type == .parameterRamp {   // automation: at the block's start (the engine takes macros at control rate)
-                    let p = ev.pointee.parameter
+                    let p = ev.pointee.parameter                    // (a piece takes them from here too, on the main thread)
                     engine.setMacro(Int(p.parameterAddress), Double(p.value))
                 } else if type == .MIDI {
                     var m = ev.pointee.MIDI
                     let len = Int(m.length)
-                    withUnsafeBytes(of: &m.data) { engine.midiIn(sampleTime: m.eventSampleTime, bytes: $0.baseAddress!.assumingMemoryBound(to: UInt8.self), length: len) }
+                    withUnsafeBytes(of: &m.data) {
+                        let b = $0.baseAddress!.assumingMemoryBound(to: UInt8.self)
+                        if let piece { piece.hostedMidiIn(sampleTime: m.eventSampleTime, sampleRate: r.sampleRate, bytes: b, length: len) }
+                        else { engine.midiIn(sampleTime: m.eventSampleTime, bytes: b, length: len) }
+                    }
                 }
                 e = UnsafePointer(ev.pointee.head.next)
             }
@@ -87,15 +123,20 @@ public final class NumerusAudioUnit: AUAudioUnit {
                 if let t = r.transport, t(&flags, nil, nil, nil) { playing = flags.contains(.moving) }
                 transport = (playing, beat, tempo)
             }
-            engine.render(sampleTime: AUEventSampleTime(timestamp.pointee.mSampleTime), frames: frames, sampleRate: r.sampleRate, transport: transport)
+            let at = AUEventSampleTime(timestamp.pointee.mSampleTime)
+            if let piece { piece.renderBlock(sampleTime: at, frames: frames, sampleRate: r.sampleRate, transport: transport) }
+            else { engine.render(sampleTime: at, frames: frames, sampleRate: r.sampleRate, transport: transport) }
             return noErr
         }
     }
 
-    // The scene goes with the host's session.
+    // The scene, or the piece, goes with the host's session.
     public override var fullState: [String: Any]? {
         get {
             var s = super.fullState ?? [:]
+            let piece = Thread.isMainThread ? MainActor.assumeIsolated { piecePlayer?.piece }
+                                            : DispatchQueue.main.sync { MainActor.assumeIsolated { piecePlayer?.piece } }
+            if let p = piece, let d = try? JSONEncoder().encode(p) { s["numerus.piece"] = d }
             if let j = engine.sceneJSON { s["numerus.scene"] = j }
             s["numerus.macros"] = (0..<PluginEngine.macroCount).map { engine.macro($0) }
             s["numerus.voices"] = engine.state().voices.map { [$0.muted ? 1.0 : 0.0, $0.density, Double($0.octave)] }
@@ -112,6 +153,52 @@ public final class NumerusAudioUnit: AUAudioUnit {
             if let m = newValue?["numerus.macros"] as? [Double] {
                 for (k, v) in m.enumerated() where k < PluginEngine.macroCount { parameterTree?.parameter(withAddress: AUParameterAddress(k))?.value = AUValue(v) }
             }
+            let piece = (newValue?["numerus.piece"] as? Data).flatMap { try? JSONDecoder().decode(ComposeModel.Piece.self, from: $0) }
+            let apply = { [weak self] in
+                MainActor.assumeIsolated {
+                    if let piece { self?.play(piece: piece) } else if self?.piecePlayer != nil { self?.leavePiece() }
+                }
+            }
+            if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
+        }
+    }
+}
+
+/// A piece from the app, playing in the plug-in: the app's own model of it (its sections, processes, key motion and
+/// players coming in) on a sequencer the host's render blocks drive. It hears the engine as the app's ComposeDriver
+/// does: each bar line, each cycle of a process, each new scene.
+@MainActor final class PiecePlayer: ObservableObject {
+    let piece: ComposeModel.Piece
+    let seq: Sequencer
+    let model = ComposeModel()
+    private let engine: PluginEngine
+    private var watch: AnyCancellable?
+    private var bar = -1, playing = false
+    private var ticks: [Int] = [], pending: [Bool] = []
+    private var generation: UInt32 = 0, ids: [String] = []
+    private var macrosSent = [Double?](repeating: nil, count: PluginEngine.macroCount)
+
+    init(piece: ComposeModel.Piece, seq: Sequencer, engine: PluginEngine) {
+        self.piece = piece
+        self.seq = seq
+        self.engine = engine
+        model.begin(piece, seq)
+        playing = seq.state.playing
+        bar = seq.state.bar
+        watch = seq.$state.sink { [weak self] s in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.heard(s) } }   // after the sequencer's state is set
+        }
+    }
+
+    private func heard(_ s: EngineState) {
+        let c = s.voices.map(\.cycles), p = s.voices.map(\.varPending)
+        if c != ticks || p != pending { ticks = c; pending = p; model.tick(seq) }
+        if s.bar != bar { bar = s.bar; model.barTick(seq) }
+        if s.playing != playing { playing = s.playing; if !s.playing { model.hostStopped(seq) } }
+        let v = seq.voices.map(\.id)
+        if s.sceneGeneration != generation || v != ids { generation = s.sceneGeneration; ids = v; model.sync(seq) }
+        for k in 0..<PluginEngine.macroCount {                          // the host's macros (its automation, its knobs)
+            if let w = engine.macroSet(k), w != macrosSent[k] { macrosSent[k] = w; seq.setMacro(k, w) }
         }
     }
 }

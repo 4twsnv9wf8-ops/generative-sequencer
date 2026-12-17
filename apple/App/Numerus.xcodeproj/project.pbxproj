@@ -49,6 +49,8 @@
 		B10000000000000000000040 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000040 /* PrivacyInfo.xcprivacy */; };
 		B10000000000000000000041 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* Theme.swift */; };
 		B10000000000000000000042 /* PresetLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* PresetLibrary.swift */; };
+		B10000000000000000000043 /* ComposeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* ComposeModel.swift */; };
+		B10000000000000000000044 /* Ensemble.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000054 /* Ensemble.swift */; };
 		A10000000000000000000043 /* PluginPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000043 /* PluginPreview.swift */; };
 /* End PBXBuildFile section */
 
@@ -409,6 +411,8 @@
 				B10000000000000000000001 /* NumerusAudioUnit.swift in Sources */,
 				B10000000000000000000041 /* Theme.swift in Sources */,
 				B10000000000000000000042 /* PresetLibrary.swift in Sources */,
+				B10000000000000000000043 /* ComposeModel.swift in Sources */,
+				B10000000000000000000044 /* Ensemble.swift in Sources */,
 				B10000000000000000000002 /* AudioUnitViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -471,11 +475,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				ENABLE_PREVIEWS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Numerus/Numerus.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Numerus/Numerus.entitlements;
 				INFOPLIST_FILE = Numerus/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -499,11 +503,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				ENABLE_PREVIEWS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Numerus/Numerus.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Numerus/Numerus.entitlements;
 				INFOPLIST_FILE = Numerus/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -527,7 +531,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.numerus.NumerusUITests;
@@ -542,7 +546,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.numerus.NumerusUITests;
@@ -557,9 +561,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = YES;
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = NumerusAU/NumerusAU.entitlements;
+				CODE_SIGN_ENTITLEMENTS = NumerusAU/NumerusAU.entitlements;
 				INFOPLIST_FILE = NumerusAU/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -569,6 +573,7 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.numerus.Numerus.AU;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "NUMERUS_PLUGIN $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
@@ -580,9 +585,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = YES;
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = NumerusAU/NumerusAU.entitlements;
+				CODE_SIGN_ENTITLEMENTS = NumerusAU/NumerusAU.entitlements;
 				INFOPLIST_FILE = NumerusAU/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Numerus;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -592,6 +597,7 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.numerus.Numerus.AU;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "NUMERUS_PLUGIN $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;

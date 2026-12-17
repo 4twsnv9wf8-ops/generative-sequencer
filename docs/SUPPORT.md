@@ -33,8 +33,10 @@ Settings, then Manual. Settings, then Tour, walks you through it again.
   channel. Check the destinations you want under MIDI out in Settings, or choose "Numerus" as the input in your
   synth app. USB and Bluetooth MIDI interfaces appear in the same list.
 - **AUM, Logic Pro, Cubasis and other hosts:** load Numerus as a MIDI processor (Audio Unit MIDI effect) and
-  route its output to an instrument. The plug-in plays the 35 scenes that come with Numerus and follows the host's
-  transport and tempo. Pieces you make in the app are not available in the plug-in yet.
+  route its output to an instrument. The plug-in plays your pieces (save them in the app first; they appear in
+  the plug-in's Library), your scenes and the 35 scenes that come with Numerus, and follows the host's transport
+  and tempo. The piece or scene you choose is saved with the host's session. Pieces are edited in the app; the
+  plug-in plays them as saved.
 
 ### Tempo and clock
 

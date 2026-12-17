@@ -132,6 +132,12 @@ public final class PluginEngine: @unchecked Sendable {
         guard k >= 0 && k < Self.macroCount else { return }
         gs_atomic_store_double(macroWant + k, min(1, max(0, v)))
     }
+    /// The value the host (or the hand) has set this macro to, if it has.
+    public func macroSet(_ k: Int) -> Double? {
+        guard k >= 0 && k < Self.macroCount else { return nil }
+        let w = gs_atomic_load_double(macroWant + k)
+        return w.isNaN ? nil : w
+    }
     /// What the host's parameter reads: the value set, else the scene's.
     public func macro(_ k: Int) -> Double {
         guard k >= 0 && k < Self.macroCount else { return 0.5 }

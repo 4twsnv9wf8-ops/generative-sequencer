@@ -112,6 +112,7 @@ private struct Transport: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var compose: ComposeModel
     @Environment(\.palette) private var c
+    @Environment(\.fitScale) private var fitScale
 
     var body: some View {
         HStack(spacing: 10) {
@@ -143,6 +144,7 @@ private struct Transport: View {
 
     private var controls: some View {
         let s = seq.state
+        let touch = (44 / min(1, max(0.5, fitScale))).rounded(.up)
         return HStack(spacing: 12) {
             Button { s.playing ? seq.stop() : seq.play() } label: {
                 ZStack {
@@ -150,9 +152,11 @@ private struct Transport: View {
                     Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 14)).foregroundStyle(c.ground)
                 }
                 .frame(width: 44, height: 44)
+                .frame(width: touch, height: touch)              // the square as drawn; the touch 44 on the glass
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding((44 - touch) / 2)                           // laid out as the square, so the bar keeps its spacing
             .accessibilityLabel(s.playing ? "Stop" : "Play")
             .tourAnchor("play")
             Text(String(format: "%d : %d", s.bar + 1, Int(s.beat * Double(s.beatUnit) / 4) + 1)).font(Typeface.number(17)).monospacedDigit().foregroundStyle(c.ink)

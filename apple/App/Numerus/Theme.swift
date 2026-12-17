@@ -111,6 +111,16 @@ struct OutlineButtonStyle: ButtonStyle {
     }
 }
 
+/// How much FitWidth has scaled the page down (1: not at all). A touch target that must stay 44 points on the
+/// glass is laid out at 44 / fitScale.
+private struct FitScaleKey: EnvironmentKey { static let defaultValue: CGFloat = 1 }
+extension EnvironmentValues {
+    var fitScale: CGFloat {
+        get { self[FitScaleKey.self] }
+        set { self[FitScaleKey.self] = newValue }
+    }
+}
+
 /// The pages are laid out for a window at least `design` points wide (a 13-inch iPad in portrait). A narrower
 /// one (an 11-inch iPad or an iPad mini in portrait, Split View, a resized window) gets the same layout scaled
 /// down to fit, taps included; below `least` of its size, it scrolls sideways instead of shrinking further.
@@ -129,6 +139,7 @@ struct FitWidth<Content: View>: View {
                 let shown = design * s
                 ScrollView(.horizontal, showsIndicators: shown > w + 1) {
                     content
+                        .environment(\.fitScale, s)
                         .frame(width: design, height: h / s)
                         .scaleEffect(s, anchor: .topLeading)
                         .frame(width: shown, height: h, alignment: .topLeading)

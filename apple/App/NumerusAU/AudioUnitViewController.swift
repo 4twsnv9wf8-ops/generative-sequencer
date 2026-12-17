@@ -65,7 +65,18 @@ final class PluginModel: ObservableObject {
 
     deinit { timer?.invalidate() }
 
-    func reloadScenes() { scenes = PresetLibrary.shared() + PresetLibrary.bundled() }
+    func reloadScenes() {
+        scenes = PresetLibrary.shared() + PresetLibrary.bundled()
+        pieces = ComposeModel.sharedPieces()
+    }
+    /// The pieces saved in the app (its copies in the App Group), newest first.
+    @Published var pieces: [ComposeModel.Piece] = []
+    /// A piece from the app, in place of the scene: from the next bar line while the host plays.
+    func choose(piece p: ComposeModel.Piece) {
+        au.play(piece: p)
+        message = nil
+        page = 0
+    }
 
     /// The scene playing, as the library knows it (title, tags), if it is one of them.
     var current: Preset? { scenes.first { $0.name == sceneName } }
@@ -97,6 +108,7 @@ final class PluginModel: ObservableObject {
     }
 
     func choose(_ p: Preset, tries: Int = 20) {
+        if au.piecePlayer != nil { au.leavePiece() }           // a scene again: the piece stops where it is
         switch au.engine.load(url: p.url, playing: state.playing) {
         case .loaded:                                          // its voices, form and name: the next poll takes them all
             message = nil; sceneName = ""; page = 0
@@ -125,7 +137,9 @@ struct PluginRoot: View {
             VStack(spacing: 0) {
                 PluginTopBar(model: model)
                 Rectangle().fill(c.rule).frame(height: 1)
-                if model.page == 0 { PluginPerformance(model: model) } else { PluginScenes(model: model) }
+                if model.page == 1 { PluginScenes(model: model) }
+                else if let p = model.au.piecePlayer { PluginPiece(model: model, player: p, compose: p.model, seq: p.seq) }
+                else { PluginPerformance(model: model) }
             }
             .background(c.ground)
         }
@@ -148,12 +162,15 @@ private struct PluginTopBar: View {
             }
             Spacer()
             HStack(spacing: 28) {
-                tab("Performance", 0)
-                tab("Scenes", 1)
+                tab(model.au.piecePlayer == nil ? "Performance" : "Piece", 0)
+                tab("Library", 1)
             }
             Spacer()
-            Text(model.au.hostLeads ? (model.state.playing ? "with the host" : "waiting for the host to play") : "no host transport")
-                .font(Typeface.text(14)).foregroundStyle(c.quiet)
+            if let seq = model.au.piecePlayer?.seq { PieceHostStatus(leads: model.au.hostLeads, seq: seq) }
+            else {
+                Text(model.au.hostLeads ? (model.state.playing ? "with the host" : "waiting for the host to play") : "no host transport")
+                    .font(Typeface.text(14)).foregroundStyle(c.quiet)
+            }
         }
         .padding(.horizontal, 24).frame(height: 60)
     }
@@ -544,8 +561,8 @@ private struct PluginScenes: View {
         let mine = shown.filter(\.mine), others = shown.filter { !$0.mine }
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Scenes").font(Typeface.title(30)).foregroundStyle(c.ink)
-                Text("\(model.scenes.count) scenes").font(Typeface.text(14)).foregroundStyle(c.quiet).padding(.leading, 12)
+                Text("Library").font(Typeface.title(30)).foregroundStyle(c.ink)
+                Text("\(model.pieces.count) piece\(model.pieces.count == 1 ? "" : "s") · \(model.scenes.count) scenes").font(Typeface.text(14)).foregroundStyle(c.quiet).padding(.leading, 12)
                 Spacer()
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(c.quiet)
@@ -556,16 +573,24 @@ private struct PluginScenes: View {
             }
             .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
             if model.au.hostLeads && model.state.playing {
-                Text("Chosen while the host plays, a scene comes in at the next bar line.")
+                Text("Chosen while the host plays, a piece or scene comes in at the next bar line.")
                     .font(Typeface.text(13)).foregroundStyle(c.quiet).padding(.horizontal, 24).padding(.bottom, 8)
             }
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if !mine.isEmpty {
-                        group("Yours")
-                        ForEach(mine) { row($0) }
-                        group("Included")
+                    let pieces = model.pieces.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+                    group("Your pieces")
+                    if pieces.isEmpty {
+                        Text(model.pieces.isEmpty ? "Pieces you save in the Numerus app (Save… in its top bar) appear here."
+                                                  : "No piece of yours matches.")
+                            .font(Typeface.text(14)).foregroundStyle(c.quiet).padding(.vertical, 10)
                     }
+                    ForEach(pieces) { pieceRow($0) }
+                    if !mine.isEmpty {
+                        group("Your scenes")
+                        ForEach(mine) { row($0) }
+                    }
+                    group("Included scenes")
                     ForEach(others) { row($0) }
                 }
                 .padding(.horizontal, 24).padding(.bottom, 24)
@@ -577,8 +602,33 @@ private struct PluginScenes: View {
         Text(t).font(Typeface.text(14, .medium)).foregroundStyle(c.quiet).padding(.top, 14).padding(.bottom, 6)
     }
 
+    private func pieceRow(_ p: ComposeModel.Piece) -> some View {
+        let playing = model.au.piecePlayer?.piece.id == p.id
+        return Button { model.choose(piece: p) } label: {
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(Typeface.title(20)).foregroundStyle(c.ink).lineLimit(1)
+                    let sections = p.saved.form?.count ?? 0
+                    Text("\(p.players) player\(p.players == 1 ? "" : "s")" + (sections > 0 ? " · \(sections) section\(sections == 1 ? "" : "s")" : ""))
+                        .font(Typeface.text(12)).foregroundStyle(c.quiet).lineLimit(1)
+                }
+                Spacer()
+                if playing { Text("Playing").font(Typeface.text(13)).foregroundStyle(c.accent) }
+                Text(p.key).font(Typeface.text(13)).foregroundStyle(c.quiet).frame(width: 140, alignment: .trailing)
+                Text(String(p.tempo)).font(Typeface.number(15)).foregroundStyle(c.ink).frame(width: 44, alignment: .trailing)
+            }
+            .padding(.horizontal, 10).frame(minHeight: 56)
+            .background(playing ? c.faint : Color.clear)
+            .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(p.name + (playing ? ", playing" : ""))
+        .accessibilityIdentifier("plugin.piece.\(p.name)")
+    }
+
     private func row(_ p: Preset) -> some View {
-        let playing = p.name == model.sceneName
+        let playing = model.au.piecePlayer == nil && p.name == model.sceneName
         return Button { model.choose(p) } label: {
             HStack(alignment: .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -597,5 +647,142 @@ private struct PluginScenes: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(p.title + (playing ? ", playing" : ""))
+    }
+}
+
+// MARK: Piece
+
+/// A piece from the app, played whole in the plug-in: its form, sections and players, driven here as in Compose.
+private struct PluginPiece: View {
+    @ObservedObject var model: PluginModel
+    @ObservedObject var player: PiecePlayer
+    @ObservedObject var compose: ComposeModel
+    @ObservedObject var seq: Sequencer
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        let s = seq.state
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 26) {
+                HStack(alignment: .bottom, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button { model.page = 1 } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(player.piece.name).font(Typeface.title(34)).foregroundStyle(c.ink).lineLimit(1).minimumScaleFactor(0.6)
+                                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(c.quiet)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Piece: \(player.piece.name). Choose another")
+                        Text("piece · \(compose.players.count) players · \(compose.form.count) sections").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                    }
+                    Spacer(minLength: 24)
+                    HStack(alignment: .bottom, spacing: 30) {
+                        if !model.au.hostLeads {
+                            Button { s.playing ? seq.stop() : seq.play() } label: {
+                                ZStack {
+                                    Rectangle().fill(s.playing ? c.ink : Color.clear)
+                                    Rectangle().strokeBorder(c.ink, lineWidth: 1.5)
+                                    Image(systemName: s.playing ? "stop.fill" : "play.fill").font(.system(size: 20))
+                                        .foregroundStyle(s.playing ? c.ground : c.ink)
+                                }
+                                .frame(width: 56, height: 56)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(s.playing ? "Stop" : "Play")
+                        }
+                        readout(model.au.hostLeads ? "tempo · host" : "tempo") {
+                            Text(String(format: "%.0f", s.bpm)).font(Typeface.number(34)).foregroundStyle(c.ink).frame(minWidth: 72, alignment: .leading)
+                        }
+                        readout("bar · beat") {
+                            Text(String(format: "%d·%d", s.bar + 1, Int(s.beat * Double(s.beatUnit) / 4) + 1)).font(Typeface.number(34)).foregroundStyle(c.ink)
+                                .frame(minWidth: 96, alignment: .leading)
+                        }
+                        readout("key") {
+                            Text("\(ComposeModel.noteName(s.tonic)) \(Sequencer.scaleName(s.scale).lowercased())").font(Typeface.text(22)).foregroundStyle(c.accent)
+                        }
+                    }
+                }
+                if !compose.form.isEmpty { form }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Players").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet).frame(minHeight: 32, alignment: .leading)
+                    ForEach(compose.players) { p in
+                        HStack {
+                            Text(p.name).font(Typeface.text(16)).foregroundStyle(p.muted ? c.quiet : c.ink).lineLimit(1)
+                            Spacer()
+                            Text(p.technique.name + (p.muted ? " · muted" : "")).font(Typeface.text(13)).foregroundStyle(c.quiet)
+                        }
+                        .frame(minHeight: 40)
+                        .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
+                    }
+                }
+                Text("Pieces are made in the Numerus app; the plug-in plays them as saved. Chosen pieces are kept with the host's session.")
+                    .font(Typeface.text(13)).foregroundStyle(c.quiet)
+            }
+            .padding(.horizontal, 24).padding(.vertical, 20)
+        }
+        .accessibilityIdentifier("plugin.piecePage")
+    }
+
+    private var form: some View {
+        let total = max(1, compose.form.map(\.bars).reduce(0, +))
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Form").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                Text(status).font(Typeface.text(14)).foregroundStyle(c.quiet).padding(.leading, 8)
+            }
+            GeometryReader { g in
+                HStack(spacing: 0) {
+                    ForEach(Array(compose.form.enumerated()), id: \.element.id) { i, sec in
+                        let w = g.size.width * CGFloat(sec.bars) / CGFloat(total)
+                        let current = i == compose.sectionPlaying
+                        ZStack(alignment: .topLeading) {
+                            Rectangle().fill(current ? c.faint : Color.clear)
+                            Rectangle().fill(c.rule).frame(width: 1)
+                            Text(sec.name).font(Typeface.text(14, current ? .medium : .regular))
+                                .foregroundStyle(current ? c.ink : c.quiet).lineLimit(1).padding(.leading, 8).padding(.top, 8)
+                            if current {
+                                Rectangle().fill(c.accent).frame(width: 2, height: 16)
+                                    .offset(x: w * CGFloat(min(compose.sectionBar, sec.bars)) / CGFloat(max(1, sec.bars)), y: 28)
+                            }
+                        }
+                        .frame(width: w)
+                        .contentShape(Rectangle())
+                        .onTapGesture { compose.goToSection(i, seq) }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(sec.name), \(sec.bars) bars")
+                        .accessibilityAddTraits(.isButton)
+                    }
+                }
+                .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
+                .overlay(alignment: .bottom) { Rectangle().fill(c.rule).frame(height: 1) }
+                .overlay(alignment: .trailing) { Rectangle().fill(c.rule).frame(width: 1) }
+            }
+            .frame(height: 44)
+        }
+    }
+
+    private var status: String {
+        guard let i = compose.sectionPlaying, compose.form.indices.contains(i) else { return "" }
+        let sec = compose.form[i]
+        return "\(sec.name), bar \(min(compose.sectionBar, sec.bars - 1) + 1) of \(sec.bars)"
+    }
+
+    private func readout<V: View>(_ label: String, @ViewBuilder _ v: () -> V) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            v()
+            Text(label).font(Typeface.text(13)).foregroundStyle(c.quiet)
+        }
+    }
+}
+
+private struct PieceHostStatus: View {
+    let leads: Bool
+    @ObservedObject var seq: Sequencer
+    @Environment(\.palette) private var c
+
+    var body: some View {
+        Text(leads ? (seq.state.playing ? "with the host" : "waiting for the host to play") : "no host transport")
+            .font(Typeface.text(14)).foregroundStyle(c.quiet)
     }
 }

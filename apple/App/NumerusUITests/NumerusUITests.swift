@@ -2587,7 +2587,7 @@ final class NumerusUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-freshEnsemble", "--show", "plugin"]
         app.launch()
-        let scenes = app.buttons["Scenes"].firstMatch
+        let scenes = app.buttons["Library"].firstMatch
         XCTAssertTrue(scenes.waitForExistence(timeout: 15), "no plug-in view")
         shot("plugin-1-performance")
         scenes.tap()
@@ -2599,5 +2599,43 @@ final class NumerusUITests: XCTestCase {
         shot("plugin-3-form")
         let line = app.buttons.matching(NSPredicate(format: "label ENDSWITH ': its settings'")).firstMatch
         if line.waitForExistence(timeout: 3) { line.tap(); shot("plugin-4-voice") }
+    }
+
+    /// A piece saved in the app is in the plug-in's Library; chosen, the plug-in plays it whole (its players, its
+    /// form), with its own Play while no host transport leads.
+    func testPluginPlaysPiece() {
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble"]
+        app.launch()
+        tap("Line", wait: 10)
+        tap("Save the piece")
+        let field = app.textFields["ask.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        replaceText(field, with: "Plug piece")
+        app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch.tap()
+        let m = app.staticTexts["app.message"].firstMatch
+        XCTAssertTrue(m.waitForExistence(timeout: 5))
+        XCTAssertEqual(m.label, "Saved “Plug piece”")
+
+        app.terminate()
+        app.launchArguments = ["-freshEnsemble", "--show", "plugin"]
+        app.launch()
+        let library = app.buttons["Library"].firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 15), "no plug-in view")
+        library.tap()
+        let row = app.buttons["plugin.piece.Plug piece"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the piece saved is not in the plug-in's Library")
+        row.tap()
+        XCTAssertTrue(app.buttons["Piece"].firstMatch.waitForExistence(timeout: 5), "the plug-in is not playing a piece")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Piece: Plug piece'")).firstMatch.waitForExistence(timeout: 5),
+                      "the Piece page does not show the piece")
+        XCTAssertTrue(app.staticTexts["Melody"].firstMatch.exists, "the piece's players are not listed")
+        // the preview host leads (playing, 100 BPM), as AUM does: the piece follows its transport
+        let bar = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+·[0-9]+'")).firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        let first = bar.label
+        sleep(4)
+        XCTAssertNotEqual(bar.label, first, "the piece does not move with the host")
+        XCTAssertTrue(app.staticTexts["with the host"].firstMatch.exists)
     }
 }

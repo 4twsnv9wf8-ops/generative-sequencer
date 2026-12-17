@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreMIDI
+import AudioToolbox
 import GenSeqCore
 
 /// The real-time thread: wakes every `periodMs`, renders up to the lookahead and sends the MIDI.
@@ -287,18 +288,18 @@ public final class Sequencer: ObservableObject {
     /// The preview sound (`PreviewSynth`), to hear the music without another synth; remembered between launches.
     /// The preview's sound (PreviewSynth.instruments): the electric piano unless chosen otherwise.
     @Published public var previewInstrument: Int = UserDefaults.standard.object(forKey: "previewInstrument") as? Int ?? 1 {
-        didSet { midi.preview.instrument = previewInstrument; UserDefaults.standard.set(previewInstrument, forKey: "previewInstrument") }
+        didSet { midi?.preview.instrument = previewInstrument; UserDefaults.standard.set(previewInstrument, forKey: "previewInstrument") }
     }
     @Published public var previewSound: Bool = UserDefaults.standard.bool(forKey: "previewSound") {
-        didSet { midi.previewNotes = previewSound; UserDefaults.standard.set(previewSound, forKey: "previewSound") }
+        didSet { midi?.previewNotes = previewSound; UserDefaults.standard.set(previewSound, forKey: "previewSound") }
     }
     /// What is heard of what the musician plays on a keyboard; remembered between launches.
     @Published public var inputMonitor: MidiIO.Monitor = MidiIO.Monitor(rawValue: Int32(UserDefaults.standard.object(forKey: "inputMonitor") as? Int ?? 1)) ?? .device {
-        didSet { midi.monitor = inputMonitor; UserDefaults.standard.set(Int(inputMonitor.rawValue), forKey: "inputMonitor") }
+        didSet { midi?.monitor = inputMonitor; UserDefaults.standard.set(Int(inputMonitor.rawValue), forKey: "inputMonitor") }
     }
     private var audioIdleSince: Date?
     @Published public var selectedDestinations: Set<MIDIUniqueID> = [] {
-        didSet { midi.setDestinations(selectedDestinations) }
+        didSet { midi?.setDestinations(selectedDestinations) }
     }
     @Published public private(set) var lastError: String?
     /// What each voice played over the last bars, for drawing (kept to `historyBeats`).
@@ -322,25 +323,91 @@ public final class Sequencer: ObservableObject {
     }
 
     private let host: OpaquePointer
-    public let midi: MidiIO
-    private let thread: RenderThread
+    /// Core MIDI and the preview sound: nil when hosted (a plug-in's host takes the MIDI).
+    public let midi: MidiIO!
+    private let thread: RenderThread?
     private var timer: Timer?
+    /// Hosted (inside a plug-in): the host's render blocks drive the engine, and its MIDI output block takes the notes.
+    public let hosted: Bool
+    private struct HostedOutput { var block: AUMIDIOutputEventBlock?; var sampleTime: AUEventSampleTime }
+    private let hostedOut: UnsafeMutablePointer<HostedOutput>?
+
+    /// A sequencer inside a plug-in: no thread and no Core MIDI of its own. The host's render thread calls
+    /// `renderBlock`; everything else is called on the main thread, as in the app, so the engine's command queue
+    /// keeps one producer.
+    public init(hostedBy output: AUMIDIOutputEventBlock?) {
+        host = gs_host_create()
+        midi = nil
+        thread = nil
+        hosted = true
+        let o = UnsafeMutablePointer<HostedOutput>.allocate(capacity: 1)
+        o.initialize(to: HostedOutput(block: output, sampleTime: 0))
+        hostedOut = o
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// Hosted: where the notes go (the host's MIDI output block, once it has given one). Set while not rendering.
+    nonisolated public func setHostedOutput(_ block: AUMIDIOutputEventBlock?) { hostedOut?.pointee.block = block }
+    /// Hosted: MIDI from the host, `sampleTime` as the render blocks count it.
+    nonisolated public func hostedMidiIn(sampleTime: AUEventSampleTime, sampleRate: Double, bytes: UnsafePointer<UInt8>, length: Int) {
+        let ns = UInt64(Double(max(0, sampleTime)) * 1e9 / sampleRate) + 1_000_000_000   // as gs_host_process_block counts it
+        gs_host_midi_in(host, ns, 0, bytes, Int32(length))
+    }
+
+    /// Hosted: one render block, on the host's render thread. `transport` from the host's musical context.
+    nonisolated public func renderBlock(sampleTime: AUEventSampleTime, frames: AUAudioFrameCount, sampleRate: Double,
+                            transport: (playing: Bool, beat: Double, bpm: Double)?) {
+        guard let out = hostedOut else { return }
+        out.pointee.sampleTime = sampleTime
+        var b = gs_block()
+        b.sample_time = Int64(sampleTime)
+        b.sample_rate = sampleRate
+        b.frames = UInt32(frames)
+        if let t = transport {
+            b.has_beat = 1
+            b.playing = t.playing ? 1 : 0
+            b.beat = t.beat
+            b.bpm = t.bpm
+        }
+        let sink: gs_sink = { ctx, events, count in
+            guard let ctx, let events else { return }
+            let o = ctx.assumingMemoryBound(to: HostedOutput.self)
+            guard let send = o.pointee.block else { return }
+            for i in 0..<Int(count) {
+                var e = events[i]
+                let len = Int(e.len)
+                let at = o.pointee.sampleTime + AUEventSampleTime(e.host_ns)
+                withUnsafeBytes(of: &e.bytes) { raw in
+                    _ = send(at, 0, len, raw.baseAddress!.assumingMemoryBound(to: UInt8.self))
+                }
+            }
+        }
+        gs_host_process_block(host, &b, sink, UnsafeMutableRawPointer(out))
+    }
 
     public init(lookaheadMs: Double = 15) throws {
         host = gs_host_create()
         gs_host_clock_out(host, UserDefaults.standard.bool(forKey: "sendsClock") ? 1 : 0)
         gs_host_clock_in(host, UserDefaults.standard.bool(forKey: "followsClock") ? 1 : 0)
-        midi = try MidiIO()
-        midi.previewNotes = UserDefaults.standard.bool(forKey: "previewSound")
-        midi.preview.instrument = UserDefaults.standard.object(forKey: "previewInstrument") as? Int ?? 1
-        midi.monitor = MidiIO.Monitor(rawValue: Int32(UserDefaults.standard.object(forKey: "inputMonitor") as? Int ?? 1)) ?? .device
+        let m = try MidiIO()
+        midi = m
+        hosted = false
+        hostedOut = nil
+        m.previewNotes = UserDefaults.standard.bool(forKey: "previewSound")
+        m.preview.instrument = UserDefaults.standard.object(forKey: "previewInstrument") as? Int ?? 1
+        m.monitor = MidiIO.Monitor(rawValue: Int32(UserDefaults.standard.object(forKey: "inputMonitor") as? Int ?? 1)) ?? .device
         gs_host_set_lookahead_ms(host, lookaheadMs)
-        thread = RenderThread(host: host, midi: midi)
+        let th = RenderThread(host: host, midi: m)
+        thread = th
         let h = host
-        midi.onInput = { ns, bytes in bytes.withUnsafeBufferPointer { gs_host_midi_in(h, ns, 0, $0.baseAddress, Int32($0.count)) } }
-        midi.onSetupChanged = { [weak self] in Task { @MainActor in self?.refreshDestinations() } }
+        m.onInput = { ns, bytes in bytes.withUnsafeBufferPointer { gs_host_midi_in(h, ns, 0, $0.baseAddress, Int32($0.count)) } }
+        m.onSetupChanged = { [weak self] in Task { @MainActor in self?.refreshDestinations() } }
         refreshDestinations()
-        thread.start()
+        th.start()
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
@@ -349,9 +416,11 @@ public final class Sequencer: ObservableObject {
     }
 
     deinit {
-        thread.stop()
+        thread?.stop()
         timer?.invalidate()
         // the render thread may still be inside gs_host_process for one period: the host is left to the process's end
+        // (hosted, the render block holds the sequencer, so no block is under way here)
+        if let o = hostedOut { o.deinitialize(count: 1); o.deallocate(); gs_host_destroy(host) }
     }
 
     // MARK: Scenes
@@ -766,14 +835,14 @@ public final class Sequencer: ObservableObject {
 
     public func refreshDestinations() {
         destinations = MidiIO.availableDestinations()
-        midi.connectAllSources()
-        midi.setDestinations(selectedDestinations)
+        midi?.connectAllSources()
+        midi?.setDestinations(selectedDestinations)
     }
 
     /// Wake-up lateness of the render thread so far: counts by 100 µs bucket (the last: 3 ms or more).
-    public func wakeLateness() -> [UInt32] { (0..<31).map { thread.lateness[$0] } }
+    public func wakeLateness() -> [UInt32] { (0..<31).map { thread?.lateness[$0] ?? 0 } }
     /// Whether the scheduler granted the render thread its real-time policy (nil: not known yet).
-    public var realtimeGranted: Bool? { let r = OSAtomicAdd32(0, thread.realtime); return r == 0 ? nil : r > 0 }
+    public var realtimeGranted: Bool? { guard let thread else { return nil }; let r = OSAtomicAdd32(0, thread.realtime); return r == 0 ? nil : r > 0 }
 
     private func readLog(_ s: inout gs_snapshot, _ st: EngineState) {
         let n = Int(GS_MAX_VOICES)
@@ -835,10 +904,10 @@ public final class Sequencer: ObservableObject {
         #else
         let wanted = s.playing && previewSound
         #endif
-        if wanted { audioIdleSince = nil; midi.preview.setRunning(true); return }
-        guard midi.preview.running else { return }
+        if wanted { audioIdleSince = nil; midi?.preview.setRunning(true); return }
+        guard midi?.preview.running == true else { return }
         let since = audioIdleSince ?? Date()
         audioIdleSince = since
-        if Date().timeIntervalSince(since) > 2 { midi.preview.setRunning(false); audioIdleSince = nil }
+        if Date().timeIntervalSince(since) > 2 { midi?.preview.setRunning(false); audioIdleSince = nil }
     }
 }

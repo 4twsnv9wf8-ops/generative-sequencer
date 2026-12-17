@@ -102,6 +102,7 @@ final class AppModel: ObservableObject {
             && UserDefaults.standard.data(forKey: ComposeModel.savedKey) == nil)
         startSequencer()
         PresetLibrary.shareWithPlugIn()
+        ComposeModel.sharePiecesWithPlugIn()
     }
 
     /// Core MIDI can refuse a client for a moment (just after the app was ended and opened again): try again
