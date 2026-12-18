@@ -20,6 +20,7 @@ let package = Package(
         ),
         .target(name: "GenSeqKit", dependencies: ["GenSeqCore"], path: "apple/GenSeqKit"),
         .executableTarget(name: "numerus-play", dependencies: ["GenSeqKit"], path: "apple/numerus-play"),
+        .testTarget(name: "GenSeqKitTests", dependencies: ["GenSeqKit", "GenSeqCore"], path: "apple/GenSeqKitTests"),
     ],
     cxxLanguageStandard: .cxx20
 )

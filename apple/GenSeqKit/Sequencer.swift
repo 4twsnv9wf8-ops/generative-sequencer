@@ -16,23 +16,37 @@ final class RenderThread: @unchecked Sendable {
     /// 1 once the scheduler has granted the real-time policy, −1 if it refused, 0 before the thread starts.
     let realtime = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
 
-    init(host: OpaquePointer, midi: MidiIO, periodMs: Double = 2) {
+    /// The shared beat that leads the engine (Ableton Link), as a retained `LeaderBox`; set once.
+    private let leaderSlot = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 1)
+    private let lookaheadNs: UInt64
+    final class LeaderBox { let leader: BeatLeader; init(_ l: BeatLeader) { leader = l } }
+    func setLeader(_ l: BeatLeader) {
+        guard leaderSlot.pointee == nil else { return }
+        OSMemoryBarrier()
+        leaderSlot.pointee = Unmanaged.passRetained(LeaderBox(l)).toOpaque()   // kept for the thread's life
+        OSMemoryBarrier()
+    }
+
+    init(host: OpaquePointer, midi: MidiIO, periodMs: Double = 2, lookaheadMs: Double = 15) {
         self.host = host
         self.midi = midi
         self.periodNs = UInt64(periodMs * 1e6)
+        self.lookaheadNs = UInt64(lookaheadMs * 1e6)
         stopFlag.initialize(to: 0)
         realtime.initialize(to: 0)
         lateness.initialize(repeating: 0, count: 31)
+        leaderSlot.initialize(to: nil)
     }
 
     deinit {
         stopFlag.deallocate()
         lateness.deallocate()
         realtime.deallocate()
+        leaderSlot.deallocate()
     }
 
     func start() {
-        let t = Thread { [host, midi, periodNs, stopFlag, lateness, realtime] in
+        let t = Thread { [host, midi, periodNs, stopFlag, lateness, realtime, leaderSlot, lookaheadNs] in
             let granted = HostClock.makeRealtime(periodNs: periodNs, computationNs: periodNs / 4, constraintNs: periodNs / 2)
             OSAtomicCompareAndSwap32(0, granted ? 1 : -1, realtime)
             let ctx = Unmanaged.passUnretained(midi).toOpaque()
@@ -45,7 +59,19 @@ final class RenderThread: @unchecked Sendable {
                 let now = HostClock.nowNs
                 let late = now > next ? now - next : 0
                 lateness[min(30, Int(late / 100_000))] &+= 1
-                gs_host_process(host, now, sink, ctx)
+                if let raw = leaderSlot.pointee {                  // a shared beat (Ableton Link) may lead
+                    let box = Unmanaged<LeaderBox>.fromOpaque(raw).takeUnretainedValue()
+                    var f = gs_follow()
+                    // MIDI goes out as it is rendered: the music at `now` is heard at once (no presentation offset)
+                    if box.leader.lead(nowNs: now, presentationNs: 0, lookaheadNs: lookaheadNs,
+                                       musicBeat: gs_host_beat_at(host, now), into: &f) {
+                        gs_host_process_follow(host, now, &f, sink, ctx)
+                    } else {
+                        gs_host_process_follow(host, now, nil, sink, ctx)
+                    }
+                } else {
+                    gs_host_process(host, now, sink, ctx)
+                }
                 next = max(next + periodNs, now)
                 mach_wait_until(HostClock.ticks(fromNs: next))
             }
@@ -401,7 +427,7 @@ public final class Sequencer: ObservableObject {
         m.preview.instrument = UserDefaults.standard.object(forKey: "previewInstrument") as? Int ?? 1
         m.monitor = MidiIO.Monitor(rawValue: Int32(UserDefaults.standard.object(forKey: "inputMonitor") as? Int ?? 1)) ?? .device
         gs_host_set_lookahead_ms(host, lookaheadMs)
-        let th = RenderThread(host: host, midi: m)
+        let th = RenderThread(host: host, midi: m, lookaheadMs: lookaheadMs)
         thread = th
         let h = host
         m.onInput = { ns, bytes in bytes.withUnsafeBufferPointer { gs_host_midi_in(h, ns, 0, $0.baseAddress, Int32($0.count)) } }
@@ -699,9 +725,23 @@ public final class Sequencer: ObservableObject {
 
     // MARK: Transport and controls
 
-    public func play() { gs_host_play(host) }
-    public func stop() { gs_host_stop(host) }
-    public func setTempo(_ bpm: Double) { tape?.append("tempo \(bpm)"); gs_host_set_tempo(host, bpm) }
+    /// A shared beat (Ableton Link) that leads the engine while `leads`: Play, Stop and the tempo go to it, and the
+    /// render thread follows its beat. Set once, in the app (never when hosted by a plug-in, whose host leads).
+    public private(set) var transport: SharedTransport?
+    public func lead(by t: SharedTransport) {
+        guard transport == nil, let thread else { return }
+        transport = t
+        t.ownTempo(state.bpm)
+        thread.setLeader(t)
+    }
+    public func play() { if let t = transport, t.leads { t.requestPlay() } else { gs_host_play(host) } }
+    public func stop() { if let t = transport, t.leads { t.requestStop() } else { gs_host_stop(host) } }
+    public func setTempo(_ bpm: Double) {
+        tape?.append("tempo \(bpm)")
+        if let t = transport, t.leads { t.requestTempo(bpm); return }
+        gs_host_set_tempo(host, bpm)
+        transport?.ownTempo(bpm)
+    }
     public func setMacro(_ k: Int, _ value: Double) { tape?.append("macro \(k) \(value)"); gs_host_set_macro(host, Int32(k), value) }
     /// Sets a macro's modulator (nil: every macro). Depth 0 or beats 0 turns it off.
     public func setLFO(macro: Int?, _ lfo: EngineState.MacroLFO) {
