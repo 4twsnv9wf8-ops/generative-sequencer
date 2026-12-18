@@ -626,19 +626,41 @@ void EngineHost::processBlock(const gs_block& b, gs_sink sink, void* ctx) {
     blockNs_ = nowNs;
     lookaheadNs_.store(static_cast<uint64_t>(b.frames * nsPerFrame_), std::memory_order_relaxed);   // exactly this block
     blockBeat_ = b.has_beat && b.bpm >= 10 && b.bpm <= 400;
-    if (blockBeat_) {
-        hostBeat_ = b.beat;
-        playReq_.store(b.playing != 0, std::memory_order_release);
-        tempoReq_.store(b.bpm, std::memory_order_release);
-        if (!playing_) bpm_ = b.bpm;
-        if (playing_ && eng_ && b.playing) {
-            const MusicalTime t = static_cast<MusicalTime>(std::llround((b.beat - originBeat_) * static_cast<double>(kQuarter)));
-            const MusicalTime expected = musicalAt(nowNs);
-            if (std::abs(t - expected) > kQuarter / 8) stopPlaying(nowNs, sink, ctx);   // a loop or a jump: again, from the host's new position
-            else { anchorNs_ = nowNs; anchorT_ = t; bpm_ = b.bpm; }
-        }
-    }
+    if (blockBeat_) meetBeat(b.beat, b.bpm, b.playing != 0, nowNs, sink, ctx);
     process(nowNs, sink, ctx);
+}
+
+void EngineHost::meetBeat(double beat, double bpm, bool playing, uint64_t nowNs, gs_sink sink, void* ctx) {
+    hostBeat_ = beat;
+    playReq_.store(playing, std::memory_order_release);
+    tempoReq_.store(bpm, std::memory_order_release);
+    if (!playing_) bpm_ = bpm;
+    if (playing_ && eng_ && playing) {
+        const MusicalTime t = static_cast<MusicalTime>(std::llround((beat - originBeat_) * static_cast<double>(kQuarter)));
+        const MusicalTime expected = musicalAt(nowNs);
+        if (std::abs(t - expected) > kQuarter / 8) stopPlaying(nowNs, sink, ctx);   // a loop or a jump: again, from the new position
+        else { anchorNs_ = nowNs; anchorT_ = t; bpm_ = bpm; }
+    }
+}
+
+// Led by a shared beat on the process clock (Ableton Link), as a plug-in by its host's beat. The beat is given at
+// f->ns and carried to now at its tempo. When it stops leading, the anchor and tempo stay as they are: the music goes
+// on without a jump, at the tempo it had.
+void EngineHost::processFollow(uint64_t nowNs, const gs_follow* f, gs_sink sink, void* ctx) {
+    if (!f || !(f->bpm >= 10 && f->bpm <= 400) || !std::isfinite(f->beat)) {
+        if (follow_) { follow_ = false; tempoReq_.store(bpm_, std::memory_order_release); }
+        process(nowNs, sink, ctx);
+        return;
+    }
+    if (!follow_) { follow_ = true; originBeat_ = 0; }   // the beat counts from the music's start
+    const double beat = f->beat + static_cast<double>(static_cast<int64_t>(nowNs - f->ns)) * f->bpm / 60e9;
+    meetBeat(beat, f->bpm, f->playing != 0, nowNs, sink, ctx);
+    process(nowNs, sink, ctx);
+}
+
+double EngineHost::beatAt(uint64_t ns) const {
+    if (!playing_ || !eng_) return std::nan("");
+    return static_cast<double>(musicalAt(ns)) / static_cast<double>(kQuarter) + (follow_ ? originBeat_ : 0.0);
 }
 
 void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
@@ -651,7 +673,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
     const bool waitClock = clkWaiting_ && !playing_ && clockInOn_.load(std::memory_order_relaxed);   // Start came: play at its first clock
     if (!want && waitClock) clkWaiting_ = false;
     if (want && !playing_ && !waitClock) {
-        if (blockBeat_) startWithHost(nowNs, sink, ctx);
+        if (beatLeads()) startWithHost(nowNs, sink, ctx);
         else startPlaying(nowNs + lookaheadNs_.load(std::memory_order_acquire), nowNs, sink, ctx);   // play: from the start, a lookahead from now
     }
     else if (!want && playing_) stopPlaying(nowNs, sink, ctx);
@@ -701,7 +723,7 @@ void EngineHost::process(uint64_t nowNs, gs_sink sink, void* ctx) {
             eng_->start();
             reapply();
             anchorNs_ = at; anchorT_ = rendered_ = 0;
-            if (blockBeat_) originBeat_ += static_cast<double>(cutAt_) / static_cast<double>(kQuarter);   // the host's beat where the new 0 is
+            if (beatLeads()) originBeat_ += static_cast<double>(cutAt_) / static_cast<double>(kQuarter);   // the host's beat where the new 0 is
             clockNext_ = 0;
             ++generation_; adoptSeen_ = eng_->adoptions();
             cutAt_ = -1;
@@ -917,6 +939,8 @@ void gs_host_set_tempo(gs_host* h, double bpm) { h->h.setTempo(bpm); }
 void gs_host_set_lookahead_ms(gs_host* h, double ms) { h->h.setLookahead(ms); }
 void gs_host_process(gs_host* h, uint64_t now, gs_sink sink, void* ctx) { h->h.process(now, sink, ctx); }
 void gs_host_process_block(gs_host* h, const gs_block* b, gs_sink sink, void* ctx) { if (h && b) h->h.processBlock(*b, sink, ctx); }
+void gs_host_process_follow(gs_host* h, uint64_t now, const gs_follow* f, gs_sink sink, void* ctx) { if (h) h->h.processFollow(now, f, sink, ctx); }
+double gs_host_beat_at(gs_host* h, uint64_t ns) { return h ? h->h.beatAt(ns) : std::nan(""); }
 void gs_host_midi_in(gs_host* h, uint64_t ns, int port, const uint8_t* b, int len) { h->h.midiIn(ns, port, b, len); }
 int gs_host_set_macro(gs_host* h, int m, double v) {
     if (m < 0 || m >= genseq::kMacroCount) return 0;

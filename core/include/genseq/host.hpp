@@ -66,6 +66,10 @@ public:
     void process(uint64_t nowNs, gs_sink sink, void* ctx);
     // A plug-in's render block (gs_block in host_c.h): the host's samples and transport drive the music.
     void processBlock(const gs_block& b, gs_sink sink, void* ctx);
+    // process led by a shared beat (gs_follow in host_c.h; Ableton Link); null: no longer led.
+    void processFollow(uint64_t nowNs, const gs_follow* f, gs_sink sink, void* ctx);
+    // the music's beat at ns as gs_follow counts it; NaN when not playing (real-time thread)
+    double beatAt(uint64_t ns) const;
 
     // Interface thread: the latest snapshot; true if newer than the last read.
     bool snapshot(gs_snapshot& out);
@@ -164,6 +168,11 @@ private:
     uint32_t blockFrames_ = 0;
     double nsPerFrame_ = 0, hostBeat_ = 0, originBeat_ = 0;   // originBeat_: the host's beat where the music's 0 is
     void startWithHost(uint64_t nowNs, gs_sink sink, void* ctx);
+    // a shared beat leads (gs_host_process_follow), as a host's beat leads a block
+    bool follow_ = false;
+    bool beatLeads() const { return blockBeat_ || follow_; }
+    // where the music is against a beat that leads: the same, or moved (a jump), or within an eighth (re-anchored)
+    void meetBeat(double beat, double bpm, bool playing, uint64_t nowNs, gs_sink sink, void* ctx);
 
     // MIDI clock in (real-time thread, but the switch)
     std::atomic<bool> clockInOn_{false};

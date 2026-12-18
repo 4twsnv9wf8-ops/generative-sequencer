@@ -199,6 +199,22 @@ typedef struct {
 } gs_block;
 void gs_host_process_block(gs_host* h, const gs_block* b, gs_sink sink, void* ctx);
 
+/* A beat shared with other apps on gs_host_process's own clock (Ableton Link, in the app). gs_host_process_follow is
+ * gs_host_process led by `f`, as a plug-in's block is led by its host's beat: f->playing plays and stops (before beat 0
+ * the music waits for it; after it, the music is played through in silence to where the beat is), the tempo is f->bpm,
+ * the music's beat follows f->beat, and a beat that moves from the music's by more than an eighth of a beat starts it
+ * again from there. gs_host_play, gs_host_stop and gs_host_set_tempo are overridden while it leads. With f NULL it is
+ * gs_host_process: the beat no longer leads, and the music goes on as it was, at the tempo it had, without a jump. */
+typedef struct {
+    uint64_t ns;                 /* a time on the process clock (usually now_ns) */
+    double beat;                 /* the music's beat at `ns` (quarter notes from its start; < 0: its start is coming) */
+    double bpm;                  /* the shared tempo, 10 … 400 */
+    uint8_t playing;
+} gs_follow;
+void gs_host_process_follow(gs_host* h, uint64_t now_ns, const gs_follow* f, gs_sink sink, void* ctx);
+/* The real-time thread, between calls: the music's beat at `ns` as gs_follow counts it, or NaN when it is not playing. */
+double gs_host_beat_at(gs_host* h, uint64_t ns);
+
 /* MIDI input (the MIDI thread): one channel message, received at host_ns. */
 void gs_host_midi_in(gs_host* h, uint64_t host_ns, int port, const uint8_t* bytes, int len);
 
