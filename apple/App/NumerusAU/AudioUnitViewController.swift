@@ -108,6 +108,7 @@ final class PluginModel: ObservableObject {
     }
 
     func choose(_ p: Preset, tries: Int = 20) {
+        au.sceneChosen = true
         if au.piecePlayer != nil { au.leavePiece() }           // a scene again: the piece stops where it is
         switch au.engine.load(url: p.url, playing: state.playing) {
         case .loaded:                                          // its voices, form and name: the next poll takes them all
@@ -146,7 +147,11 @@ struct PluginRoot: View {
         .background(c.ground.ignoresSafeArea())
         .environment(\.palette, c)
         .tint(c.accent)
-        .onAppear { model.reloadScenes() }                    // the app may have saved a scene since
+        .onAppear {
+            model.reloadScenes()                              // the app may have saved a piece or scene since
+            // a new instance opens with a piece: the last played, else the newest; with none, the Library
+            if !model.au.openLastPiece() && model.au.piecePlayer == nil && !model.au.restored && !model.au.sceneChosen { model.page = 1 }
+        }
     }
 }
 
@@ -162,7 +167,7 @@ private struct PluginTopBar: View {
             }
             Spacer()
             HStack(spacing: 28) {
-                tab(model.au.piecePlayer == nil ? "Performance" : "Piece", 0)
+                tab(model.au.piecePlayer == nil ? "Scene" : "Piece", 0)
                 tab("Library", 1)
             }
             Spacer()
@@ -659,6 +664,7 @@ private struct PluginPiece: View {
     @ObservedObject var compose: ComposeModel
     @ObservedObject var seq: Sequencer
     @Environment(\.palette) private var c
+    @State private var dragging: DirectionAxis?
 
     var body: some View {
         let s = seq.state
@@ -674,7 +680,9 @@ private struct PluginPiece: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Piece: \(player.piece.name). Choose another")
-                        Text("piece · \(compose.players.count) players · \(compose.form.count) sections").font(Typeface.text(14)).foregroundStyle(c.quiet)
+                        Text(["piece", "\(compose.players.count) player\(compose.players.count == 1 ? "" : "s")",
+                              compose.form.isEmpty ? nil : "\(compose.form.count) section\(compose.form.count == 1 ? "" : "s")"]
+                            .compactMap { $0 }.joined(separator: " · ")).font(Typeface.text(14)).foregroundStyle(c.quiet)
                     }
                     Spacer(minLength: 24)
                     HStack(alignment: .bottom, spacing: 30) {
@@ -705,12 +713,25 @@ private struct PluginPiece: View {
                 }
                 if !compose.form.isEmpty { form }
                 VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Text("Direction").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet)
+                        Spacer()
+                        Button { compose.directionAsWritten(seq) } label: {
+                            Text("As written").font(Typeface.text(14)).foregroundStyle(c.accent).frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("direction.asWritten")
+                    }
+                    ForEach(DirectionAxis.allCases, id: \.self) { a in axis(a) }
+                }
+                VStack(alignment: .leading, spacing: 0) {
                     Text("Players").font(Typeface.text(14, .medium)).foregroundStyle(c.quiet).frame(minHeight: 32, alignment: .leading)
                     ForEach(compose.players) { p in
                         HStack {
                             Text(p.name).font(Typeface.text(16)).foregroundStyle(p.muted ? c.quiet : c.ink).lineLimit(1)
                             Spacer()
-                            Text(p.technique.name + (p.muted ? " · muted" : "")).font(Typeface.text(13)).foregroundStyle(c.quiet)
+                            Text([p.technique.name == p.name ? nil : p.technique.name, p.muted ? "muted" : nil].compactMap { $0 }.joined(separator: " · "))
+                                .font(Typeface.text(13)).foregroundStyle(c.quiet)
                         }
                         .frame(minHeight: 40)
                         .overlay(alignment: .top) { Rectangle().fill(c.rule).frame(height: 1) }
@@ -759,6 +780,40 @@ private struct PluginPiece: View {
                 .overlay(alignment: .trailing) { Rectangle().fill(c.rule).frame(width: 1) }
             }
             .frame(height: 44)
+        }
+    }
+
+    /// One of Perform's axes, as in the app: drag to move it (double-tap: as written); the dot is what the music hears.
+    private func axis(_ a: DirectionAxis) -> some View {
+        let heard = a.heard(seq.state.macrosLive)
+        let hand = compose.direction.value(a)
+        let shown = dragging == a ? hand : heard
+        return HStack(spacing: 14) {
+            Text(a.name).font(Typeface.text(16)).foregroundStyle(c.ink).frame(width: 120, alignment: .leading)
+            Text(a.low).font(Typeface.text(13)).foregroundStyle(c.quiet).frame(width: 78, alignment: .trailing)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(c.rule).frame(height: 1).frame(maxHeight: .infinity)
+                    Rectangle().fill(c.quiet).frame(width: 1, height: 12).offset(x: g.size.width / 2)
+                    Circle().fill(dragging == a ? c.accent : c.ink).frame(width: 12, height: 12)
+                        .offset(x: max(0, min(g.size.width, shown * g.size.width)) - 6)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in dragging = a; compose.setAxis(a, v.location.x / max(1, g.size.width), seq) }
+                    .onEnded { _ in dragging = nil })
+                .simultaneousGesture(TapGesture(count: 2).onEnded { compose.setAxis(a, 0.5, seq) })
+            }
+            .frame(height: 44)
+            .accessibilityElement()
+            .accessibilityLabel(a.name)
+            .accessibilityValue(a.word(heard))
+            .accessibilityHint(a.about)
+            .accessibilityAdjustableAction { d in compose.setAxis(a, hand + (d == .increment ? 0.1 : -0.1), seq) }
+            .accessibilityIdentifier("direction.\(a.name)")
+            Text(a.high).font(Typeface.text(13)).foregroundStyle(c.quiet).frame(width: 78, alignment: .leading)
+            Text(a.word(heard)).font(Typeface.text(13)).foregroundStyle(abs(heard - 0.5) < 0.04 ? c.quiet : c.ink)
+                .frame(width: 130, alignment: .leading).lineLimit(1)
         }
     }
 

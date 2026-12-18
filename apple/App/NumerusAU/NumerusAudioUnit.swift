@@ -38,6 +38,23 @@ public final class NumerusAudioUnit: AUAudioUnit {
         }
         piecePlayer = PiecePlayer(piece: piece, seq: seq, engine: engine)
         OSAtomicCompareAndSwap32Barrier(0, 1, r.pieceOn)
+        Self.shared?.set(piece.name, forKey: Self.lastPieceKey)
+    }
+    private static let shared = UserDefaults(suiteName: "group.studio.numerus")
+    private static let lastPieceKey = "plugin.lastPiece"
+    /// The host's session gave the plug-in its scene or piece: what it opens with is the session's, not the last piece.
+    @MainActor private(set) var restored = false
+    /// A scene was chosen in the view.
+    @MainActor var sceneChosen = false
+    /// A new instance opens with the piece last played in any instance (or, with none, the newest piece). False when
+    /// there is no piece to open, or the session or the musician already chose what plays.
+    @MainActor @discardableResult func openLastPiece() -> Bool {
+        guard piecePlayer == nil, !restored, !sceneChosen else { return piecePlayer != nil }
+        let pieces = ComposeModel.sharedPieces()
+        let name = Self.shared?.string(forKey: Self.lastPieceKey)
+        guard let p = pieces.first(where: { $0.name == name }) ?? pieces.first else { return false }
+        play(piece: p)
+        return true
     }
     /// A scene again (the scene's engine takes the render blocks back).
     @MainActor func leavePiece() {
@@ -66,6 +83,8 @@ public final class NumerusAudioUnit: AUAudioUnit {
         tree.implementorValueProvider = { p in AUValue(e.macro(Int(p.address))) }
         parameterTree = tree
         if let url = Bundle.main.url(forResource: "reich_phase", withExtension: "json", subdirectory: "presets") { _ = engine.load(url: url, playing: false) }
+        // a piece, not that scene, unless the host's session says otherwise (its state, if any, comes in after this)
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { _ = self?.openLastPiece() } }
     }
 
     public override var outputBusses: AUAudioUnitBusArray { outputs }
@@ -134,9 +153,10 @@ public final class NumerusAudioUnit: AUAudioUnit {
     public override var fullState: [String: Any]? {
         get {
             var s = super.fullState ?? [:]
-            let piece = Thread.isMainThread ? MainActor.assumeIsolated { piecePlayer?.piece }
-                                            : DispatchQueue.main.sync { MainActor.assumeIsolated { piecePlayer?.piece } }
+            let read = { MainActor.assumeIsolated { [weak self] in (self?.piecePlayer?.piece, self?.piecePlayer?.model.direction.at) } }
+            let (piece, direction) = Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
             if let p = piece, let d = try? JSONEncoder().encode(p) { s["numerus.piece"] = d }
+            if piece != nil, let at = direction { s["numerus.direction"] = at }
             if let j = engine.sceneJSON { s["numerus.scene"] = j }
             s["numerus.macros"] = (0..<PluginEngine.macroCount).map { engine.macro($0) }
             s["numerus.voices"] = engine.state().voices.map { [$0.muted ? 1.0 : 0.0, $0.density, Double($0.octave)] }
@@ -154,9 +174,20 @@ public final class NumerusAudioUnit: AUAudioUnit {
                 for (k, v) in m.enumerated() where k < PluginEngine.macroCount { parameterTree?.parameter(withAddress: AUParameterAddress(k))?.value = AUValue(v) }
             }
             let piece = (newValue?["numerus.piece"] as? Data).flatMap { try? JSONDecoder().decode(ComposeModel.Piece.self, from: $0) }
+            let direction = newValue?["numerus.direction"] as? [Double]
+            let fromSession = newValue?["numerus.scene"] != nil || piece != nil
             let apply = { [weak self] in
                 MainActor.assumeIsolated {
-                    if let piece { self?.play(piece: piece) } else if self?.piecePlayer != nil { self?.leavePiece() }
+                    guard let self else { return }
+                    if fromSession { self.restored = true }
+                    if let piece {
+                        self.play(piece: piece)
+                        if let direction, let p = self.piecePlayer {   // the axes where the session left them
+                            for a in DirectionAxis.allCases where direction.indices.contains(a.rawValue) {
+                                p.model.setAxis(a, direction[a.rawValue], p.seq)
+                            }
+                        }
+                    } else if self.piecePlayer != nil { self.leavePiece() }
                 }
             }
             if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }

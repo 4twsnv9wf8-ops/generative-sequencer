@@ -17,3 +17,4 @@ renders/**/*.txt
 
 # index stores a build can leave inside the project
 apple/App/Numerus.xcodeproj/-I/
+apple/App/Numerus.xcodeproj/-Xcc/

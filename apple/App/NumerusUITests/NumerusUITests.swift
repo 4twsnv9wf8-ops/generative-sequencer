@@ -2622,6 +2622,9 @@ final class NumerusUITests: XCTestCase {
         app.launch()
         let library = app.buttons["Library"].firstMatch
         XCTAssertTrue(library.waitForExistence(timeout: 15), "no plug-in view")
+        // a new instance opens with a piece (the newest, or the last played), not a scene
+        XCTAssertTrue(app.buttons["Piece"].firstMatch.waitForExistence(timeout: 5), "the plug-in did not open with a piece")
+        XCTAssertFalse(app.buttons["Scene"].firstMatch.exists)
         library.tap()
         let row = app.buttons["plugin.piece.Plug piece"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the piece saved is not in the plug-in's Library")
@@ -2637,5 +2640,22 @@ final class NumerusUITests: XCTestCase {
         sleep(4)
         XCTAssertNotEqual(bar.label, first, "the piece does not move with the host")
         XCTAssertTrue(app.staticTexts["with the host"].firstMatch.exists)
+        // Perform's direction, in place of the scene's nine sliders
+        for name in ["Activity", "Independence", "Stability", "Pace"] {
+            XCTAssertTrue(app.otherElements["direction.\(name)"].firstMatch.exists || app.descendants(matching: .any)["direction.\(name)"].firstMatch.exists,
+                          "no \(name) on the Piece page")
+        }
+        let activity = app.descendants(matching: .any)["direction.Activity"].firstMatch
+        activity.swipeRight()                                  // the hand to "intense"
+        sleep(2)
+        XCTAssertNotEqual(activity.value as? String, "as written", "Activity did not move")
+        app.buttons["direction.asWritten"].firstMatch.tap()
+
+        // a scene chosen from the Library takes the piece's place
+        library.tap()
+        let arc = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'An Arc'")).firstMatch
+        XCTAssertTrue(arc.waitForExistence(timeout: 5))
+        arc.tap()
+        XCTAssertTrue(app.buttons["Scene"].firstMatch.waitForExistence(timeout: 5), "the scene did not replace the piece")
     }
 }
