@@ -40,6 +40,7 @@ struct PerformanceView: View {
 private struct Header: View {
     @EnvironmentObject var seq: Sequencer
     @EnvironmentObject var compose: ComposeModel
+    @EnvironmentObject var app: AppModel
     @Environment(\.palette) private var c
 
     private static let numerals = ["I", "♭II", "II", "♭III", "III", "IV", "♯IV", "V", "♭VI", "VI", "♭VII", "VII"]
@@ -53,8 +54,11 @@ private struct Header: View {
         let rec = s.recording
         return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 30) {
-                DragNumber(value: Int(s.bpm.rounded()), range: 30...240, points: 4, unit: s.clockFollowing ? "bpm · clock in" : "bpm",
-                           name: "Tempo", spoken: { "\($0) BPM" }, down: "Slower", up: "Faster", disabled: s.clockFollowing) { seq.setTempo(Double($0)) }
+                // while Ableton Link leads, the tempo is the session's: changed here, it changes for everyone in it
+                DragNumber(value: Int(s.bpm.rounded()), range: 30...240, points: 4,
+                           unit: app.linkLeads ? "bpm · Link" : (s.clockFollowing ? "bpm · clock in" : "bpm"),
+                           name: "Tempo", spoken: { "\($0) BPM" }, down: "Slower", up: "Faster",
+                           disabled: s.clockFollowing && !app.linkLeads) { seq.setTempo(Double($0), byHand: true) }
                 DragNumber(value: Meter.all.firstIndex(of: compose.meter) ?? 2, range: 0...(Meter.all.count - 1), points: 28, unit: "",
                            name: "Meter", spoken: { Meter.spoken(Meter.all[$0]) }, down: "Fewer beats", up: "More beats",
                            label: { Meter.all[$0].label }) { compose.setMeter(Meter.all[$0], seq) }

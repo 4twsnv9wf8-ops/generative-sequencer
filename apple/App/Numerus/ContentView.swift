@@ -288,6 +288,7 @@ struct MidiMenu: View {
     @State private var monitor = MidiIO.Monitor.device
     @State private var showInput = false
     @State private var showManual = false
+    @State private var showLink = false
     @AppStorage("appearance") private var appearance = Appearance.light.rawValue
     @EnvironmentObject var app: AppModel
 
@@ -317,6 +318,13 @@ struct MidiMenu: View {
             Toggle("Follow MIDI clock in", isOn: Binding(get: { follow }, set: { seq.followsClock = $0 }))
             Button("MIDI in…") { showInput = true }
             Button("Refresh") { seq.refreshDestinations() }
+            // Ableton Link: its name in full and its state, as a settings list shows it (Ableton's UI guidelines);
+            // Ableton's own pane opens from it
+            Button { DispatchQueue.main.async { showLink = true } } label: {   // once the menu has gone
+                Label("Ableton Link", systemImage: "dot.radiowaves.left.and.right")
+                Text(app.linkLeads ? "Enabled" : "Disabled")
+            }
+            .accessibilityIdentifier("abletonLink")
             Picker("Appearance", selection: $appearance) {
                 ForEach(Appearance.allCases) { Text($0.name).tag($0.rawValue) }
             }
@@ -335,6 +343,7 @@ struct MidiMenu: View {
         .onReceive(seq.$followsClock) { follow = $0 }
         .onReceive(seq.$inputMonitor) { monitor = $0 }
         .sheet(isPresented: $showInput) { MidiInputView(seq: seq) }
+        .sheet(isPresented: $showLink) { LinkSettingsSheet().environmentObject(app).environment(\.palette, c) }
         .fullScreenCover(isPresented: $showManual) { ManualView { showManual = false }.environment(\.palette, c) }
     }
 }

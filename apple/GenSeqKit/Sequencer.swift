@@ -736,9 +736,12 @@ public final class Sequencer: ObservableObject {
     }
     public func play() { if let t = transport, t.leads { t.requestPlay() } else { gs_host_play(host) } }
     public func stop() { if let t = transport, t.leads { t.requestStop() } else { gs_host_stop(host) } }
-    public func setTempo(_ bpm: Double) {
+    /// The tempo. While Link leads it is the session's: the musician's own change (`byHand`, the Tempo control) is
+    /// sent to the session, for everyone in it; a piece's or a section's tempo is sent only while no other app is in
+    /// the session, so opening a piece or reaching a section never pulls the others' tempo.
+    public func setTempo(_ bpm: Double, byHand: Bool = false) {
         tape?.append("tempo \(bpm)")
-        if let t = transport, t.leads { t.requestTempo(bpm); return }
+        if let t = transport, t.leads { if byHand || !t.withOthers { t.requestTempo(bpm) }; return }
         gs_host_set_tempo(host, bpm)
         transport?.ownTempo(bpm)
     }
@@ -935,12 +938,16 @@ public final class Sequencer: ObservableObject {
         }
     }
 
-    /// The audio engine runs while the music plays (and, on iOS, while following clock, waiting for Start):
-    /// it is the preview sound, and it is what lets iOS keep a background-audio app running. It stops two
-    /// seconds after the music does, so the last notes ring out and the app can be suspended when idle.
+    /// Awake with nothing playing, for Ableton Link with Start Stop Sync: another app in the session may start the
+    /// music while Numerus is in the background. Set by the app.
+    public var keepsAwake = false
+
+    /// The audio engine runs while the music plays (and, on iOS, while following clock or Link's Start Stop Sync,
+    /// waiting for Start): it is the preview sound, and it is what lets iOS keep a background-audio app running. It
+    /// stops two seconds after the music does, so the last notes ring out and the app can be suspended when idle.
     private func runAudio(_ s: EngineState) {
         #if os(iOS)
-        let wanted = s.playing || followsClock
+        let wanted = s.playing || followsClock || keepsAwake
         #else
         let wanted = s.playing && previewSound
         #endif

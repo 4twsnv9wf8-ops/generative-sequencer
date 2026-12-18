@@ -2658,4 +2658,50 @@ final class NumerusUITests: XCTestCase {
         arc.tap()
         XCTAssertTrue(app.buttons["Scene"].firstMatch.waitForExistence(timeout: 5), "the scene did not replace the piece")
     }
+
+    /// Ableton Link: Settings shows the row with its state; the row opens Ableton's pane, whose switch enables Link
+    /// (the row then says so, and Perform's tempo is the session's); with Link on and alone, Play plays at once and
+    /// the tempo control still changes the tempo. Left as it was found.
+    func testAbletonLink() {
+        func row() -> XCUIElement {
+            tap("Settings")
+            let r = app.buttons["abletonLink"].firstMatch
+            XCTAssertTrue(r.waitForExistence(timeout: 5), "Ableton Link is not in Settings")
+            return r
+        }
+        func pane(_ r: XCUIElement) -> XCUIElement {
+            r.tap()
+            let done = app.buttons["link.done"].firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), "Ableton's pane did not open")
+            return done
+        }
+        tap("Line", wait: 10)
+        let first = row()
+        let wasEnabled = first.label.contains("Enabled")
+        XCTAssertTrue(first.label.contains(wasEnabled ? "Enabled" : "Disabled"), first.label)
+        var done = pane(first)
+        let link = app.switches.firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "the pane has no Link switch")
+        link.tap()
+        let s = XCTAttachment(screenshot: app.screenshot()); s.name = "Ableton Link pane"; s.lifetime = .keepAlways
+        add(s)
+        done.tap()
+        XCTAssertFalse(done.waitForExistence(timeout: 2), "Done did not close the pane")
+        let second = row()
+        XCTAssertTrue(second.label.contains(wasEnabled ? "Disabled" : "Enabled"), second.label)
+        app.tap()                                                // close the menu
+        if !wasEnabled {
+            // Link on, alone: Play plays at once, on the session's beat, and the tempo shown is the session's
+            tap("Perform")
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Link'")).firstMatch.waitForExistence(timeout: 5),
+                          "Perform does not say the tempo is Link's")
+            tap("Play")
+            stillPlaying()
+            tap("Stop")
+            XCTAssertTrue(button("Play").waitForExistence(timeout: 3), "Stop did not stop with Link on")
+        }
+        done = pane(row())                                       // and back as it was
+        app.switches.firstMatch.tap()
+        done.tap()
+    }
 }

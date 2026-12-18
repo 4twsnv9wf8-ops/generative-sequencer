@@ -53,7 +53,10 @@ struct NumerusApp: App {
                 if Continuity.wanted { Task { await Continuity.run(model, compose); exit(0) } }
                 #endif
             }
-            .onChange(of: phase) { _, p in if p != .active { compose.saveNow() } }   // the last changes, before it may be ended
+            .onChange(of: phase) { _, p in
+                if p != .active { compose.saveNow() }                     // the last changes, before it may be ended
+                model.phaseChanged(p)
+            }
         }
     }
 }
@@ -90,6 +93,34 @@ final class AppModel: ObservableObject {
     /// The tour's stop, while it is shown.
     @Published var tourStep: Int?
     static let welcomedKey = "welcomed"
+    /// Ableton Link leads (enabled in Ableton's pane): Play, Stop and the tempo are the session's.
+    @Published private(set) var linkLeads = false
+    /// Other Link apps are in the session.
+    @Published private(set) var linkWithOthers = false
+    /// Ableton Link: one per app, once the sequencer runs.
+    private(set) var link: AbletonLink?
+
+    /// Link is made with the sequencer and leads its render thread from then on; it does nothing until the musician
+    /// enables it in Ableton's pane (Settings → Ableton Link).
+    private func startLink(_ seq: Sequencer) {
+        guard link == nil else { return }
+        let l = AbletonLink(tempo: seq.state.bpm > 0 ? seq.state.bpm : 120)
+        link = l
+        seq.lead(by: l.follower)
+        l.onChange = { [weak self] in self?.linkChanged() }
+        linkChanged()
+    }
+    private func linkChanged() {
+        guard let l = link else { return }
+        if linkLeads != l.enabled { linkLeads = l.enabled }
+        if linkWithOthers != (l.enabled && l.connected) { linkWithOthers = l.enabled && l.connected }
+        sequencer?.keepsAwake = l.keepsAwake
+    }
+    /// In the background Link stays active only while the music plays or Start Stop Sync may start it.
+    func phaseChanged(_ p: ScenePhase) {
+        guard p != .inactive else { return }
+        link?.phaseChanged(active: p == .active, playing: sequencer?.state.playing ?? false)
+    }
 
     var current: Preset? { presets.first { $0.id == currentID } }
 
@@ -109,8 +140,12 @@ final class AppModel: ObservableObject {
     /// by itself a few times, then leave it to the "Try again" button.
     func startSequencer(attempt: Int = 0) {
         guard sequencer == nil else { return }
-        do { sequencer = try Sequencer(); startError = nil; if attempt > 0 { start() } }
-        catch {
+        do {
+            let seq = try Sequencer()
+            sequencer = seq; startError = nil
+            startLink(seq)
+            if attempt > 0 { start() }
+        } catch {
             startError = "MIDI could not start: \(error)"
             if attempt < 5 {
                 Task { @MainActor in try? await Task.sleep(for: .seconds(1)); self.startSequencer(attempt: attempt + 1) }

@@ -18,6 +18,8 @@ public protocol BeatLeader: AnyObject {
 public protocol SharedTransport: BeatLeader {
     /// Whether it leads now (Link enabled by the musician). Interface thread.
     var leads: Bool { get }
+    /// Whether other apps are in the session while it leads. Interface thread.
+    var withOthers: Bool { get }
     func requestPlay()
     func requestStop()
     func requestTempo(_ bpm: Double)
@@ -75,6 +77,7 @@ public final class LinkFollower<S: LinkSession>: SharedTransport, @unchecked Sen
         set { OSAtomicCompareAndSwap32Barrier(flags[1], newValue ? 1 : 0, flags + 1) }
     }
     public var leads: Bool { enabled }
+    public var withOthers: Bool { enabled && connected }
     public func requestPlay() { OSAtomicCompareAndSwap32Barrier(flags[2], 1, flags + 2) }
     public func requestStop() { OSAtomicCompareAndSwap32Barrier(flags[2], 2, flags + 2) }
     public func requestTempo(_ bpm: Double) { if bpm >= 20 && bpm <= 999 { store(bpm, 0) } }

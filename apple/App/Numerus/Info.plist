@@ -15,5 +15,10 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- Ableton Link: the local network, only to play in time with other Link apps; Start Stop Sync offered. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Numerus uses the local network only for Ableton Link, to play in time with other music apps nearby.</string>
+	<key>ABLLinkStartStopSyncSupported</key>
+	<true/>
 </dict>
 </plist>
