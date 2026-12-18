@@ -113,7 +113,22 @@ Not yet in the plug-in: editing a scene or a piece (its players, its form), as t
 - **Self-test:** `xcrun simctl launch --console-pty <sim> studio.numerus.Numerus --selftest | grep SELFTEST` runs the app's own functions below the interface (open a scene and play it, a voice's settings kept through stop and play, a recording as a MIDI file, the clock switches) and prints a line per check, then the preview sound (it plays the notes, at their time, unclipped; off, silent; the audio engine stops after the music), ending with the plug-in: found, loaded, rendered against a host's transport started mid-beat, its first note in that beat, its macro parameters.
 - **UI test:** `xcodebuild test -project apple/App/Numerus.xcodeproj -scheme NumerusUITests -destination 'id=<sim>'` taps through the app stage by stage (Line, Arrange, Form, Perform, Library) from a fresh ensemble, checking after each edit that the music is still playing.
 
+## Ableton Link (the app, from 1.1)
+
+From Soniforma (commits e0d65bf, ae7a4d3), on Ableton's LinkKit 4.1.3 (`vendor/LinkKit`, Ableton Link SDK License
+v2.0: not to be redistributed, never an in-app purchase, Ableton's UI guidelines followed).
+- **The engine:** `gs_host_process_follow` puts the music's beat where a shared beat says (core/src/host.cpp;
+  tests/unit/test_link_follow.cpp). `GenSeqKit/SharedBeat.swift`: `LinkFollower`, written against a `LinkSession`,
+  is the render thread's leader (`Sequencer.lead(by:)`); while Link is enabled, Play, Stop and the tempo go to the
+  session. Nine Swift tests against a simulated session (`swift test --filter AbletonLinkTests`).
+- **The app:** `Numerus/AbletonLink.swift` over `ABLLink.h` (bridging header `Numerus/Numerus-Bridging-Header.h`),
+  linked into the app target only; the plug-in follows its host, which is the Link peer. `AppModel` makes it with the
+  sequencer. Settings → Ableton Link opens Ableton's pane. Perform's Tempo (`bpm · Link`) changes the session's
+  tempo; a piece's or a section's tempo goes to the session only while no other app is in it. With Start Stop Sync
+  the audio stays on in the background, so another app can start Numerus. UI test `testAbletonLink`.
+- **On a device** it needs the multicast entitlement (`docs/MULTICAST_REQUEST.md`); the 1.1 steps are in
+  `docs/APPSTORE.md`.
+
 ## Not yet
 
 - **App Store:** see `docs/APPSTORE.md` (what is ready, what needs the developer account, a draft listing).
-- **Ableton Link:** needs Ableton's Link SDK (GPL or a licence from Ableton), so it waits on that decision.

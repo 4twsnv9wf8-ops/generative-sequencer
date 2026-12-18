@@ -39,6 +39,35 @@ What is ready in the repository, what only the developer account can do, and a d
   refers to the file where the guide build writes it, so each archive carries the manual as last built.
 - **Privacy policy:** a draft is in `docs/PRIVACY.md`.
 
+## Version 1.1: Ableton Link
+
+Built on master (docs/APPLE.md, "Ableton Link"); not in 1.0. Before 1.1 is submitted:
+
+1. **The multicast entitlement** (Account Holder; `docs/MULTICAST_REQUEST.md`). When Apple grants it, add
+   `com.apple.developer.networking.multicast` = true to `apple/App/Numerus/Numerus.entitlements` (the app's only,
+   not the plug-in's). Adding it before it is granted breaks signing. Without it, Link finds no one on an iPad.
+2. **The licence:** LinkKit (`vendor/LinkKit`, Ableton Link SDK License v2.0) may not be redistributed. The GitHub
+   repository is public, so it must be made private, or LinkKit kept out of it (and out of its history).
+3. **On the iPad, against Live or another Link app on the same Wi-Fi** (Ableton's test plan): the tempo both ways
+   (Perform's Tempo changes the session; Live's changes Numerus); joining a session that is playing does not start
+   Numerus; Play with others starts on the next bar line; Start Stop Sync both ways; in the background with Start
+   Stop Sync on, Live can start it; the local network permission refused (Link finds no one, nothing else breaks);
+   pieces saved in 1.0 open in 1.1.
+4. **The hosted privacy page** (the Google Doc above) gets the Ableton Link paragraph of `docs/PRIVACY.md`.
+5. **Version 1.1**, a new build number, and the audio unit's `version` raised with it (0x00010000 + build).
+6. **The store text:**
+   - What's New: "Ableton Link: play in time with Ableton Live and other Link apps on the same network. Switch it on
+     in Settings → Ableton Link. The plug-in now opens your saved pieces, with the piece's direction (Activity,
+     Independence, Stability, Pace)." (Drop the second sentence if 1.0 already shipped with build 10's plug-in.)
+   - Description, MADE FOR YOUR STUDIO: add "- Plays in time with Ableton Link" after the MIDI clock line. Always
+     "Ableton Link" in full (Ableton's guidelines).
+   - Keywords: replace `modal` with `link`.
+   - App Privacy: unchanged, "Data Not Collected".
+   - Notes for the reviewer, add: "Ableton Link: Settings → Ableton Link opens Ableton's settings. To hear it work,
+     run another Link app on the same network (for example Ableton Note, free), switch Link on in both and press
+     Play: Numerus starts on the next bar line at the shared tempo."
+7. **Optional, once live:** ask Ableton to list Numerus among Link apps (ableton.com/link).
+
 ## Only the account holder can do
 
 1. **Apple Developer Program and signing:** done. On 2026-12-12 the archive (1.0, build 5) exported for App Store
